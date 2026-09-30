@@ -19,7 +19,7 @@ project_dir/
 mkdir my_project && cd my_project
 git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
 # clone your repos here too (or let angon-init create them)
-python3 angon_tooling/scripts/angon.py bootstrap # installs only the angon-init skill
+./angon_tooling/install.sh                       # installs only the angon-init skill
 claude                                           # then: /angon-init
 ```
 
@@ -38,10 +38,19 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 
 | module | provides |
 |---|---|
-| `core` | coordinator `CLAUDE.md`, `code-searcher` agent (haiku), `angon-init` skill |
+| `core` | coordinator `CLAUDE.md`, `code-searcher` agent (haiku), `angon-init` skill — always on |
 | `tasks` | `new-task` skill, `tasks.py` (task.json + generated `tasks/tasks_map.json`), memo template |
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
-| `handoff` | UserPromptSubmit hook warning at a context-usage threshold + `handoff` skill (handoff file + prompt for a fresh session) |
+| `handoff` | UserPromptSubmit hook warning at a context-usage threshold + `handoff` skill |
+| `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md` + `update-repo-map` / `update-project-map` skills |
+| `specialists` | `<alias>-specialist` agent per repo + path-scoped `.claude/rules/<alias>.md`, built from stack profiles |
+| `git-guard` | PreToolUse hook: no PR merges, no merging into / force-pushing the base branch, no Claude co-author trailers; hides Claude Code attribution |
+| `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command, plus `permissions` from the config |
+| `session-status` | SessionStart hook: in-progress tasks, repo branches, stale maps, stale instance |
+| `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |
+
+Stack profiles live in `profiles/` (see its README). Maps are in `docs/`, not `.claude/`, because Claude Code
+asks for approval on every agent write under `.claude/`.
 
 Module layout (all parts optional):
 ```
@@ -49,12 +58,22 @@ module.json      {"description": ..., "requires": [...]}
 claude.md        fragment appended to the generated CLAUDE.md ({{var}} placeholders rendered)
 skills/<name>/   -> .claude/skills/<name>/   (.md rendered)
 agents/*.md      -> .claude/agents/           (rendered)
+rules/*.md       -> .claude/rules/            (rendered)
 bin/, hooks/     -> .claude/angon/bin|hooks/  (copied)
 templates/       -> .claude/angon/templates/  (copied)
-settings.json    hooks merged into .claude/settings.json
+seed/<path>      -> <project_dir>/<path>      (rendered once if missing, then project-owned; never overwritten)
+settings.json    deep-merged into .claude/settings.json
 ```
+A `__repo__` in a file path renders that file once per repo, named by the repo alias, with extra variables:
+`repo_name`, `repo_alias`, `repo_path`, `repo_description`, `repo_stack`, `repo_test_command`,
+`repo_profiles`, `repo_profiles_rules`, `repo_profiles_knowledge`, `repo_extra_rules`.
 Template variables: `project_name`, `project_description`, `language`, `base_branch`, `task_types`,
-`commit_format`, `modules`, `repos_table`, `repos_layout`, `handoff_threshold_pct`, `rendered_at`.
+`commit_format`, `modules`, `repos_table`, `repos_layout`, `specialists_list`, `repo_maps_list`,
+`specialist_model`, `handoff_threshold_pct`, `rendered_at`.
 An unknown variable is an error.
+
+## Development
+Stdlib-only Python (>= 3.9). Tests: `uv run --no-project --with pytest pytest -q tests`. CI runs them on
+3.9 and 3.13.
 
 The structure maps onto a Claude Code plugin; packaging as a (private) plugin is planned.

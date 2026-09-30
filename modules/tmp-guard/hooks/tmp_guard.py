@@ -30,12 +30,19 @@ def allowlist(project_dir):
         return []
 
 
-def under_temp(path):
+def inside(path, root):
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
+def under_temp(path, project_dir):
     path = os.path.abspath(path)
-    return any(path == r or path.startswith(r + "/") for r in temp_roots())
+    if inside(path, os.path.abspath(project_dir)):  # the project itself may live under a temp dir
+        return False
+    return any(inside(path, r) for r in temp_roots())
 
 
-def bash_offence(command):
+def bash_offence(command, project_dir):
+    command = command.replace(os.path.abspath(project_dir), "PROJECT_DIR")
     for root in temp_roots():
         # the path as a token: not preceded by a path/word char, followed by / or a token boundary
         m = re.search(r"(?<![\w./-])" + re.escape(root) + r"(?=/|$|[\s'\"`;|&)>])", command)
@@ -71,11 +78,11 @@ def main():
 
     if tool in FILE_TOOLS:
         path = tool_input.get(FILE_TOOLS[tool]) or ""
-        if path and under_temp(path) and not any(a.search(path) for a in allow):
+        if path and under_temp(path, project_dir) and not any(a.search(path) for a in allow):
             block(f"`{path}`", project_dir)
     elif tool == "Bash":
         command = tool_input.get("command") or ""
-        what = bash_offence(command)
+        what = bash_offence(command, project_dir)
         if what and not any(a.search(command) for a in allow):
             block(f"this command references {what}", project_dir)
 
