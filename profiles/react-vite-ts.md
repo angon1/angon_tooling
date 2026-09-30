@@ -5,7 +5,9 @@ stack_tokens: react, vite
 ## Rules
 - TypeScript strict. Avoid `any` — type API responses explicitly, and keep them in one place (e.g. `src/api/types.ts`) that mirrors the backend contract.
 - Function components and hooks only. Data fetching lives in a thin API layer (`src/api/`); components never build URLs by hand.
-- The API base URL comes from `import.meta.env.VITE_API_URL` (only `VITE_`-prefixed vars reach the client). Never hard-code hosts.
+- Never hard-code API hosts. Use one of two patterns, and record which one in the repo map:
+  - **same-origin `/api`** — relative URLs, with a proxy in dev (Vite `server.proxy`) and in production (nginx). Preferred when the web container fronts the API;
+  - **`import.meta.env.VITE_API_URL`** — only `VITE_`-prefixed vars reach the client, and the value is baked in at build time.
 - Before any commit: `npm run lint && npm run build && npm test` (or the repo's equivalents in package.json).
 - Use `npm ci` in CI/Docker; commit `package-lock.json`.
 

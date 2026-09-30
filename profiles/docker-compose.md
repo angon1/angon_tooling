@@ -7,6 +7,7 @@ stack_tokens: docker-compose
 - Every service has a `healthcheck`. Dependents use `depends_on: { <svc>: { condition: service_healthy } }`.
 - Config comes from the environment: compose interpolates `${VAR}` from the process env. Run compose through the project's env loader when one exists (angon: `envrun <alias> -- docker compose ...`), otherwise from a git-ignored `.env`. `.env.example` lists every variable with safe dev defaults and is kept in sync.
 - Data lives in named volumes (e.g. the Postgres data dir), never bind-mounted into the repo.
+- Host ports are configurable (`"${API_HOST_PORT:-8000}:8000"`), with the defaults listed in `.env.example`. Other local projects often hold 5432/8000.
 - Validate before committing: `docker compose config -q`.
 
 ## Knowledge

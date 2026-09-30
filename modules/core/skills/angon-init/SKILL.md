@@ -28,7 +28,8 @@ Run `python3 angon_tooling/scripts/angon.py discover`. It reports:
 - whether a config already exists;
 - the available profiles and modules.
 
-If `$ARGUMENTS` names a file (a project description or blueprint), read it now. It is the primary source for
+If `$ARGUMENTS` names a file (a project description or blueprint), read it now. If none is given, look in
+`notes/` for one (e.g. `*blueprint*`, `*description*`, `README*`) and ask the user to confirm before using it. It is the primary source for
 repo roles, stacks and conventions, especially for empty repos.
 
 If a config already exists, show the user its current contents. Ask whether to update it or regenerate as-is
@@ -64,10 +65,13 @@ file already answers is not asked again; just list it as "taken from <file>".
    message format (default `#{task_id}: {short description}`).
 6. If `specialists` is enabled: the model for specialists (default `inherit` = the same as the coordinator;
    `sonnet` is cheaper).
-7. If `handoff` is enabled: the context window size of the model the user runs (default 200000) and the
-   warning threshold (default 0.5).
+7. If `handoff` is enabled: the context window size and the warning threshold (default 0.5). Default the
+   window to **your own current context window** (you know your model; e.g. 1000000 for a 1M-context session),
+   and say which model you based it on.
 
 ### 4. Write `.claude/angon.config.json`
+Re-run `discover` right before writing, so modules or profiles added to angon_tooling in the meantime are
+not missed.
 Claude Code guards `.claude/`, so this write asks the user for permission. That is expected: it is the one
 file under `.claude/` you write. Everything else there is written by `angon.py`.
 ```json

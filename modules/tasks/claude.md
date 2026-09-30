@@ -15,5 +15,6 @@ All work happens inside a task. Start one with **`/new-task`**.
 - **Retrospection:** to find out what earlier work touched an area, read `tasks/tasks_map.json` first. Open a
   task dir only when it is relevant.
 - **Resuming a task:** read its `task.json` and `memo.md` first.
-- Branch naming: `{type}/{NNNN}-{slug}`, where type is one of {{task_types}}. Commit format: `{{commit_format}}`.
+- Naming: the task dir is `NNNN_slug_with_underscores`; the branch is `{type}/{NNNN}-slug-with-hyphens`
+  (same slug, `_` → `-`), where type is one of {{task_types}}. `task.json` holds both. Commit format: `{{commit_format}}`.
 - Before any commit: run the repo's test command (see Repos) and record the result in the memo.

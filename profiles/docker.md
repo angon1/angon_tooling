@@ -10,7 +10,7 @@ stack_tokens: docker
 
 ## Knowledge
 - Order layers for caching: dependency manifests + lockfile → install deps → copy source → build.
-- Pin base images to a minor version (e.g. `python:3.13-slim`, `node:22-alpine`, `nginx:1.27-alpine`).
+- Pin base images to a minor version, and **check the current one instead of recalling it** (Docker Hub tags, or the project's release page). Use the current LTS for Node and the current major for Postgres unless the project pins otherwise.
 - Expose one port and declare it with `EXPOSE`. The app binds `0.0.0.0` inside the container.
 - `HEALTHCHECK` is optional when compose defines a healthcheck; prefer defining it in compose.
 - Test a build locally with `docker build -t <name>:dev .` and `docker run --rm -p <port>:<port> <name>:dev`.

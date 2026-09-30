@@ -43,9 +43,12 @@ Then, for each affected repo: `git -C <repo> checkout -b <branch>`.
 
 ## 4. Memo and plan
 1. Fill in the Goal and Context sections of `memo.md`. Use **code-searcher** to locate the relevant code.
-2. For anything bigger than a small fix, write `implementation_plan.md`: steps, files, risks, test strategy.
+2. **Before planning, read `.claude/rules/<alias>.md` for every affected repo** (if they exist). They only load
+   automatically once you touch that repo's files, so without this step the plan can contradict the stack rules.
+   If the plan deliberately deviates from a rule, say so in the plan, and propose updating the rule or profile.
+3. For anything bigger than a small fix, write `implementation_plan.md`: steps, files, risks, test strategy.
    Show the plan to the user and wait for approval before implementing.
-3. Record non-obvious choices in `decisions.md` as they are made.
+4. Record non-obvious choices in `decisions.md` as they are made.
 
 ## 5. Implement
 - Delegate repo work to the right specialist subagent if one exists; otherwise do it directly.

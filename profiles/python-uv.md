@@ -9,10 +9,10 @@ stack_tokens: uv
 - Before any commit: `uv run ruff check . && uv run ruff format --check . && uv run pytest`.
 
 ## Knowledge
-- `uv sync` creates/updates `.venv` from the lockfile (`uv sync --frozen` in CI and Docker, which fails if the lock is stale). `uv lock --upgrade-package <pkg>` bumps one package.
+- `uv sync` creates/updates `.venv` from the lockfile. In CI and Docker use `uv sync --locked`: it **fails if `uv.lock` is stale** relative to pyproject. (`--frozen` installs from the lock *without* checking it, so use it only where the lock was just verified.) `uv lock --upgrade-package <pkg>` bumps one package.
 - The Python version is pinned by `.python-version` (`uv python pin 3.13`) and `requires-python` in pyproject. uv downloads the interpreter if needed.
 - Dev dependencies live in `[dependency-groups] dev = [...]` (PEP 735). `uv sync` includes the dev group by default; use `--no-dev` for production images.
 - Ruff config goes in `[tool.ruff]` in pyproject. A typical baseline: `line-length = 100`, `[tool.ruff.lint] select = ["E", "F", "I", "UP", "B"]`. Ruff replaces black, isort and flake8 — don't add them.
 - Pytest config goes in `[tool.pytest.ini_options]` (`testpaths = ["tests"]`).
-- Dockerfile pattern: copy `uv` from `ghcr.io/astral-sh/uv`, copy `pyproject.toml` + `uv.lock` first, run `uv sync --frozen --no-dev --no-install-project` (layer cache), then copy the source and `uv sync --frozen --no-dev`.
-- CI: `astral-sh/setup-uv` action, then `uv sync --frozen` and the same commands as locally.
+- Dockerfile pattern: copy `uv` from `ghcr.io/astral-sh/uv`, copy `pyproject.toml` + `uv.lock` first, run `uv sync --locked --no-dev --no-install-project` (layer cache), then copy the source and `uv sync --locked --no-dev`.
+- CI: `astral-sh/setup-uv` action, then `uv sync --locked` and the same commands as locally.
