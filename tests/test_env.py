@@ -1,0 +1,85 @@
+import json
+import os
+import stat
+import subprocess
+import sys
+
+import pytest
+
+from conftest import TWO_REPOS, git_repo
+
+
+@pytest.fixture
+def proj(project):
+    git_repo(project.root / "svc-api", {".env.example": "DATABASE_URL=postgresql://localhost/dev\nAPI_KEY=\n"})
+    git_repo(project.root / "svc-web")
+    project.config(modules=["core", "env"], repos=TWO_REPOS)
+    project.angon("render")
+    return project
+
+
+def envrun(proj, *args, check=True):
+    proc = subprocess.run([str(proj.root / ".claude/angon/bin/envrun"), *args], capture_output=True, text=True)
+    if check and proc.returncode not in (0, 1):
+        raise AssertionError(proc.stderr)
+    return proc
+
+
+def test_render_creates_private_envs_dir(proj):
+    assert stat.S_IMODE(os.stat(proj.root / "envs").st_mode) == 0o700
+
+
+def test_sync_check_names_and_run(proj):
+    assert envrun(proj, "--check", "api").returncode == 1               # nothing defined yet
+    out = envrun(proj, "--sync", "api").stdout
+    assert "DATABASE_URL" in out and "API_KEY" in out
+    f = proj.root / "envs/api.env"
+    assert stat.S_IMODE(os.stat(f).st_mode) == 0o600
+    f.write_text(f.read_text().replace("API_KEY=", "API_KEY='s3cret value'"))
+    (proj.root / "envs/shared.env").write_text("export SHARED=1  # comment\n")
+    assert envrun(proj, "--check", "svc-api").returncode == 0           # repo name works as alias
+    names = envrun(proj, "--names", "api").stdout
+    assert "API_KEY=<set>" in names and "s3cret" not in names
+    run = envrun(proj, "api", "--", sys.executable, "-c",
+                 "import os; print(os.environ['API_KEY'] == 's3cret value', os.environ['SHARED'])").stdout
+    assert run.strip() == "True 1"
+    assert "export API_KEY='s3cret value'" in envrun(proj, "--export", "api").stdout
+    assert envrun(proj, "nope", "--", "true", check=False).returncode == 2
+
+
+@pytest.mark.parametrize("tool,inp,blocked", [
+    ("Read", {"file_path": "PROJECT/envs/api.env"}, True),
+    ("Read", {"file_path": "PROJECT/svc-api/.env"}, True),
+    ("Read", {"file_path": "PROJECT/svc-api/.env.local"}, True),
+    ("Read", {"file_path": "PROJECT/svc-api/prod.env"}, True),
+    ("Read", {"file_path": "PROJECT/svc-api/.env.example"}, False),
+    ("Read", {"file_path": "PROJECT/svc-api/app/environment.py"}, False),
+    ("Write", {"file_path": "PROJECT/envs/x.env"}, True),
+    ("Grep", {"pattern": "KEY", "path": "envs"}, True),
+    ("Grep", {"pattern": "KEY", "glob": "*.env"}, True),
+    ("Grep", {"pattern": "KEY", "glob": "*.py"}, False),
+    ("Glob", {"pattern": "**/.env"}, True),
+    ("Bash", {"command": "cat envs/api.env"}, True),
+    ("Bash", {"command": "source svc-api/.env && pytest"}, True),
+    ("Bash", {"command": "grep KEY .env"}, True),
+    ("Bash", {"command": "cp svc-api/.env.example svc-api/.env"}, True),
+    ("Bash", {"command": ".claude/angon/bin/envrun api -- uv run pytest"}, False),
+    ("Bash", {"command": ".claude/angon/bin/envrun --names api"}, False),
+    ("Bash", {"command": ".claude/angon/bin/envrun --export api"}, True),
+    ("Bash", {"command": ".claude/angon/bin/envrun api -- printenv"}, True),
+    ("Bash", {"command": ".claude/angon/bin/envrun api -- env"}, True),
+    ("Bash", {"command": ".claude/angon/bin/envrun api -- pytest && cat envs/api.env"}, True),
+    ("Bash", {"command": "cat svc-api/.env.example"}, False),
+    ("Bash", {"command": "uv run pytest --envfile-free tests/"}, False),
+    ("Bash", {"command": "python -m venv .venv && ls environment/"}, False),
+])
+def test_env_guard(proj, tool, inp, blocked):
+    inp = {k: v.replace("PROJECT", str(proj.root)) for k, v in inp.items()}
+    proc = proj.hook("env_guard.py", {"tool_name": tool, "tool_input": inp})
+    assert proc.returncode == (2 if blocked else 0), (inp, proc.stderr)
+
+
+def test_settings(proj):
+    s = json.loads(proj.read(".claude/settings.json"))
+    assert "Read(./envs/**)" in s["permissions"]["deny"]
+    assert s["hooks"]["PreToolUse"][0]["matcher"].startswith("Bash|Read")

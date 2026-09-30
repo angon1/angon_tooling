@@ -48,6 +48,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command, plus `permissions` from the config |
 | `session-status` | SessionStart hook: in-progress tasks, repo branches, stale maps, stale instance |
 | `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |
+| `env` | values in `envs/<alias>.env` (private, 0600, outside repos); `envrun <alias> -- <cmd>` injects them; `--names/--check/--sync`; guard hook keeps values out of the agent's context and files |
 
 Stack profiles live in `profiles/` (see its README). Maps are in `docs/`, not `.claude/`, because Claude Code
 asks for approval on every agent write under `.claude/`.

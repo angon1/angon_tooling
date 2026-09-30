@@ -406,6 +406,11 @@ def cmd_render(args):
             (project_dir / rel).write_bytes(seeds[rel])
         for d in ("tasks", "notes"):
             (project_dir / d).mkdir(exist_ok=True)
+        for name in enabled:  # module-declared project dirs, e.g. envs/ (0700)
+            meta = json.loads((MODULES_DIR / name / "module.json").read_text())
+            for d, mode in meta.get("dirs", {}).items():
+                (project_dir / d).mkdir(exist_ok=True)
+                os.chmod(project_dir / d, int(mode, 8))
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         commit, dirty = tooling_state()
         manifest_path.write_text(json.dumps({

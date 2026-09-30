@@ -1,0 +1,21 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Grep|Glob|Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/angon/hooks/env_guard.py\""}
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(.claude/angon/bin/envrun --names *)",
+      "Bash(.claude/angon/bin/envrun --check *)"
+    ],
+    "deny": [
+      "Read(./envs/**)"
+    ]
+  }
+}

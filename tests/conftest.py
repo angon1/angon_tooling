@@ -74,7 +74,7 @@ def project(tmp_path):
 
 
 ALL_MODULES = ["core", "tasks", "tmp-guard", "handoff", "maps", "specialists",
-               "git-guard", "permissions", "session-status", "feedback"]
+               "git-guard", "permissions", "session-status", "feedback", "env"]
 
 TWO_REPOS = [
     {"name": "svc-api", "alias": "api", "path": "svc-api", "description": "API", "stack": ["python", "fastapi"],

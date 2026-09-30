@@ -1,0 +1,5 @@
+{
+  "description": "Local env management: values in envs/<alias>.env (private, outside repos), `envrun` injects them into commands; a guard hook stops agents from reading or copying values.",
+  "requires": [],
+  "dirs": {"envs": "0700"}
+}

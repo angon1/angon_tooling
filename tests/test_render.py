@@ -101,7 +101,7 @@ def test_settings_merge(project):
     project.angon("render")
     s = json.loads(project.read(".claude/settings.json"))
     assert set(s["hooks"]) == {"PreToolUse", "UserPromptSubmit", "SessionStart"}
-    assert len(s["hooks"]["PreToolUse"]) == 2  # tmp-guard + git-guard
+    assert len(s["hooks"]["PreToolUse"]) == 3  # tmp-guard + git-guard + env-guard
     assert s["attribution"] == {"commit": "", "pr": "", "sessionUrl": False}
     allow = s["permissions"]["allow"]
     assert "Bash(git -C svc-api status *)" in allow and "Bash(uv run pytest *)" in allow

@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Run a command with the project's env vars, without ever printing their values.
+
+  envrun <alias> [<alias> ...] -- <command> [args...]   run with envs/shared.env + envs/<alias>.env loaded
+  envrun --names <alias>                                 list defined names (values masked)
+  envrun --check <alias>                                 compare with <repo>/.env.example (exit 1 if names are missing)
+  envrun --sync <alias>                                  append names missing vs .env.example, with their example defaults
+  envrun --export <alias>                                print `export K=...` lines — for the USER's shell only:
+                                                         source <(.claude/angon/bin/envrun --export api)
+Values: envs/shared.env, envs/<alias>.env (dotenv: KEY=VALUE, optional `export `, quotes, # comments;
+no interpolation). An alias is a repo alias or name from .claude/angon.config.json, or any envs/<name>.env.
+"""
+import json
+import os
+import shlex
+import stat
+import sys
+from pathlib import Path
+
+PROJECT_DIR = Path(os.path.abspath(__file__)).parents[3]
+ENVS = PROJECT_DIR / "envs"
+
+
+def die(msg, code=2):
+    print(f"envrun: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def parse(path):
+    values = {}
+    if not path.exists():
+        return values
+    for lineno, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        if "=" not in line:
+            die(f"{path.relative_to(PROJECT_DIR)}:{lineno}: expected KEY=VALUE")
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        elif " #" in value:
+            value = value.split(" #", 1)[0].rstrip()
+        values[key] = value
+    return values
+
+
+def repos():
+    try:
+        cfg = json.loads((PROJECT_DIR / ".claude/angon.config.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    for r in cfg.get("repos", []):
+        alias = r.get("alias") or r["name"]
+        out[alias] = out[r["name"]] = {"alias": alias, "path": r.get("path", r["name"])}
+    return out
+
+
+def resolve(name):
+    """-> (canonical alias, repo path or None)"""
+    known = repos()
+    if name in known:
+        return known[name]["alias"], known[name]["path"]
+    if name == "shared" or (ENVS / f"{name}.env").exists():
+        return name, None
+    die(f"unknown alias '{name}' (repos: {', '.join(sorted({v['alias'] for v in known.values()})) or 'none'})")
+
+
+def load(aliases):
+    env = dict(parse(ENVS / "shared.env"))
+    for a in aliases:
+        alias, _ = resolve(a)
+        if alias != "shared":
+            env.update(parse(ENVS / f"{alias}.env"))
+    return env
+
+
+def example_names(repo_path):
+    if not repo_path:
+        return None
+    for name in (".env.example", ".env.sample", ".env.template"):
+        p = PROJECT_DIR / repo_path / name
+        if p.exists():
+            return p, parse(p)
+    return None
+
+
+def secure(path):
+    ENVS.mkdir(mode=0o700, exist_ok=True)
+    if not path.exists():
+        path.touch(mode=0o600)
+    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    if argv[0] in ("--names", "--check", "--sync", "--export"):
+        if len(argv) != 2:
+            die(f"usage: envrun {argv[0]} <alias>")
+        mode, (alias, repo_path) = argv[0], resolve(argv[1])
+        values = load([alias])
+        if mode == "--names":
+            for k in sorted(values):
+                print(f"{k}={'<set>' if values[k] else '<empty>'}")
+            return 0
+        if mode == "--export":
+            for k, v in values.items():
+                print(f"export {k}={shlex.quote(v)}")
+            return 0
+        example = example_names(repo_path)
+        if example is None:
+            die(f"no .env.example found for '{alias}'", 1)
+        ex_path, ex = example
+        missing = [k for k in ex if k not in values]
+        if mode == "--check":
+            empty = [k for k in ex if k in values and not values[k]]
+            extra = [k for k in values if k not in ex and k not in parse(ENVS / "shared.env")]
+            print(f"{alias}: {len(ex)} names in {ex_path.relative_to(PROJECT_DIR)}; "
+                  f"missing {missing or 'none'}; empty {empty or 'none'}; not in example {extra or 'none'}")
+            return 1 if missing else 0
+        target = ENVS / f"{alias}.env"
+        secure(target)
+        if missing:
+            with target.open("a") as f:
+                f.write(f"\n# added from {ex_path.relative_to(PROJECT_DIR)} — replace defaults with real values\n")
+                for k in missing:
+                    f.write(f"{k}={shlex.quote(ex[k]) if ex[k] else ''}\n")
+        print(f"{target.relative_to(PROJECT_DIR)}: added {missing or 'nothing'}")
+        return 0
+
+    if "--" not in argv:
+        die("usage: envrun <alias> [<alias> ...] -- <command> [args...]")
+    split = argv.index("--")
+    aliases, command = argv[:split], argv[split + 1:]
+    if not aliases or not command:
+        die("usage: envrun <alias> [<alias> ...] -- <command> [args...]")
+    env = {**os.environ, **load(aliases)}
+    try:
+        os.execvpe(command[0], command, env)
+    except FileNotFoundError:
+        die(f"command not found: {command[0]}", 127)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

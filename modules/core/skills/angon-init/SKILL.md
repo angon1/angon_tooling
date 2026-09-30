@@ -77,7 +77,7 @@ file under `.claude/` you write. Everything else there is written by `angon.py`.
   "project_description": "...",
   "language": "English",
   "modules": ["core", "tasks", "tmp-guard", "handoff", "maps", "specialists",
-              "git-guard", "permissions", "session-status", "feedback"],
+              "git-guard", "permissions", "session-status", "feedback", "env"],
   "repos": [
     {"name": "repo-a", "alias": "a", "path": "repo-a", "description": "one line",
      "stack": ["python", "fastapi"], "profiles": ["python-uv", "fastapi", "docker", "github-actions"],
