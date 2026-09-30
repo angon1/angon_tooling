@@ -1,0 +1,58 @@
+---
+name: handoff
+description: Write a handoff so a fresh coordinator session can continue the current work without losing anything — a handoff_<date>.md in the task dir plus a ready-to-paste prompt. Use when context is getting heavy, when the user asks for a handoff / new session / fresh start, or before a large new milestone.
+argument-hint: "[task id — defaults to the current task]"
+---
+
+# handoff
+
+Prepare a clean switch to a new coordinator session. Arguments: `$ARGUMENTS`
+
+## 1. Pick the task
+- Use the task given in `$ARGUMENTS`, else the task this session has been working on.
+- If there is none, or it is ambiguous, check `tasks/tasks_map.json` for `in_progress` tasks and ask.
+- Work that has no task goes to `notes/handoff_<YYYY-MM-DD_HHMM>.md`.
+
+## 2. Bring the task files up to date first
+- Update `memo.md` (progress log, tests) and `decisions.md` with anything decided in this session that is not
+  written down yet.
+- Run `python3 .claude/angon/bin/tasks.py update <id> --touch ...` for paths touched in this session.
+
+The handoff must point to these files, not duplicate them.
+
+## 3. Write `tasks/NNNN_slug/handoff_<YYYY-MM-DD_HHMM>.md`
+```markdown
+# Handoff — <task id> <title> — <date time>
+
+## Goal
+<1–3 sentences: what we are ultimately doing>
+
+## Where we are
+<current milestone/step; what is done; what is in progress, with its exact state>
+
+## Settled — do not re-ask
+<bullets of decisions made with the user, each linking to decisions.md ids where they exist>
+
+## Open questions
+<questions awaiting the user, with the recommended answer if one exists>
+
+## Next steps
+1. <concrete, actionable, in order>
+
+## Read first (in this order)
+- <path> — <why>
+
+## Gotchas
+<anything surprising learned in this session that is not captured elsewhere: failed approaches, environment quirks>
+```
+Keep it tight: facts, paths and decisions, no narration. A reader with zero context must be able to continue.
+
+## 4. Give the user the switch instructions
+Print a short message in the user's language:
+- one line saying the handoff is ready, with its path;
+- a ready-to-paste prompt for the new session, in a code block:
+  ```
+  Continue task <id> (<title>). Read <handoff path> first, then the files listed under "Read first".
+  Do not re-ask settled decisions. Start with: <next step 1>.
+  ```
+- a reminder: start the new session in project_dir (`claude`), paste the prompt, and close this one.

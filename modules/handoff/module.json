@@ -1,0 +1,4 @@
+{
+  "description": "Context-usage warning hook + handoff skill (handoff file and prompt for a fresh coordinator session).",
+  "requires": ["tasks"]
+}

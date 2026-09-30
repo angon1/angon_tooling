@@ -1,0 +1,19 @@
+## Tasks (way of working)
+All work happens inside a task. Start one with **`/new-task`**.
+
+- Each task has its own dir `tasks/NNNN_slug/` holding:
+  - `task.json` — metadata: status, repos, branch, `touched` paths;
+  - `memo.md` — always;
+  - `implementation_plan.md`, `decisions.md`, `scratchpad.md` — as needed;
+  - `scripts/`, `logs/`, `tmp/`.
+- **Every scratch artifact of a task lives in its task dir**: helper scripts in `scripts/`, command output
+  and debug dumps in `logs/`, throwaway files in `tmp/`. The user must be able to trace and re-run everything
+  later. Work with no task goes to `notes/scratch/`.
+- **Task metadata only through the script**: `python3 .claude/angon/bin/tasks.py`.
+  - Subcommands: `new`, `update <id> --status/--touch/--description`, `show`, `list`, `build-map`.
+  - `tasks/tasks_map.json` is generated. Never edit it by hand.
+- **Retrospection:** to find out what earlier work touched an area, read `tasks/tasks_map.json` first. Open a
+  task dir only when it is relevant.
+- **Resuming a task:** read its `task.json` and `memo.md` first.
+- Branch naming: `{type}/{NNNN}-{slug}`, where type is one of {{task_types}}. Commit format: `{{commit_format}}`.
+- Before any commit: run the repo's test command (see Repos) and record the result in the memo.
