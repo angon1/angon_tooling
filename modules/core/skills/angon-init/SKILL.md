@@ -76,7 +76,8 @@ file under `.claude/` you write. Everything else there is written by `angon.py`.
   "project_name": "...",
   "project_description": "...",
   "language": "English",
-  "modules": ["core", "tasks", "tmp-guard", "handoff", "maps", "specialists"],
+  "modules": ["core", "tasks", "tmp-guard", "handoff", "maps", "specialists",
+              "git-guard", "permissions", "session-status", "feedback"],
   "repos": [
     {"name": "repo-a", "alias": "a", "path": "repo-a", "description": "one line",
      "stack": ["python", "fastapi"], "profiles": ["python-uv", "fastapi", "docker", "github-actions"],
@@ -89,7 +90,9 @@ file under `.claude/` you write. Everything else there is written by `angon.py`.
   },
   "specialists": {"model": "inherit"},
   "handoff": {"context_window": 200000, "threshold": 0.5},
-  "tmp_guard": {"allow": []}
+  "tmp_guard": {"allow": []},
+  "git_guard": {"hide_attribution": true},
+  "permissions": {"allow": [], "deny": []}
 }
 ```
 
