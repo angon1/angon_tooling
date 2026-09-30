@@ -9,7 +9,9 @@ stack_tokens: github-actions
 - No secrets in workflow files. Use repository secrets, and only when truly needed.
 
 ## Knowledge
-- Pin actions to a major version: `actions/checkout@v4`, `actions/setup-node@v4` (with `cache: npm`), `astral-sh/setup-uv` (with `enable-cache: true`).
+- Pin actions to their **current** major version. Check it, don't recall it: `gh api repos/<owner>/<action>/releases/latest --jq .tag_name`.
+  As of 2026-09: `actions/checkout@v7`, `actions/setup-node@v7` (with `cache: npm`), `astral-sh/setup-uv@v10` (with `enable-cache: true`).
+  A "Node.js XX is deprecated" annotation in a run means an action is outdated — bump it.
 - Postgres service: image `postgres:<ver>`, `env` POSTGRES_USER/PASSWORD/DB, `ports: ["5432:5432"]`, `options: --health-cmd pg_isready --health-interval 5s --health-retries 10`. Tests connect via `localhost:5432`.
 - Use `concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }` to cancel superseded runs.
 - Check workflow status with `gh run list` / `gh run view <id> --log-failed`.
