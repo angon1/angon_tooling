@@ -16,9 +16,11 @@ Not code: `tasks/`, `notes/`, `.claude/`, `angon_tooling/` — search them only 
 
 ## Method
 1. Pick the right repo(s)/dir(s) from the layout above — don't search the whole tree blindly.
-2. Use ripgrep when available: `rg -n "pattern" <path>`. For symbols, search definitions first
-   (`rg -n "class X|def X|function X|const X ="`).
-3. Exclude noise: build/dist output, dependency dirs (node_modules, .venv), coverage reports.
+2. Use ripgrep if installed (`command -v rg`): `rg -n "pattern" <path>`. It respects .gitignore.
+   Without rg, **always** exclude dependency and build dirs:
+   `grep -rn --exclude-dir={node_modules,.venv,dist,build,.git,__pycache__,coverage} "pattern" <path>`.
+   For symbols, search definitions first (`class X|def X|function X|const X =`).
+3. Never search inside node_modules/.venv/dist unless the question is about a dependency.
 4. Use Glob for filename patterns.
 5. Read only the few lines needed to confirm a match — never dump whole files.
 
