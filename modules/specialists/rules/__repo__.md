@@ -7,7 +7,7 @@ paths:
 {{repo_description}} · Stack: {{repo_stack}} · Test: `{{repo_test_command}}`
 
 - Substantial work in this repo is delegated to **{{repo_alias}}-specialist**. The coordinator does small edits only.
-- Repo map: `.claude/context/repos/{{repo_alias}}.md`.
+- Repo map: `docs/repos/{{repo_alias}}.md`.
 
 {{repo_profiles_rules}}
 

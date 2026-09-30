@@ -48,7 +48,7 @@ STACK_MARKERS = {
     "alembic.ini": "alembic", ".github/workflows": "github-actions",
     "uv.lock": "uv", "poetry.lock": "poetry", "Pipfile": "pipenv",
 }
-NON_REPO_DIRS = {"tasks", "notes", ".claude", "infra"}
+NON_REPO_DIRS = {"tasks", "notes", "docs", ".claude", "infra"}
 
 
 def die(msg):
@@ -131,7 +131,7 @@ def build_context(cfg, enabled):
             f"- **{repo_alias(r)}-specialist** — owns `{r.get('path', r['name'])}/`"
             f" ({r.get('description', '').strip() or ', '.join(r.get('stack', [])) or 'repo'})" for r in repos)
         ctx["repo_maps_list"] = "\n".join(
-            f"  - `{r['name']}` → `.claude/context/repos/{repo_alias(r)}.md`" for r in repos)
+            f"  - `{r['name']}` → `docs/repos/{repo_alias(r)}.md`" for r in repos)
     else:
         ctx["repos_table"] = "_No repos yet._"
         ctx["repos_layout"] = "- _(no repos yet)_"

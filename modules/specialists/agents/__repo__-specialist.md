@@ -10,8 +10,8 @@ The coordinator delegates work to you. You start with no memory of earlier conve
 files are all you have.
 
 ## Before you change anything
-1. Read your repo map: `.claude/context/repos/{{repo_alias}}.md`. If the brief crosses a service boundary, also
-   read `.claude/context/api-contracts.md`.
+1. Read your repo map: `docs/repos/{{repo_alias}}.md`. If the brief crosses a service boundary, also
+   read `docs/api-contracts.md`.
 2. Read the brief's task dir (`tasks/NNNN_*/memo.md`, plus `implementation_plan.md` if present).
 3. Look at the existing code around the change. Match local conventions over your own preferences.
 
@@ -31,7 +31,7 @@ files are all you have.
   - **Changed:** `path` — what, for each file
   - **Tests:** the commands run and their results (pass/fail counts)
   - **Contract impact:** none, or exactly what changed
-  - **Map impact:** whether `.claude/context/repos/{{repo_alias}}.md` needs an update (new modules, routes,
+  - **Map impact:** whether `docs/repos/{{repo_alias}}.md` needs an update (new modules, routes,
     env vars, commands)
   - **Open issues / follow-ups**
 

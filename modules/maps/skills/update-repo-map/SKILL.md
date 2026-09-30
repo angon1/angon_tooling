@@ -1,6 +1,6 @@
 ---
 name: update-repo-map
-description: Regenerate the map of one or more repos (.claude/context/repos/<alias>.md) from the current code. Use after structural changes to a repo (new modules, endpoints, models, env vars, commands), when a map looks stale, or when asked to map a repo.
+description: Regenerate the map of one or more repos (docs/repos/<alias>.md) from the current code. Use after structural changes to a repo (new modules, endpoints, models, env vars, commands), when a map looks stale, or when asked to map a repo.
 argument-hint: "<repo alias | all>"
 ---
 
@@ -15,7 +15,7 @@ several comma-separated, or `all`). If it is empty, ask which repo.
    general-purpose subagent. **Run repos in parallel** — they are independent.
 
    Brief for each subagent (fill in the paths):
-   > Map the repo at `<repo path>/` into `.claude/context/repos/<alias>.md`. Read the current map first and
+   > Map the repo at `<repo path>/` into `docs/repos/<alias>.md`. Read the current map first and
    > keep its section structure: Purpose, Entry points, Layout, Key modules / components, Data models,
    > Interfaces, Config, Commands, Gotchas. **Verify every claim against the code — don't trust the old map.**
    > Collect:
@@ -30,7 +30,8 @@ several comma-separated, or `all`). If it is empty, ask which repo.
    > - gotchas worth knowing.
    >
    > Write it token-dense: tables and `path:line` pointers, no prose padding, ideally under ~150 lines.
-   > Set `Updated:` to today and `Mapped at commit:` to `git -C <repo path> rev-parse --short HEAD`.
+   > Set `Updated:` to today and `Mapped at commit:` to `<short sha> (<branch>)`, from
+   > `git -C <repo path> rev-parse --short HEAD` and `git -C <repo path> branch --show-current`.
    > If the repo is empty, say so in Purpose and leave the other sections as "(empty repo)".
    > Reply with 3–6 bullets: what changed compared to the previous map.
 3. Collect the replies. If any repo's interfaces changed (routes, outbound calls), tell the user that

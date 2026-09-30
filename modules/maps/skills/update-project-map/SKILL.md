@@ -1,6 +1,6 @@
 ---
 name: update-project-map
-description: Regenerate the project map (.claude/context/project-map.md) and cross-service contracts (.claude/context/api-contracts.md) — services, ports, request flow, who calls whom. Use after service interactions change, after repo maps were refreshed, or when asked to map the project.
+description: Regenerate the project map (docs/project-map.md) and cross-service contracts (docs/api-contracts.md) — services, ports, request flow, who calls whom. Use after service interactions change, after repo maps were refreshed, or when asked to map the project.
 argument-hint: "[optional focus, e.g. a service or a flow]"
 ---
 
@@ -9,7 +9,7 @@ argument-hint: "[optional focus, e.g. a service or a flow]"
 Refresh the project-level maps. Optional focus: `$ARGUMENTS`.
 
 ## Inputs
-- The repo maps in `.claude/context/repos/*.md`. If any look stale compared to their repo's
+- The repo maps in `docs/repos/*.md`. If any look stale compared to their repo's
   `git rev-parse --short HEAD`, run `/update-repo-map` for those repos first, or ask the user.
 - The code, but only to verify cross-service edges. Don't re-map repos here.
 
@@ -19,12 +19,12 @@ Refresh the project-level maps. Optional focus: `$ARGUMENTS`.
 2. Map the **service interactions**. Delegate to **code-searcher** to locate, per service, the outbound calls
    (HTTP clients, base-URL env vars, queue producers) and the routes they hit. Match each outbound call to the
    route that serves it.
-3. Update `.claude/context/api-contracts.md`:
+3. Update `docs/api-contracts.md`:
    - one section per caller → callee pair, with the defining and consuming file paths;
    - a table of endpoint/message, method, request shape, response shape and purpose;
    - **mismatches** between caller and callee (wrong path, missing field) listed in a `## ⚠ Mismatches`
      section. Never silently "fix" them in the doc.
-4. Update `.claude/context/project-map.md`:
+4. Update `docs/project-map.md`:
    - keep its structure: Product, Repos / services, Request flow (ASCII diagram, the most valuable part —
      keep it accurate), Local run, Details;
    - change only what differs;

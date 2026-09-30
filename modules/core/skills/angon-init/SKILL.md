@@ -68,6 +68,8 @@ file already answers is not asked again; just list it as "taken from <file>".
    warning threshold (default 0.5).
 
 ### 4. Write `.claude/angon.config.json`
+Claude Code guards `.claude/`, so this write asks the user for permission. That is expected: it is the one
+file under `.claude/` you write. Everything else there is written by `angon.py`.
 ```json
 {
   "schema_version": 1,

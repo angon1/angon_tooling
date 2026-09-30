@@ -18,5 +18,5 @@
 (not mapped yet)
 
 ## Details
-- Per-repo maps: `.claude/context/repos/<alias>.md`
-- Cross-service contracts: `.claude/context/api-contracts.md`
+- Per-repo maps: `docs/repos/<alias>.md`
+- Cross-service contracts: `docs/api-contracts.md`

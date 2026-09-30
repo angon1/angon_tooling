@@ -18,7 +18,9 @@ angon_tooling/          tooling source — change tooling here, then re-render
 <repos>/                project repos (below) — never write tooling files into them
 tasks/                  one dir per task + generated tasks_map.json (private, unversioned)
 notes/                  free-form notes, drafts, docs that belong to no repo (private, unversioned)
+docs/                   project + repo maps, cross-service contracts (if the maps module is on; private, unversioned)
 ```
+Nothing under `.claude/` is edited by agents — the harness guards it, and angon regenerates it.
 
 ## Repos
 {{repos_table}}
