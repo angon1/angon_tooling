@@ -24,6 +24,14 @@ An `analysis` task may have no repos. It then gets no branch, and findings go in
 2. Run `git -C <repo> checkout {{base_branch}}`.
 3. If the repo has a remote: `git -C <repo> pull --ff-only`. Surface any git error exactly — never retry blindly.
 
+**Empty repo** (`git -C <repo> rev-parse HEAD` fails because there are no commits yet): skip steps 2–3. The
+base branch doesn't exist yet, so a feature branch would have no PR target. Tell the user, and propose
+bootstrapping the base branch first:
+1. make a minimal first commit (e.g. a README with the repo's one-line purpose) directly on `{{base_branch}}`;
+2. push it.
+
+Do this only with their explicit ok. Then continue with a normal task branch.
+
 ## 3. Allocate the task
 ```
 python3 .claude/angon/bin/tasks.py new --type <type> --slug <slug> --repos <r1,r2> --title "<Title>" --description "<one line>"
