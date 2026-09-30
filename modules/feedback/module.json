@@ -1,0 +1,4 @@
+{
+  "description": "Tooling feedback loop: the coordinator logs friction with the tooling to notes/angon_feedback.md.",
+  "requires": []
+}
