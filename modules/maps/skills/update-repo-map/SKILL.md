@@ -1,0 +1,38 @@
+---
+name: update-repo-map
+description: Regenerate the map of one or more repos (.claude/context/repos/<alias>.md) from the current code. Use after structural changes to a repo (new modules, endpoints, models, env vars, commands), when a map looks stale, or when asked to map a repo.
+argument-hint: "<repo alias | all>"
+---
+
+# update-repo-map
+
+Refresh repo maps from live code. Target: `$ARGUMENTS` (a repo name/alias from the Repos table in CLAUDE.md,
+several comma-separated, or `all`). If it is empty, ask which repo.
+
+## Steps
+1. Resolve the target repos from the Repos table.
+2. For each repo, delegate the mapping to a subagent. Use its `<alias>-specialist` if one exists, otherwise a
+   general-purpose subagent. **Run repos in parallel** — they are independent.
+
+   Brief for each subagent (fill in the paths):
+   > Map the repo at `<repo path>/` into `.claude/context/repos/<alias>.md`. Read the current map first and
+   > keep its section structure: Purpose, Entry points, Layout, Key modules / components, Data models,
+   > Interfaces, Config, Commands, Gotchas. **Verify every claim against the code — don't trust the old map.**
+   > Collect:
+   > - entry point(s) and the listen port;
+   > - top-level source dirs, with a one-line note each for non-obvious ones;
+   > - key modules/components;
+   > - data models/schemas (where they live, main entities);
+   > - interfaces: HTTP routes exposed (method + path + handler file), outbound calls to other services
+   >   (target + where in code), events;
+   > - env var NAMES from settings/.env.example (never values);
+   > - commands: install/run/test/lint/migrate, from pyproject/package.json/Makefile/CI;
+   > - gotchas worth knowing.
+   >
+   > Write it token-dense: tables and `path:line` pointers, no prose padding, ideally under ~150 lines.
+   > Set `Updated:` to today and `Mapped at commit:` to `git -C <repo path> rev-parse --short HEAD`.
+   > If the repo is empty, say so in Purpose and leave the other sections as "(empty repo)".
+   > Reply with 3–6 bullets: what changed compared to the previous map.
+3. Collect the replies. If any repo's interfaces changed (routes, outbound calls), tell the user that
+   `/update-project-map` should follow, and offer to run it.
+4. Report per repo: the map path and the change bullets.
