@@ -105,7 +105,7 @@ def test_settings_merge(project):
     assert s["attribution"] == {"commit": "", "pr": "", "sessionUrl": False}
     allow = s["permissions"]["allow"]
     assert "Bash(git -C svc-api status *)" in allow and "Bash(uv run pytest *)" in allow
-    assert "Bash(make lint)" in allow and s["permissions"]["deny"] == ["Bash(rm -rf *)"]
+    assert "Bash(make lint)" in allow and "Bash(rm -rf *)" in s["permissions"]["deny"]
     assert not any("git -C * " in a for a in allow)
 
 

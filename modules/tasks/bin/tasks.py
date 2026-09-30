@@ -51,14 +51,18 @@ def find_task(tasks_root, task_id):
 
 def read_meta(d):
     path = d / "task.json"
-    if not path.exists():
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):  # missing, or mid-creation by another session
         return None
-    return json.loads(path.read_text())
 
 
 def write_meta(d, meta):
     meta["updated"] = now()
-    (d / "task.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n")
+    # write-then-rename: a concurrent build-map never reads a half-written task.json
+    tmp = d / f".task.json.{os.getpid()}"
+    tmp.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n")
+    tmp.replace(d / "task.json")
 
 
 def slugify(text):
