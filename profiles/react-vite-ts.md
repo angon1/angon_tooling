@@ -14,6 +14,6 @@ stack_tokens: react, vite
 ## Knowledge
 - Dev server: `npm run dev` (port 5173). `npm run build` runs `tsc -b` then `vite build` → `dist/`. `npm run preview` serves the build.
 - Tests: `vitest` + `@testing-library/react` + `jsdom` (`environment: 'jsdom'` in the vitest config). Mock fetch at the API-layer boundary.
-- In dev, proxy API calls through `server.proxy` in `vite.config.ts` to avoid CORS; in production the API URL comes from env at build time.
-- Env vars are inlined at **build** time. A Docker image built with one `VITE_API_URL` can't change it at runtime unless you add a runtime-config pattern (e.g. `/config.js` served by nginx).
-- Production image: multi-stage — `node:<lts>` builds `dist/`, then `nginx:alpine` serves it, with an SPA fallback (`try_files $uri /index.html`).
+- In dev, proxy API calls through `server.proxy` in `vite.config.ts` to avoid CORS. In production: same-origin pattern → nginx `location /api/ { proxy_pass http://<api-service>:<port>; }` (keep the prefix); `VITE_API_URL` pattern → the URL comes from env at build time.
+- (`VITE_API_URL` pattern) Env vars are inlined at **build** time. A Docker image built with one `VITE_API_URL` can't change it at runtime unless you add a runtime-config pattern (e.g. `/config.js` served by nginx).
+- Production image: multi-stage — `node:<lts>` builds `dist/`, then `nginxinc/nginx-unprivileged:<ver>-alpine` (non-root, listens 8080) serves it, with an SPA fallback (`try_files $uri /index.html`).
