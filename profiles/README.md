@@ -1,5 +1,18 @@
-# Stack profiles (M3)
+# Stack profiles
 
-One file per stack (e.g. `python-fastapi.md`, `react-ts.md`, `postgres.md`, `docker.md`, `github-actions.md`):
-conventions, tooling commands and pitfalls. The `specialists` module will compose these into per-repo
-specialist agents and path-scoped rules. Not used yet.
+A profile is compact, opinionated knowledge about one technology. You assign profiles per repo in
+`.claude/angon.config.json` (`repos[].profiles`). `angon.py discover` suggests them from detected stack tokens,
+and `angon-init` confirms them with the user. Empty repos get theirs from the project description.
+
+Format:
+```
+---
+description: one line
+stack_tokens: comma, separated, tokens   # matched against the stack detected by `discover`
+---
+## Rules        # short, imperative; goes into the repo's path-scoped rule (.claude/rules/<alias>.md)
+## Knowledge    # longer reference; goes into the repo specialist agent's prompt only
+```
+
+Keep Rules short. They are loaded into the coordinator's context whenever it touches files of that repo.
+Add a profile by dropping a file here and re-rendering.

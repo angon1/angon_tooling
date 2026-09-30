@@ -1,0 +1,16 @@
+---
+description: Dockerfile conventions for a service repo
+stack_tokens: docker
+---
+## Rules
+- One `Dockerfile` at the repo root. The image must build from the repo alone (`docker build .`), with no references to sibling repos.
+- Multi-stage builds; the final stage is minimal (slim/alpine) and runs as a non-root user.
+- Keep a `.dockerignore` (at least `.git`, `.venv`, `node_modules`, `__pycache__`, `.env`, `dist`/build output).
+- No secrets in images or build args. Config comes from env at runtime.
+
+## Knowledge
+- Order layers for caching: dependency manifests + lockfile → install deps → copy source → build.
+- Pin base images to a minor version (e.g. `python:3.13-slim`, `node:22-alpine`, `nginx:1.27-alpine`).
+- Expose one port and declare it with `EXPOSE`. The app binds `0.0.0.0` inside the container.
+- `HEALTHCHECK` is optional when compose defines a healthcheck; prefer defining it in compose.
+- Test a build locally with `docker build -t <name>:dev .` and `docker run --rm -p <port>:<port> <name>:dev`.

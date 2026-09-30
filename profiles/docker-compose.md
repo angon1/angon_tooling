@@ -1,0 +1,17 @@
+---
+description: Infra repo holding the multi-service docker compose setup (no application code)
+stack_tokens: docker-compose
+---
+## Rules
+- `compose.yaml` builds services from sibling repo dirs (`build: { context: ../<repo> }`). Paths assume the project_dir layout — document that in the README.
+- Every service has a `healthcheck`. Dependents use `depends_on: { <svc>: { condition: service_healthy } }`.
+- Config goes through `.env` (git-ignored). `.env.example` lists every variable with safe dev defaults and is kept in sync.
+- Data lives in named volumes (e.g. the Postgres data dir), never bind-mounted into the repo.
+- Validate before committing: `docker compose config -q`.
+
+## Knowledge
+- Service-to-service URLs use compose service names (`http://api:8000`), not localhost. Host access goes through published ports.
+- Postgres healthcheck: `pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB` (`$$` escapes `$` in compose).
+- Run migrations with a one-shot service or the api's entrypoint (`alembic upgrade head` before starting the server). Pick one and document it.
+- Useful commands: `docker compose up -d --build`, `docker compose logs -f <svc>`, `docker compose down -v` (also drops volumes — destructive).
+- Smoke test in CI: `docker compose config -q && docker compose build`. An optional `up --wait` with healthchecks gives an end-to-end check.
