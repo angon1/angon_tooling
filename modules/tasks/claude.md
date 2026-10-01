@@ -11,7 +11,8 @@ All work happens inside a task. Start one with **`/angon-new-task`** (a planned 
   and debug dumps in `logs/`, throwaway files in `tmp/`. The user must be able to trace and re-run everything
   later. Work with no task goes to `notes/scratch/`.
 - **Task metadata only through the script**: `python3 .claude/angon/bin/tasks.py`.
-  - Subcommands: `new`, `update <id> --status/--touch/--description`, `show`, `list`, `next`, `build-map`.
+  - Subcommands: `new`, `new-batch <plan.json>`, `update <id> --status/--touch/--description`, `show`, `list`,
+    `next`, `build-map`.
   - Planned work: `new --status planned --parent <id> --depends-on <id,id>`; `next` returns the first planned
     task whose dependencies are `done`. `task.json` also holds `source` and `external_ref` (a tracker key).
   - `tasks/tasks_map.json` is generated. Never edit it by hand.

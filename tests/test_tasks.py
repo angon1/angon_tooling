@@ -134,3 +134,61 @@ def test_old_task_json_without_new_fields_still_works(proj):
     new(proj, "x", "--status", "planned", "--depends-on", "1")
     assert json.loads(proj.tasks("next").stdout)["next"]["id"] == "0002"
     proj.tasks("update", "1", "--touch", "a.py")
+
+
+def plan_file(proj, plan):
+    path = proj.root / "notes/plan.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(json.dumps(plan))
+    return str(path)
+
+
+PLAN = {"source": "materials",
+        "parent": {"slug": "mvp", "title": "MVP", "description": "Skeleton + MVP"},
+        "tasks": [
+            {"ref": 1, "slug": "contract", "title": "Contract", "type": "feature", "description": "API contract",
+             "acceptance": ["docs/api-contracts.md lists 4 endpoints"]},
+            {"ref": 2, "slug": "api-skeleton", "title": "API skeleton", "type": "feature", "repos": ["api"],
+             "depends_on": [1], "description": "FastAPI app", "goal": "Health endpoint and tooling.",
+             "acceptance": ["GET /api/v1/health -> ok", "uv run pytest green"], "context": ["docs/repos/api.md"]},
+            {"ref": 3, "slug": "web", "type": "feature", "repos": ["web"], "depends_on": [1, 2]}]}
+
+
+def test_new_batch_creates_parent_children_and_memos(proj):
+    out = json.loads(proj.tasks("new-batch", plan_file(proj, PLAN)).stdout)
+    assert out["parent"] == "0001" and [t["id"] for t in out["tasks"]] == ["0002", "0003", "0004"]
+    assert out["tasks"][2]["depends_on"] == ["0002", "0003"]
+    assert out["tasks"][1]["branch"] == "feature/0003-api-skeleton" and out["tasks"][0]["branch"] is None
+    m = json.loads(proj.read("tasks/tasks_map.json"))
+    assert m["0001_mvp"]["status"] == "planned" and m["0001_mvp"]["source"] == "materials"
+    assert m["0003_api_skeleton"]["parent"] == "0001" and m["0003_api_skeleton"]["depends_on"] == ["0002"]
+    memo = proj.read("tasks/0003_api_skeleton/memo.md")
+    assert "## Goal\nFastAPI app\n\nHealth endpoint and tooling." in memo
+    assert "## Acceptance criteria\n- GET /api/v1/health -> ok\n- uv run pytest green" in memo
+    assert "- docs/repos/api.md" in memo and "<!-- testable" not in memo
+    assert "<!-- testable" in proj.read("tasks/0004_web/memo.md")
+    assert json.loads(proj.read("tasks/0001_mvp/plan.json"))["created"]["tasks"][0]["id"] == "0002"
+    assert json.loads(proj.tasks("next", "--parent", "1").stdout)["next"]["id"] == "0002"
+
+
+@pytest.mark.parametrize("change, error", [
+    ({"tasks": [{"ref": 1, "slug": "a", "depends_on": [2]}, {"ref": 2, "slug": "b"}]}, "must be an earlier task"),
+    ({"tasks": [{"ref": 1, "slug": "a"}, {"ref": 1, "slug": "b"}]}, "duplicate ref 1"),
+    ({"tasks": [{"ref": 1, "slug": "a", "repo": ["x"]}]}, "unknown keys ['repo']"),
+    ({"tasks": [{"slug": "a"}]}, "'ref' (a local number) and 'slug' are required"),
+    ({"tasks": [{"ref": 1, "slug": "a", "depends_on": ["0042"]}]}, "task 0042 not found"),
+    ({"source": "jira"}, "source must be one of"),
+    ({"tasks": []}, "has no 'tasks'"),
+])
+def test_new_batch_validates_before_creating(proj, change, error):
+    out = proj.tasks("new-batch", plan_file(proj, {**PLAN, **change}), check=False)
+    assert out.returncode == 1 and error in out.stderr
+    assert not list((proj.root / "tasks").glob("0*"))
+
+
+def test_new_batch_into_existing_parent(proj):
+    new(proj, "feature", "--status", "planned")
+    out = json.loads(proj.tasks("new-batch", plan_file(proj, {"parent_id": "1", "tasks": [
+        {"ref": 1, "slug": "x", "depends_on": ["0001"]}]})).stdout)
+    assert out == {"parent": "0001", "tasks": [{"ref": 1, "id": "0002", "task_dir": "tasks/0002_x", "title": "x",
+                                                "branch": None, "depends_on": ["0001"]}]}

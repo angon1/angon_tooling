@@ -11,6 +11,12 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                        [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
   tasks.py show 0002
   tasks.py list
+  tasks.py new-batch plan.json    a parent feature task + planned children in one call (angon-plan-tasks):
+           {"source": "materials", "parent": {"slug": ..., "title": ..., "description": ...},
+            "tasks": [{"ref": 1, "slug": ..., "title": ..., "type": "feature", "repos": ["api"],
+                       "depends_on": [<earlier ref> | "<existing id>"], "description": ...,
+                       "goal": ..., "acceptance": [...], "context": [...], "external_ref": ...}]}
+           ("parent_id": "0007" instead of "parent" adds children to an existing task)
   tasks.py next [--parent 0001]   first planned task whose dependencies are all done
   tasks.py build-map
 
@@ -120,12 +126,11 @@ def slugify(text):
     return slug[:48]
 
 
-def cmd_new(args, tasks_root, project_dir):
-    slug = slugify(args.slug)
-    tasks_root.mkdir(exist_ok=True)
-    if args.parent:
-        find_task(tasks_root, args.parent)
-    resolve_ids(tasks_root, args.depends_on or "")  # fail before allocating a number
+ACCEPTANCE_HINT = "<!-- testable: behavior, tests that must pass, commands to run -->"
+CONTEXT_HINT = "<!-- relevant repos/files; what you learned before changing anything -->"
+
+
+def allocate_dir(tasks_root, slug):
     # Atomic allocation: the NUMBER is reserved via mkdir of tasks/.ids/NNNN (fails if another session took it),
     # so two sessions can never get the same number even with different slugs.
     ids = tasks_root / ".ids"
@@ -143,25 +148,32 @@ def cmd_new(args, tasks_root, project_dir):
         die("could not allocate a task number")
     d = tasks_root / f"{number:04d}_{slug}"
     d.mkdir()
-
     for sub in SUBDIRS:
         (d / sub).mkdir()
-    task_id = f"{number:04d}"
+    return d, f"{number:04d}"
+
+
+def create_task(tasks_root, project_dir, spec):
+    """spec: slug, title, type, status, repos (list), branch, description, parent, depends_on (normalized ids),
+    source, external_ref, and optionally goal / acceptance / context for the memo."""
+    slug = slugify(spec["slug"])
+    d, task_id = allocate_dir(tasks_root, slug)
+    typ, repos = spec.get("type"), spec.get("repos") or []
     meta = {
         "id": task_id,
         "slug": slug,
-        "title": args.title or args.slug.replace("-", " ").replace("_", " "),
-        "type": args.type,
-        "status": args.status,
-        "repos": [r for r in (args.repos or "").split(",") if r],
+        "title": spec.get("title") or spec["slug"].replace("-", " ").replace("_", " "),
+        "type": typ,
+        "status": spec.get("status") or "in_progress",
+        "repos": repos,
         # no repos (e.g. an analysis task) -> no branch
-        "branch": args.branch or (f"{args.type}/{task_id}-{slug.replace('_', '-')}" if args.type and args.repos else None),
-        "description": args.description or "",
+        "branch": spec.get("branch") or (f"{typ}/{task_id}-{slug.replace('_', '-')}" if typ and repos else None),
+        "description": spec.get("description") or "",
         "touched": [],
-        "parent": task_id_of(args.parent) if args.parent else None,
-        "depends_on": resolve_ids(tasks_root, args.depends_on or ""),
-        "source": args.source,
-        "external_ref": args.external_ref,  # reserved for a tracker key (Jira/ADO); null for now
+        "parent": spec.get("parent"),
+        "depends_on": spec.get("depends_on") or [],
+        "source": spec.get("source") or "chat",
+        "external_ref": spec.get("external_ref"),  # reserved for a tracker key (Jira/ADO); null for now
         "created": now(),
     }
     write_meta(d, meta)
@@ -172,10 +184,89 @@ def cmd_new(args, tasks_root, project_dir):
         for key in ("id", "title", "type", "branch", "description"):
             memo = memo.replace("{" + key + "}", str(meta[key] or ""))
         memo = memo.replace("{repos}", ", ".join(meta["repos"]) or "-").replace("{created}", meta["created"][:10])
+        if spec.get("goal"):
+            goal = "\n\n".join(x for x in (meta["description"], spec["goal"].strip()) if x)
+            memo = memo.replace("## Goal\n" + meta["description"], "## Goal\n" + goal, 1)
+        bullets = lambda items: "\n".join(f"- {i}" for i in items)
+        if spec.get("acceptance"):
+            memo = memo.replace(ACCEPTANCE_HINT, bullets(spec["acceptance"]), 1)
+        if spec.get("context"):
+            memo = memo.replace(CONTEXT_HINT, bullets(spec["context"]), 1)
         (d / "memo.md").write_text(memo)
+    return d, meta
 
+
+def cmd_new(args, tasks_root, project_dir):
+    tasks_root.mkdir(exist_ok=True)
+    if args.parent:
+        find_task(tasks_root, args.parent)
+    depends_on = resolve_ids(tasks_root, args.depends_on or "")  # fail before allocating a number
+    d, meta = create_task(tasks_root, project_dir, {
+        "slug": args.slug, "title": args.title, "type": args.type, "status": args.status,
+        "repos": [r for r in (args.repos or "").split(",") if r], "branch": args.branch,
+        "description": args.description, "parent": task_id_of(args.parent) if args.parent else None,
+        "depends_on": depends_on, "source": args.source, "external_ref": args.external_ref})
     build_map(tasks_root, project_dir)
     print(json.dumps({"task_dir": str(d.relative_to(project_dir)), **meta}, indent=2))
+
+
+BATCH_KEYS = {"ref", "slug", "title", "type", "repos", "depends_on", "description", "goal", "acceptance",
+              "context", "external_ref"}
+
+
+def cmd_new_batch(args, tasks_root, project_dir):
+    """Create a planned feature: an optional parent plus children, from one JSON file, validated up front."""
+    try:
+        plan = json.loads(Path(args.file).read_text())
+    except (OSError, ValueError) as exc:
+        die(f"cannot read {args.file}: {exc}")
+    tasks_root.mkdir(exist_ok=True)
+    source = plan.get("source", "chat")
+    if source not in SOURCES:
+        die(f"source must be one of {SOURCES}")
+    children = plan.get("tasks") or die("the plan has no 'tasks'")
+    refs = set()
+    for i, t in enumerate(children):
+        where = f"tasks[{i}]"
+        unknown = set(t) - BATCH_KEYS
+        if unknown:
+            die(f"{where}: unknown keys {sorted(unknown)} (allowed: {sorted(BATCH_KEYS)})")
+        if not t.get("slug") or "ref" not in t:
+            die(f"{where}: 'ref' (a local number) and 'slug' are required")
+        if t["ref"] in refs:
+            die(f"{where}: duplicate ref {t['ref']}")
+        for dep in t.get("depends_on", []):
+            if isinstance(dep, int):
+                if dep not in refs:
+                    die(f"{where}: depends_on ref {dep} must be an earlier task in the list")
+            else:
+                find_task(tasks_root, str(dep))  # an existing task id
+        if not isinstance(t.get("repos", []), list) or not isinstance(t.get("acceptance", []), list):
+            die(f"{where}: 'repos' and 'acceptance' must be lists")
+        refs.add(t["ref"])
+    parent_id = None
+    if plan.get("parent"):
+        p = plan["parent"]
+        if set(p) - BATCH_KEYS - {"status"} or not p.get("slug"):
+            die("parent: needs a 'slug'; allowed keys: slug, title, type, description, goal, context, external_ref")
+        parent_dir, pmeta = create_task(tasks_root, project_dir, {**p, "type": p.get("type", "feature"), "repos": [],
+                                                                   "status": "planned", "source": source})
+        parent_id = pmeta["id"]
+    elif plan.get("parent_id"):
+        parent_id = task_id_of(find_task(tasks_root, str(plan["parent_id"])).name)
+    ids, rows = {}, []
+    for t in children:
+        deps = sorted({ids[d] if isinstance(d, int) else task_id_of(str(d)) for d in t.get("depends_on", [])})
+        d, meta = create_task(tasks_root, project_dir, {**t, "status": "planned", "parent": parent_id,
+                                                         "depends_on": deps, "source": source})
+        ids[t["ref"]] = meta["id"]
+        rows.append({"ref": t["ref"], "id": meta["id"], "task_dir": str(d.relative_to(project_dir)),
+                     "title": meta["title"], "branch": meta["branch"], "depends_on": deps})
+    build_map(tasks_root, project_dir)
+    result = {"parent": parent_id, "tasks": rows}
+    if plan.get("parent"):  # keep the input next to plan.md, with the real ids
+        (parent_dir / "plan.json").write_text(json.dumps({**plan, "created": result}, indent=2, ensure_ascii=False) + "\n")
+    print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
 def cmd_update(args, tasks_root, project_dir):
@@ -291,6 +382,8 @@ def main():
     s = sub.add_parser("show")
     s.add_argument("task")
     sub.add_parser("list")
+    b = sub.add_parser("new-batch")
+    b.add_argument("file", help="plan JSON (see the module docstring)")
     x = sub.add_parser("next")
     x.add_argument("--parent", help="only children of this task")
     sub.add_parser("build-map")
@@ -314,6 +407,8 @@ def main():
             deps = m.get("depends_on") or []
             print(f"{d.name:40} {m.get('status', '?'):12} {m.get('title', '')}"
                   + (f"  (after {', '.join(deps)})" if deps else ""))
+    elif args.cmd == "new-batch":
+        cmd_new_batch(args, tasks_root, project_dir)
     elif args.cmd == "next":
         cmd_next(args, tasks_root, project_dir)
     elif args.cmd == "build-map":

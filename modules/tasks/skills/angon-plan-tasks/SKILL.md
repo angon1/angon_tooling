@@ -48,20 +48,31 @@ Show a table and wait for approval or edits:
 rationale (why this cut, what is deliberately left out) and the assumptions. Change the plan until the user
 approves it. Do not create anything before that.
 
-## 5. Create (through tasks.py only)
-1. The parent feature task (no repos, so no branch):
+## 5. Create — one `tasks.py new-batch` call
+1. Write the approved plan as JSON to `notes/scratch/plan_<feature-slug>.json`:
+   ```json
+   {"source": "chat | materials",
+    "parent": {"slug": "<feature-slug>", "title": "<Feature>", "description": "<one line>"},
+    "tasks": [
+      {"ref": 1, "slug": "<slug>", "title": "<Title>", "type": "<type>", "repos": ["<alias>"],
+       "depends_on": [], "description": "<one line>",
+       "goal": "<2–4 lines>", "acceptance": ["<testable criterion>", "..."],
+       "context": ["docs/api-contracts.md", "<file found in step 1>", "..."], "external_ref": null}
+    ]}
    ```
-   python3 .claude/angon/bin/tasks.py new --type feature --slug <feature-slug> --title "<Feature>" --status planned --source <chat|materials> --description "<one line>"
-   ```
-   Write `<parent dir>/plan.md`: the approved table (with the real task ids), the rationale, the assumptions,
-   and links to the materials (paths/URLs; copy pasted text into `<parent dir>/materials.md`).
-2. Each child, in dependency order, so that `--depends-on` can use the ids just allocated:
-   ```
-   python3 .claude/angon/bin/tasks.py new --type <type> --slug <slug> --repos <r1,r2> --title "<Title>" --status planned --parent <parent id> --depends-on <id,id> --source <chat|materials> [--external-ref <KEY>] --description "<one line>"
-   ```
-3. Prefill each child's `memo.md`: the Goal (2–4 lines), the **Acceptance criteria** from the table, and
-   Context pointers (the parent's plan.md, the relevant map sections, files found in step 1). Keep it short —
-   the task's own session does the detailed planning.
+   - `ref` is the local `#` from the table; `depends_on` lists earlier refs (numbers) or existing task ids
+     (strings like `"0007"`). List the tasks in dependency order.
+   - To add tasks under an existing feature task, use `"parent_id": "<id>"` instead of `"parent"`.
+2. Run `python3 .claude/angon/bin/tasks.py new-batch notes/scratch/plan_<feature-slug>.json`. It validates the
+   whole plan before creating anything, then creates the parent (status `planned`, no branch) and the planned
+   children with their memos prefilled (goal, acceptance criteria, context), and stores the plan with the real
+   ids as `<parent dir>/plan.json`. It prints `ref → id`.
+3. Write `<parent dir>/plan.md`: the approved table with the real ids, the rationale, the assumptions,
+   the answers to the clarifying questions (mark as decided by the user only what the user said), and links to
+   the materials (paths/URLs; copy pasted text into `<parent dir>/materials.md`).
+
+Do not create tasks one by one with shell loops or helper scripts. `new-batch` exists so that one approved
+command does it all.
 
 ## 6. Report
 Show the final table with real ids, and the first task to start (`python3 .claude/angon/bin/tasks.py next
