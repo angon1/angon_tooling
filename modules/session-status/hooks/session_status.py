@@ -27,23 +27,37 @@ def load_json(path):
         return None
 
 
-def in_progress_tasks(project_dir):
+def all_tasks(project_dir):
     tasks_root = os.path.join(project_dir, "tasks")
     found = []
     if not os.path.isdir(tasks_root):
         return found
     for name in sorted(os.listdir(tasks_root)):
         meta = load_json(os.path.join(tasks_root, name, "task.json"))
-        if meta and meta.get("status") in ("in_progress", "blocked"):
+        if meta:
             found.append((name, meta))
     return found
+
+
+def planned_summary(tasks):
+    """One line: how many tasks are planned and which one is ready next (same rule as `tasks.py next`)."""
+    status = {m.get("id", n[:4]): m.get("status") for n, m in tasks}
+    parents = {m.get("parent") for _, m in tasks}
+    planned = [(n, m) for n, m in tasks if m.get("status") == "planned" and m.get("id", n[:4]) not in parents]
+    if not planned:
+        return None
+    ready = next((f"{n} {m.get('title', '')}" for n, m in planned
+                  if all(status.get(t) == "done" for t in m.get("depends_on", []))), None)
+    return (f"Planned tasks: {len(planned)}; next ready: " + (ready or "none (waiting on dependencies)")
+            + " — start one with /angon-new-task <id>")
 
 
 def status(project_dir):
     cfg = load_json(os.path.join(project_dir, ".claude/angon.config.json")) or {}
     lines = []
 
-    tasks = in_progress_tasks(project_dir)
+    every_task = all_tasks(project_dir)
+    tasks = [(n, m) for n, m in every_task if m.get("status") in ("in_progress", "blocked")]
     expected_branch = {}  # repo name -> [(task, branch)]
     if tasks:
         lines.append("Tasks in progress:")
@@ -54,6 +68,9 @@ def status(project_dir):
                 expected_branch.setdefault(r, []).append((name, meta.get("branch")))
     else:
         lines.append("Tasks in progress: none")
+    planned = planned_summary(every_task)
+    if planned:
+        lines.append(planned)
 
     repo_lines, map_lines = [], []
     for repo in cfg.get("repos", []):

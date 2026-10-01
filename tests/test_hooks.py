@@ -108,6 +108,11 @@ def test_session_status(proj):
     assert "svc-api: feature/x, clean" in out
     assert "svc-web: main" in out and "expects branch feature/0001-y" in out
     assert "api: never mapped from code" in out
+    assert "Planned tasks" not in out
+    proj.tasks("new", "--slug", "p1", "--status", "planned")
+    proj.tasks("new", "--slug", "p2", "--status", "planned", "--depends-on", "2")
+    out = proj.hook("session_status.py", {}).stdout
+    assert "Planned tasks: 2; next ready: 0002_p1" in out and "0002_p1 [" not in out
 
 
 def test_session_status_detects_stale_config(proj):
