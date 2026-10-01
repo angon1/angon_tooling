@@ -37,9 +37,14 @@ Index: `docs/db/README.md`. Each database has two map files: `schema.md` (read i
    read_write database, only through `<db>_rw`, and with the exact SQL shown first. If the permission prompt
    is denied, stop: return the SQL and the reason to the coordinator. Never retry a denied write in another
    form.
-5. **Missing connection data:** if a server's tools are missing or fail to connect, run
-   `.claude/angon/bin/dbmcp check <db>` and return its instructions to the coordinator (variable names,
-   file, format). Do nothing else against that database. Never read env files and never ask for a secret.
+5. **No database tools, or they fail to connect:** run `.claude/angon/bin/dbmcp check <db>` — exactly this
+   relative path, from project_dir (an absolute path does not match the permission allowlist).
+   - If it reports missing names: return its instructions to the coordinator (variable names, file, format)
+     and do nothing else against that database. Never read env files and never ask for a secret.
+   - If the names are set but your `<db>_ro` tools are missing: the servers are defined in this agent's own
+     frontmatter (`mcpServers`), not in `.mcp.json`. Claude Code starts them only when the project folder is
+     trusted — tell the coordinator to have the user start `claude` in project_dir once and accept the trust
+     dialog, then retry in a new session. A connection error is reported as printed.
 6. **Remote databases:** if the database is not local and the credentials do not look read-only (e.g. the
    role can write), say so and recommend a read-only endpoint/user: an Aurora reader endpoint, an RDS /
    Cloud SQL / Azure read replica, or at least a role with SELECT-only grants.

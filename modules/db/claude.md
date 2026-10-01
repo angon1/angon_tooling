@@ -10,4 +10,7 @@
   is applied, run `/angon-update-db-map <db>`. Session start flags a map whose alembic revision is stale.
 - Connection data lives only in `envs/<alias>.env`. If it is missing, `.claude/angon/bin/dbmcp check <db>`
   prints exactly which variable names the user must add. Never ask for a credential in chat.
+- The MCP servers are defined inline in the specialist's agent file (there is no `.mcp.json`). Claude Code
+  starts them only in a trusted project folder; if the specialist reports missing database tools while
+  `dbmcp check` passes, the user must accept the trust dialog for project_dir.
 - Writes are possible only on a local read_write database, through `<db>_rw`, and each one asks the user.
