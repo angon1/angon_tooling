@@ -345,6 +345,10 @@ def dynamic_settings(cfg, enabled):
         allow = ["Bash(python3 .claude/angon/bin/tasks.py *)"]
         if "tasks" in enabled:
             allow += ["Bash(./get_fresh_main.sh)", "Bash(./get_fresh_main.sh *)"]
+        if "ops" in enabled:  # local dev services; nothing here deletes data (down keeps volumes)
+            for target in ("help", "up", "down", "restart", "logs", "ps", "status", "test", "fresh-main"):
+                allow += [f"Bash(make {target})", f"Bash(make {target} *)"]
+            allow += ["Bash(make -n *)"]
         allow += [f"Bash(git {sub} *)" for sub in READONLY_GIT]
         for repo in cfg["repos"]:
             # literal repo path: a `*` before the git subcommand would trigger a Claude Code startup warning

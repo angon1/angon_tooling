@@ -231,3 +231,22 @@ def test_apply_config_validates_before_installing(project):
     assert json.loads(project.read(".claude/angon.config.json"))["modules"] == ["core", "tasks"]
     assert "unchanged" in project.angon("apply-config", str(draft)).stdout
     assert not project.exists("CLAUDE.md")  # apply-config does not render
+
+
+def test_ops_module_seeds_makefile_and_allowlist(project):
+    from conftest import run
+    full(project)
+    project.config(modules=ALL_MODULES + ["ops"], repos=TWO_REPOS)
+    project.angon("render")
+    assert project.exists(".claude/skills/angon-ops/SKILL.md") and project.exists(".claude/agents/angon-log-reader.md")
+    mk = project.read("Makefile")
+    assert "PROJECT-OWNED" in mk and "\t./get_fresh_main.sh $(repos)" in mk
+    out = run(["make", "up"], cwd=project.root, check=False)
+    assert out.returncode != 0 and "not configured yet — run /angon-ops-setup" in out.stderr
+    assert "fresh-main" in run(["make", "help"], cwd=project.root).stdout
+    (project.root / "Makefile").write_text(mk + "\n# edited\n")
+    project.angon("render")
+    assert project.read("Makefile").endswith("# edited\n")  # seed: never overwritten
+    allow = json.loads(project.read(".claude/settings.json"))["permissions"]["allow"]
+    assert "Bash(make restart *)" in allow and "Bash(make logs *)" in allow
+    assert not any("logs-follow" in a for a in allow)

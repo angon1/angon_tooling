@@ -60,6 +60,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | `session-status` | SessionStart hook: in-progress tasks, repo branches, stale maps, stale instance |
 | `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |
 | `db` | `angon-db-specialist` with a private Postgres MCP server per database (`<db>_ro` restricted; `<db>_rw` only for a local read_write DB, every write asks the user), `bin/dbmcp` (URI built from env var names, never printed), deterministic schema maps `docs/db/<db>/schema.md|json` + `/angon-update-db-map`, stale-map check at session start. Needs `env` and a `databases` config map |
+| `ops` | project-owned `Makefile` in project_dir (up/down/restart/logs/ps/status/test/fresh-main via envrun, written by `/angon-ops-setup`), `/angon-ops` for day-to-day service control, `angon-log-reader` (haiku) summarizes logs. Needs `env` + `tasks` |
 | `env` | values in `envs/<alias>.env` (private, 0600, outside repos); `envrun <alias> -- <cmd>` injects them; `--names/--check/--sync`; guard hook keeps values out of the agent's context and files |
 
 Stack profiles live in `profiles/` (see its README). Maps are in `docs/`, not `.claude/`, because Claude Code
