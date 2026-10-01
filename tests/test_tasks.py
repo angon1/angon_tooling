@@ -255,3 +255,54 @@ def test_fresh_main_reports_diverged_base(project, tmp_path):
     git(origin, "commit", "-qm", "upstream")
     out = fresh(project, "api")
     assert out.returncode == 1 and "not fast-forwardable" in out.stdout
+
+
+# ---------------------------------------------------------------- roadmap -> milestones -> tasks
+
+ROADMAP = {"source": "materials",
+           "parent": {"slug": "gt-roadmap", "type": "roadmap", "title": "golden-thoughts roadmap"},
+           "tasks": [{"ref": 1, "slug": "m1-skeleton", "type": "milestone", "title": "M1 skeleton",
+                      "acceptance": ["compose up serves /api/v1/health"]},
+                     {"ref": 2, "slug": "m2-mvp", "type": "milestone", "depends_on": [1]},
+                     {"ref": 3, "slug": "m3-polish", "type": "milestone", "depends_on": [2]}]}
+
+
+def test_roadmap_milestones_and_inherited_dependencies(proj):
+    out = json.loads(proj.tasks("new-batch", plan_file(proj, ROADMAP)).stdout)
+    assert out["parent"] == "0001" and [t["branch"] for t in out["tasks"]] == [None, None, None]
+    nxt = lambda *a: json.loads(proj.tasks("next", *a).stdout)
+    first = nxt()
+    assert first["next"] is None and first["needs_planning"] == [{"id": "0002", "title": "M1 skeleton"}]
+    # decompose M1 and (early) M2
+    proj.tasks("new-batch", plan_file(proj, {"parent_id": "2", "tasks": [
+        {"ref": 1, "slug": "contract", "type": "feature"},
+        {"ref": 2, "slug": "api", "type": "feature", "repos": ["api"], "depends_on": [1]}]}))   # 0005, 0006
+    proj.tasks("new-batch", plan_file(proj, {"parent_id": "3", "tasks": [
+        {"ref": 1, "slug": "create", "type": "feature", "repos": ["api"]}]}))                   # 0007
+    out = nxt()
+    assert out["next"]["id"] == "0005" and out["needs_planning"] == []
+    assert out["waiting"] == {"0006": ["0005"], "0007": ["0002"]}  # 0007 inherits M2's dependency on M1
+    assert nxt("--parent", "1")["next"]["id"] == "0005"  # scope = any descendant of the roadmap
+    for t in ("5", "6", "2"):
+        proj.tasks("update", t, "--status", "done")
+    out = nxt()
+    assert out["next"]["id"] == "0007" and out["needs_planning"] == []
+    proj.tasks("update", "7", "--status", "done")
+    proj.tasks("update", "3", "--status", "done")
+    assert nxt()["needs_planning"] == [{"id": "0004", "title": "m3 polish"}]
+
+
+def test_planning_types_have_no_repos(proj):
+    assert "plan container" in proj.tasks("new", "--slug", "m", "--type", "milestone", "--repos", "api",
+                                          check=False).stderr
+    bad = {"parent": {"slug": "r", "type": "roadmap"}, "tasks": [{"ref": 1, "slug": "m", "type": "milestone",
+                                                                  "repos": ["api"]}]}
+    assert "plan container" in proj.tasks("new-batch", plan_file(proj, bad), check=False).stderr
+
+
+def test_session_status_lists_milestones_to_plan(project):
+    project.config(modules=["core", "tasks", "session-status"])
+    project.angon("render")
+    project.tasks("new-batch", plan_file(project, ROADMAP))
+    out = project.hook("session_status.py", {}).stdout
+    assert "Milestones ready to plan: 0002_m1_skeleton" in out and "Planned tasks" not in out

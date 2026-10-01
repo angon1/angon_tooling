@@ -11,8 +11,11 @@ Start and drive a task. Arguments: `$ARGUMENTS`
 ## 1. Parse
 **Planned task** — `$ARGUMENTS` is a task id (`7`, `0007`, `0007_slug`) or `next`:
 - `next`: run `python3 .claude/angon/bin/tasks.py next` and use the returned task. If `next` is null, show
-  what the planned tasks are waiting on (`waiting`) and stop.
-- Read its `task.json` and `memo.md`, plus the parent's `plan.md` if it has a `parent`.
+  what the planned tasks are waiting on (`waiting`); if `needs_planning` lists a milestone, offer
+  `/angon-plan-tasks --milestone <id>`; then stop.
+- A `roadmap` or `milestone` is a plan container, not work: never start one. Offer to plan it instead.
+- Read its `task.json` and `memo.md`, plus the parent's `plan.md` if it has a `parent` (for a task under a
+  milestone also the roadmap's `roadmap.md`).
 - It must be `planned` (otherwise say so and stop) and every id in `depends_on` must be `done`. If a
   dependency is not done, tell the user which one and ask whether to start anyway.
 - Type, slug, repos and branch come from `task.json`. Skip the rest of this step, and in step 3 use the
@@ -46,7 +49,7 @@ Do this only with their explicit ok. Then continue with a normal task branch.
 
 ## 3. Allocate the task
 **Start a planned task:** `python3 .claude/angon/bin/tasks.py update <id> --status in_progress`. If it has a
-parent whose status is `planned`, set the parent to `in_progress` too. Then create the branch (below) and
+parent (or grandparent: milestone → roadmap) whose status is `planned`, set it to `in_progress` too. Then create the branch (below) and
 continue with step 4 — the memo already holds the goal and acceptance criteria; extend it, do not overwrite it.
 
 **New ad-hoc task:**
@@ -89,6 +92,8 @@ Tests section. If tests fail, fix them or report to the user — never commit wi
    locally and run `/angon-update-db-map <db>`.
 2. Run `python3 .claude/angon/bin/tasks.py update <id> --status done --description "<final one-line summary of what changed>"`.
    Use `abandoned` or `blocked` instead of `done` where that fits.
-3. If the task has a parent: run `python3 .claude/angon/bin/tasks.py next --parent <parent id>`. If no child of
-   the parent is left unfinished (`list`), set the parent to `done`; otherwise name the next ready task.
+3. If the task has a parent: if no child of the parent is left unfinished (`list`), set the parent to `done`
+   — for a milestone, first check its exit criteria (memo) and record the evidence; then go one level up
+   (the roadmap is done when all its milestones are). Then run `python3 .claude/angon/bin/tasks.py next` and
+   name the next ready task, or the milestone that now needs planning (`/angon-plan-tasks --milestone <id>`).
 4. Report to the user: what changed (per repo), the test results, the branch(es), and what is left.

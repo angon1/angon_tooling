@@ -17,7 +17,10 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                        "depends_on": [<earlier ref> | "<existing id>"], "description": ...,
                        "goal": ..., "acceptance": [...], "context": [...], "external_ref": ...}]}
            ("parent_id": "0007" instead of "parent" adds children to an existing task)
-  tasks.py next [--parent 0001]   first planned task whose dependencies are all done
+  tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done;
+                                  ready milestones that have no tasks yet are listed in needs_planning
+Planning hierarchy (all in tasks/): roadmap -> milestone -> tasks (blueprint, angon-plan-tasks --roadmap), or
+story/feature parent -> tasks (one big story). roadmap/milestone are plan containers, never "next".
   tasks.py build-map
 
 Planned tasks (from angon-plan-tasks) are started by setting --status in_progress.
@@ -32,6 +35,7 @@ from pathlib import Path
 
 STATUSES = ("planned", "in_progress", "blocked", "done", "abandoned")
 NEW_STATUSES = ("planned", "in_progress")
+PLANNING_TYPES = ("roadmap", "milestone")  # plan containers: never worked on directly, no repos, no branch
 SOURCES = ("chat", "materials", "tracker")  # where the task came from; "tracker" pairs with external_ref
 TASK_DIR_RE = re.compile(r"^(\d{4})_([a-z0-9][a-z0-9_]*)$")
 SUBDIRS = ("scripts", "logs", "tmp")
@@ -201,6 +205,8 @@ def cmd_new(args, tasks_root, project_dir):
     if args.parent:
         find_task(tasks_root, args.parent)
     depends_on = resolve_ids(tasks_root, args.depends_on or "")  # fail before allocating a number
+    if args.type in PLANNING_TYPES and args.repos:
+        die(f"a {args.type} is a plan container: it has no repos (its tasks do)")
     d, meta = create_task(tasks_root, project_dir, {
         "slug": args.slug, "title": args.title, "type": args.type, "status": args.status,
         "repos": [r for r in (args.repos or "").split(",") if r], "branch": args.branch,
@@ -241,6 +247,8 @@ def cmd_new_batch(args, tasks_root, project_dir):
                     die(f"{where}: depends_on ref {dep} must be an earlier task in the list")
             else:
                 find_task(tasks_root, str(dep))  # an existing task id
+        if t.get("type") in PLANNING_TYPES and t.get("repos"):
+            die(f"{where}: a {t['type']} is a plan container: it has no repos (its tasks do)")
         if not isinstance(t.get("repos", []), list) or not isinstance(t.get("acceptance", []), list):
             die(f"{where}: 'repos' and 'acceptance' must be lists")
         refs.add(t["ref"])
@@ -329,24 +337,50 @@ def build_map(tasks_root, project_dir):
     return missing
 
 
+def ancestors(metas, tid):
+    out, seen = [], set()
+    parent = metas.get(tid, {}).get("parent")
+    while parent and parent not in seen:
+        seen.add(parent)
+        out.append(parent)
+        parent = metas.get(parent, {}).get("parent")
+    return out
+
+
+def pending_deps(metas, tid):
+    """Unfinished dependencies of a task, including those of its ancestors (a task under milestone M2 waits
+    for whatever M2 waits for)."""
+    deps = []
+    for t in [tid] + ancestors(metas, tid):
+        deps += [d for d in metas.get(t, {}).get("depends_on", []) if metas.get(d, {}).get("status") != "done"]
+    return sorted(set(deps))
+
+
 def cmd_next(args, tasks_root, project_dir):
-    """The first planned task (lowest id) whose dependencies are all done; parent (feature) tasks are skipped."""
+    """The first planned work task (lowest id) whose dependencies (own + ancestors') are done. Parents and
+    planning items (roadmap, milestone) are never 'next'; a ready milestone without tasks is reported in
+    needs_planning instead."""
     metas = all_meta(tasks_root) if tasks_root.exists() else {}
     parents = {m.get("parent") for m in metas.values()}
     scope = task_id_of(args.parent) if args.parent else None
-    ready, waiting = None, {}
+    ready, waiting, needs_planning = None, {}, []
     for tid, meta in sorted(metas.items()):
-        if meta.get("status") != "planned" or tid in parents:
+        if meta.get("status") != "planned":
             continue
-        if scope and meta.get("parent") != scope:
+        if scope and scope not in ancestors(metas, tid):
             continue
-        pending = [t for t in meta.get("depends_on", []) if metas.get(t, {}).get("status") != "done"]
+        pending = pending_deps(metas, tid)
+        if meta.get("type") in PLANNING_TYPES or tid in parents:
+            if meta.get("type") == "milestone" and tid not in parents and not pending:
+                needs_planning.append({"id": tid, "title": meta.get("title")})
+            continue
         if pending:
             waiting[tid] = pending
         elif ready is None:
             d = find_task(tasks_root, tid)
             ready = {"task_dir": str(d.relative_to(project_dir)), **meta}
-    print(json.dumps({"next": ready, "waiting": waiting}, indent=2, ensure_ascii=False))
+    print(json.dumps({"next": ready, "waiting": waiting, "needs_planning": needs_planning}, indent=2,
+                     ensure_ascii=False))
 
 
 def main():

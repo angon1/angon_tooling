@@ -40,16 +40,36 @@ def all_tasks(project_dir):
 
 
 def planned_summary(tasks):
-    """One line: how many tasks are planned and which one is ready next (same rule as `tasks.py next`)."""
-    status = {m.get("id", n[:4]): m.get("status") for n, m in tasks}
+    """Planned work count + the next ready task + milestones that need planning (same rules as `tasks.py next`)."""
+    metas = {m.get("id", n[:4]): (n, m) for n, m in tasks}
     parents = {m.get("parent") for _, m in tasks}
-    planned = [(n, m) for n, m in tasks if m.get("status") == "planned" and m.get("id", n[:4]) not in parents]
-    if not planned:
-        return None
-    ready = next((f"{n} {m.get('title', '')}" for n, m in planned
-                  if all(status.get(t) == "done" for t in m.get("depends_on", []))), None)
-    return (f"Planned tasks: {len(planned)}; next ready: " + (ready or "none (waiting on dependencies)")
-            + " — start one with /angon-new-task <id>")
+
+    def pending(tid):
+        deps, seen, t = [], set(), tid
+        while t and t not in seen:
+            seen.add(t)
+            meta = metas.get(t, ("", {}))[1]
+            deps += [d for d in meta.get("depends_on", []) if metas.get(d, ("", {}))[1].get("status") != "done"]
+            t = meta.get("parent")
+        return deps
+
+    work, needs_planning = [], []
+    for tid, (n, m) in sorted(metas.items()):
+        if m.get("status") != "planned":
+            continue
+        if m.get("type") in ("roadmap", "milestone") or tid in parents:
+            if m.get("type") == "milestone" and tid not in parents and not pending(tid):
+                needs_planning.append(n)
+            continue
+        work.append((tid, n, m))
+    lines = []
+    if work:
+        ready = next((f"{n} {m.get('title', '')}" for tid, n, m in work if not pending(tid)), None)
+        lines.append(f"Planned tasks: {len(work)}; next ready: " + (ready or "none (waiting on dependencies)")
+                     + " — start one with /angon-new-task <id>")
+    if needs_planning:
+        lines.append(f"Milestones ready to plan: {', '.join(needs_planning)} — /angon-plan-tasks --milestone <id>")
+    return "\n".join(lines) or None
 
 
 REVISION_RE = re.compile(r"^revision\s*(?::\s*[\w\[\], |]+)?=\s*['\"]([^'\"]+)['\"]", re.M)

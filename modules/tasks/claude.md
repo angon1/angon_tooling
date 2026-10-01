@@ -14,7 +14,11 @@ All work happens inside a task. Start one with **`/angon-new-task`** (a planned 
   - Subcommands: `new`, `new-batch <plan.json>`, `update <id> --status/--touch/--description`, `show`, `list`,
     `next`, `build-map`.
   - Planned work: `new --status planned --parent <id> --depends-on <id,id>`; `next` returns the first planned
-    task whose dependencies are `done`. `task.json` also holds `source` and `external_ref` (a tracker key).
+    task whose dependencies (own and its parents') are `done`. `task.json` also holds `source` and
+    `external_ref` (a tracker key).
+  - Plans are tasks too: a big story is a parent task with `plan.md`; a blueprint becomes a `roadmap` task
+    (`roadmap.md`) with `milestone` children, each decomposed when it becomes next. Roadmaps and milestones
+    are plan containers — never started with `/angon-new-task`.
   - `tasks/tasks_map.json` is generated. Never edit it by hand.
 - **Fresh base:** `./get_fresh_main.sh [repo ...]` puts repos on an up-to-date base branch (checkout, fetch,
   ff-only pull; refuses to touch anything if a repo has uncommitted changes). Use it before starting a task,
