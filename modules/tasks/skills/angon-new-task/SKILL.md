@@ -82,6 +82,8 @@ Tests section. If tests fail, fix them or report to the user — never commit wi
 
 ## 8. Close
 1. Check the memo's Acceptance criteria one by one and record the evidence. Unmet criteria → not done.
+   If the task added or changed a migration and the project has databases (`docs/db/README.md`), apply it
+   locally and run `/angon-update-db-map <db>`.
 2. Run `python3 .claude/angon/bin/tasks.py update <id> --status done --description "<final one-line summary of what changed>"`.
    Use `abandoned` or `blocked` instead of `done` where that fits.
 3. If the task has a parent: run `python3 .claude/angon/bin/tasks.py next --parent <parent id>`. If no child of

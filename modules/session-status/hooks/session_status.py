@@ -52,6 +52,51 @@ def planned_summary(tasks):
             + " — start one with /angon-new-task <id>")
 
 
+REVISION_RE = re.compile(r"^revision\s*(?::\s*[\w\[\], |]+)?=\s*['\"]([^'\"]+)['\"]", re.M)
+DOWN_RE = re.compile(r"^down_revision\s*(?::[^=]+)?=\s*(.+)$", re.M)
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
+
+
+def alembic_heads(repo_dir):
+    """Head revision(s) of the alembic migrations found in repo_dir (versions/ next to env.py), or None."""
+    revisions, downs, found = set(), set(), False
+    for root, dirs, files in os.walk(repo_dir):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        if os.path.basename(root) != "versions" or not os.path.exists(os.path.join(os.path.dirname(root), "env.py")):
+            continue
+        found = True
+        for name in files:
+            if not name.endswith(".py"):
+                continue
+            with open(os.path.join(root, name), errors="ignore") as f:
+                text = f.read()
+            rev, down = REVISION_RE.search(text), DOWN_RE.search(text)
+            if rev:
+                revisions.add(rev.group(1))
+            if down:
+                downs.update(re.findall(r"['\"]([^'\"]+)['\"]", down.group(1)))
+    return sorted(revisions - downs) if found else None
+
+
+def db_map_lines(project_dir, cfg):
+    out = []
+    repos = {r["name"]: r for r in cfg.get("repos", [])}
+    repos.update({r.get("alias"): r for r in cfg.get("repos", []) if r.get("alias")})
+    for name, spec in sorted((cfg.get("databases") or {}).items()):
+        map_md = spec.get("map") or f"docs/db/{name}/schema.md"
+        mapped = load_json(os.path.join(project_dir, map_md[:-3] + ".json"))
+        if mapped is None:
+            out.append(f"  - db {name}: never mapped (run /angon-update-db-map {name})")
+            continue
+        repo = repos.get(spec.get("owner_repo"))
+        heads = alembic_heads(os.path.join(project_dir, repo.get("path", repo["name"]))) if repo else None
+        mapped_rev = mapped.get("alembic_revision")
+        if heads and sorted((mapped_rev or "").split(",")) != heads:
+            out.append(f"  - db {name}: map at alembic revision {mapped_rev or 'none'}, migrations head in "
+                       f"{repo['name']} is {','.join(heads)} — apply the migrations, then /angon-update-db-map {name}")
+    return out
+
+
 def status(project_dir):
     cfg = load_json(os.path.join(project_dir, ".claude/angon.config.json")) or {}
     lines = []
@@ -105,6 +150,8 @@ def status(project_dir):
     if repo_lines:
         lines.append("Repos:")
         lines += repo_lines
+    if "db" in cfg.get("modules", []):
+        map_lines += db_map_lines(project_dir, cfg)
     if map_lines:
         lines.append("Stale maps:")
         lines += map_lines

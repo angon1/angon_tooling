@@ -23,6 +23,17 @@ git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
 claude                                           # then: /angon-init
 ```
 
+## Workflow
+```
+/angon-init                 dispatcher (run once per project, or --regenerate)
+  ├─ nothing yet            → angon-start  interview → notes/project_description.md → local repos → render
+  ├─ repos with code        → angon-adopt  discover --deep + per-repo scan → notes/project_scan.md → render
+  └─ description / config   → init         questions → .claude/angon.config.json → render
+/angon-plan-tasks <feature> sized, dependency-ordered tasks (status planned) under a parent feature task
+/angon-new-task <id>|next   start a planned task (or an ad-hoc one: <type> <slug> <repos>)
+```
+Restart Claude after the first render so the generated CLAUDE.md, agents, skills and hooks load.
+
 ## Updating
 The instance is regenerated, never patched. Edit `angon_tooling/` (or `.claude/angon.config.json`), then:
 ```bash
@@ -48,6 +59,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command, plus `permissions` from the config |
 | `session-status` | SessionStart hook: in-progress tasks, repo branches, stale maps, stale instance |
 | `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |
+| `db` | `angon-db-specialist` with a private Postgres MCP server per database (`<db>_ro` restricted; `<db>_rw` only for a local read_write DB, every write asks the user), `bin/dbmcp` (URI built from env var names, never printed), deterministic schema maps `docs/db/<db>/schema.md|json` + `/angon-update-db-map`, stale-map check at session start. Needs `env` and a `databases` config map |
 | `env` | values in `envs/<alias>.env` (private, 0600, outside repos); `envrun <alias> -- <cmd>` injects them; `--names/--check/--sync`; guard hook keeps values out of the agent's context and files |
 
 Stack profiles live in `profiles/` (see its README). Maps are in `docs/`, not `.claude/`, because Claude Code
@@ -70,11 +82,13 @@ A `__repo__` in a file path renders that file once per repo, named by the repo a
 `repo_profiles`, `repo_profiles_rules`, `repo_profiles_knowledge`, `repo_extra_rules`.
 Template variables: `project_name`, `project_description`, `language`, `base_branch`, `task_types`,
 `commit_format`, `modules`, `repos_table`, `repos_layout`, `specialists_list`, `repo_maps_list`,
-`specialist_model`, `handoff_threshold_pct`, `rendered_at`.
+`specialist_model`, `handoff_threshold_pct`, `rendered_at`; with `db` enabled also `db_names`, `db_list`,
+`db_mcp_servers`.
 An unknown variable is an error.
 
 ## Development
 Stdlib-only Python (>= 3.9). Tests: `uv run --no-project --with pytest pytest -q tests`. CI runs them on
-3.9 and 3.13.
+3.9 and 3.13. The live-Postgres test of `dbmap.py` runs only with `ANGON_TEST_PG_URI` set to a throwaway
+database (it drops and recreates the `public` schema).
 
 The structure maps onto a Claude Code plugin; packaging as a (private) plugin is planned.

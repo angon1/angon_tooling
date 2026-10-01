@@ -1,0 +1,13 @@
+## Databases
+{{db_list}}
+
+- Index: `docs/db/README.md`. Schema maps (`docs/db/<db>/schema.md`) are generated from the live catalog —
+  read the map for schema questions; never edit it by hand.
+- **Live data, query plans, index analysis, DB health → delegate to `angon-db-specialist`.** Only it has the
+  database MCP servers; neither you nor other specialists connect to a database directly. Other specialists
+  read the schema map, and report when they need live data.
+- Schema changes go through migrations in the owner repo (its specialist writes them). After a migration
+  is applied, run `/angon-update-db-map <db>`. Session start flags a map whose alembic revision is stale.
+- Connection data lives only in `envs/<alias>.env`. If it is missing, `.claude/angon/bin/dbmcp check <db>`
+  prints exactly which variable names the user must add. Never ask for a credential in chat.
+- Writes are possible only on a local read_write database, through `<db>_rw`, and each one asks the user.

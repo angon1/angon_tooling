@@ -69,7 +69,8 @@ Ask everything in a SINGLE message, numbered, with your proposed default for eac
 file already answers is not asked again; just list it as "taken from <file>".
 1. Project name and a 1–2 sentence description.
 2. Language for talking to the user (default: English; files are always in English).
-3. Modules to enable. Show the list with descriptions from discover. Default: all. `core` is always on.
+3. Modules to enable. Show the list with descriptions from discover. Default: all, except `db` when the
+   project has no database (`db` needs the `databases` config, question 8). `core` is always on.
    Some modules pull in others (e.g. `specialists` requires `maps`).
 4. The repos table: name, alias, description, profiles, test command. Show it as a table so the user can
    correct it in one reply.
@@ -80,6 +81,16 @@ file already answers is not asked again; just list it as "taken from <file>".
 7. If `handoff` is enabled: the context window size and the warning threshold (default 0.5). Default the
    window to **your own current context window** (you know your model; e.g. 1000000 for a 1M-context session),
    and say which model you based it on.
+8. **Databases** (only if the project has one — alembic/migrations, a DB service in compose, or the
+   description says so): enable `db` (it requires `env`)? Then, per database (e.g. `local`, `prod`):
+   - a name (lowercase, it names the MCP servers `<name>_ro` / `<name>_rw`);
+   - the env file alias (`envs/<alias>.env`) and the env var NAMES: either one URL var
+     (`postgresql://user:pass@host:port/db`) or host/port/name/user/password vars. **Never values**;
+   - local? and access: `read_only` (default). `read_write` is allowed only for a local DB, and every write
+     will still ask the user;
+   - the owner repo (where the models and migrations live).
+   For a remote database, recommend a read-only endpoint or user (an Aurora reader endpoint, an RDS/Cloud
+   SQL/Azure read replica, or at least a SELECT-only role).
 
 ### 4. Write `.claude/angon.config.json`
 Re-run `discover` right before writing, so modules or profiles added to angon_tooling in the meantime are
@@ -108,9 +119,18 @@ file under `.claude/` you write. Everything else there is written by `angon.py`.
   "handoff": {"context_window": 200000, "threshold": 0.5},
   "tmp_guard": {"allow": []},
   "git_guard": {"hide_attribution": true},
-  "permissions": {"allow": [], "deny": []}
+  "permissions": {"allow": [], "deny": []},
+  "databases": {
+    "local": {"engine": "postgres", "env_alias": "db_local", "local": true, "access": "read_write",
+              "url_env": "DATABASE_URL", "owner_repo": "api"},
+    "prod": {"engine": "postgres", "env_alias": "db_prod", "local": false, "access": "read_only",
+             "host_env": "PROD_DB_HOST", "port_env": "PROD_DB_PORT", "name_env": "PROD_DB_NAME",
+             "user_env": "PROD_DB_USER", "password_env": "PROD_DB_PASSWORD", "owner_repo": "api"}
+  }
 }
 ```
+`databases` only with the `db` module; the map path defaults to `docs/db/<name>/schema.md`. `render` refuses
+read_write on a non-local database.
 
 ### 5. Render
 1. Run `python3 angon_tooling/scripts/angon.py render`.
@@ -120,6 +140,10 @@ file under `.claude/` you write. Everything else there is written by `angon.py`.
    renders never overwrite them.
 
 ### 6. First maps (only if `maps` is enabled and some repo has code)
+If `db` is enabled: run `.claude/angon/bin/dbmcp check <db>` for each database. If names are missing, give
+the user its instructions (which names, which `envs/<alias>.env`, the format) and continue — the specialist
+and the maps work once the user has filled them in. If everything is set, offer `/angon-update-db-map all`.
+
 Offer to run `/angon-update-repo-map all` and then `/angon-update-project-map` now. This costs some tokens, and the user
 decides. For empty repos, the seeded maps are enough until code exists.
 

@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Database access for agents, with connection data taken only from env files (never printed).
+
+  dbmcp list               configured databases (names, env alias, access, map) — no values
+  dbmcp check <db>         are the env var NAMES for <db> set? (exit 1 with instructions if not)
+  dbmcp serve <db> [--rw]  run Postgres MCP Pro on stdio (restricted = read-only; --rw = unrestricted,
+                           only for a local read_write database) — used by the angon-db-specialist agent
+  dbmcp map <db>           regenerate the schema map (dbmap.py) in a read-only transaction
+
+The URI is built inside this process from envs/shared.env + envs/<env_alias>.env (via envrun's parser) and
+passed to the child as DATABASE_URI. If any variable is missing, nothing is done against the database.
+"""
+import json
+import os
+import sys
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+from urllib.parse import quote, urlsplit
+
+BIN = Path(os.path.abspath(__file__)).parent
+PROJECT_DIR = BIN.parents[2]
+POSTGRES_MCP = "postgres-mcp@0.3.0"  # crystaldba/postgres-mcp; check for a newer release before bumping
+# 0.3.0 does not pin `mcp` and fails to import with mcp 2.x (FastMCP was renamed) — verified 2026-10-01
+POSTGRES_MCP_WITH = ("--with", "mcp<2")
+PSYCOPG = "psycopg[binary]>=3.2"
+COMPONENTS = ("host_env", "port_env", "name_env", "user_env", "password_env")
+FORMATS = {
+    "url_env": "postgresql://<user>:<password>@<host>:<port>/<dbname>  (URL-encode special characters)",
+    "host_env": "<hostname or IP>", "port_env": "<port, default 5432>", "name_env": "<database name>",
+    "user_env": "<role name>", "password_env": "<password, may be empty>",
+}
+
+
+def die(msg, code=2):
+    print(f"dbmcp: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def envrun():
+    loader = SourceFileLoader("envrun", str(BIN / "envrun"))
+    module = module_from_spec(spec_from_loader("envrun", loader))
+    loader.exec_module(module)
+    return module
+
+
+def env_values(alias):
+    """shared.env + <alias>.env; a missing file just means nothing is set (-> instructions, not an error)."""
+    er = envrun()
+    return {**er.parse(er.ENVS / "shared.env"), **er.parse(er.ENVS / f"{alias}.env")}
+
+
+def config():
+    try:
+        cfg = json.loads((PROJECT_DIR / ".claude/angon.config.json").read_text())
+    except (OSError, ValueError) as exc:
+        die(f"cannot read .claude/angon.config.json: {exc}")
+    return cfg.get("databases") or {}
+
+
+def database(name):
+    dbs = config()
+    if name not in dbs:
+        die(f"unknown database '{name}' (configured: {', '.join(sorted(dbs)) or 'none'})")
+    return {"local": False, "access": "read_only", "map": f"docs/db/{name}/schema.md", **dbs[name]}
+
+
+def required_names(spec):
+    if spec.get("url_env"):
+        return [("url_env", spec["url_env"])]
+    return [(k, spec[k]) for k in COMPONENTS if spec.get(k)]
+
+
+OPTIONAL = ("port_env", "password_env")
+
+
+def missing_names(spec, values):
+    return [(k, n) for k, n in required_names(spec) if k not in OPTIONAL and not values.get(n)]
+
+
+def instructions(name, spec, values):
+    missing = missing_names(spec, values)
+    optional = [(k, n) for k, n in required_names(spec) if k in OPTIONAL and not values.get(n)]
+    lines = [f"database '{name}': env vars missing or empty — nothing was done against the database.",
+             f"Ask the user to add them to envs/{spec['env_alias']}.env (KEY=VALUE lines; the user edits the file "
+             f"themselves, values never go into chat or any other file):"]
+    lines += [f"  {n}={FORMATS[k]}" for k, n in missing]
+    lines += [f"  {n}={FORMATS[k]}   (optional)" for k, n in optional]
+    present = [n for _, n in required_names(spec) if values.get(n)]
+    if present:
+        lines.append("Already set: " + ", ".join(present))
+    lines.append(f"Then verify: .claude/angon/bin/dbmcp check {name}")
+    if not spec.get("local"):
+        lines.append("This is a remote database: prefer a read-only endpoint or role (e.g. an Aurora reader "
+                     "endpoint, an RDS/Cloud SQL/Azure read replica, or a role with SELECT-only grants).")
+    return "\n".join(lines)
+
+
+def build_uri(spec, values):
+    if spec.get("url_env"):
+        return values[spec["url_env"]]
+    get = lambda key: values.get(spec.get(key) or "", "")
+    user, password = quote(get("user_env"), safe=""), quote(get("password_env"), safe="")
+    auth = user + (f":{password}" if password else "")
+    host = get("host_env")
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"  # IPv6 literal
+    return f"postgresql://{auth}@{host}:{get('port_env') or '5432'}/{quote(get('name_env'), safe='')}"
+
+
+def looks_local(host):
+    host = (host or "").strip("[]").lower()
+    return (host in ("localhost", "::1", "host.docker.internal") or host.startswith("127.")
+            or (host != "" and "." not in host and ":" not in host))  # a compose service name like `db`
+
+
+def connect_env(name):
+    """-> (spec, env for the child process with DATABASE_URI) or exit 1 with instructions."""
+    spec = database(name)
+    values = env_values(spec["env_alias"])
+    missing = missing_names(spec, values)
+    if missing:
+        die(instructions(name, spec, values), 1)
+    return spec, {**os.environ, **values, "DATABASE_URI": build_uri(spec, values)}
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    cmd, args = argv[0], argv[1:]
+    if cmd == "list":
+        for name, spec in sorted(config().items()):
+            spec = database(name)
+            print(f"{name}: {spec.get('engine', 'postgres')}, {spec['access']}, "
+                  f"{'local' if spec['local'] else 'remote'}, env envs/{spec['env_alias']}.env "
+                  f"({', '.join(n for _, n in required_names(spec))}), map {spec['map']}")
+        return 0
+    if not args:
+        die(f"usage: dbmcp {cmd} <db>")
+    name = args[0]
+    if cmd == "check":
+        spec = database(name)
+        values = env_values(spec["env_alias"])
+        missing = missing_names(spec, values)
+        if missing:
+            print(instructions(name, spec, values))
+            return 1
+        host = urlsplit(build_uri(spec, values)).hostname
+        print(f"database '{name}': all env var names are set ({', '.join(n for _, n in required_names(spec))}); "
+              f"access {spec['access']}, {'local' if spec['local'] else 'remote'}.")
+        if spec["local"] and not looks_local(host):
+            print("warning: configured as local, but the host does not look local; --rw will be refused.")
+        if not spec["local"] and spec["access"] == "read_only":
+            print("Remote database: make sure the credentials are a read-only endpoint/role.")
+        return 0
+    if cmd == "serve":
+        rw = "--rw" in args[1:]
+        spec, env = connect_env(name)
+        if rw:
+            host = urlsplit(env["DATABASE_URI"]).hostname
+            if spec["access"] != "read_write" or spec["local"] is not True:
+                die(f"database '{name}' is not a local read_write database; --rw refused")
+            if not looks_local(host):
+                die(f"database '{name}' is marked local but its host does not look local; --rw refused")
+        mode = "unrestricted" if rw else "restricted"
+        command = ["uvx", *POSTGRES_MCP_WITH, POSTGRES_MCP, f"--access-mode={mode}"]
+        os.execvpe(command[0], command, env)
+    if cmd == "map":
+        spec, env = connect_env(name)
+        command = ["uv", "run", "--no-project", "--quiet", "--with", PSYCOPG, "python",
+                   str(BIN / "dbmap.py"), name, str(PROJECT_DIR / spec["map"])]
+        os.chdir(PROJECT_DIR)
+        os.execvpe(command[0], command, env)
+    die(f"unknown command '{cmd}' (list, check, serve, map)")
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

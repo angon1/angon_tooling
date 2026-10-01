@@ -89,6 +89,69 @@ def load_config(project_dir):
     return cfg
 
 
+DB_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,30}$")
+DB_COMPONENT_ENVS = ("host_env", "port_env", "name_env", "user_env", "password_env")
+DB_REQUIRED_COMPONENTS = ("host_env", "name_env", "user_env")
+ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def databases(cfg):
+    """Validated `databases` config with defaults filled in: [(name, spec)]. Holds env var NAMES only."""
+    raw = cfg.get("databases")
+    if not isinstance(raw, dict) or not raw:
+        die("the db module needs a non-empty 'databases' map in the config")
+    repo_names = {r["name"] for r in cfg["repos"]} | {repo_alias(r) for r in cfg["repos"]}
+    out = []
+    for name, spec in raw.items():
+        where = f"databases.{name}"
+        if not DB_NAME_RE.match(name):
+            die(f"{where}: name must match {DB_NAME_RE.pattern} (it names the MCP servers)")
+        spec = {"engine": "postgres", "local": False, "access": "read_only",
+                "map": f"docs/db/{name}/schema.md", **spec}
+        if spec["engine"] != "postgres":
+            die(f"{where}: engine {spec['engine']!r} is not supported (postgres only)")
+        if not spec.get("env_alias"):
+            die(f"{where}: 'env_alias' is required (the envs/<alias>.env file holding its variables)")
+        if spec["access"] not in ("read_only", "read_write"):
+            die(f"{where}: access must be read_only or read_write")
+        if spec["access"] == "read_write" and spec["local"] is not True:
+            die(f"{where}: read_write is allowed only for a local database ('local': true); use a read-only "
+                f"endpoint or a SELECT-only role for remote ones")
+        components = [k for k in DB_COMPONENT_ENVS if spec.get(k)]
+        if spec.get("url_env") and components:
+            die(f"{where}: use either 'url_env' or the component *_env names, not both")
+        if not spec.get("url_env"):
+            missing = [k for k in DB_REQUIRED_COMPONENTS if not spec.get(k)]
+            if missing:
+                die(f"{where}: set 'url_env', or the component names {', '.join(missing)} "
+                    f"(port_env and password_env are optional)")
+        for key in ("url_env",) + DB_COMPONENT_ENVS:
+            if spec.get(key) and not ENV_NAME_RE.match(spec[key]):
+                die(f"{where}.{key}: {spec[key]!r} is not an env var NAME (values never go in the config)")
+        if not str(spec["map"]).startswith("docs/") or ".." in Path(spec["map"]).parts or not spec["map"].endswith(".md"):
+            die(f"{where}.map must be a .md path under docs/")
+        if spec.get("owner_repo") and spec["owner_repo"] not in repo_names:
+            die(f"{where}.owner_repo {spec['owner_repo']!r} is not a repo name or alias")
+        out.append((name, spec))
+    maps = [s["map"] for _, s in out]
+    if len(set(maps)) != len(maps):
+        die("databases: every database needs its own map path")
+    return out
+
+
+def db_mcp_servers_yaml(dbs):
+    """mcpServers entries for the db specialist: <db>_ro always, <db>_rw for a local read_write database."""
+    lines = []
+    for name, spec in dbs:
+        modes = [("ro", "")] + ([("rw", " --rw")] if spec["access"] == "read_write" else [])
+        for suffix, flag in modes:
+            cmd = f'exec "${{CLAUDE_PROJECT_DIR:-.}}/.claude/angon/bin/dbmcp" serve {name}{flag}'
+            # JSON flow style is valid YAML and needs no YAML escaping rules
+            lines += [f"  - {name}_{suffix}:", "      type: stdio", "      command: sh",
+                      f"      args: {json.dumps(['-c', cmd])}"]
+    return "\n".join(lines)
+
+
 def load_modules(names):
     available = {p.name: p for p in MODULES_DIR.iterdir() if (p / "module.json").exists()}
     order, seen = [], set()
@@ -133,6 +196,15 @@ def build_context(cfg, enabled):
         "rendered_at": dt.date.today().isoformat(),
         "handoff_threshold_pct": str(int(float(cfg.get("handoff", {}).get("threshold", 0.5)) * 100)),
     }
+    if "db" in enabled:
+        dbs = databases(cfg)
+        ctx["db_names"] = ", ".join(name for name, _ in dbs)
+        ctx["db_mcp_servers"] = db_mcp_servers_yaml(dbs)
+        ctx["db_list"] = "\n".join(
+            f"- `{name}` — {spec['access']}{' (local)' if spec['local'] else ''}, map `{spec['map']}`"
+            + (f", migrations in `{spec['owner_repo']}`" if spec.get("owner_repo") else "")
+            + (f"; MCP `{name}_ro`" + (f" + `{name}_rw` (writes ask the user)" if spec["access"] == "read_write" else ""))
+            for name, spec in dbs)
     if repos:
         ctx["repos_table"] = md_table(
             ["repo", "alias", "path", "stack", "test command"],
@@ -275,6 +347,15 @@ def dynamic_settings(cfg, enabled):
                 allow += [f"Bash({cmd})", f"Bash({cmd} *)"]
         extra = cfg.get("permissions", {})
         out["permissions"] = {"allow": allow + extra.get("allow", []), "deny": extra.get("deny", [])}
+    if "db" in enabled:
+        # reads through <db>_ro stay prompt-free; every tool of a <db>_rw server asks the user each time
+        dbs = databases(cfg)
+        perms = out.setdefault("permissions", {})
+        perms.setdefault("allow", [])
+        perms["allow"] += [f"mcp__{name}_ro__*" for name, _ in dbs]
+        perms["allow"] += [f"Bash(.claude/angon/bin/dbmcp {sub} *)" for sub in ("check", "map")]
+        perms["allow"] += ["Bash(.claude/angon/bin/dbmcp list)"]
+        perms["ask"] = [f"mcp__{name}_rw__*" for name, spec in dbs if spec["access"] == "read_write"]
     if "git-guard" in enabled and cfg.get("git_guard", {}).get("hide_attribution", True):
         # object form (not `false`) so older Claude Code versions accept the file too
         out["attribution"] = {"commit": "", "pr": "", "sessionUrl": False}
@@ -356,12 +437,28 @@ def plan_outputs(cfg, project_dir):
     header = GENERATED_NOTE.format(module=", ".join(enabled))
     put("CLAUDE.md", (header + "\n\n" + "\n\n".join(p.strip() for p in claude_md_parts) + "\n").encode())
 
+    if "db" in enabled:
+        put("docs/db/README.md", db_index(databases(cfg)).encode())
     merge_settings(settings, dynamic_settings(cfg, enabled), "config")
     put(".claude/settings.json", (json.dumps(settings, indent=2) + "\n").encode())
     clash = set(outputs) & set(seeds)
     if clash:
         die(f"files both generated and seeded: {sorted(map(str, clash))}")
     return outputs, seeds, enabled
+
+
+def db_index(dbs):
+    rows = []
+    for name, spec in dbs:
+        names = [spec["url_env"]] if spec.get("url_env") else [spec[k] for k in DB_COMPONENT_ENVS if spec.get(k)]
+        rows.append((f"`{name}`", spec["engine"], f"`envs/{spec['env_alias']}.env`: " + ", ".join(names),
+                     spec["access"], "yes" if spec["local"] else "no", spec.get("owner_repo") or "-",
+                     f"`{spec['map']}`"))
+    return (GENERATED_NOTE.format(module="db") + "\n\n# Databases\n\n"
+            "Connection data lives only in env files (names below); never in config, code or chat.\n"
+            "Live access: the **angon-db-specialist** agent (MCP `<db>_ro`, plus `<db>_rw` for local read_write — "
+            "every write asks the user). Schema maps: `/angon-update-db-map <db>`.\n\n"
+            + md_table(["db", "engine", "env (names only)", "access", "local", "owner repo", "schema map"], rows) + "\n")
 
 
 # ---------------------------------------------------------------- commands
