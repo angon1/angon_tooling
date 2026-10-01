@@ -281,6 +281,7 @@ def test_roadmap_milestones_and_inherited_dependencies(proj):
         {"ref": 1, "slug": "create", "type": "feature", "repos": ["api"]}]}))                   # 0007
     out = nxt()
     assert out["next"]["id"] == "0005" and out["needs_planning"] == []
+    assert out["ready"] == [{"id": "0005", "title": "contract", "repos": []}]
     assert out["waiting"] == {"0006": ["0005"], "0007": ["0002"]}  # 0007 inherits M2's dependency on M1
     assert nxt("--parent", "1")["next"]["id"] == "0005"  # scope = any descendant of the roadmap
     for t in ("5", "6", "2"):

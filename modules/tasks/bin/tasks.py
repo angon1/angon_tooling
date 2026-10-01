@@ -17,8 +17,9 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                        "depends_on": [<earlier ref> | "<existing id>"], "description": ...,
                        "goal": ..., "acceptance": [...], "context": [...], "external_ref": ...}]}
            ("parent_id": "0007" instead of "parent" adds children to an existing task)
-  tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done;
-                                  ready milestones that have no tasks yet are listed in needs_planning
+  tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done,
+                                  plus every ready task (ready), what the rest wait on (waiting), and
+                                  ready milestones that have no tasks yet (needs_planning)
 Planning hierarchy (all in tasks/): roadmap -> milestone -> tasks (blueprint, angon-plan-tasks --roadmap), or
 story/feature parent -> tasks (one big story). roadmap/milestone are plan containers, never "next".
   tasks.py build-map
@@ -363,7 +364,7 @@ def cmd_next(args, tasks_root, project_dir):
     metas = all_meta(tasks_root) if tasks_root.exists() else {}
     parents = {m.get("parent") for m in metas.values()}
     scope = task_id_of(args.parent) if args.parent else None
-    ready, waiting, needs_planning = None, {}, []
+    ready, waiting, needs_planning, all_ready = None, {}, [], []
     for tid, meta in sorted(metas.items()):
         if meta.get("status") != "planned":
             continue
@@ -376,11 +377,14 @@ def cmd_next(args, tasks_root, project_dir):
             continue
         if pending:
             waiting[tid] = pending
-        elif ready is None:
+            continue
+        all_ready.append({"id": tid, "title": meta.get("title"), "repos": meta.get("repos", [])})
+        if ready is None:
             d = find_task(tasks_root, tid)
             ready = {"task_dir": str(d.relative_to(project_dir)), **meta}
-    print(json.dumps({"next": ready, "waiting": waiting, "needs_planning": needs_planning}, indent=2,
-                     ensure_ascii=False))
+    # ready: everything startable now — tasks in different repos can run in parallel sessions
+    print(json.dumps({"next": ready, "ready": all_ready, "waiting": waiting, "needs_planning": needs_planning},
+                     indent=2, ensure_ascii=False))
 
 
 def main():
