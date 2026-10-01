@@ -2,8 +2,8 @@
 """angon_tooling CLI — renders the Claude Code instance for a project_dir.
 
 Subcommands:
-  bootstrap   install only the angon-init skill into <project_dir>/.claude (first step on a new project)
-  discover    print JSON describing candidate repos in <project_dir> (used by the angon-init skill)
+  bootstrap   install only the init-phase skills (angon-init/start/adopt) into <project_dir>/.claude
+  discover    print JSON describing repos, description files and the suggested init mode (used by angon-init)
   render      (re)generate the instance from <project_dir>/.claude/angon.config.json
 
 Stdlib only. The instance is fully owned by this script: every generated file is recorded in
@@ -52,6 +52,17 @@ STACK_MARKERS = {
     "uv.lock": "uv", "poetry.lock": "poetry", "Pipfile": "pipenv",
 }
 NON_REPO_DIRS = {"tasks", "notes", "docs", ".claude", "infra"}
+# needed before the first render, so bootstrap installs them (all live in modules/core/skills/)
+INIT_SKILLS = ("angon-init", "angon-start", "angon-adopt")
+DESCRIPTION_HINTS = ("description", "blueprint", "brief", "spec", "readme")
+COMMIT_PATTERNS = {  # name -> (regex on the subject, the commit_format to propose)
+    "conventional": (r"^(feat|fix|chore|docs|refactor|test|tests|build|ci|perf|style|revert)(\([^)]*\))?!?: ",
+                     "{type}: {short description}"),
+    "ticket-prefix": (r"^[A-Z][A-Z0-9]+-\d+[: ]", "{ticket}: {short description}"),
+    "bracket-ticket": (r"^\[[A-Z][A-Z0-9]+-\d+\]", "[{ticket}] {short description}"),
+    "hash-id": (r"^#\d+[: ]", "#{task_id}: {short description}"),
+}
+DB_MARKERS = ("alembic.ini", "migrations", "alembic", "prisma/schema.prisma", "db/migrate", "flyway.conf")
 
 
 def die(msg):
@@ -440,19 +451,23 @@ def cmd_render(args):
 
 def cmd_bootstrap(args):
     project_dir = Path(args.project_dir).resolve()
-    src = MODULES_DIR / "core/skills/angon-init"
-    dest = project_dir / ".claude/skills/angon-init"
-    if dest.exists() and not args.force:
-        die(f"{dest} already exists (use --force to overwrite)")
-    shutil.copytree(src, dest, dirs_exist_ok=True)
+    dests = [project_dir / ".claude/skills" / name for name in INIT_SKILLS]
+    existing = [d for d in dests if d.exists()]
+    if existing and not args.force:
+        die(f"{existing[0]} already exists (use --force to overwrite)")
+    for name, dest in zip(INIT_SKILLS, dests):
+        shutil.copytree(MODULES_DIR / "core/skills" / name, dest, dirs_exist_ok=True)
     # record the files so the first render owns them instead of reporting a conflict
     manifest_path = project_dir / MANIFEST_REL
-    if not manifest_path.exists():
+    manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"bootstrap": True}
+    if manifest.get("bootstrap"):
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        files = sorted(str(p.relative_to(project_dir)) for p in dest.rglob("*") if p.is_file())
-        manifest_path.write_text(json.dumps({"bootstrap": True, "modules": [], "files": files}, indent=2) + "\n")
+        files = sorted(str(p.relative_to(project_dir)) for d in dests for p in d.rglob("*") if p.is_file())
+        manifest.update(modules=[], files=files)
+        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
     rel_tooling = os.path.relpath(TOOLING_ROOT, project_dir)
-    print(f"installed {dest.relative_to(project_dir)}")
+    for dest in dests:
+        print(f"installed {dest.relative_to(project_dir)}")
     print(f"now start `claude` in {project_dir} and run: /angon-init   (tooling at ./{rel_tooling})")
 
 
@@ -479,6 +494,105 @@ def detect_stack(repo):
     return found
 
 
+def description_candidates(project_dir):
+    """Markdown/text files in notes/ that look like a project description or blueprint."""
+    notes = project_dir / "notes"
+    if not notes.is_dir():
+        return []
+    return sorted(str(p.relative_to(project_dir)) for p in notes.iterdir()
+                  if p.is_file() and p.suffix.lower() in (".md", ".txt", "")
+                  and any(h in p.name.lower() for h in DESCRIPTION_HINTS))
+
+
+def suggest_mode(config_exists, repos, descriptions):
+    """The angon-init dispatcher rule: init (config or description) / adopt (code, no config) / start (nothing)."""
+    if config_exists:
+        return "init"
+    if any(not r["empty"] for r in repos):
+        return "adopt"
+    return "init" if descriptions else "start"
+
+
+def git_out(repo, *args):
+    proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
+    return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+def infer_commit_convention(subjects):
+    counts = {name: sum(1 for s in subjects if re.match(rx, s)) for name, (rx, _) in COMMIT_PATTERNS.items()}
+    best = max(counts, key=counts.get) if subjects else None
+    dominant = best if best and counts[best] >= 0.6 * len(subjects) else None
+    return {
+        "sampled": len(subjects),
+        "matches": {k: v for k, v in counts.items() if v},
+        "dominant": dominant,
+        "proposed_commit_format": COMMIT_PATTERNS[dominant][1] if dominant else None,
+        "examples": subjects[:5],
+    }
+
+
+def infer_branches(repo):
+    refs = git_out(repo, "branch", "-a", "--format=%(refname:short)").splitlines()
+    names = sorted({n.removeprefix("origin/") for n in refs if n and n not in ("origin", "HEAD", "origin/HEAD")})
+    prefixes = {}
+    for n in names:
+        if "/" in n:
+            prefixes[n.split("/")[0]] = prefixes.get(n.split("/")[0], 0) + 1
+    base = git_out(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/")
+    if not base:
+        base = next((b for b in ("main", "master", "develop", "trunk") if b in names), "") or \
+            git_out(repo, "branch", "--show-current")
+    return {"base_branch": base or None, "prefixes": dict(sorted(prefixes.items(), key=lambda kv: -kv[1])),
+            "examples": [n for n in names if "/" in n][:8], "count": len(names)}
+
+
+def infer_commands(repo):
+    """Where test/lint/run commands are declared — the scanning agent reads these, not the whole repo."""
+    found = {}
+    workflows = repo / ".github/workflows"
+    if workflows.is_dir():
+        found["ci_workflows"] = sorted(str(p.relative_to(repo)) for p in workflows.glob("*.y*ml"))
+    for name in (".gitlab-ci.yml", "azure-pipelines.yml", "Jenkinsfile", ".pre-commit-config.yaml", "tox.ini",
+                 "noxfile.py", "justfile", "Taskfile.yml"):
+        if (repo / name).exists():
+            found.setdefault("other_files", []).append(name)
+    makefile = repo / "Makefile"
+    if makefile.exists():
+        found["make_targets"] = re.findall(r"^([A-Za-z0-9_.-]+):(?!=)", makefile.read_text(errors="ignore"), re.M)[:30]
+    pkg = repo / "package.json"
+    if pkg.exists():
+        try:
+            found["npm_scripts"] = json.loads(pkg.read_text()).get("scripts", {})
+        except ValueError:
+            pass
+    pyproject = repo / "pyproject.toml"
+    if pyproject.exists():
+        found["pyproject_tools"] = sorted(set(re.findall(r"^\[tool\.([a-z0-9_-]+)", pyproject.read_text(errors="ignore"), re.M)))
+    return found
+
+
+def deep_scan(repo):
+    tracked = git_out(repo, "ls-files").splitlines()
+    size = sum((repo / f).stat().st_size for f in tracked if (repo / f).is_file())
+    claude = [p for p in ("CLAUDE.md", "CLAUDE.local.md", ".claude", "AGENTS.md", ".cursorrules") if (repo / p).exists()]
+    compose = [p for p in ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml") if (repo / p).exists()]
+    db_services = []
+    for c in compose:
+        text = (repo / c).read_text(errors="ignore")
+        db_services += [db for db in ("postgres", "mysql", "mariadb", "mongo", "redis") if f"image: {db}" in text
+                        or f"image: \"{db}" in text or f"image: docker.io/library/{db}" in text]
+    return {
+        "commits": infer_commit_convention(git_out(repo, "log", "-50", "--format=%s").splitlines()),
+        "branches": infer_branches(repo),
+        "commands": infer_commands(repo),
+        "docs": sorted(p.name for p in repo.iterdir() if p.suffix.lower() in (".md", ".rst") and p.is_file())
+                + (["docs/"] if (repo / "docs").is_dir() else []),
+        "claude_files": claude,  # reported only, never modified
+        "db": {"markers": [m for m in DB_MARKERS if (repo / m).exists()], "compose_services": sorted(set(db_services))},
+        "size": {"tracked_files": len(tracked), "tracked_kb": size // 1024},
+    }
+
+
 def cmd_discover(args):
     project_dir = Path(args.project_dir).resolve()
     profiles = load_profiles()
@@ -492,12 +606,18 @@ def cmd_discover(args):
             repos.append({"name": d.name, "path": d.name, "empty": is_empty, "stack": stack,
                           "suggested_profiles": suggest_profiles(stack, profiles),
                           "has_tests_dir": (d / "tests").is_dir()})
+            if args.deep and not is_empty:
+                repos[-1]["deep"] = deep_scan(d)
         else:
             other.append(d.name)
+    config_exists = (project_dir / CONFIG_REL).exists()
+    descriptions = description_candidates(project_dir)
     print(json.dumps({
         "project_dir": str(project_dir),
         "tooling_root": str(TOOLING_ROOT),
-        "config_exists": (project_dir / CONFIG_REL).exists(),
+        "config_exists": config_exists,
+        "suggested_mode": suggest_mode(config_exists, repos, descriptions),
+        "description_candidates": descriptions,
         "repos": repos,
         "non_repo_dirs": other,
         "available_profiles": {n: p["description"] for n, p in profiles.items()},
@@ -511,9 +631,11 @@ def main():
     ap.add_argument("--project-dir", default=str(default_project_dir()),
                     help="project_dir to operate on (default: parent of angon_tooling)")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    b = sub.add_parser("bootstrap", help="install the angon-init skill only")
+    b = sub.add_parser("bootstrap", help="install the init-phase skills only")
     b.add_argument("--force", action="store_true")
-    sub.add_parser("discover", help="print repos/stacks/modules as JSON")
+    dsc = sub.add_parser("discover", help="print repos/stacks/modules as JSON")
+    dsc.add_argument("--deep", action="store_true",
+                     help="also infer conventions per repo (commits, branches, commands, docs, DB, size)")
     r = sub.add_parser("render", help="(re)generate the instance from angon.config.json")
     r.add_argument("--dry-run", action="store_true")
     r.add_argument("--adopt", action="store_true", help="back up and take over pre-existing files")

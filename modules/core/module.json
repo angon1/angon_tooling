@@ -1,4 +1,4 @@
 {
-  "description": "Coordinator CLAUDE.md, config, angon-code-searcher agent, angon-init skill. Always enabled.",
+  "description": "Coordinator CLAUDE.md, config, angon-code-searcher agent, angon-init (dispatcher) / angon-start / angon-adopt skills, project description template. Always enabled.",
   "requires": []
 }

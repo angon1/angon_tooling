@@ -1,6 +1,6 @@
 ---
 name: angon-init
-description: Initialize or regenerate angon_tooling in this project_dir — discover repos, ask the user what cannot be detected, write .claude/angon.config.json and render the coordinator instance. Use when the user runs /angon-init or asks to set up / re-render the project tooling.
+description: Initialize or regenerate angon_tooling in this project_dir — dispatch to angon-start (nothing yet) or angon-adopt (existing code), or discover repos, ask what cannot be detected, write .claude/angon.config.json and render the coordinator instance. Use when the user runs /angon-init or asks to set up / re-render the project tooling.
 argument-hint: "[--regenerate] [path to a project description / blueprint file]"
 disable-model-invocation: true
 ---
@@ -13,6 +13,18 @@ Arguments: `$ARGUMENTS`
 The tooling source is the `angon_tooling/` dir in project_dir. It holds `scripts/angon.py`; if it is not
 there, find the dir that contains `scripts/angon.py` and use its path. `angon.py` is deterministic: it renders
 files from the config. **Your job is the judgment part:** discovery, questions, and writing the config.
+
+## Dispatch (first, unless `--regenerate`)
+Run `python3 angon_tooling/scripts/angon.py discover` and look at `suggested_mode`:
+- `start` — no config, no repos with code, no description file in `notes/`: a brand-new project with nothing
+  written down. Tell the user in one line, then read `.claude/skills/angon-start/SKILL.md` and follow it
+  (pass on any idea from `$ARGUMENTS`).
+- `adopt` — repos with code but no config: read `.claude/skills/angon-adopt/SKILL.md` and follow it.
+- `init` — a config exists, or a description file is present (`description_candidates`), or `$ARGUMENTS`
+  names one: continue with **Mode: init** below.
+
+If the user's request clearly says otherwise (e.g. "just init, I'll answer the questions"), follow the user.
+If those skill files are missing (an old bootstrap), run `./angon_tooling/install.sh --force` first.
 
 ## Mode: `--regenerate`
 If `$ARGUMENTS` contains `--regenerate` and `.claude/angon.config.json` exists:
@@ -28,9 +40,9 @@ Run `python3 angon_tooling/scripts/angon.py discover`. It reports:
 - whether a config already exists;
 - the available profiles and modules.
 
-If `$ARGUMENTS` names a file (a project description or blueprint), read it now. If none is given, look in
-`notes/` for one (e.g. `*blueprint*`, `*description*`, `README*`) and ask the user to confirm before using it. It is the primary source for
-repo roles, stacks and conventions, especially for empty repos.
+If `$ARGUMENTS` names a file (a project description, blueprint, or `notes/project_scan.md` from angon-adopt),
+read it now. If none is given, use `description_candidates` from discover and ask the user to confirm before
+using one. It is the primary source for repo roles, stacks and conventions, especially for empty repos.
 
 If a config already exists, show the user its current contents. Ask whether to update it or regenerate as-is
 (regenerate as-is means the `--regenerate` path above).
@@ -115,4 +127,5 @@ decides. For empty repos, the seeded maps are enough until code exists.
 - The modules enabled, the repos table and the files generated.
 - Next steps:
   - **restart Claude in project_dir** so the new CLAUDE.md, rules, hooks, agents and skills load;
-  - then start work with `/angon-new-task`.
+  - then plan work with `/angon-plan-tasks <feature or materials>` (e.g. the skeleton + MVP from the
+    description), or start a single task with `/angon-new-task`.

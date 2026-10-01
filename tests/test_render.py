@@ -112,10 +112,14 @@ def test_settings_merge(project):
 
 def test_bootstrap_then_render_has_no_conflict(project):
     project.angon("bootstrap")
-    assert project.exists(".claude/skills/angon-init/SKILL.md")
+    for name in ("angon-init", "angon-start", "angon-adopt"):
+        assert project.exists(f".claude/skills/{name}/SKILL.md"), name
+    assert project.angon("bootstrap", check=False).returncode == 1
+    project.angon("bootstrap", "--force")
     project.config(modules=["core"])
     out = project.angon("render").stdout
-    assert ".claude/skills/angon-init/SKILL.md" in out
+    assert ".claude/skills/angon-start/SKILL.md" in out and ".claude/skills/angon-adopt/SKILL.md" in out
+    assert project.exists(".claude/angon/templates/project_description.md")
 
 
 def test_manifest_records_state(project):
@@ -147,3 +151,63 @@ def test_user_visible_skills_and_agents_have_angon_prefix(project):
         name = path.parent.name if path.name == "SKILL.md" else path.stem
         assert name.startswith("angon-"), path
         assert f"\nname: {name}\n" in path.read_text(), path
+
+
+def test_discover_suggested_mode(project):
+    mode = lambda: json.loads(project.angon("discover").stdout)["suggested_mode"]
+    assert mode() == "start"
+    git_repo(project.root / "empty-repo")
+    assert mode() == "start"
+    (project.root / "notes").mkdir()
+    (project.root / "notes/project_description.md").write_text("x")
+    (project.root / "notes/todo.md").write_text("x")
+    d = json.loads(project.angon("discover").stdout)
+    assert d["suggested_mode"] == "init" and d["description_candidates"] == ["notes/project_description.md"]
+    git_repo(project.root / "svc", {"main.py": "x = 1\n"})
+    assert mode() == "adopt"
+    project.config()
+    assert mode() == "init"
+
+
+def test_discover_deep_infers_conventions(project):
+    from conftest import run
+    repo = git_repo(project.root / "svc", {
+        "Makefile": "test:\n\tpytest\nlint:\n\truff check\nX := 1\n",
+        "package.json": '{"scripts": {"test": "vitest"}}',
+        ".github/workflows/ci.yml": "on: push\n", "alembic.ini": "",
+        "compose.yaml": "services:\n  db:\n    image: postgres:18\n", "CLAUDE.md": "x", "README.md": "x"})
+    git = lambda *a: run(["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t", *a])
+    for i, msg in enumerate(["PROJ-12: add x", "PROJ-13: fix y", "PROJ-14 tweak", "wip"]):
+        (repo / f"f{i}").write_text(msg)
+        git("add", "-A")
+        git("commit", "-qm", msg)
+    git("branch", "feature/PROJ-12-x")
+    git("branch", "feature/PROJ-13-y")
+    git("branch", "bugfix/PROJ-14")
+    git_repo(project.root / "empty")
+    d = json.loads(project.angon("discover", "--deep").stdout)
+    repos = {r["name"]: r for r in d["repos"]}
+    assert "deep" not in repos["empty"] and "deep" not in json.loads(project.angon("discover").stdout)["repos"][1]
+    deep = repos["svc"]["deep"]
+    assert deep["commits"]["dominant"] == "ticket-prefix" and deep["commits"]["sampled"] == 5
+    assert deep["commits"]["proposed_commit_format"] == "{ticket}: {short description}"
+    assert deep["branches"]["base_branch"] == "main"
+    assert deep["branches"]["prefixes"] == {"feature": 2, "bugfix": 1}
+    assert deep["commands"]["make_targets"] == ["test", "lint"]
+    assert deep["commands"]["npm_scripts"] == {"test": "vitest"}
+    assert deep["commands"]["ci_workflows"] == [".github/workflows/ci.yml"]
+    assert deep["claude_files"] == ["CLAUDE.md"] and "README.md" in deep["docs"]
+    assert deep["db"] == {"markers": ["alembic.ini"], "compose_services": ["postgres"]}
+    assert deep["size"]["tracked_files"] == 11
+
+
+def test_commit_convention_without_a_dominant_pattern():
+    import importlib.util
+    from conftest import ANGON
+    spec = importlib.util.spec_from_file_location("angon", ANGON)
+    angon = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(angon)
+    out = angon.infer_commit_convention(["feat(api): x", "fix: y", "chore!: z", "random"])
+    assert out["dominant"] == "conventional" and out["matches"] == {"conventional": 3}
+    assert angon.infer_commit_convention(["a", "b", "#1: c"])["dominant"] is None
+    assert angon.infer_commit_convention([])["dominant"] is None

@@ -19,7 +19,7 @@ project_dir/
 mkdir my_project && cd my_project
 git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
 # clone your repos here too (or let angon-init create them)
-./angon_tooling/install.sh                       # installs only the angon-init skill
+./angon_tooling/install.sh                       # installs only angon-init / angon-start / angon-adopt
 claude                                           # then: /angon-init
 ```
 
@@ -38,7 +38,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 
 | module | provides |
 |---|---|
-| `core` | coordinator `CLAUDE.md`, `angon-code-searcher` agent (haiku), `angon-init` skill — always on |
+| `core` | coordinator `CLAUDE.md`, `angon-code-searcher` agent (haiku), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos) — always on |
 | `tasks` | `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies, `tasks.py next`), `tasks.py` (task.json + generated `tasks/tasks_map.json`), memo template |
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
 | `handoff` | UserPromptSubmit hook warning at a context-usage threshold + `angon-handoff` skill |

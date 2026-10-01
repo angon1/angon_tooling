@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install angon_tooling into the project_dir that contains this checkout (its parent dir).
-# Only the angon-init skill is installed here; run `claude` in project_dir and then `/angon-init` to finish.
+# Only the init-phase skills (angon-init, angon-start, angon-adopt) are installed here; run `claude` in
+# project_dir and then `/angon-init` to finish.
 #   usage: ./angon_tooling/install.sh [--force]
 set -euo pipefail
 
