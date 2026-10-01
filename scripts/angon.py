@@ -7,6 +7,8 @@ Subcommands:
   apply-config <draft.json>  validate a config draft (e.g. notes/angon.config.draft.json) and install it as
               .claude/angon.config.json — agents write the draft, so no .claude/ write prompt is needed
   render      (re)generate the instance from <project_dir>/.claude/angon.config.json
+  export-setup  write setup_<project>.sh: a shareable script that recreates this project_dir elsewhere
+              (clones angon_tooling + all repos, installs the config, names-only env files, install.sh)
 
 Stdlib only. The instance is fully owned by this script: every generated file is recorded in
 .claude/angon/manifest.json, and files that are no longer produced (e.g. a disabled module) are removed.
@@ -719,6 +721,93 @@ def deep_scan(repo):
     }
 
 
+SETUP_TEMPLATE = TOOLING_ROOT / "scripts/setup_template.sh"
+
+
+def env_file_names(project_dir, cfg, enabled):
+    """{file: [names]}: env var NAMES the project uses (existing envs/*.env + the databases config). Never values."""
+    if "env" not in enabled:
+        return {}
+    out = {}
+    envs = project_dir / "envs"
+    for f in sorted(envs.glob("*.env")) if envs.is_dir() else []:
+        names = []
+        for line in f.read_text(errors="ignore").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key = line.split("=", 1)[0].strip()
+                key = key[7:].strip() if key.startswith("export ") else key
+                if ENV_NAME_RE.match(key) and key not in names:
+                    names.append(key)
+        if names:
+            out[f.name] = names
+    if "db" in enabled:
+        for _, spec in databases(cfg):
+            current = out.setdefault(f"{spec['env_alias']}.env", [])
+            current += [spec[k] for k in ("url_env",) + DB_COMPONENT_ENVS if spec.get(k) and spec[k] not in current]
+    return out
+
+
+def git_origin(path, warnings):
+    url = subprocess.run(["git", "-C", str(path), "remote", "get-url", "origin"],
+                         capture_output=True, text=True).stdout.strip()
+    if url and (url.startswith(("/", ".", "file:")) or Path(url).exists()):
+        warnings.append(f"{path.name}: origin is a local path ({url}); other machines cannot clone it")
+    return url
+
+
+def cmd_export_setup(args):
+    import shlex
+    project_dir = Path(args.project_dir).resolve()
+    cfg = load_config(project_dir)
+    _, _, enabled = plan_outputs(cfg, project_dir)  # the config must be valid before it is shared
+    warnings = []
+    tooling_url = args.tooling_url or git_origin(TOOLING_ROOT, warnings)
+    if not tooling_url:
+        die("angon_tooling has no 'origin' remote: push it somewhere shareable, or pass --tooling-url")
+    default_base = cfg.get("conventions", {}).get("base_branch", "main")
+    repos, missing = [], []
+    for r in cfg["repos"]:
+        path = r.get("path", r["name"])
+        url = git_origin(project_dir / path, warnings) if (project_dir / path / ".git").exists() else ""
+        if url:
+            repos.append((path, url, r.get("base_branch") or default_base))
+        else:
+            missing.append(path)
+    if missing and not args.allow_missing:
+        die(f"repos without an 'origin' remote: {', '.join(missing)}; push them first "
+            f"(or --allow-missing to leave them out of the script)")
+    warnings += [f"{m}: no origin remote, left out of the script" for m in missing]
+
+    slug = re.sub(r"[^a-z0-9]+", "_", cfg["project_name"].lower()).strip("_") or "project"
+    dir_name = re.sub(r"[^A-Za-z0-9._-]+", "-", cfg["project_name"]).strip("-") or slug
+    script = f"setup_{slug}.sh"
+    env_files = env_file_names(project_dir, cfg, enabled)
+    text = SETUP_TEMPLATE.read_text()
+    for key, value in {
+        "@PROJECT@": cfg["project_name"].replace('"', "'"),
+        "@DATE@": dt.date.today().isoformat(),
+        "@SCRIPT@": script,
+        "@DIR_NAME@": dir_name,
+        "@TOOLING_URL@": tooling_url.replace('"', "").replace("$", ""),
+        "@REPOS@": "\n".join("  " + shlex.quote("|".join(e)) for e in repos),
+        "@ENV_FILES@": "\n".join("  " + shlex.quote(f"{f}|{' '.join(n)}") for f, n in env_files.items()),
+        "@CONFIG@": json.dumps(cfg, indent=2, ensure_ascii=False),
+    }.items():
+        text = text.replace(key, value)
+    out = Path(args.out) if args.out else project_dir / script
+    out.write_text(text)
+    out.chmod(0o755)
+    print(f"wrote {out}")
+    print(f"  angon_tooling: {tooling_url}")
+    for path, url, base in repos:
+        print(f"  {path}: {url} ({base})")
+    if env_files:
+        print("  env files (names only): " + ", ".join(f"{f} ({len(n)} names)" for f, n in env_files.items()))
+    for w in warnings:
+        print(f"warning: {w}")
+
+
 def cmd_discover(args):
     project_dir = Path(args.project_dir).resolve()
     profiles = load_profiles()
@@ -762,6 +851,10 @@ def main():
     dsc = sub.add_parser("discover", help="print repos/stacks/modules as JSON")
     dsc.add_argument("--deep", action="store_true",
                      help="also infer conventions per repo (commits, branches, commands, docs, DB, size)")
+    e = sub.add_parser("export-setup", help="write a shareable setup_<project>.sh that recreates this project_dir")
+    e.add_argument("--out", help="output path (default: <project_dir>/setup_<project>.sh)")
+    e.add_argument("--tooling-url", help="clone angon_tooling from here (default: its origin remote)")
+    e.add_argument("--allow-missing", action="store_true", help="leave out repos that have no origin remote")
     a = sub.add_parser("apply-config", help="validate a config draft and install it as .claude/angon.config.json")
     a.add_argument("draft")
     r = sub.add_parser("render", help="(re)generate the instance from angon.config.json")
@@ -769,7 +862,7 @@ def main():
     r.add_argument("--adopt", action="store_true", help="back up and take over pre-existing files")
     args = ap.parse_args()
     {"bootstrap": cmd_bootstrap, "discover": cmd_discover, "render": cmd_render,
-     "apply-config": cmd_apply_config}[args.cmd](args)
+     "apply-config": cmd_apply_config, "export-setup": cmd_export_setup}[args.cmd](args)
 
 
 if __name__ == "__main__":

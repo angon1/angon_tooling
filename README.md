@@ -34,6 +34,10 @@ claude                                           # then: /angon-init
 ```
 Restart Claude after the first render so the generated CLAUDE.md, agents, skills and hooks load.
 
+**Sharing a project:** `/angon-get-setup-script` (or `python3 angon_tooling/scripts/angon.py export-setup`)
+writes `setup_<project>.sh`. A teammate runs it to clone angon_tooling + all repos, get the project config and
+names-only env files, then runs `claude` + `/angon-init`. No secrets are in the script.
+
 ## Updating
 The instance is regenerated, never patched. Edit `angon_tooling/` (or `.claude/angon.config.json`), then:
 ```bash
@@ -49,7 +53,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 
 | module | provides |
 |---|---|
-| `core` | coordinator `CLAUDE.md`, `angon-code-searcher` agent (haiku), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos) — always on |
+| `core` | coordinator `CLAUDE.md`, `angon-code-searcher` agent (haiku), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos), `angon-get-setup-script` (shareable `setup_<project>.sh` for teammates) — always on |
 | `tasks` | `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies, `tasks.py next`), `./get_fresh_main.sh` (repos on a fresh base branch), `tasks.py` (task.json + generated `tasks/tasks_map.json`), memo template |
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
 | `handoff` | UserPromptSubmit hook warning at a context-usage threshold + `angon-handoff` skill |

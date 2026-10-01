@@ -250,3 +250,54 @@ def test_ops_module_seeds_makefile_and_allowlist(project):
     allow = json.loads(project.read(".claude/settings.json"))["permissions"]["allow"]
     assert "Bash(make restart *)" in allow and "Bash(make logs *)" in allow
     assert not any("logs-follow" in a for a in allow)
+
+
+def test_export_setup_script_recreates_the_project(project, tmp_path):
+    from conftest import TOOLING, TWO_REPOS, run
+    remotes = tmp_path / "remotes"
+    for name in ("svc-api", "svc-web"):
+        origin = git_repo(remotes / name, {"README.md": name})
+        run(["git", "clone", "-q", str(origin), str(project.root / name)])
+    project.config(modules=["core", "tasks", "env", "permissions"], repos=TWO_REPOS,
+                   conventions={"base_branch": "main"})
+    project.angon("render")
+    (project.root / "envs/api.env").write_text("API_KEY=s3cr3t-value\nexport DB_URL='postgres://x'\n")
+
+    out = project.angon("export-setup", "--tooling-url", str(TOOLING)).stdout
+    script = project.root / "setup_demo.sh"
+    assert "wrote" in out and "svc-api" in out and "api.env (2 names)" in out
+    assert "warning: svc-api: origin is a local path" in out
+    text = script.read_text()
+    assert "s3cr3t" not in text and "postgres://x" not in text  # names only, never values
+    assert "'api.env|API_KEY DB_URL'" in text and '"project_name": "demo"' in text
+
+    dest = tmp_path / "elsewhere"
+    dest.mkdir()
+    res = run(["bash", str(script), str(dest)], check=False)
+    assert res.returncode == 0, res.stdout + res.stderr
+    new = dest / "demo"
+    for rel in ("angon_tooling/scripts/angon.py", "svc-api/README.md", "svc-web/.git",
+                ".claude/angon.config.json", ".claude/skills/angon-init/SKILL.md"):
+        assert (new / rel).exists(), rel
+    assert json.loads((new / ".claude/angon.config.json").read_text())["repos"][0]["alias"] == "api"
+    assert (new / "envs/api.env").read_text().endswith("API_KEY=\nDB_URL=\n")
+    assert oct((new / "envs/api.env").stat().st_mode & 0o777) == "0o600"
+    assert "/angon-init" in res.stdout and "envs/api.env" in res.stdout
+
+    (new / "envs/api.env").write_text("API_KEY=mine\n")
+    again = run(["bash", str(script), str(dest)])  # re-runnable, keeps what exists
+    assert "(already cloned)" in again.stdout and "(exists, kept)" in again.stdout
+    assert (new / "envs/api.env").read_text() == "API_KEY=mine\n"
+
+    blocked = run(["bash", str(script), str(tmp_path / "x")], env={"ANGON_TOOLING_URL": str(tmp_path / "nope")},
+                  check=False)
+    assert blocked.returncode == 1 and "no access to" in blocked.stderr and not (tmp_path / "x").exists()
+
+
+def test_export_setup_requires_remotes(project):
+    git_repo(project.root / "svc-api", {"a": "1"})
+    project.config(modules=["core"], repos=[{"name": "svc-api", "alias": "api"}])
+    out = project.angon("export-setup", "--tooling-url", "git@example.com:x/angon_tooling.git", check=False)
+    assert out.returncode == 1 and "without an 'origin' remote: svc-api" in out.stderr
+    out = project.angon("export-setup", "--tooling-url", "git@example.com:x/t.git", "--allow-missing").stdout
+    assert "svc-api: no origin remote, left out" in out
