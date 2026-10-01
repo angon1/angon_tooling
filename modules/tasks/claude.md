@@ -23,6 +23,13 @@ All work happens inside a task. Start one with **`/angon-new-task`** (a planned 
 - **Fresh base:** `./get_fresh_main.sh [repo ...]` puts repos on an up-to-date base branch (checkout, fetch,
   ff-only pull; refuses to touch anything if a repo has uncommitted changes). Use it before starting a task,
   or mid-task when you need the latest base (e.g. before rebasing). The user runs it too.
+- **Recording decisions** (memo, `decisions.md`, plan.md): each decision says who made it.
+  - **User decision** — only with a verbatim quote of the user's message, in the original language:
+    `User decided (2026-10-01): "bez stasha, też niech będzie w project_dir"`. Task files are private
+    (never in a repo), so quoting is fine.
+  - **Accepted proposal** — your proposal plus the user's acceptance, quoted (`"ok"`, `"tak, zgadzam się"`).
+  - **Agent decision** — your own choice, with a one-line rationale.
+  Never write "the user decided" without the quote; if you cannot quote it, it is not a user decision.
 - **Retrospection:** to find out what earlier work touched an area, read `tasks/tasks_map.json` first. Open a
   task dir only when it is relevant.
 - **Resuming a task:** read its `task.json` and `memo.md` first.

@@ -9,7 +9,8 @@ This dir is a **project_dir, not a git repo**. It holds the project's repos plus
 
 ## Communication
 - Talk to the user in **{{language}}**.
-- Everything written to files (code, docs, task files, commit messages) is in **English**.
+- Everything written to files (code, docs, task files, commit messages) is in **English** — except verbatim
+  quotes of the user, which stay in the original language.
 
 ## Layout
 ```
@@ -57,9 +58,15 @@ skill does not fit the situation, say why before working around it.
 - Never comment on or reply to PRs/issues unless explicitly asked.
 
 ## Changing the tooling
-Tooling is regenerated, never patched in place. Change `angon_tooling/`, or the config (copy
-`.claude/angon.config.json` to `notes/angon.config.draft.json`, edit it, then
-`python3 angon_tooling/scripts/angon.py apply-config notes/angon.config.draft.json`), then run
-`python3 angon_tooling/scripts/angon.py render`. Your own local overrides go in
-`.claude/settings.local.json` and `CLAUDE.local.md`, which angon never touches.
+Tooling is regenerated, never patched in place.
+- `angon_tooling/` is the upstream starting point: **do not edit it** from this project (a guard hook blocks it).
+- The project's own tooling changes go to **`angon_local/`** — same layout as angon_tooling
+  (`angon_local/profiles/<name>.md`, `angon_local/modules/<module>/<path>`, or a whole new module). A file there
+  replaces the upstream file at the same path; copy the upstream file first, then edit the copy. Then run
+  `python3 angon_tooling/scripts/angon.py render`. `angon_local/` is shared by `/angon-get-setup-script`.
+- Config changes: copy `.claude/angon.config.json` to `notes/angon.config.draft.json`, edit it, then
+  `python3 angon_tooling/scripts/angon.py apply-config notes/angon.config.draft.json` and render.
+- Ideas that would help every project go to `notes/angon_feedback.md` (for upstream).
+- Working on your own fork of angon_tooling? `"tooling": {"editable": true}` in the config lifts the guard.
+- Personal overrides go in `.claude/settings.local.json` and `CLAUDE.local.md`, which angon never touches.
 Enabled modules: {{modules}}.

@@ -67,6 +67,9 @@ ANGON_CONFIG_END
   echo "  + .claude/angon.config.json"
 fi
 
+# the project's local tooling layer (angon_local/: overrides and additions on top of angon_tooling)
+@LOCAL_OVERLAY@
+
 if [ ${#ENV_FILES[@]} -gt 0 ]; then
   mkdir -p envs
   chmod 700 envs

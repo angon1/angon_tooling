@@ -68,7 +68,8 @@ Then, for each affected repo: `git -C <repo> checkout -b <branch>`.
    If the plan deliberately deviates from a rule, say so in the plan, and propose updating the rule or profile.
 3. For anything bigger than a small fix, write `implementation_plan.md`: steps, files, risks, test strategy.
    Show the plan to the user and wait for approval before implementing.
-4. Record non-obvious choices in `decisions.md` as they are made.
+4. Record non-obvious choices in `decisions.md` as they are made — user decisions with the user's words quoted
+   (the decision rule in CLAUDE.md).
 
 ## 5. Implement
 - Delegate repo work to the right specialist subagent if one exists; otherwise do it directly.

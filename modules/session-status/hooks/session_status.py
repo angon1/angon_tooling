@@ -117,6 +117,21 @@ def db_map_lines(project_dir, cfg):
     return out
 
 
+def overlay_digest(root):
+    """Same digest as angon.py: paths + contents of angon_local/, or None if there is none."""
+    if not os.path.isdir(root):
+        return None
+    h = hashlib.sha256()
+    files = []
+    for base, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        files += [os.path.join(base, n) for n in names]
+    for f in sorted(files, key=lambda f: os.path.relpath(f, root)):
+        with open(f, "rb") as fh:
+            h.update(os.path.relpath(f, root).encode() + b"\0" + fh.read() + b"\0")
+    return h.hexdigest()
+
+
 def status(project_dir):
     cfg = load_json(os.path.join(project_dir, ".claude/angon.config.json")) or {}
     lines = []
@@ -191,6 +206,9 @@ def status(project_dir):
                 stale.append("angon.config.json changed since the last render")
     except OSError:
         pass
+    local = os.path.join(project_dir, "angon_local")
+    if "local_overlay_sha256" in manifest and overlay_digest(local) != manifest["local_overlay_sha256"]:
+        stale.append("angon_local/ changed since the last render")
     if stale:
         lines.append("Tooling instance is stale: " + "; ".join(stale) +
                      " → run `python3 angon_tooling/scripts/angon.py render`, then restart the session.")

@@ -31,7 +31,7 @@ The handoff must point to these files, not duplicate them.
 <current milestone/step; what is done; what is in progress, with its exact state>
 
 ## Settled — do not re-ask
-<bullets of decisions made with the user, each linking to decisions.md ids where they exist>
+<bullets of decisions made with the user — each with the user's words quoted, linking to decisions.md ids where they exist>
 
 ## Open questions
 <questions awaiting the user, with the recommended answer if one exists>

@@ -28,6 +28,8 @@ from pathlib import Path
 TOOLING_ROOT = Path(os.path.abspath(__file__)).parent.parent
 MODULES_DIR = TOOLING_ROOT / "modules"
 PROFILES_DIR = TOOLING_ROOT / "profiles"
+LOCAL_DIR = "angon_local"  # project_dir/angon_local: the project's own tooling layer over angon_tooling
+LOCAL_ROOT = None          # set by use_local_overlay(); None = no overlay
 CONFIG_REL = Path(".claude/angon.config.json")
 MANIFEST_REL = Path(".claude/angon/manifest.json")
 SCHEMA_VERSION = 1
@@ -56,7 +58,7 @@ STACK_MARKERS = {
     "alembic.ini": "alembic", ".github/workflows": "github-actions",
     "uv.lock": "uv", "poetry.lock": "poetry", "Pipfile": "pipenv",
 }
-NON_REPO_DIRS = {"tasks", "notes", "docs", ".claude", "infra"}
+NON_REPO_DIRS = {"tasks", "notes", "docs", ".claude", "infra", "envs", LOCAL_DIR}
 # needed before the first render, so bootstrap installs them (all live in modules/core/skills/)
 INIT_SKILLS = ("angon-init", "angon-start", "angon-adopt")
 DESCRIPTION_HINTS = ("description", "blueprint", "brief", "spec", "readme")
@@ -160,8 +162,62 @@ def db_mcp_servers_yaml(dbs):
     return "\n".join(lines)
 
 
+def use_local_overlay(project_dir):
+    """Activate project_dir/angon_local/ (same layout as angon_tooling: modules/<name>/..., profiles/*.md).
+    A local file replaces the upstream file at the same path; new files and whole new modules are added."""
+    global LOCAL_ROOT
+    root = Path(project_dir) / LOCAL_DIR
+    LOCAL_ROOT = root if root.is_dir() else None
+
+
+def module_dirs(name):
+    """[upstream dir, local dir] that exist for a module, lowest priority first."""
+    dirs = [MODULES_DIR / name]
+    if LOCAL_ROOT:
+        dirs.append(LOCAL_ROOT / "modules" / name)
+    return [d for d in dirs if d.is_dir()]
+
+
+def module_file(name, rel):
+    """The effective file for a module path (local wins), or None."""
+    for d in reversed(module_dirs(name)):
+        if (d / rel).is_file():
+            return d / rel
+    return None
+
+
+def module_tree(name, entry):
+    """{relative path under <entry>/: effective file} merged over upstream and local."""
+    files = {}
+    for d in module_dirs(name):
+        root = d / entry
+        if root.is_dir():
+            for src in root.rglob("*"):
+                if src.is_file() and "__pycache__" not in src.parts:
+                    files[src.relative_to(root)] = src
+    return dict(sorted(files.items()))
+
+
+def available_modules():
+    names = {p.name for p in MODULES_DIR.iterdir() if (p / "module.json").exists()}
+    if LOCAL_ROOT and (LOCAL_ROOT / "modules").is_dir():
+        names |= {p.name for p in (LOCAL_ROOT / "modules").iterdir() if (p / "module.json").exists()}
+    return sorted(names)
+
+
+def overlay_digest():
+    """sha256 over the overlay's files (paths + contents), or None without an overlay."""
+    if not LOCAL_ROOT:
+        return None
+    h = hashlib.sha256()
+    files = [p for p in LOCAL_ROOT.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+    for f in sorted(files, key=lambda f: str(f.relative_to(LOCAL_ROOT))):  # same order as session_status.py
+        h.update(str(f.relative_to(LOCAL_ROOT)).encode() + b"\0" + f.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
 def load_modules(names):
-    available = {p.name: p for p in MODULES_DIR.iterdir() if (p / "module.json").exists()}
+    available = {n: module_dirs(n)[-1] for n in available_modules()}
     order, seen = [], set()
 
     def add(name, chain=()):
@@ -169,7 +225,7 @@ def load_modules(names):
             return
         if name not in available:
             die(f"unknown module '{name}' (available: {', '.join(sorted(available))})")
-        meta = json.loads((available[name] / "module.json").read_text())
+        meta = json.loads(module_file(name, "module.json").read_text())
         for dep in meta.get("requires", []):
             if dep in chain:
                 die(f"module dependency cycle: {' -> '.join(chain + (name, dep))}")
@@ -206,7 +262,7 @@ def build_context(cfg, enabled):
     }
     rows = []
     for name in enabled:
-        meta = json.loads((MODULES_DIR / name / "module.json").read_text())
+        meta = json.loads(module_file(name, "module.json").read_text())
         rows += [(f"`/{skill}`", when) for skill, when in meta.get("skills", {}).items()]
     ctx["skills_routing"] = md_table(["skill", "use it when"], rows) if rows else "_No skills enabled._"
     if "db" in enabled:
@@ -256,7 +312,10 @@ def split_frontmatter(text):
 def load_profiles():
     """profiles/<name>.md: frontmatter (description, stack_tokens) + '## Rules' and '## Knowledge' sections."""
     profiles = {}
-    for path in sorted(PROFILES_DIR.glob("*.md")):
+    paths = {p.stem: p for p in PROFILES_DIR.glob("*.md")}
+    if LOCAL_ROOT and (LOCAL_ROOT / "profiles").is_dir():
+        paths.update({p.stem: p for p in (LOCAL_ROOT / "profiles").glob("*.md")})  # local profiles win
+    for _, path in sorted(paths.items()):
         if path.name == "README.md":
             continue
         meta, body = split_frontmatter(path.read_text())
@@ -431,29 +490,24 @@ def plan_outputs(cfg, project_dir):
     claude_md_parts = []
     settings = {}
     for name, mdir, meta in modules:
-        fragment = mdir / "claude.md"
-        if fragment.exists():
+        fragment = module_file(name, "claude.md")
+        if fragment:
             claude_md_parts.append(render_text(fragment.read_text(), ctx, fragment))
         for entry, dest in LAYOUT.items():
-            src_root = mdir / entry
-            if not src_root.is_dir():
-                continue
-            for src in sorted(p for p in src_root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+            for rel_src, src in module_tree(name, entry).items():
                 mode = 0o755 if src.stat().st_mode & 0o111 else 0o644
-                for rel, fctx in expand(dest / src.relative_to(src_root)):
+                for rel, fctx in expand(dest / rel_src):
                     if src.suffix in RENDERED_SUFFIXES and entry in RENDERED_ENTRIES:
                         text = add_generated_note(render_text(src.read_text(), fctx, src), name)
                         put(rel, text.encode(), mode)
                     else:
                         put(rel, src.read_bytes(), mode)
-        seed_root = mdir / "seed"
-        if seed_root.is_dir():
-            for src in sorted(p for p in seed_root.rglob("*") if p.is_file()):
-                for rel, fctx in expand(src.relative_to(seed_root)):
-                    data = render_text(src.read_text(), fctx, src) if src.suffix in RENDERED_SUFFIXES else src.read_text()
-                    seeds[rel] = data.encode()
-        settings_file = mdir / "settings.json"
-        if settings_file.exists():
+        for rel_src, src in module_tree(name, "seed").items():
+            for rel, fctx in expand(rel_src):
+                data = render_text(src.read_text(), fctx, src) if src.suffix in RENDERED_SUFFIXES else src.read_text()
+                seeds[rel] = data.encode()
+        settings_file = module_file(name, "settings.json")
+        if settings_file:
             merge_settings(settings, json.loads(settings_file.read_text()), f"module {name}")
 
     header = GENERATED_NOTE.format(module=", ".join(enabled))
@@ -487,6 +541,7 @@ def db_index(dbs):
 
 def cmd_render(args):
     project_dir = Path(args.project_dir).resolve()
+    use_local_overlay(project_dir)
     cfg = load_config(project_dir)
     outputs, seeds, enabled = plan_outputs(cfg, project_dir)
 
@@ -537,7 +592,7 @@ def cmd_render(args):
         for d in ("tasks", "notes"):
             (project_dir / d).mkdir(exist_ok=True)
         for name in enabled:  # module-declared project dirs, e.g. envs/ (0700)
-            meta = json.loads((MODULES_DIR / name / "module.json").read_text())
+            meta = json.loads(module_file(name, "module.json").read_text())
             for d, mode in meta.get("dirs", {}).items():
                 (project_dir / d).mkdir(exist_ok=True)
                 os.chmod(project_dir / d, int(mode, 8))
@@ -550,6 +605,7 @@ def cmd_render(args):
             "tooling_commit": commit,
             "tooling_dirty": dirty,
             "config_sha256": hashlib.sha256((project_dir / CONFIG_REL).read_bytes()).hexdigest(),
+            "local_overlay_sha256": overlay_digest(),
             "files": sorted(str(p) for p in outputs),
         }, indent=2) + "\n")
         tasks_bin = project_dir / ".claude/angon/bin/tasks.py"
@@ -570,6 +626,7 @@ def cmd_render(args):
 
 def cmd_apply_config(args):
     project_dir = Path(args.project_dir).resolve()
+    use_local_overlay(project_dir)
     draft = Path(args.draft)
     draft = draft if draft.is_absolute() else Path.cwd() / draft
     cfg = load_config(project_dir, draft)
@@ -767,6 +824,7 @@ def git_origin(path, warnings):
 def cmd_export_setup(args):
     import shlex
     project_dir = Path(args.project_dir).resolve()
+    use_local_overlay(project_dir)
     cfg = load_config(project_dir)
     _, _, enabled = plan_outputs(cfg, project_dir)  # the config must be valid before it is shared
     warnings = []
@@ -803,6 +861,24 @@ def cmd_export_setup(args):
         "@CONFIG@": json.dumps(cfg, indent=2, ensure_ascii=False),
     }.items():
         text = text.replace(key, value)
+    overlay, n_overlay = [], 0
+    if LOCAL_ROOT:
+        for f in sorted(p for p in LOCAL_ROOT.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+            rel = f"{LOCAL_DIR}/{f.relative_to(LOCAL_ROOT)}"
+            try:
+                content = f.read_text()
+            except UnicodeDecodeError:
+                warnings.append(f"{rel}: binary file, not included in the script")
+                continue
+            n_overlay += 1
+            tag = f"ANGON_LOCAL_{n_overlay}_END"
+            overlay += [f"if [ ! -f {shlex.quote(rel)} ]; then",
+                        f"  mkdir -p {shlex.quote(str(Path(rel).parent))}",
+                        f"  cat > {shlex.quote(rel)} <<'{tag}'", content.rstrip("\n"), tag]
+            if f.stat().st_mode & 0o111:
+                overlay.append(f"  chmod +x {shlex.quote(rel)}")
+            overlay += [f'  echo "  + {rel}"', "fi"]
+    text = text.replace("@LOCAL_OVERLAY@", "\n".join(overlay) or "# (none)")
     out = Path(args.out) if args.out else project_dir / script
     out.write_text(text)
     out.chmod(0o755)
@@ -810,6 +886,8 @@ def cmd_export_setup(args):
     print(f"  angon_tooling: {tooling_url}")
     for path, url, base in repos:
         print(f"  {path}: {url} ({base})")
+    if n_overlay:
+        print(f"  {LOCAL_DIR}/: {n_overlay} file(s) included")
     if env_files:
         print("  env files (names only): " + ", ".join(f"{f} ({len(n)} names)" for f, n in env_files.items()))
     for w in warnings:
@@ -818,6 +896,7 @@ def cmd_export_setup(args):
 
 def cmd_discover(args):
     project_dir = Path(args.project_dir).resolve()
+    use_local_overlay(project_dir)
     profiles = load_profiles()
     repos, other = [], []
     for d in sorted(p for p in project_dir.iterdir() if p.is_dir() and not p.name.startswith(".")):
@@ -844,8 +923,9 @@ def cmd_discover(args):
         "repos": repos,
         "non_repo_dirs": other,
         "available_profiles": {n: p["description"] for n, p in profiles.items()},
-        "available_modules": {p.name: json.loads((p / "module.json").read_text()).get("description", "")
-                              for p in sorted(MODULES_DIR.iterdir()) if (p / "module.json").exists()},
+        "available_modules": {n: json.loads(module_file(n, "module.json").read_text()).get("description", "")
+                              for n in available_modules()},
+        "local_overlay": str(LOCAL_ROOT.relative_to(project_dir)) if LOCAL_ROOT else None,
     }, indent=2))
 
 

@@ -99,4 +99,5 @@ def test_env_guard(proj, tool, inp, blocked):
 def test_settings(proj):
     s = json.loads(proj.read(".claude/settings.json"))
     assert "Read(./envs/**)" in s["permissions"]["deny"]
-    assert s["hooks"]["PreToolUse"][0]["matcher"].startswith("Bash|Read")
+    env_hook = [h for h in s["hooks"]["PreToolUse"] if "env_guard.py" in h["hooks"][0]["command"]]
+    assert env_hook[0]["matcher"].startswith("Bash|Read")

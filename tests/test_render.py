@@ -73,7 +73,8 @@ def test_disabling_modules_removes_their_files(project):
         assert not project.exists(rel), rel
     assert not project.exists(".claude/rules")  # emptied dirs are removed
     settings = json.loads(project.read(".claude/settings.json"))
-    assert settings == {}
+    assert list(settings) == ["hooks"]  # only core's tooling-guard is left
+    assert [h["hooks"][0]["command"].rsplit("/", 1)[-1] for h in settings["hooks"]["PreToolUse"]] == ['tooling_guard.py"']
     claude = project.read("CLAUDE.md")
     for word in ("handoff", "tmp-guard", "Specialists", "Git guard", "@docs/"):
         assert word not in claude, word
@@ -102,7 +103,7 @@ def test_settings_merge(project):
     project.angon("render")
     s = json.loads(project.read(".claude/settings.json"))
     assert set(s["hooks"]) == {"PreToolUse", "UserPromptSubmit", "SessionStart"}
-    assert len(s["hooks"]["PreToolUse"]) == 3  # tmp-guard + git-guard + env-guard
+    assert len(s["hooks"]["PreToolUse"]) == 4  # tooling-guard (core) + tmp-guard + git-guard + env-guard
     assert s["attribution"] == {"commit": "", "pr": "", "sessionUrl": False}
     allow = s["permissions"]["allow"]
     assert "Bash(git -C svc-api status *)" in allow and "Bash(uv run pytest *)" in allow
@@ -265,7 +266,10 @@ def test_export_setup_script_recreates_the_project(project, tmp_path):
     project.angon("render")
     (project.root / "envs/api.env").write_text("API_KEY=s3cr3t-value\nexport DB_URL='postgres://x'\n")
 
+    (project.root / "angon_local/profiles").mkdir(parents=True)
+    (project.root / "angon_local/profiles/team.md").write_text("---\ndescription: team\n---\n## Rules\n- $HOME stays literal\n")
     out = project.angon("export-setup", "--tooling-url", str(TOOLING)).stdout
+    assert "angon_local/: 1 file(s) included" in out
     script = project.root / "setup_demo.sh"
     assert "wrote" in out and "svc-api" in out and "api.env (2 names)" in out
     assert "warning: svc-api: origin is a local path" in out
@@ -282,6 +286,7 @@ def test_export_setup_script_recreates_the_project(project, tmp_path):
                 ".claude/angon.config.json", ".claude/skills/angon-init/SKILL.md"):
         assert (new / rel).exists(), rel
     assert json.loads((new / ".claude/angon.config.json").read_text())["repos"][0]["alias"] == "api"
+    assert (new / "angon_local/profiles/team.md").read_text() == "---\ndescription: team\n---\n## Rules\n- $HOME stays literal\n"
     assert (new / "envs/api.env").read_text().endswith("API_KEY=\nDB_URL=\n")
     assert oct((new / "envs/api.env").stat().st_mode & 0o777) == "0o600"
     assert "/angon-init" in res.stdout and "envs/api.env" in res.stdout

@@ -39,7 +39,8 @@ Steps 1–6 below are story mode; the roadmap and milestone modes reuse them as 
 ## 2. Clarify
 Collect every open question in **one message**. Give a proposed answer for each, so the user can answer
 "ok" or correct only some. At most 2–3 rounds; after that, record what is still open as an assumption in
-plan.md. Mark answers as decided by the user only when the user actually said so.
+plan.md. Mark an answer as the user's decision only with the user's words quoted; an "ok" to your proposal is an
+"accepted proposal" (quote the "ok").
 
 ## 3. Decompose
 Sizing rules (each task must satisfy all of them):
@@ -83,7 +84,7 @@ approves it. Do not create anything before that.
    children with their memos prefilled (goal, acceptance criteria, context), and stores the plan with the real
    ids as `<parent dir>/plan.json`. It prints `ref → id`.
 3. Write `<parent dir>/plan.md`: the approved table with the real ids, the rationale, the assumptions,
-   the answers to the clarifying questions (mark as decided by the user only what the user said), and links to
+   the answers to the clarifying questions (user decisions with the user's words quoted), and links to
    the materials (paths/URLs; copy pasted text into `<parent dir>/materials.md`).
 
 Do not create tasks one by one with shell loops or helper scripts. `new-batch` exists so that one approved

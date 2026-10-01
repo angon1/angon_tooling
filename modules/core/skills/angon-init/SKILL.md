@@ -124,6 +124,7 @@ not missed. Then:
   "tmp_guard": {"allow": []},
   "git_guard": {"hide_attribution": true},
   "permissions": {"allow": [], "deny": []},
+  "tooling": {"editable": false},
   "databases": {
     "local": {"engine": "postgres", "env_alias": "db_local", "local": true, "access": "read_write",
               "url_env": "DATABASE_URL", "owner_repo": "api"},
@@ -133,6 +134,8 @@ not missed. Then:
   }
 }
 ```
+`tooling.editable: true` only for someone working on their own fork of angon_tooling (lifts the guard that keeps
+project sessions out of `angon_tooling/`; project-specific tooling changes go to `angon_local/` instead).
 `databases` only with the `db` module; the map path defaults to `docs/db/<name>/schema.md`. `render` refuses
 read_write on a non-local database.
 

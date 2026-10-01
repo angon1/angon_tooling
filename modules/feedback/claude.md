@@ -6,3 +6,5 @@ agent brief gets in the way, is unclear, is wrong, or is missing something you n
 - <YYYY-MM-DD> [<skill|hook|rule|map|agent|other>] <what happened> → <what would have helped>
 ```
 Also log what worked notably well. Keep entries to one or two lines.
+If the fix is clear and project-specific (a profile rule, a skill step), you may also apply it in `angon_local/`
+(see "Changing the tooling") with the user's ok, and say so in the entry (`→ fixed locally in angon_local/...`).

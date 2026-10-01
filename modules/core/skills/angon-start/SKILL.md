@@ -16,9 +16,9 @@ The tooling source is `angon_tooling/` in project_dir (it holds `scripts/angon.p
 - **Propose answers** wherever you can ("I suggest X because Y — ok?"). The user corrects; you do not make
   them write from scratch.
 - Skip what earlier answers already settled. Keep a running list of what is decided.
-- Record something as the user's decision only when the user actually said it. Your proposals that the user
-  accepted are marked "accepted proposal".
-- Talk to the user in their language. Everything you write to files is in English.
+- Record something as the user's decision only with the user's words quoted (verbatim, original language). Your
+  proposals that the user accepted are marked "accepted proposal" (quote the acceptance).
+- Talk to the user in their language. Everything you write to files is in English (verbatim user quotes excepted).
 
 ## 1. Vision
 What it is and for whom; the 2–3 core user flows; what "done" looks like for the first version.

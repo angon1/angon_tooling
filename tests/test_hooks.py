@@ -129,3 +129,75 @@ def test_tmp_guard_project_under_tmp_bash(proj):
     assert proc.returncode == 2
     proc = proj.hook("tmp_guard.py", {"tool_name": "Bash", "tool_input": {"command": f"ls {proj.root}/tasks"}})
     assert proc.returncode == 0
+
+
+# ---------------------------------------------------------------- tooling guard + local overlay
+
+@pytest.mark.parametrize("tool,inp,blocked", [
+    ("Edit", {"file_path": "PROJECT/angon_tooling/profiles/fastapi.md"}, True),
+    ("Write", {"file_path": "PROJECT/angon_local/profiles/fastapi.md"}, False),
+    ("Read", {"file_path": "PROJECT/angon_tooling/profiles/fastapi.md"}, False),
+    ("Bash", {"command": "echo x >> angon_tooling/README.md"}, True),
+    ("Bash", {"command": "sed -i s/a/b/ angon_tooling/profiles/docker.md"}, True),
+    ("Bash", {"command": "sed s/a/b/ angon_tooling/profiles/docker.md"}, False),
+    ("Bash", {"command": "cp angon_tooling/profiles/docker.md angon_local/profiles/docker.md"}, False),
+    ("Bash", {"command": "cp x.md angon_tooling/profiles/x.md"}, True),
+    ("Bash", {"command": "rm -rf angon_tooling/modules/ops"}, True),
+    ("Bash", {"command": "git -C angon_tooling log --oneline -3"}, False),
+    ("Bash", {"command": "git -C angon_tooling commit -am fix"}, True),
+    ("Bash", {"command": "git -C angon_tooling push"}, True),
+    ("Bash", {"command": "grep -rn angon_tooling/ notes/ && cat angon_tooling/README.md"}, False),
+    ("Bash", {"command": "bash -c 'touch angon_tooling/x'"}, True),
+    ("Bash", {"command": "echo 'edit angon_tooling/README.md upstream' >> notes/angon_feedback.md"}, False),
+])
+def test_tooling_guard(proj, tool, inp, blocked):
+    inp = {k: v.replace("PROJECT", str(proj.root)) for k, v in inp.items()}
+    proc = proj.hook("tooling_guard.py", {"tool_name": tool, "tool_input": inp, "cwd": str(proj.root)})
+    assert proc.returncode == (2 if blocked else 0), (inp, proc.stderr)
+    if blocked:
+        assert "angon_local/" in proc.stderr and '"editable": true' in proc.stderr
+
+
+def test_tooling_guard_editable_fork(proj):
+    cfg = json.loads(proj.read(".claude/angon.config.json"))
+    proj.config(**{**cfg, "tooling": {"editable": True}})
+    proc = proj.hook("tooling_guard.py", {"tool_name": "Edit", "cwd": str(proj.root),
+                                          "tool_input": {"file_path": str(proj.root / "angon_tooling/README.md")}})
+    assert proc.returncode == 0
+
+
+def test_local_overlay_overrides_and_extends(project):
+    from conftest import TWO_REPOS, git_repo
+    git_repo(project.root / "svc-api")
+    git_repo(project.root / "svc-web")
+    local = project.root / "angon_local"
+    (local / "profiles").mkdir(parents=True)
+    (local / "profiles/fastapi.md").write_text("---\ndescription: local fastapi\nstack_tokens: fastapi\n---\n"
+                                               "## Rules\n- LOCAL FASTAPI RULE\n## Knowledge\n- local\n")
+    (local / "profiles/team.md").write_text("---\ndescription: team conventions\n---\n## Rules\n- TEAM RULE\n")
+    skill = local / "modules/tasks/skills/angon-new-task/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: angon-new-task\ndescription: local version\n---\n# local new-task {{base_branch}}\n")
+    mod = local / "modules/team"
+    (mod / "skills/angon-team-release").mkdir(parents=True)
+    (mod / "module.json").write_text(json.dumps({"description": "team release flow", "requires": ["tasks"],
+                                                 "skills": {"angon-team-release": "cut a release"}}))
+    (mod / "skills/angon-team-release/SKILL.md").write_text("---\nname: angon-team-release\ndescription: x\n---\nrelease\n")
+    (mod / "claude.md").write_text("## Team\nTeam fragment.\n")
+    repos = [dict(r) for r in TWO_REPOS]
+    repos[0]["profiles"] = ["python-uv", "fastapi", "team"]
+    project.config(modules=["core", "tasks", "specialists", "team"], repos=repos)
+    out = project.angon("render").stdout
+    assert ".claude/skills/angon-team-release/SKILL.md" in out
+    assert "# local new-task main" in project.read(".claude/skills/angon-new-task/SKILL.md")
+    assert project.exists(".claude/skills/angon-plan-tasks/SKILL.md")  # untouched upstream files stay
+    rule = project.read(".claude/rules/api.md")
+    assert "LOCAL FASTAPI RULE" in rule and "TEAM RULE" in rule and "### python-uv" in rule
+    claude = project.read("CLAUDE.md")
+    assert "Team fragment." in claude and "| `/angon-team-release` | cut a release |" in claude
+    m1 = json.loads(project.read(".claude/angon/manifest.json"))["local_overlay_sha256"]
+    (local / "profiles/team.md").write_text("---\ndescription: t\n---\n## Rules\n- TEAM RULE 2\n")
+    project.angon("render")
+    assert json.loads(project.read(".claude/angon/manifest.json"))["local_overlay_sha256"] != m1
+    d = json.loads(project.angon("discover").stdout)
+    assert d["local_overlay"] == "angon_local" and "team" in d["available_modules"]

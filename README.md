@@ -38,6 +38,18 @@ Restart Claude after the first render so the generated CLAUDE.md, agents, skills
 writes `setup_<project>.sh`. A teammate runs it to clone angon_tooling + all repos, get the project config and
 names-only env files, then runs `claude` + `/angon-init`. No secrets are in the script.
 
+## Project-local tooling (`angon_local/`) and forks
+`angon_tooling/` is the upstream starting point; a project session never edits it (the core `tooling_guard`
+hook blocks writes there). Project-specific changes live in `project_dir/angon_local/`, with the same layout:
+```
+angon_local/profiles/fastapi.md                         replaces the upstream profile (or adds a new one)
+angon_local/modules/tasks/skills/angon-new-task/SKILL.md replaces one file of an upstream module
+angon_local/modules/team/{module.json,skills/...}       a whole new module (enable it in the config)
+```
+`render` overlays it (local file wins, new files are added); `session-status` flags a changed overlay;
+`export-setup` ships it to teammates. Ideas for everyone go to `notes/angon_feedback.md`.
+Your own fork: set `"tooling": {"editable": true}` in the config to edit `angon_tooling/` directly.
+
 ## Updating
 The instance is regenerated, never patched. Edit `angon_tooling/` (or `.claude/angon.config.json`), then:
 ```bash
