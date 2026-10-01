@@ -28,12 +28,15 @@ Start and drive a task. Arguments: `$ARGUMENTS`
 If type, slug or repos are missing or ambiguous, ask for all of them in ONE message.
 An `analysis` task may have no repos. It then gets no branch, and findings go into the memo only.
 
-## 2. Pre-flight (per affected repo)
-1. Run `git -C <repo> status --porcelain`. If there are uncommitted changes, **stop** and show them to the user.
-2. Run `git -C <repo> checkout {{base_branch}}`.
-3. If the repo has a remote: `git -C <repo> pull --ff-only`. Surface any git error exactly — never retry blindly.
+## 2. Pre-flight — start from a fresh base branch
+Run `./get_fresh_main.sh <repo> [<repo> ...]` for the affected repos. For each one it checks out the base
+branch, fetches with `--prune` and fast-forwards; it never stashes or discards anything.
+- **Exit 1 with "uncommitted changes":** nothing was changed in any repo. **Stop** and show the user the
+  listed changes; never stash, reset or commit them yourself.
+- **"ERROR not fast-forwardable" / fetch errors:** surface the message exactly — never retry blindly.
+- **"empty repo"**: see below. **"no remote"** is fine (checkout only).
 
-**Empty repo** (`git -C <repo> rev-parse HEAD` fails because there are no commits yet): skip steps 2–3. The
+**Empty repo** (no commits yet): the
 base branch doesn't exist yet, so a feature branch would have no PR target. Tell the user, and propose
 bootstrapping the base branch first:
 1. make a minimal first commit (e.g. a README with the repo's one-line purpose) directly on `{{base_branch}}`;

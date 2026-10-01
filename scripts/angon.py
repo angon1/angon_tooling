@@ -38,6 +38,7 @@ LAYOUT = {
     "hooks": Path(".claude/angon/hooks"),
     "templates": Path(".claude/angon/templates"),
     "rules": Path(".claude/rules"),
+    "root": Path("."),  # user-facing helpers in project_dir itself (e.g. get_fresh_main.sh); generated, tracked
 }
 RENDERED_ENTRIES = ("skills", "agents", "rules")
 RENDERED_SUFFIXES = {".md"}
@@ -342,6 +343,8 @@ def dynamic_settings(cfg, enabled):
     out = {}
     if "permissions" in enabled:
         allow = ["Bash(python3 .claude/angon/bin/tasks.py *)"]
+        if "tasks" in enabled:
+            allow += ["Bash(./get_fresh_main.sh)", "Bash(./get_fresh_main.sh *)"]
         allow += [f"Bash(git {sub} *)" for sub in READONLY_GIT]
         for repo in cfg["repos"]:
             # literal repo path: a `*` before the git subcommand would trigger a Claude Code startup warning

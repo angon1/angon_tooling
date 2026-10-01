@@ -16,6 +16,9 @@ All work happens inside a task. Start one with **`/angon-new-task`** (a planned 
   - Planned work: `new --status planned --parent <id> --depends-on <id,id>`; `next` returns the first planned
     task whose dependencies are `done`. `task.json` also holds `source` and `external_ref` (a tracker key).
   - `tasks/tasks_map.json` is generated. Never edit it by hand.
+- **Fresh base:** `./get_fresh_main.sh [repo ...]` puts repos on an up-to-date base branch (checkout, fetch,
+  ff-only pull; refuses to touch anything if a repo has uncommitted changes). Use it before starting a task,
+  or mid-task when you need the latest base (e.g. before rebasing). The user runs it too.
 - **Retrospection:** to find out what earlier work touched an area, read `tasks/tasks_map.json` first. Open a
   task dir only when it is relevant.
 - **Resuming a task:** read its `task.json` and `memo.md` first.

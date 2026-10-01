@@ -1,3 +1,4 @@
+import os
 import json
 import subprocess
 import sys
@@ -192,3 +193,65 @@ def test_new_batch_into_existing_parent(proj):
         {"ref": 1, "slug": "x", "depends_on": ["0001"]}]})).stdout)
     assert out == {"parent": "0001", "tasks": [{"ref": 1, "id": "0002", "task_dir": "tasks/0002_x", "title": "x",
                                                 "branch": None, "depends_on": ["0001"]}]}
+
+
+# ---------------------------------------------------------------- get_fresh_main.sh
+
+def fresh_project(project, tmp_path):
+    from conftest import TWO_REPOS, git_repo, run
+    git = lambda repo, *a: run(["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t", *a])
+    origin = git_repo(tmp_path / "origin-api", {"a.txt": "1\n"})
+    run(["git", "clone", "-q", str(origin), str(project.root / "svc-api")])
+    git_repo(project.root / "svc-web")  # empty, no remote
+    project.config(modules=["core", "tasks", "permissions"], repos=TWO_REPOS)
+    project.angon("render")
+    return origin, git
+
+
+def fresh(project, *args):
+    from conftest import run
+    return run([str(project.root / "get_fresh_main.sh"), *args], cwd=project.root, check=False)
+
+
+def test_fresh_main_updates_and_reports(project, tmp_path):
+    origin, git = fresh_project(project, tmp_path)
+    api = project.root / "svc-api"
+    assert os.access(project.root / "get_fresh_main.sh", os.X_OK)
+    git(api, "checkout", "-qb", "feature/0001-x")
+    (origin / "b.txt").write_text("2\n")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-qm", "upstream change")
+    out = fresh(project)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert "svc-api" in out.stdout and "updated " in out.stdout and "(was on feature/0001-x)" in out.stdout
+    assert "svc-web" in out.stdout and "empty repo" in out.stdout
+    assert git(api, "branch", "--show-current").stdout.strip() == "main" and (api / "b.txt").exists()
+    again = fresh(project, "api")
+    assert "up to date" in again.stdout and "svc-web" not in again.stdout
+    assert "unknown repo(s) nope" in fresh(project, "nope").stderr
+    allow = json.loads(project.read(".claude/settings.json"))["permissions"]["allow"]
+    assert "Bash(./get_fresh_main.sh *)" in allow
+
+
+def test_fresh_main_touches_nothing_when_a_repo_is_dirty(project, tmp_path):
+    origin, git = fresh_project(project, tmp_path)
+    api = project.root / "svc-api"
+    git(api, "checkout", "-qb", "feature/x")
+    (api / "a.txt").write_text("local edit\n")
+    out = fresh(project)
+    assert out.returncode == 1 and "nothing was changed" in out.stdout and "M a.txt" in out.stdout
+    assert git(api, "branch", "--show-current").stdout.strip() == "feature/x"
+    assert (api / "a.txt").read_text() == "local edit\n"
+
+
+def test_fresh_main_reports_diverged_base(project, tmp_path):
+    origin, git = fresh_project(project, tmp_path)
+    api = project.root / "svc-api"
+    (api / "local.txt").write_text("x\n")
+    git(api, "add", "-A")
+    git(api, "commit", "-qm", "local commit on main")
+    (origin / "up.txt").write_text("y\n")
+    git(origin, "add", "-A")
+    git(origin, "commit", "-qm", "upstream")
+    out = fresh(project, "api")
+    assert out.returncode == 1 and "not fast-forwardable" in out.stdout
