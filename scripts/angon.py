@@ -4,6 +4,8 @@
 Subcommands:
   bootstrap   install only the init-phase skills (angon-init/start/adopt) into <project_dir>/.claude
   discover    print JSON describing repos, description files and the suggested init mode (used by angon-init)
+  apply-config <draft.json>  validate a config draft (e.g. notes/angon.config.draft.json) and install it as
+              .claude/angon.config.json — agents write the draft, so no .claude/ write prompt is needed
   render      (re)generate the instance from <project_dir>/.claude/angon.config.json
 
 Stdlib only. The instance is fully owned by this script: every generated file is recorded in
@@ -76,11 +78,14 @@ def default_project_dir():
 
 # ---------------------------------------------------------------- config
 
-def load_config(project_dir):
-    path = project_dir / CONFIG_REL
+def load_config(project_dir, path=None):
+    path = path or project_dir / CONFIG_REL
     if not path.exists():
         die(f"{path} not found — run the angon-init skill first")
-    cfg = json.loads(path.read_text())
+    try:
+        cfg = json.loads(path.read_text())
+    except ValueError as exc:
+        die(f"{path} is not valid JSON: {exc}")
     if cfg.get("schema_version") != SCHEMA_VERSION:
         die(f"unsupported schema_version {cfg.get('schema_version')!r} (expected {SCHEMA_VERSION})")
     for key in ("project_name", "modules", "repos"):
@@ -546,6 +551,23 @@ def cmd_render(args):
         print(f"  * {rel} (seeded — project-owned from now on)")
 
 
+def cmd_apply_config(args):
+    project_dir = Path(args.project_dir).resolve()
+    draft = Path(args.draft)
+    draft = draft if draft.is_absolute() else Path.cwd() / draft
+    cfg = load_config(project_dir, draft)
+    outputs, _, enabled = plan_outputs(cfg, project_dir)  # full validation: modules, repos, databases, templates
+    target = project_dir / CONFIG_REL
+    target.parent.mkdir(parents=True, exist_ok=True)
+    old = target.read_text() if target.exists() else None
+    new = json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
+    target.write_text(new)
+    state = "unchanged" if old == new else ("updated" if old else "created")
+    print(f"{CONFIG_REL} {state} from {os.path.relpath(draft, project_dir)} "
+          f"(valid: {len(enabled)} modules, {len(cfg['repos'])} repos, {len(outputs)} files to render)")
+    print("next: python3 angon_tooling/scripts/angon.py render")
+
+
 def cmd_bootstrap(args):
     project_dir = Path(args.project_dir).resolve()
     dests = [project_dir / ".claude/skills" / name for name in INIT_SKILLS]
@@ -733,11 +755,14 @@ def main():
     dsc = sub.add_parser("discover", help="print repos/stacks/modules as JSON")
     dsc.add_argument("--deep", action="store_true",
                      help="also infer conventions per repo (commits, branches, commands, docs, DB, size)")
+    a = sub.add_parser("apply-config", help="validate a config draft and install it as .claude/angon.config.json")
+    a.add_argument("draft")
     r = sub.add_parser("render", help="(re)generate the instance from angon.config.json")
     r.add_argument("--dry-run", action="store_true")
     r.add_argument("--adopt", action="store_true", help="back up and take over pre-existing files")
     args = ap.parse_args()
-    {"bootstrap": cmd_bootstrap, "discover": cmd_discover, "render": cmd_render}[args.cmd](args)
+    {"bootstrap": cmd_bootstrap, "discover": cmd_discover, "render": cmd_render,
+     "apply-config": cmd_apply_config}[args.cmd](args)
 
 
 if __name__ == "__main__":

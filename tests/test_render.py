@@ -211,3 +211,23 @@ def test_commit_convention_without_a_dominant_pattern():
     assert out["dominant"] == "conventional" and out["matches"] == {"conventional": 3}
     assert angon.infer_commit_convention(["a", "b", "#1: c"])["dominant"] is None
     assert angon.infer_commit_convention([])["dominant"] is None
+
+
+def test_apply_config_validates_before_installing(project):
+    git_repo(project.root / "svc-api")
+    (project.root / "notes").mkdir()
+    draft = project.root / "notes/angon.config.draft.json"
+    cfg = {"schema_version": 1, "project_name": "demo", "project_description": "d", "modules": ["core", "nope"],
+           "repos": []}
+    draft.write_text(json.dumps(cfg))
+    out = project.angon("apply-config", str(draft), check=False)
+    assert out.returncode == 1 and "unknown module 'nope'" in out.stderr
+    assert not project.exists(".claude/angon.config.json")
+    draft.write_text("{broken")
+    assert "not valid JSON" in project.angon("apply-config", str(draft), check=False).stderr
+    draft.write_text(json.dumps({**cfg, "modules": ["core", "tasks"]}))
+    out = project.angon("apply-config", str(draft)).stdout
+    assert "created from notes/angon.config.draft.json" in out
+    assert json.loads(project.read(".claude/angon.config.json"))["modules"] == ["core", "tasks"]
+    assert "unchanged" in project.angon("apply-config", str(draft)).stdout
+    assert not project.exists("CLAUDE.md")  # apply-config does not render

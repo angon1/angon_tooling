@@ -50,7 +50,9 @@ Nothing under `.claude/` is edited by agents — the harness guards it, and ango
 - Never comment on or reply to PRs/issues unless explicitly asked.
 
 ## Changing the tooling
-Tooling is regenerated, never patched in place. Change `angon_tooling/` or `.claude/angon.config.json`,
-then run `python3 angon_tooling/scripts/angon.py render`. Your own local overrides go in
+Tooling is regenerated, never patched in place. Change `angon_tooling/`, or the config (copy
+`.claude/angon.config.json` to `notes/angon.config.draft.json`, edit it, then
+`python3 angon_tooling/scripts/angon.py apply-config notes/angon.config.draft.json`), then run
+`python3 angon_tooling/scripts/angon.py render`. Your own local overrides go in
 `.claude/settings.local.json` and `CLAUDE.local.md`, which angon never touches.
 Enabled modules: {{modules}}.

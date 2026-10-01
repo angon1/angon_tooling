@@ -92,11 +92,15 @@ file already answers is not asked again; just list it as "taken from <file>".
    For a remote database, recommend a read-only endpoint or user (an Aurora reader endpoint, an RDS/Cloud
    SQL/Azure read replica, or at least a SELECT-only role).
 
-### 4. Write `.claude/angon.config.json`
+### 4. Write the config
 Re-run `discover` right before writing, so modules or profiles added to angon_tooling in the meantime are
-not missed.
-Claude Code guards `.claude/`, so this write asks the user for permission. That is expected: it is the one
-file under `.claude/` you write. Everything else there is written by `angon.py`.
+not missed. Then:
+1. Write the config as a draft: `notes/angon.config.draft.json` (shape below). Never write
+   `.claude/angon.config.json` yourself — Claude Code guards `.claude/` and would prompt for the write.
+2. Run `python3 angon_tooling/scripts/angon.py apply-config notes/angon.config.draft.json`. It validates
+   everything (modules, repos, databases, templates) and only then installs `.claude/angon.config.json`.
+   On an error, fix the draft and run it again. To change the config later, edit the draft (or copy the
+   current config to it) and apply it again.
 ```json
 {
   "schema_version": 1,
