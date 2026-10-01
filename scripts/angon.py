@@ -345,6 +345,9 @@ def dynamic_settings(cfg, enabled):
     out = {}
     if "permissions" in enabled:
         allow = ["Bash(python3 .claude/angon/bin/tasks.py *)"]
+        # read-only / write-only-a-new-file angon commands (render and apply-config stay prompted)
+        allow += [f"Bash(python3 angon_tooling/scripts/angon.py {c})" for c in ("discover", "export-setup")]
+        allow += [f"Bash(python3 angon_tooling/scripts/angon.py {c} *)" for c in ("discover", "export-setup")]
         if "tasks" in enabled:
             allow += ["Bash(./get_fresh_main.sh)", "Bash(./get_fresh_main.sh *)"]
         if "ops" in enabled:  # local dev services; nothing here deletes data (down keeps volumes)

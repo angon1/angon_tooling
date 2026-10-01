@@ -108,6 +108,8 @@ def test_settings_merge(project):
     assert "Bash(git -C svc-api status *)" in allow and "Bash(uv run pytest *)" in allow
     assert "Bash(make lint)" in allow and "Bash(rm -rf *)" in s["permissions"]["deny"]
     assert not any("git -C * " in a for a in allow)
+    assert "Bash(python3 angon_tooling/scripts/angon.py export-setup *)" in allow
+    assert not any("angon.py render" in a or "apply-config" in a for a in allow)
 
 
 def test_bootstrap_then_render_has_no_conflict(project):
