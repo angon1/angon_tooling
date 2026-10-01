@@ -1,7 +1,7 @@
 ---
 name: angon-new-task
-description: Start a new task in this project — allocate a task dir with task.json and memo, create the branch in affected repos, then work through plan → implement → test → (commit on request) → close. Use when the user asks to start/begin/open a task, ticket, feature or fix.
-argument-hint: "<type> <short-slug> <repo(s)> [— description]"
+description: Start a task in this project — either a planned one (`<id>`, from angon-plan-tasks) or a new ad-hoc one — set up its task dir and memo, create the branch in affected repos, then work through plan → implement → test → (commit on request) → close. Use when the user asks to start/begin/open a task, ticket, feature or fix, or to continue with the next planned task.
+argument-hint: "<id> | next | <type> <short-slug> <repo(s)> [— description]"
 ---
 
 # angon-new-task
@@ -9,7 +9,16 @@ argument-hint: "<type> <short-slug> <repo(s)> [— description]"
 Start and drive a task. Arguments: `$ARGUMENTS`
 
 ## 1. Parse
-Extract the following from `$ARGUMENTS`. Do not split naively by spaces.
+**Planned task** — `$ARGUMENTS` is a task id (`7`, `0007`, `0007_slug`) or `next`:
+- `next`: run `python3 .claude/angon/bin/tasks.py next` and use the returned task. If `next` is null, show
+  what the planned tasks are waiting on (`waiting`) and stop.
+- Read its `task.json` and `memo.md`, plus the parent's `plan.md` if it has a `parent`.
+- It must be `planned` (otherwise say so and stop) and every id in `depends_on` must be `done`. If a
+  dependency is not done, tell the user which one and ask whether to start anyway.
+- Type, slug, repos and branch come from `task.json`. Skip the rest of this step, and in step 3 use the
+  "start a planned task" path.
+
+**Ad-hoc task** — extract the following from `$ARGUMENTS`. Do not split naively by spaces.
 - **type**: one of {{task_types}}.
 - **slug**: short kebab-case, 2–4 words.
 - **repos**: one or more repo names from the Repos table in CLAUDE.md. Accept casual names and map them to
@@ -33,6 +42,11 @@ bootstrapping the base branch first:
 Do this only with their explicit ok. Then continue with a normal task branch.
 
 ## 3. Allocate the task
+**Start a planned task:** `python3 .claude/angon/bin/tasks.py update <id> --status in_progress`. If it has a
+parent whose status is `planned`, set the parent to `in_progress` too. Then create the branch (below) and
+continue with step 4 — the memo already holds the goal and acceptance criteria; extend it, do not overwrite it.
+
+**New ad-hoc task:**
 ```
 python3 .claude/angon/bin/tasks.py new --type <type> --slug <slug> --repos <r1,r2> --title "<Title>" --description "<one line>"
 ```
@@ -67,6 +81,9 @@ Tests section. If tests fail, fix them or report to the user — never commit wi
 - Never push without an explicit ask. Never merge.
 
 ## 8. Close
-1. Run `python3 .claude/angon/bin/tasks.py update <id> --status done --description "<final one-line summary of what changed>"`.
+1. Check the memo's Acceptance criteria one by one and record the evidence. Unmet criteria → not done.
+2. Run `python3 .claude/angon/bin/tasks.py update <id> --status done --description "<final one-line summary of what changed>"`.
    Use `abandoned` or `blocked` instead of `done` where that fits.
-2. Report to the user: what changed (per repo), the test results, the branch(es), and what is left.
+3. If the task has a parent: run `python3 .claude/angon/bin/tasks.py next --parent <parent id>`. If no child of
+   the parent is left unfinished (`list`), set the parent to `done`; otherwise name the next ready task.
+4. Report to the user: what changed (per repo), the test results, the branch(es), and what is left.

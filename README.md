@@ -39,7 +39,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | module | provides |
 |---|---|
 | `core` | coordinator `CLAUDE.md`, `angon-code-searcher` agent (haiku), `angon-init` skill — always on |
-| `tasks` | `angon-new-task` skill, `tasks.py` (task.json + generated `tasks/tasks_map.json`), memo template |
+| `tasks` | `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies, `tasks.py next`), `tasks.py` (task.json + generated `tasks/tasks_map.json`), memo template |
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
 | `handoff` | UserPromptSubmit hook warning at a context-usage threshold + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md` + `angon-update-repo-map` / `angon-update-project-map` skills |

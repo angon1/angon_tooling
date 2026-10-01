@@ -15,6 +15,7 @@ def test_first_render_generates_instance_and_seeds(project):
     for rel in ["CLAUDE.md", ".claude/settings.json", ".claude/agents/angon-code-searcher.md",
                 ".claude/agents/angon-api-specialist.md", ".claude/agents/angon-web-specialist.md",
                 ".claude/rules/api.md", ".claude/rules/web.md", ".claude/skills/angon-new-task/SKILL.md",
+                ".claude/skills/angon-plan-tasks/SKILL.md",
                 ".claude/angon/bin/tasks.py", ".claude/angon/manifest.json", "tasks/tasks_map.json"]:
         assert project.exists(rel), rel
     for rel in ["docs/project-map.md", "docs/api-contracts.md", "docs/repos/api.md", "docs/repos/web.md"]:

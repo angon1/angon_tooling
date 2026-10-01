@@ -5,6 +5,9 @@
 ## Goal
 {description}
 
+## Acceptance criteria
+<!-- testable: behavior, tests that must pass, commands to run -->
+
 ## Context
 <!-- relevant repos/files; what you learned before changing anything -->
 

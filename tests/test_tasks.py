@@ -18,7 +18,8 @@ def test_new_creates_dir_meta_memo_and_map(proj):
     assert out["task_dir"] == "tasks/0001_add_login" and out["branch"] == "feature/0001-add-login"
     d = proj.root / "tasks/0001_add_login"
     assert {p.name for p in d.iterdir()} >= {"task.json", "memo.md", "scripts", "logs", "tmp"}
-    assert "# 0001 — Add login" in (d / "memo.md").read_text()
+    memo = (d / "memo.md").read_text()
+    assert "# 0001 — Add login" in memo and "## Acceptance criteria" in memo
     m = json.loads(proj.read("tasks/tasks_map.json"))
     assert m["0001_add_login"]["repos"] == ["api", "web"]
 

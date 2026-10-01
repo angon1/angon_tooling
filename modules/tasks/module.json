@@ -1,4 +1,4 @@
 {
-  "description": "Task workflow: angon-new-task skill, task.json metadata, generated tasks/tasks_map.json.",
+  "description": "Task workflow: angon-new-task and angon-plan-tasks skills, task.json metadata, generated tasks/tasks_map.json.",
   "requires": []
 }
