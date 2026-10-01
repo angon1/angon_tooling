@@ -1,10 +1,10 @@
 ---
-name: handoff
+name: angon-handoff
 description: Write a handoff so a fresh coordinator session can continue the current work without losing anything — a handoff_<date>.md in the task dir plus a ready-to-paste prompt. Use when context is getting heavy, when the user asks for a handoff / new session / fresh start, or before a large new milestone.
 argument-hint: "[task id — defaults to the current task]"
 ---
 
-# handoff
+# angon-handoff
 
 Prepare a clean switch to a new coordinator session. Arguments: `$ARGUMENTS`
 

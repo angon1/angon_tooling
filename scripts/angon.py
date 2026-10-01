@@ -131,7 +131,7 @@ def build_context(cfg, enabled):
             f"- `{r.get('path', r['name'])}/` — {r.get('description', '').strip() or ', '.join(r.get('stack', [])) or 'repo'}"
             for r in repos)
         ctx["specialists_list"] = "\n".join(
-            f"- **{repo_alias(r)}-specialist** — owns `{r.get('path', r['name'])}/`"
+            f"- **angon-{repo_alias(r)}-specialist** — owns `{r.get('path', r['name'])}/`"
             f" ({r.get('description', '').strip() or ', '.join(r.get('stack', [])) or 'repo'})" for r in repos)
         ctx["repo_maps_list"] = "\n".join(
             f"  - `{r['name']}` → `docs/repos/{repo_alias(r)}.md`" for r in repos)

@@ -1,10 +1,10 @@
 ---
-name: new-task
+name: angon-new-task
 description: Start a new task in this project — allocate a task dir with task.json and memo, create the branch in affected repos, then work through plan → implement → test → (commit on request) → close. Use when the user asks to start/begin/open a task, ticket, feature or fix.
 argument-hint: "<type> <short-slug> <repo(s)> [— description]"
 ---
 
-# new-task
+# angon-new-task
 
 Start and drive a task. Arguments: `$ARGUMENTS`
 
@@ -42,7 +42,7 @@ and `tmp/`, and rebuilds `tasks/tasks_map.json`.
 Then, for each affected repo: `git -C <repo> checkout -b <branch>`.
 
 ## 4. Memo and plan
-1. Fill in the Goal and Context sections of `memo.md`. Use **code-searcher** to locate the relevant code.
+1. Fill in the Goal and Context sections of `memo.md`. Use **angon-code-searcher** to locate the relevant code.
 2. **Before planning, read `.claude/rules/<alias>.md` for every affected repo** (if they exist). They only load
    automatically once you touch that repo's files, so without this step the plan can contradict the stack rules.
    If the plan deliberately deviates from a rule, say so in the plan, and propose updating the rule or profile.

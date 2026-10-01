@@ -1,6 +1,6 @@
 # {{repo_name}} — Repo Map
 
-> Path: `{{repo_path}}/` · Stack: {{repo_stack}} · Maintained by `/update-repo-map {{repo_alias}}`.
+> Path: `{{repo_path}}/` · Stack: {{repo_stack}} · Maintained by `/angon-update-repo-map {{repo_alias}}`.
 > Updated: {{rendered_at}} (seed — not generated from code yet). Mapped at commit: -
 
 ## Purpose

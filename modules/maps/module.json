@@ -1,4 +1,4 @@
 {
-  "description": "Project map (always loaded), per-repo maps and api-contracts (loaded lazily), plus the update-repo-map / update-project-map skills.",
+  "description": "Project map (always loaded), per-repo maps and api-contracts (loaded lazily), plus the angon-update-repo-map / angon-update-project-map skills.",
   "requires": []
 }

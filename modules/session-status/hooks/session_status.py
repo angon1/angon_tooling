@@ -80,7 +80,7 @@ def status(project_dir):
                 m = re.search(r"Mapped at commit:\s*([0-9a-f]{7,40}|-)", f.read())
             mapped = m.group(1) if m else "-"
             if mapped == "-":
-                map_lines.append(f"  - {alias}: never mapped from code (run /update-repo-map {alias})")
+                map_lines.append(f"  - {alias}: never mapped from code (run /angon-update-repo-map {alias})")
             elif not head.startswith(mapped) and not mapped.startswith(head):
                 n = git(repo_dir, "rev-list", "--count", f"{mapped}..HEAD")
                 behind = f"{n} commit(s) behind" if n and n.isdigit() else "differs from HEAD"

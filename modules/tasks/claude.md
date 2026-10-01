@@ -1,5 +1,5 @@
 ## Tasks (way of working)
-All work happens inside a task. Start one with **`/new-task`**.
+All work happens inside a task. Start one with **`/angon-new-task`**.
 
 - Each task has its own dir `tasks/NNNN_slug/` holding:
   - `task.json` — metadata: status, repos, branch, `touched` paths;

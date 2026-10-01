@@ -38,12 +38,12 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 
 | module | provides |
 |---|---|
-| `core` | coordinator `CLAUDE.md`, `code-searcher` agent (haiku), `angon-init` skill — always on |
-| `tasks` | `new-task` skill, `tasks.py` (task.json + generated `tasks/tasks_map.json`), memo template |
+| `core` | coordinator `CLAUDE.md`, `angon-code-searcher` agent (haiku), `angon-init` skill — always on |
+| `tasks` | `angon-new-task` skill, `tasks.py` (task.json + generated `tasks/tasks_map.json`), memo template |
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
-| `handoff` | UserPromptSubmit hook warning at a context-usage threshold + `handoff` skill |
-| `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md` + `update-repo-map` / `update-project-map` skills |
-| `specialists` | `<alias>-specialist` agent per repo + path-scoped `.claude/rules/<alias>.md`, built from stack profiles |
+| `handoff` | UserPromptSubmit hook warning at a context-usage threshold + `angon-handoff` skill |
+| `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md` + `angon-update-repo-map` / `angon-update-project-map` skills |
+| `specialists` | `angon-<alias>-specialist` agent per repo + path-scoped `.claude/rules/<alias>.md`, built from stack profiles |
 | `git-guard` | PreToolUse hook: no PR merges, no merging into / force-pushing the base branch, no Claude co-author trailers; hides Claude Code attribution |
 | `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command, plus `permissions` from the config |
 | `session-status` | SessionStart hook: in-progress tasks, repo branches, stale maps, stale instance |

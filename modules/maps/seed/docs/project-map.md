@@ -1,6 +1,6 @@
 # {{project_name}} — Project Map (routing index)
 
-> Token-dense routing doc. Paths are relative to project_dir. Maintained by `/update-project-map`.
+> Token-dense routing doc. Paths are relative to project_dir. Maintained by `/angon-update-project-map`.
 > Updated: {{rendered_at}} (seed — not generated from code yet).
 
 ## Product
@@ -11,7 +11,7 @@
 
 ## Request flow
 ```
-(not mapped yet — run /update-project-map once services exist)
+(not mapped yet — run /angon-update-project-map once services exist)
 ```
 
 ## Local run

@@ -1,6 +1,6 @@
 # {{project_name}} — Cross-Service Contracts
 
-> Maintained by `/update-project-map`. Verify against the code before relying on a shape.
+> Maintained by `/angon-update-project-map`. Verify against the code before relying on a shape.
 > Updated: {{rendered_at}} (seed — no contracts mapped yet).
 
 ## Flow recap

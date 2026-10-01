@@ -9,7 +9,7 @@ Read the maps instead of exploring cold. Maps can lag the code: verify a claim b
   Read it before any change that crosses a service boundary.
 - **Keeping the maps current:**
   - after a task that changes a repo's structure (new modules, endpoints, models, env vars, commands), run
-    `/update-repo-map <repo>` before closing the task;
-  - after changes to service interactions, run `/update-project-map`.
+    `/angon-update-repo-map <repo>` before closing the task;
+  - after changes to service interactions, run `/angon-update-project-map`.
 - The maps in `docs/` are project-owned files, created once and then maintained by those skills. Re-rendering
   never overwrites them.

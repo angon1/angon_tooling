@@ -50,7 +50,7 @@ If a config already exists, show the user its current contents. Ask whether to u
 
   Do not create remotes.
 - Propose a short **alias** per repo when names are long (e.g. `angon-cv-updater-api` → `api`). Aliases name
-  the specialist (`api-specialist`) and the map/rule files.
+  the specialist (`angon-api-specialist`) and the map/rule files.
 
 ### 3. Questions — one message, only what you could not detect
 Ask everything in a SINGLE message, numbered, with your proposed default for each. Anything the description
@@ -108,11 +108,11 @@ file under `.claude/` you write. Everything else there is written by `angon.py`.
    renders never overwrite them.
 
 ### 6. First maps (only if `maps` is enabled and some repo has code)
-Offer to run `/update-repo-map all` and then `/update-project-map` now. This costs some tokens, and the user
+Offer to run `/angon-update-repo-map all` and then `/angon-update-project-map` now. This costs some tokens, and the user
 decides. For empty repos, the seeded maps are enough until code exists.
 
 ### 7. Report
 - The modules enabled, the repos table and the files generated.
 - Next steps:
   - **restart Claude in project_dir** so the new CLAUDE.md, rules, hooks, agents and skills load;
-  - then start work with `/new-task`.
+  - then start work with `/angon-new-task`.

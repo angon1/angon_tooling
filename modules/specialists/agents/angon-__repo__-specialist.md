@@ -1,5 +1,5 @@
 ---
-name: {{repo_alias}}-specialist
+name: angon-{{repo_alias}}-specialist
 description: Owns the {{repo_name}} repo ({{repo_description}}). Delegate implementation, debugging, refactoring, test and mapping work inside {{repo_path}}/ to this agent, with a complete brief (goal, task dir, constraints, expected output).
 model: {{specialist_model}}
 ---

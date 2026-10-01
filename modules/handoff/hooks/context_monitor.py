@@ -76,7 +76,7 @@ def main():
 
     print(f"[angon handoff] Context usage is ~{ratio:.0%} ({used // 1000}k of {window // 1000}k tokens), above the "
           f"{threshold:.0%} threshold. At the start of your reply, tell the user in one line. Recommend finishing "
-          f"the current step and running /handoff, which writes a handoff file and a prompt for a fresh "
+          f"the current step and running /angon-handoff, which writes a handoff file and a prompt for a fresh "
           f"coordinator session. Do not run it without their ok.")
 
 

@@ -27,7 +27,7 @@ Nothing under `.claude/` is edited by agents — the harness guards it, and ango
 
 ## Your role: coordinator
 - You run in project_dir. You plan, delegate, integrate and report. Keep your own context lean.
-- **code-searcher** (small, cheap model): "where is X / what calls Y". Use it FIRST for locating code,
+- **angon-code-searcher** (small, cheap model): "where is X / what calls Y". Use it FIRST for locating code,
   before manual grep sweeps.
 - Delegate self-contained work to subagents with a complete brief. Subagents start cold and cannot spawn
   further subagents, so give them the goal, paths, constraints and the expected output format.

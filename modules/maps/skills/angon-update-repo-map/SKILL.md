@@ -1,17 +1,17 @@
 ---
-name: update-repo-map
+name: angon-update-repo-map
 description: Regenerate the map of one or more repos (docs/repos/<alias>.md) from the current code. Use after structural changes to a repo (new modules, endpoints, models, env vars, commands), when a map looks stale, or when asked to map a repo.
 argument-hint: "<repo alias | all>"
 ---
 
-# update-repo-map
+# angon-update-repo-map
 
 Refresh repo maps from live code. Target: `$ARGUMENTS` (a repo name/alias from the Repos table in CLAUDE.md,
 several comma-separated, or `all`). If it is empty, ask which repo.
 
 ## Steps
 1. Resolve the target repos from the Repos table.
-2. For each repo, delegate the mapping to a subagent. Use its `<alias>-specialist` if one exists, otherwise a
+2. For each repo, delegate the mapping to a subagent. Use its `angon-<alias>-specialist` if one exists, otherwise a
    general-purpose subagent. **Run repos in parallel** — they are independent.
 
    Brief for each subagent (fill in the paths):
@@ -35,5 +35,5 @@ several comma-separated, or `all`). If it is empty, ask which repo.
    > If the repo is empty, say so in Purpose and leave the other sections as "(empty repo)".
    > Reply with 3–6 bullets: what changed compared to the previous map.
 3. Collect the replies. If any repo's interfaces changed (routes, outbound calls), tell the user that
-   `/update-project-map` should follow, and offer to run it.
+   `/angon-update-project-map` should follow, and offer to run it.
 4. Report per repo: the map path and the change bullets.
