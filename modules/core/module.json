@@ -1,4 +1,10 @@
 {
   "description": "Coordinator CLAUDE.md, config, angon-code-searcher agent, angon-init (dispatcher) / angon-start / angon-adopt skills, project description template. Always enabled.",
-  "requires": []
+  "requires": [],
+  "skills": {
+    "angon-init": "set up or re-render the tooling, change the project config (user-only: `/angon-init`, `/angon-init --regenerate`)",
+    "angon-start": "a brand-new project with nothing written down yet: interview → description → repos",
+    "angon-adopt": "bring angon into existing repos that have code but no config",
+    "angon-get-setup-script": "share the project / onboard a teammate / set it up on another machine (\"give me a setup script\")"
+  }
 }

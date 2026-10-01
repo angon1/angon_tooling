@@ -72,7 +72,8 @@ asks for approval on every agent write under `.claude/`.
 
 Module layout (all parts optional):
 ```
-module.json      {"description": ..., "requires": [...]}
+module.json      {"description": ..., "requires": [...], "skills": {"<skill>": "use it when ..."}}
+                 (skills → the routing table in CLAUDE.md; every skill needs an entry, a test checks it)
 claude.md        fragment appended to the generated CLAUDE.md ({{var}} placeholders rendered)
 skills/<name>/   -> .claude/skills/<name>/   (.md rendered)
 agents/*.md      -> .claude/agents/           (rendered)
@@ -88,7 +89,7 @@ A `__repo__` in a file path renders that file once per repo, named by the repo a
 `repo_profiles`, `repo_profiles_rules`, `repo_profiles_knowledge`, `repo_extra_rules`.
 Template variables: `project_name`, `project_description`, `language`, `base_branch`, `task_types`,
 `commit_format`, `modules`, `repos_table`, `repos_layout`, `specialists_list`, `repo_maps_list`,
-`specialist_model`, `handoff_threshold_pct`, `rendered_at`; with `db` enabled also `db_names`, `db_list`,
+`specialist_model`, `handoff_threshold_pct`, `rendered_at`, `skills_routing`; with `db` enabled also `db_names`, `db_list`,
 `db_mcp_servers`.
 An unknown variable is an error.
 

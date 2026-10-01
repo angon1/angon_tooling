@@ -33,6 +33,13 @@ Nothing under `.claude/` is edited by agents — the harness guards it, and ango
   further subagents, so give them the goal, paths, constraints and the expected output format.
 - Different repos can be worked on in parallel. Never run two writers in the same repo at once.
 
+## Skills — use them, don't improvise
+When a request matches a row below (in any language or wording), invoke that skill with the Skill tool
+instead of doing the work by hand — the skills carry the project's rules, scripts and safety checks. If a
+skill does not fit the situation, say why before working around it.
+
+{{skills_routing}}
+
 ## Code philosophy (cross-repo defaults)
 - Dev-phase code: prefer direct, readable solutions. No speculative hardening (retries, guards for
   impossible cases, error-swallowing try/except) unless asked.

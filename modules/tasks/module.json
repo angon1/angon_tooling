@@ -1,4 +1,8 @@
 {
   "description": "Task workflow: angon-new-task and angon-plan-tasks skills, task.json metadata, generated tasks/tasks_map.json.",
-  "requires": []
+  "requires": [],
+  "skills": {
+    "angon-new-task": "start any work: a planned task (`<id>`, `next`) or an ad-hoc feature/bugfix/hotfix/analysis",
+    "angon-plan-tasks": "break a story/feature into tasks, make a roadmap from a blueprint (`--roadmap`), plan the next milestone (`--milestone <id>`)"
+  }
 }

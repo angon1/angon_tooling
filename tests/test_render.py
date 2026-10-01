@@ -303,3 +303,16 @@ def test_export_setup_requires_remotes(project):
     assert out.returncode == 1 and "without an 'origin' remote: svc-api" in out.stderr
     out = project.angon("export-setup", "--tooling-url", "git@example.com:x/t.git", "--allow-missing").stdout
     assert "svc-api: no origin remote, left out" in out
+
+
+def test_every_skill_has_a_routing_entry_and_claude_md_lists_enabled_ones(project):
+    from conftest import TOOLING
+    for mod in (TOOLING / "modules").iterdir():
+        skills = {p.name for p in (mod / "skills").iterdir()} if (mod / "skills").is_dir() else set()
+        declared = set(json.loads((mod / "module.json").read_text()).get("skills", {}))
+        assert skills == declared, mod.name
+    full(project)
+    project.angon("render")
+    claude = project.read("CLAUDE.md")
+    assert "## Skills — use them" in claude and "| `/angon-plan-tasks` |" in claude
+    assert "| `/angon-get-setup-script` |" in claude and "angon-ops" not in claude  # ops not enabled here

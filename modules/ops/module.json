@@ -1,4 +1,11 @@
 {
   "description": "Run the project's services: a project-owned Makefile in project_dir (up/down/restart/logs/ps/status/test/fresh-main, filled in by /angon-ops-setup), the /angon-ops skill, and a cheap angon-log-reader agent that summarizes logs instead of dumping them.",
-  "requires": ["env", "tasks"]
+  "requires": [
+    "env",
+    "tasks"
+  ],
+  "skills": {
+    "angon-ops": "start/stop/restart services, check what is running, read or diagnose logs, run all tests",
+    "angon-ops-setup": "create or refresh the project Makefile (run/stop/logs targets), or `make` says \"not configured yet\""
+  }
 }

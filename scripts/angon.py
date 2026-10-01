@@ -204,6 +204,11 @@ def build_context(cfg, enabled):
         "rendered_at": dt.date.today().isoformat(),
         "handoff_threshold_pct": str(int(float(cfg.get("handoff", {}).get("threshold", 0.5)) * 100)),
     }
+    rows = []
+    for name in enabled:
+        meta = json.loads((MODULES_DIR / name / "module.json").read_text())
+        rows += [(f"`/{skill}`", when) for skill, when in meta.get("skills", {}).items()]
+    ctx["skills_routing"] = md_table(["skill", "use it when"], rows) if rows else "_No skills enabled._"
     if "db" in enabled:
         dbs = databases(cfg)
         ctx["db_names"] = ", ".join(name for name, _ in dbs)

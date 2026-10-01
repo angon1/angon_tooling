@@ -1,4 +1,9 @@
 {
   "description": "Context-usage warning hook + angon-handoff skill (handoff file and prompt for a fresh coordinator session).",
-  "requires": ["tasks"]
+  "requires": [
+    "tasks"
+  ],
+  "skills": {
+    "angon-handoff": "context is getting heavy, the user wants a fresh session, or before a big new milestone"
+  }
 }
