@@ -6,6 +6,14 @@ stack_tokens: docker-compose
 - `compose.yaml` builds services from sibling repo dirs (`build: { context: ../<repo> }`). Paths assume the project_dir layout — document that in the README.
 - Every service has a `healthcheck`. Dependents use `depends_on: { <svc>: { condition: service_healthy } }`.
 - Config comes from the environment: compose interpolates `${VAR}` from the process env. Run compose through the project's env loader when one exists (angon: `envrun <alias> -- docker compose ...`), otherwise from a git-ignored `.env`. `.env.example` lists every variable with safe dev defaults and is kept in sync.
+- Pass config into containers with `environment:` + `${VAR}` interpolation, so the values come from the process
+  env (envrun). Avoid `env_file:` pointing at a repo-local dotenv: values loaded through envrun never reach
+  those containers, and the same variable ends up with two sources. If an `env_file:` is unavoidable, it must be
+  git-ignored and documented as the only source of those variables.
+- **No credentials in tracked compose text, not even interpolated:** never write
+  `postgresql://user:${DB_PASSWORD}@db:5432/app`-style URLs in `compose.yaml` (secret scanners such as
+  GitGuardian flag them as hard-coded passwords). Pass a whole `DATABASE_URL: ${DATABASE_URL}` from the env, or
+  the components (`DB_USER`, `DB_PASSWORD`, …) and let the app build the URL.
 - Data lives in named volumes (e.g. the Postgres data dir), never bind-mounted into the repo.
 - Host ports are configurable (`"${API_HOST_PORT:-8000}:8000"`), with the defaults listed in `.env.example`. Other local projects often hold 5432/8000.
 - Validate before committing: `docker compose config -q`.

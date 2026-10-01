@@ -16,7 +16,13 @@ Read only what you need (use **angon-code-searcher** for large repos):
 - per repo: how it runs outside docker (README, package scripts, Makefile, pyproject) and its test command
   (Repos table in CLAUDE.md);
 - the env aliases: `.claude/angon/bin/envrun --names <alias>` (names only) — which alias holds the compose
-  variables (often the infra repo's alias).
+  variables (often the infra repo's alias);
+- **`env_file:` entries in the compose files:** a service that loads a repo-local dotenv does not get the values
+  that `envrun` injects — they only feed `${VAR}` interpolation. Report every such service to the user, with
+  the variables involved, and propose switching to `environment: {VAR: ${VAR}}` (the docker-compose profile
+  rule). Do not change the compose file yourself here; that is a task in the infra repo.
+- credentials written into compose text (e.g. `user:${PASSWORD}@host` URLs): report them too — secret
+  scanners flag them; the fix is the same kind of infra task.
 If there is no way to run the services yet (empty repos), say so and keep only `help`, `fresh-main` and
 `test` working — the rest keeps the "not configured yet" message.
 

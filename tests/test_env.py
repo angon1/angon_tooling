@@ -72,6 +72,23 @@ def test_sync_check_names_and_run(proj):
     ("Bash", {"command": "cat svc-api/.env.example"}, False),
     ("Bash", {"command": "uv run pytest --envfile-free tests/"}, False),
     ("Bash", {"command": "python -m venv .venv && ls environment/"}, False),
+    # false positives seen in playground (feedback 2026-10-01): mentions are not paths
+    ("Bash", {"command": "cat >> notes/angon_feedback.md <<'EOF'\n- envs/ and .env files are blocked\nEOF"}, False),
+    ("Bash", {"command": "python3 .claude/angon/bin/tasks.py new --slug x --description \"copy .env.example to .env\""}, False),
+    ("Bash", {"command": "grep -rn import.meta.env svc-web/src"}, False),
+    ("Bash", {"command": "grep -rn '\\.env' svc-api --include=*.py"}, False),
+    ("Bash", {"command": "rg -e 'process.env' svc-web"}, False),
+    ("Bash", {"command": "echo 'set DATABASE_URL in envs/db_local.env'"}, False),
+    # still blocked
+    ("Bash", {"command": "echo X=1 >> svc-api/.env"}, True),
+    ("Bash", {"command": "cat < envs/api.env"}, True),
+    ("Bash", {"command": "ls envs"}, True),
+    ("Bash", {"command": "sh -c 'cat svc-api/.env'"}, True),
+    ("Bash", {"command": "cat > .env <<EOF\nA=1\nEOF"}, True),
+    ("Bash", {"command": "grep KEY svc-api/.env"}, True),
+    ("Bash", {"command": "cat 'unbalanced .env"}, True),
+    ("Bash", {"command": ".claude/angon/bin/envrun api -- cat envs/api.env"}, True),
+    ("Bash", {"command": "docker compose --env-file=svc-api/.env up"}, True),
 ])
 def test_env_guard(proj, tool, inp, blocked):
     inp = {k: v.replace("PROJECT", str(proj.root)) for k, v in inp.items()}
