@@ -817,7 +817,7 @@ def setup_guide(cfg, enabled, project_dir, dir_name, env_files):
         out.append("  - Docker with the Compose plugin (docker compose), for the local stack")
     out.append("  - the Claude Code CLI: claude (https://claude.com/claude-code)")
 
-    steps = [f"cd into the project dir (by default ./{dir_name}/ in the dir you ran the script from).",
+    steps = [f"cd into the project dir (<parent_dir>/{dir_name}/ unless you passed another dir_name).",
              "Run: claude   then type: /angon-init\n"
              "It finds the project config. Choose \"regenerate as-is\", unless you want to change a personal\n"
              "setting such as the context window." + (" It also fills envs/*.env with the local defaults from each\n"

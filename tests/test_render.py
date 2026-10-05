@@ -279,6 +279,9 @@ def test_export_setup_script_recreates_the_project(project, tmp_path):
     assert "'api.env|API_KEY DB_URL'" in text and '"project_name": "demo"' in text
     assert not (project.root / "setup_demo.md").exists()  # one file to send: the guide is in the script
     guide = run(["bash", str(script), "--guide"]).stdout
+    bare = run(["bash", str(script)], cwd=tmp_path)  # no parent dir: usage + guide, nothing created
+    assert "Nothing was done yet" in bare.stdout and "Steps:" in bare.stdout
+    assert not (tmp_path / "demo").exists()
     assert "Steps:" in guide and "  - svc-api" in guide and "/angon-init" in guide
     assert "  envs/api.env: API_KEY, DB_URL" in guide  # no .env.example defaults -> secrets to hand over
     assert "s3cr3t" not in guide and "postgres://x" not in guide and not re.search(r"@[A-Z_]+@", text)
