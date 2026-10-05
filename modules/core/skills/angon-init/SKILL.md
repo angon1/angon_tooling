@@ -145,6 +145,10 @@ read_write on a non-local database.
    Only with their yes, re-run with `--adopt`. That backs the files up to `notes/angon_backup/`.
 3. Seeded files (`*` lines in the output, e.g. the maps) are created once and belong to the project. Later
    renders never overwrite them.
+4. If `env` is enabled: run `.claude/angon/bin/envrun --sync <alias>` for every repo that has a `.env.example`,
+   and for every database env alias. This fills missing or empty names with the local defaults, so the local
+   stack can start right away. Report what was filled. Names that are still empty are real secrets: tell the
+   user which `envs/<alias>.env` they go in, and let the user fill them in.
 
 ### 6. First maps (only if `maps` is enabled and some repo has code)
 If `db` is enabled: run `.claude/angon/bin/dbmcp check <db>` for each database. If names are missing, give

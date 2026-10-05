@@ -47,6 +47,30 @@ def test_sync_check_names_and_run(proj):
     assert envrun(proj, "nope", "--", "true", check=False).returncode == 2
 
 
+def test_sync_fills_empty_names_and_keeps_set_values(proj):
+    f = proj.root / "envs/api.env"
+    f.write_text("# from the setup script\nDATABASE_URL=\nAPI_KEY=\nOWN=x\n")
+    out = envrun(proj, "--sync", "api").stdout
+    assert "filled empty ['DATABASE_URL']" in out and "added nothing" in out
+    assert f.read_text() == "# from the setup script\nDATABASE_URL=postgresql://localhost/dev\nAPI_KEY=\nOWN=x\n"
+    f.write_text("DATABASE_URL=postgresql://real/db\n")
+    envrun(proj, "--sync", "api")
+    assert f.read_text().startswith("DATABASE_URL=postgresql://real/db\n")
+
+
+def test_sync_database_alias_uses_owner_repo_example(project):
+    git_repo(project.root / "svc-api", {".env.example": "DATABASE_URL=postgresql://u:p@localhost:5432/dev\nAPI_KEY=k\n"})
+    git_repo(project.root / "svc-web")
+    project.config(modules=["core", "env", "db"], repos=TWO_REPOS, databases={
+        "local": {"engine": "postgres", "env_alias": "db_local", "local": True, "access": "read_write",
+                  "url_env": "DATABASE_URL", "owner_repo": "api"}})
+    project.angon("render")
+    out = envrun(project, "--sync", "db_local").stdout
+    assert "added ['DATABASE_URL']" in out
+    assert "DATABASE_URL=postgresql://u:p@localhost:5432/dev" in (project.root / "envs/db_local.env").read_text()
+    assert "API_KEY" not in (project.root / "envs/db_local.env").read_text()
+
+
 @pytest.mark.parametrize("tool,inp,blocked", [
     ("Read", {"file_path": "PROJECT/envs/api.env"}, True),
     ("Read", {"file_path": "PROJECT/svc-api/.env"}, True),
