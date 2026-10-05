@@ -262,7 +262,8 @@ def cmd_new_batch(args, tasks_root, project_dir):
                                                                    "status": "planned", "source": source})
         parent_id = pmeta["id"]
     elif plan.get("parent_id"):
-        parent_id = task_id_of(find_task(tasks_root, str(plan["parent_id"])).name)
+        parent_dir = find_task(tasks_root, str(plan["parent_id"]))
+        parent_id = task_id_of(parent_dir.name)
     ids, rows = {}, []
     for t in children:
         deps = sorted({ids[d] if isinstance(d, int) else task_id_of(str(d)) for d in t.get("depends_on", [])})
@@ -273,8 +274,13 @@ def cmd_new_batch(args, tasks_root, project_dir):
                      "title": meta["title"], "branch": meta["branch"], "depends_on": deps})
     build_map(tasks_root, project_dir)
     result = {"parent": parent_id, "tasks": rows}
-    if plan.get("parent"):  # keep the input next to plan.md, with the real ids
-        (parent_dir / "plan.json").write_text(json.dumps({**plan, "created": result}, indent=2, ensure_ascii=False) + "\n")
+    if parent_id:  # keep the input next to plan.md, with the real ids; a later batch never overwrites an earlier one
+        out, n = parent_dir / "plan.json", 1
+        while out.exists():
+            n += 1
+            out = parent_dir / f"plan_{n}.json"
+        out.write_text(json.dumps({**plan, "created": result}, indent=2, ensure_ascii=False) + "\n")
+        result["plan_file"] = str(out.relative_to(project_dir))
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 

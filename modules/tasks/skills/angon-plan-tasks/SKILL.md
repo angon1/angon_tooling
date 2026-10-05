@@ -82,7 +82,8 @@ approves it. Do not create anything before that.
 2. Run `python3 .claude/angon/bin/tasks.py new-batch notes/scratch/plan_<feature-slug>.json`. It validates the
    whole plan before creating anything, then creates the parent (status `planned`, no branch) and the planned
    children with their memos prefilled (goal, acceptance criteria, context), and stores the plan with the real
-   ids as `<parent dir>/plan.json`. It prints `ref → id`.
+   ids as `<parent dir>/plan.json` (also with `parent_id`; a later batch into the same parent goes to
+   `plan_2.json`, …). It prints `ref → id` and the plan file.
 3. Write `<parent dir>/plan.md`: the approved table with the real ids, the rationale, the assumptions,
    the answers to the clarifying questions (user decisions with the user's words quoted), and links to
    the materials (paths/URLs; copy pasted text into `<parent dir>/materials.md`).

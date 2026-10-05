@@ -192,7 +192,14 @@ def test_new_batch_into_existing_parent(proj):
     out = json.loads(proj.tasks("new-batch", plan_file(proj, {"parent_id": "1", "tasks": [
         {"ref": 1, "slug": "x", "depends_on": ["0001"]}]})).stdout)
     assert out == {"parent": "0001", "tasks": [{"ref": 1, "id": "0002", "task_dir": "tasks/0002_x", "title": "x",
-                                                "branch": None, "depends_on": ["0001"]}]}
+                                                "branch": None, "depends_on": ["0001"]}],
+                   "plan_file": "tasks/0001_feature/plan.json"}
+    saved = json.loads((proj.root / out["plan_file"]).read_text())
+    assert saved["parent_id"] == "1" and saved["created"]["tasks"][0]["id"] == "0002"
+    again = json.loads(proj.tasks("new-batch", plan_file(proj, {"parent_id": "0001", "tasks": [
+        {"ref": 1, "slug": "y"}]})).stdout)
+    assert again["plan_file"] == "tasks/0001_feature/plan_2.json"  # an earlier plan is never overwritten
+    assert json.loads((proj.root / "tasks/0001_feature/plan.json").read_text()) == saved
 
 
 # ---------------------------------------------------------------- get_fresh_main.sh
