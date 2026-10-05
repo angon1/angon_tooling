@@ -23,6 +23,9 @@ EXAMPLE_SUFFIXES = (".example", ".sample", ".template")
 ENV_FILE_RE = re.compile(r"(?<![\w-])(?:[\w./-]*/)?(?:[\w-]*\.env|\.env(?:\.[\w-]+)?)(?![\w.-])")
 ENVRUN_RE = re.compile(r"(?:^|[\s;&|(])(?:\S*/)?envrun\b")
 DUMP_CMDS = {"env", "printenv", "set", "export", "declare", "compgen"}
+# commands that only name a path or look at its metadata: an env file path there exposes no value
+NAMING_ONLY = {"ls", "stat", "test", "[", "realpath", "basename", "dirname"}
+GIT_NAMING_ONLY = {"check-ignore", "ls-files", "status"}
 
 
 def is_env_file(path):
@@ -65,6 +68,7 @@ def env_path_token(token):
     if not token or any(c.isspace() for c in token):
         return False
     token = token.split("=", 1)[1] if token.startswith("--") and "=" in token else token
+    token = token.rsplit(":", 1)[-1]  # git's <rev>:<path> (git show HEAD:.env)
     if token.endswith(EXAMPLE_SUFFIXES):
         return False
     return bool(ENV_FILE_RE.fullmatch(token))
@@ -117,6 +121,13 @@ def check_words(words, project_dir, secrets):
         return
     prog = os.path.basename(words[i])
     args = words[i + 1:]
+    if prog.startswith("python") and args and os.path.basename(args[0]) == "tasks.py":
+        return  # task metadata (`--touch svc-api/.env` records a path, never reads it)
+    if prog in NAMING_ONLY and not {">", ">>", "<"} & set(args):
+        return
+    if prog == "git" and next((a for a in args if not a.startswith("-") and a not in _git_c_dirs(args)), "") \
+            in GIT_NAMING_ONLY:
+        return
     if prog == "envrun":
         if "--" in args:
             sub = args[args.index("--") + 1:]
@@ -145,6 +156,10 @@ def check_words(words, project_dir, secrets):
             target = args[j + 1] if a in ("<", ">", ">>") else a
             block(f"the command touches the env file `{target}`.")
         j += 1
+
+
+def _git_c_dirs(args):
+    return {args[k + 1] for k, a in enumerate(args[:-1]) if a == "-C"}
 
 
 def check_bash(command, project_dir, secrets):

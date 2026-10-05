@@ -421,3 +421,23 @@ def test_cleanup_lists_candidates_and_deletes_nothing(cfg_proj):
     for kept in ("svc-api", "get_fresh_main.sh", "CLAUDE.md", "tasks", "notes", "tasks/0002_open_one/tmp"):
         assert kept not in listed, kept
     assert (root / "old_setup.sh").exists() and (root / "tasks/0001_done_one/tmp/dump.txt").exists()
+
+
+def test_cleanup_setup_script_and_backups_by_age(cfg_proj):
+    root = cfg_proj.root
+    manifest = root / ".claude/angon/manifest.json"
+    old_backup = root / "notes/angon_backup/20261001_120000"
+    old_backup.mkdir(parents=True)
+    script = root / "setup_demo.sh"
+    script.write_text("#!/bin/sh\n")
+    t = manifest.stat().st_mtime
+    os.utime(old_backup, (t - 100, t - 100))
+    assert "setup_demo.sh" not in cfg_proj.tasks("cleanup").stdout  # newer than the render: current
+    os.utime(script, (t - 50, t - 50))
+    out = cfg_proj.tasks("cleanup").stdout
+    assert "setup_demo.sh — older than the config/last render" in out
+    assert "notes/angon_backup/20261001_120000/ — backup from before the last render" in out
+    new_backup = root / "notes/angon_backup/fresh"
+    new_backup.mkdir()
+    os.utime(new_backup, (t + 100, t + 100))
+    assert "fresh" not in cfg_proj.tasks("cleanup").stdout

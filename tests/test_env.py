@@ -108,6 +108,14 @@ def test_system_names_are_checked_without_values(proj):
     ("Bash", {"command": "grep -rn '\\.env' svc-api --include=*.py"}, False),
     ("Bash", {"command": "rg -e 'process.env' svc-web"}, False),
     ("Bash", {"command": "echo 'set DATABASE_URL in svc-api/.env'"}, False),
+    # naming a path is not reading it (feedback 2026-10-05)
+    ("Bash", {"command": "python3 .claude/angon/bin/tasks.py update 3 --touch svc-api/.env svc-api/.env.example"}, False),
+    ("Bash", {"command": "ls -la svc-api/.env && test -f svc-infra/.env"}, False),
+    ("Bash", {"command": "git -C svc-api check-ignore -q .env"}, False),
+    ("Bash", {"command": "git -C svc-api status --short .env"}, False),
+    ("Bash", {"command": "ls svc-api/.env > out.txt && cat svc-api/.env"}, True),
+    ("Bash", {"command": "git -C svc-api show HEAD:.env"}, True),
+    ("Bash", {"command": "python3 read.py svc-api/.env"}, True),
     # still blocked
     ("Bash", {"command": "echo X=1 >> svc-api/.env"}, True),
     ("Bash", {"command": "cat < svc-api/.env"}, True),

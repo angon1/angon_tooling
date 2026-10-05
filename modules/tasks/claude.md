@@ -52,6 +52,10 @@ Workflow rules:
   - **Accepted proposal** — your proposal plus the user's acceptance, quoted (`"ok"`, `"tak, zgadzam się"`).
   - **Agent decision** — your own choice, with a one-line rationale.
   Never write "the user decided" without the quote; if you cannot quote it, it is not a user decision.
+- **A decision that changes a repo's role or the project's scope** (e.g. "ingest no longer posts to api")
+  outdates the descriptions the tooling renders: CLAUDE.md, specialist descriptions, maps. Propose the
+  update together with the decision: a config draft (`description`, `project_description`, repo `rules`)
+  plus apply-config and render, then `/angon-update-project-map` if the flow changed.
 - **Retrospection:** to find out what earlier work touched an area, read `tasks/tasks_map.json` first. Open a
   task dir only when it is relevant.
 - **Resuming a task:** read its `task.json` and `memo.md` first.

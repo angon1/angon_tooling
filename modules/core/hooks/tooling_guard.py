@@ -4,7 +4,9 @@
 The project's own tooling changes go to angon_local/ (same layout, overlaid on render). Owners of a fork who
 want to edit angon_tooling directly set "tooling": {"editable": true} in .claude/angon.config.json.
 Blocks (exit 2): Edit/Write/MultiEdit/NotebookEdit under angon_tooling; Bash writers (redirection, tee, sed -i,
-mv/rm/touch/..., cp/rsync/install *into* it) and mutating `git -C angon_tooling ...`. Reads are fine.
+mv/rm/touch/..., cp/rsync/install *into* it) and mutating git in it (`git -C angon_tooling ...`, or git after
+`cd angon_tooling`). Reads are fine, including listing forms such as `git branch --show-current`, `git tag`,
+`git stash list`.
 Best effort, not a security boundary.
 """
 import json
@@ -58,7 +60,31 @@ def commands(command):
     return out + [cur] if cur else out
 
 
+BRANCH_WRITE_OPTS = {"-d", "-D", "-m", "-M", "-c", "-C", "-f", "--delete", "--move", "--copy", "--force",
+                     "-u", "--set-upstream-to", "--unset-upstream", "--edit-description", "-t", "--track"}
+TAG_WRITE_OPTS = {"-d", "--delete", "-a", "--annotate", "-s", "--sign", "-f", "--force", "-m", "-F", "-u"}
+
+
+def git_mutates(rest):
+    """rest = the git arguments after `-C <dir>` (or after `git`). Listing forms of branch/tag/stash read."""
+    sub_i = next((i for i, a in enumerate(rest) if not a.startswith("-")), None)
+    if sub_i is None:
+        return False
+    sub, args = rest[sub_i], rest[sub_i + 1:]
+    opts = {a.split("=", 1)[0] for a in args if a.startswith("-")}
+    positional = [a for a in args if not a.startswith("-")]
+    listing = bool(opts & {"-l", "--list"})
+    if sub == "branch":
+        return bool(opts & BRANCH_WRITE_OPTS) or (bool(positional) and not listing)
+    if sub == "tag":
+        return bool(opts & TAG_WRITE_OPTS) or (bool(positional) and not listing)
+    if sub == "stash":
+        return not positional or positional[0] not in ("list", "show")
+    return sub in GIT_MUTATING
+
+
 def check_bash(command, roots, cwd):
+    in_tooling = under(cwd, roots, cwd)
     for words in commands(command):
         for i, w in enumerate(words):
             if w in (">", ">>") and i + 1 < len(words) and under(words[i + 1], roots, cwd):
@@ -66,11 +92,13 @@ def check_bash(command, roots, cwd):
         words = [w for w in words if not re.fullmatch(r"[A-Za-z_]\w*=.*", w)] or words
         prog, args = os.path.basename(words[0]), [a for a in words[1:] if a not in (">", ">>", "<")]
         paths = [a for a in args if not a.startswith("-")]
-        if prog == "git" and "-C" in args and args.index("-C") + 1 < len(args):
-            rest = args[args.index("-C") + 2:]
-            sub = next((a for a in rest if not a.startswith("-")), "")
-            if under(args[args.index("-C") + 1], roots, cwd) and sub in GIT_MUTATING:
+        if prog == "cd":
+            in_tooling = bool(paths) and under(paths[0], roots, cwd)
+        elif prog == "git" and "-C" in args and args.index("-C") + 1 < len(args):
+            if under(args[args.index("-C") + 1], roots, cwd) and git_mutates(args[args.index("-C") + 2:]):
                 block()
+        elif prog == "git" and in_tooling and git_mutates(args):
+            block()
         elif prog in WRITERS and any(under(a, roots, cwd) for a in paths):
             block()
         elif prog == "sed" and any(a.startswith("-i") or a == "--in-place" for a in args) \

@@ -28,7 +28,7 @@ if [ $# -eq 0 ] || [ "$1" = "--guide" ] || [ "$1" = "-h" ] || [ "$1" = "--help" 
 fi
 
 TOOLING_URL="${ANGON_TOOLING_URL:-@TOOLING_URL@}"
-TOOLING_REF="${ANGON_TOOLING_REF:-}"
+TOOLING_REF="${ANGON_TOOLING_REF:-@TOOLING_REF@}"
 # path|clone url|base branch
 REPOS=(
 @REPOS@

@@ -1098,6 +1098,24 @@ def setup_guide(cfg, enabled, project_dir, dir_name):
     return "\n".join(out)
 
 
+def tooling_ref(warnings):
+    """The angon_tooling ref the setup script should clone: '' (the remote default branch) when HEAD is on
+    it, the current branch when HEAD is only on that pushed branch; a warning when HEAD is not pushed."""
+    remote = git_out(TOOLING_ROOT, "branch", "-r", "--contains", "HEAD", "--format=%(refname:short)").split()
+    default = git_out(TOOLING_ROOT, "symbolic-ref", "--short", "refs/remotes/origin/HEAD") or "origin/main"
+    branch = git_out(TOOLING_ROOT, "branch", "--show-current")
+    if default in remote:
+        return ""
+    if branch and f"origin/{branch}" in remote:
+        warnings.append(f"angon_tooling: this project is rendered from branch {branch}, not "
+                        f"{default.split('/', 1)[-1]}; the script pins it (merge it to drop the pin)")
+        return branch
+    warnings.append(f"angon_tooling: HEAD {git_out(TOOLING_ROOT, 'rev-parse', '--short', 'HEAD')} is not pushed: "
+                    f"the teammate would get an older tooling than this project is rendered with. Push it first")
+    return branch if branch and f"origin/{branch}" in git_out(TOOLING_ROOT, "branch", "-r",
+                                                            "--format=%(refname:short)").split() else ""
+
+
 def git_origin(path, warnings):
     url = subprocess.run(["git", "-C", str(path), "remote", "get-url", "origin"],
                          capture_output=True, text=True).stdout.strip()
@@ -1135,6 +1153,7 @@ def cmd_export_setup(args):
     script = f"setup_{slug}.sh"
     out = Path(args.out) if args.out else project_dir / script
     text = SETUP_TEMPLATE.read_text()
+    ref = tooling_ref(warnings)
     for key, value in {
         "@PROJECT@": cfg["project_name"].replace('"', "'"),
         "@DATE@": dt.date.today().isoformat(),
@@ -1142,6 +1161,7 @@ def cmd_export_setup(args):
         "@GUIDE@": setup_guide(cfg, enabled, project_dir, dir_name),
         "@DIR_NAME@": dir_name,
         "@TOOLING_URL@": tooling_url.replace('"', "").replace("$", ""),
+        "@TOOLING_REF@": ref,
         "@REPOS@": "\n".join("  " + shlex.quote("|".join(e)) for e in repos),
         "@CONFIG@": json.dumps(cfg, indent=2, ensure_ascii=False),
     }.items():
@@ -1167,7 +1187,7 @@ def cmd_export_setup(args):
     out.write_text(text)
     out.chmod(0o755)
     print(f"wrote {out}")
-    print(f"  angon_tooling: {tooling_url}")
+    print(f"  angon_tooling: {tooling_url}" + (f" (ref {ref})" if ref else ""))
     for path, url, base in repos:
         print(f"  {path}: {url} ({base})")
     if n_overlay:

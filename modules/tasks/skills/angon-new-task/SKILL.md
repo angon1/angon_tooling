@@ -105,6 +105,9 @@ Tests section. A repo whose test command is "none" (e.g. a docs repo) has nothin
 1. Check the memo's Acceptance criteria one by one and record the evidence. Unmet criteria → not done.
    If the task added or changed a migration and the project has databases (`docs/db/README.md`), apply it
    locally and run `/angon-update-db-map <db>`.
+   If a decision in this task changed a repo's role or the project's scope, check the repo descriptions in
+   `.claude/angon.config.json` and the project map. Propose the config update (draft → apply-config →
+   render) before closing.
 2. Run `python3 .claude/angon/bin/tasks.py update <id> --status done --description "<final one-line summary of what changed>"`.
    Use `abandoned` or `blocked` instead of `done` where that fits. The output ends with `after_close`.
 3. **Cleanup:** run `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once and
