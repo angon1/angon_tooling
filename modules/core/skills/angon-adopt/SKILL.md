@@ -19,6 +19,11 @@ Run `python3 angon_tooling/scripts/angon.py discover --deep`. Per repo with code
 - `deep.commands`: where commands are declared (CI workflows, Make targets, npm scripts, pyproject tools);
 - `deep.docs`, `deep.claude_files` (existing CLAUDE.md/.claude/AGENTS.md — report only), `deep.db`
   (migrations dirs, DB services in compose), `deep.size`;
+- `subprojects` (a monorepo: `backend/`, `frontend/`, … with their own manifests): the stack per subproject.
+  `stack` and `suggested_profiles` already include them, and `deep.commands.subprojects` lists their
+  commands. The repo gets one specialist with the profiles of all its subprojects. Its test command runs
+  each subproject's tests in its own dir (e.g. `cd backend && uv run pytest && cd ../frontend && npm test`).
+  A subproject without a test script is a finding to report.
 - `deep.env`: how the repo keeps its config — file names only, never contents. It reports `.env.example`,
   whether git ignores `.env`, other files (`.envrc`, …), compose `env_file:` entries, and
   `matches_default`.

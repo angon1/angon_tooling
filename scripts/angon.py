@@ -865,7 +865,26 @@ def cmd_bootstrap(args):
     print(f"now start `claude` in {project_dir} and run: /angon-init   (tooling at ./{rel_tooling})")
 
 
+PROJECT_MANIFESTS = ("pyproject.toml", "requirements.txt", "setup.py", "package.json", "go.mod", "Cargo.toml",
+                     "pom.xml", "build.gradle")
+SUBPROJECT_SKIP = {"node_modules", "venv", "dist", "build", "vendor", "__pycache__", "site-packages"}
+
+
+def subprojects(repo):
+    """Immediate subdirs with their own project manifest (a monorepo's backend/, frontend/, ...)."""
+    return [d for d in sorted(repo.iterdir()) if d.is_dir() and not d.name.startswith(".")
+            and d.name not in SUBPROJECT_SKIP and any((d / m).is_file() for m in PROJECT_MANIFESTS)]
+
+
 def detect_stack(repo):
+    """Stack of the repo root plus its subprojects (one level down), root tokens first."""
+    found = stack_markers(repo)
+    for sub in subprojects(repo):
+        found += [t for t in stack_markers(sub) if t not in found]
+    return found
+
+
+def stack_markers(repo):
     found = []
     for marker, stack in STACK_MARKERS.items():
         if (repo / marker).exists() and stack not in found:
@@ -965,6 +984,16 @@ def infer_commands(repo):
     return found
 
 
+def infer_all_commands(repo):
+    """infer_commands for the root, plus `subprojects`: the same per monorepo subproject."""
+    found = infer_commands(repo)
+    subs = {sub.name: infer_commands(sub) for sub in subprojects(repo)}
+    subs = {name: cmds for name, cmds in subs.items() if cmds}
+    if subs:
+        found["subprojects"] = subs
+    return found
+
+
 def env_convention(repo):
     """How a repo keeps its config (names of files only, never their contents): the angon default is a
     gitignored .env + .env.example; anything else found here is kept as that repo's own convention."""
@@ -994,12 +1023,13 @@ def deep_scan(repo):
     return {
         "commits": infer_commit_convention(git_out(repo, "log", "-50", "--format=%s").splitlines()),
         "branches": infer_branches(repo),
-        "commands": infer_commands(repo),
+        "commands": infer_all_commands(repo),
         "docs": sorted(p.name for p in repo.iterdir() if p.suffix.lower() in (".md", ".rst") and p.is_file())
                 + (["docs/"] if (repo / "docs").is_dir() else []),
         "claude_files": claude,  # reported only, never modified
         "env": env_convention(repo),
-        "db": {"markers": [m for m in DB_MARKERS if (repo / m).exists()], "compose_services": sorted(set(db_services))},
+        "db": {"markers": [str(Path(d) / m) for d in ["."] + [s.name for s in subprojects(repo)] for m in DB_MARKERS
+                           if (repo / d / m).exists()], "compose_services": sorted(set(db_services))},
         "size": {"tracked_files": len(tracked), "tracked_kb": size // 1024},
     }
 
@@ -1212,9 +1242,11 @@ def cmd_discover(args):
         if (d / ".git").exists():
             stack = detect_stack(d)
             is_empty = not any(p for p in d.iterdir() if p.name != ".git")
+            subs = {sub.name: stack_markers(sub) for sub in subprojects(d)}
             repos.append({"name": d.name, "path": d.name, "empty": is_empty, "stack": stack,
                           "suggested_profiles": suggest_profiles(stack, profiles),
-                          "has_tests_dir": (d / "tests").is_dir()})
+                          "has_tests_dir": (d / "tests").is_dir() or any((d / n / "tests").is_dir() for n in subs),
+                          **({"subprojects": subs} if subs else {})})
             if args.deep and not is_empty:
                 repos[-1]["deep"] = deep_scan(d)
         else:

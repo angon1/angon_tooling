@@ -449,3 +449,22 @@ def test_tooling_ref_pins_a_feature_branch_and_warns_when_unpushed(tmp_path):
     assert angon.tooling_ref(warnings) == "feature" and "rendered from branch feature" in warnings[-1]
     git("commit", "-q", "--allow-empty", "-m", "three")
     assert angon.tooling_ref(warnings) == "feature" and "is not pushed" in warnings[-1]
+
+
+def test_discover_finds_the_stack_of_monorepo_subprojects(project):
+    git_repo(project.root / "mono", {
+        "compose.yaml": "services: {}\n", ".github/workflows/ci.yml": "on: push\n",
+        "backend/pyproject.toml": "[project]\nname='b'\ndependencies=['fastapi']\n[tool.ruff]\n[tool.pytest.ini_options]\n",
+        "backend/uv.lock": "", "backend/alembic.ini": "", "backend/tests/test_x.py": "",
+        "frontend/package.json": '{"scripts": {"dev": "vite", "lint": "eslint ."}, "dependencies": {"react": "19"}}',
+        "frontend/vite.config.ts": "", "frontend/node_modules/x/package.json": "{}",
+        "docs/README.md": "x"})
+    repo = json.loads(project.angon("discover", "--deep").stdout)["repos"][0]
+    assert repo["stack"][:2] == ["docker-compose", "github-actions"]
+    assert {"python", "uv", "fastapi", "alembic", "node", "vite", "react"} <= set(repo["stack"])
+    assert {"python-uv", "fastapi", "react-vite-ts"} <= set(repo["suggested_profiles"])
+    assert set(repo["subprojects"]) == {"backend", "frontend"} and repo["has_tests_dir"] is True
+    cmds = repo["deep"]["commands"]
+    assert cmds["subprojects"]["frontend"]["npm_scripts"] == {"dev": "vite", "lint": "eslint ."}  # no test script
+    assert cmds["subprojects"]["backend"]["pyproject_tools"] == ["pytest", "ruff"]
+    assert repo["deep"]["db"]["markers"] == ["backend/alembic.ini"]
