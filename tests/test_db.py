@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 import re
+import socket
 import sys
 
 import pytest
@@ -57,6 +58,16 @@ def fake_bin(tmp_path, name):
                       f" open({str(out)!r}, 'w'))\n")
     script.chmod(0o755)
     return d, out
+
+
+@pytest.fixture
+def pg_port():
+    """A local TCP listener standing in for a running Postgres (dbmcp only probes host:port)."""
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen()
+    yield sock.getsockname()[1]
+    sock.close()
 
 
 # ---------------------------------------------------------------- render
@@ -117,30 +128,31 @@ def test_db_module_requires_databases(project):
 
 # ---------------------------------------------------------------- dbmcp
 
-def test_check_reports_missing_names_without_values(proj):
+def test_check_reports_missing_names_without_values(proj, pg_port):
     out = dbmcp(proj, "check", "prod")
     assert out.returncode == 1
     assert "nothing was done against the database" in out.stdout and "envs/db_prod.env" in out.stdout
     assert "PROD_DB_HOST=<hostname or IP>\n" in out.stdout and "PROD_DB_PASSWORD=<password, may be empty>   (optional)" in out.stdout
     assert "Already set" not in out.stdout
     assert "read-only endpoint" in out.stdout  # remote
-    env_file(proj, "db_prod", "PROD_DB_HOST=db.example.com\nPROD_DB_NAME=app\nPROD_DB_USER=reader\n"
-                              "PROD_DB_PASSWORD=s3cr3t-value\n")
+    env_file(proj, "db_prod", f"PROD_DB_HOST=127.0.0.1\nPROD_DB_PORT={pg_port}\nPROD_DB_NAME=app\n"
+                              "PROD_DB_USER=reader\nPROD_DB_PASSWORD=s3cr3t-value\n")
     out = dbmcp(proj, "check", "prod")
     assert out.returncode == 0 and "all env var names are set" in out.stdout
-    assert "s3cr3t" not in out.stdout + out.stderr and "db.example.com" not in out.stdout
+    assert "accepts connections" in out.stdout
+    assert "s3cr3t" not in out.stdout + out.stderr and "127.0.0.1" not in out.stdout
     assert dbmcp(proj, "check", "nope").returncode == 2
     listing = dbmcp(proj, "list").stdout
     assert "local: postgres, read_write, local, env envs/db_local.env (DATABASE_URL)" in listing
 
 
-def test_serve_builds_uri_and_enforces_modes(proj, tmp_path):
+def test_serve_builds_uri_and_enforces_modes(proj, tmp_path, pg_port):
     fake, out = fake_bin(tmp_path, "uvx")
-    env_file(proj, "db_prod", "PROD_DB_HOST=db.example.com\nPROD_DB_PORT=6543\nPROD_DB_NAME=app\n"
+    env_file(proj, "db_prod", f"PROD_DB_HOST=127.0.0.1\nPROD_DB_PORT={pg_port}\nPROD_DB_NAME=app\n"
                               "PROD_DB_USER=read er\nPROD_DB_PASSWORD='p@ss:w/rd'\n")
     assert dbmcp(proj, "serve", "prod", path_dir=fake).returncode == 0
     got = json.loads(out.read_text())
-    assert got["uri"] == "postgresql://read%20er:p%40ss%3Aw%2Frd@db.example.com:6543/app"
+    assert got["uri"] == f"postgresql://read%20er:p%40ss%3Aw%2Frd@127.0.0.1:{pg_port}/app"
     assert got["argv"] == ["--with", "mcp<2", "postgres-mcp@0.3.0", "--access-mode=restricted"]
 
     refused = dbmcp(proj, "serve", "prod", "--rw", path_dir=fake)
@@ -149,7 +161,7 @@ def test_serve_builds_uri_and_enforces_modes(proj, tmp_path):
     missing = dbmcp(proj, "serve", "local", path_dir=fake)
     assert missing.returncode == 1 and "DATABASE_URL=postgresql://" in missing.stderr
 
-    env_file(proj, "db_local", "DATABASE_URL=postgresql://u:p@localhost:5432/app\n")
+    env_file(proj, "db_local", f"DATABASE_URL=postgresql://u:p@localhost:{pg_port}/app\n")
     assert dbmcp(proj, "serve", "local", "--rw", path_dir=fake).returncode == 0
     assert json.loads(out.read_text())["argv"][-1] == "--access-mode=unrestricted"
 
@@ -159,14 +171,32 @@ def test_serve_builds_uri_and_enforces_modes(proj, tmp_path):
     assert "warning: configured as local" in dbmcp(proj, "check", "local").stdout
 
 
-def test_map_runs_dbmap_with_uri(proj, tmp_path):
+def test_map_runs_dbmap_with_uri(proj, tmp_path, pg_port):
     fake, out = fake_bin(tmp_path, "uv")
-    env_file(proj, "db_local", "DATABASE_URL=postgresql://u:p@db:5432/app\n")
+    env_file(proj, "db_local", f"DATABASE_URL=postgresql+psycopg://u:p@localhost:{pg_port}/app\n")
     assert dbmcp(proj, "map", "local", path_dir=fake).returncode == 0
     got = json.loads(out.read_text())
-    assert got["uri"] == "postgresql://u:p@db:5432/app" and got["cwd"] == str(proj.root)
+    assert got["uri"] == f"postgresql://u:p@localhost:{pg_port}/app" and got["cwd"] == str(proj.root)
     assert got["argv"][:5] == ["run", "--no-project", "--quiet", "--with", "psycopg[binary]>=3.2"]
     assert got["argv"][-2:] == ["local", str(proj.root / "docs/db/local/schema.md")]
+
+
+def test_compose_host_and_stopped_server_are_explained(proj, tmp_path, pg_port):
+    fake, out = fake_bin(tmp_path, "uv")
+    env_file(proj, "db_local", "DATABASE_URL=postgresql+psycopg://u:s3cr3t@angon-test-compose-db:5432/app\n")
+    for result in (dbmcp(proj, "check", "local"), dbmcp(proj, "map", "local", path_dir=fake)):
+        text = result.stdout + result.stderr
+        assert result.returncode == 1 and "looks like a compose service name" in text and "localhost" in text
+        assert "s3cr3t" not in text
+    assert not out.exists()
+
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        closed = free.getsockname()[1]
+    env_file(proj, "db_local", f"DATABASE_URL=postgresql://u:s3cr3t@localhost:{closed}/app\n")
+    result = dbmcp(proj, "check", "local")
+    assert result.returncode == 1 and f"localhost:{closed}" in result.stdout and "make up" in result.stdout
+    assert "s3cr3t" not in result.stdout + result.stderr
 
 
 def test_looks_local():

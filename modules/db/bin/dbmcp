@@ -2,16 +2,21 @@
 """Database access for agents, with connection data taken only from env files (never printed).
 
   dbmcp list               configured databases (names, env alias, access, map) — no values
-  dbmcp check <db>         are the env var NAMES for <db> set? (exit 1 with instructions if not)
+  dbmcp check <db>         are the env var NAMES for <db> set, and does the server answer? (exit 1 with
+                           instructions if not)
   dbmcp serve <db> [--rw]  run Postgres MCP Pro on stdio (restricted = read-only; --rw = unrestricted,
                            only for a local read_write database) — used by the angon-db-specialist agent
   dbmcp map <db>           regenerate the schema map (dbmap.py) in a read-only transaction
 
 The URI is built inside this process from envs/shared.env + envs/<env_alias>.env (via envrun's parser) and
 passed to the child as DATABASE_URI. If any variable is missing, nothing is done against the database.
+dbmcp runs on the host, never inside a container: the URI must be the host-side address (localhost + the
+published port), not a compose service name. A SQLAlchemy driver suffix (postgresql+psycopg://) is dropped.
 """
 import json
 import os
+import re
+import socket
 import sys
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
@@ -26,7 +31,8 @@ POSTGRES_MCP_WITH = ("--with", "mcp<2")
 PSYCOPG = "psycopg[binary]>=3.2"
 COMPONENTS = ("host_env", "port_env", "name_env", "user_env", "password_env")
 FORMATS = {
-    "url_env": "postgresql://<user>:<password>@<host>:<port>/<dbname>  (URL-encode special characters)",
+    "url_env": "postgresql://<user>:<password>@<host>:<port>/<dbname>  (URL-encode special characters; host-side "
+               "address: for a compose database localhost + its published port, not the service name)",
     "host_env": "<hostname or IP>", "port_env": "<port, default 5432>", "name_env": "<database name>",
     "user_env": "<role name>", "password_env": "<password, may be empty>",
 }
@@ -98,7 +104,8 @@ def instructions(name, spec, values):
 
 def build_uri(spec, values):
     if spec.get("url_env"):
-        return values[spec["url_env"]]
+        # SQLAlchemy-style driver suffix (postgresql+psycopg://, postgres+asyncpg://) -> plain libpq scheme
+        return re.sub(r"^postgres(?:ql)?\+[\w-]+://", "postgresql://", values[spec["url_env"]])
     get = lambda key: values.get(spec.get(key) or "", "")
     user, password = quote(get("user_env"), safe=""), quote(get("password_env"), safe="")
     auth = user + (f":{password}" if password else "")
@@ -114,14 +121,48 @@ def looks_local(host):
             or (host != "" and "." not in host and ":" not in host))  # a compose service name like `db`
 
 
-def connect_env(name):
+def resolves(host):
+    try:
+        socket.getaddrinfo(host, None)
+        return True
+    except (socket.gaierror, UnicodeError):
+        return False
+
+
+def reachability(name, spec, uri):
+    """None if host:port accepts a TCP connection, else what the user must fix (never contains the password)."""
+    parts = urlsplit(uri)
+    host, port = parts.hostname or "localhost", parts.port or 5432
+    where = f"`{host}:{port}`" if spec["local"] else "the configured host"
+    if "." not in host and ":" not in host and host != "localhost" and not resolves(host):
+        return (f"database '{name}': host `{host}` does not resolve on this machine — it looks like a compose "
+                f"service name. dbmcp runs on the host, not inside the compose network, so "
+                f"envs/{spec['env_alias']}.env needs the host-side address: localhost and the port the container "
+                f"publishes (e.g. postgresql://<user>:<password>@localhost:<DB_HOST_PORT>/<dbname>). The owner "
+                f"repo's .env.example usually has this form. Ask the user to change it, then run "
+                f"`.claude/angon/bin/dbmcp check {name}`.")
+    try:
+        socket.create_connection((host, port), timeout=3).close()
+        return None
+    except OSError as exc:
+        hint = ("Is the database container running? Start the stack (e.g. `make up`, or `docker compose up -d "
+                "db` through envrun) and check that the port is published." if spec["local"] else
+                "Check the network path (VPN, bastion, security group) and the port.")
+        return f"database '{name}': nothing accepts connections on {where} ({exc.strerror or exc}). {hint}"
+
+
+def connect_env(name, probe=True):
     """-> (spec, env for the child process with DATABASE_URI) or exit 1 with instructions."""
     spec = database(name)
     values = env_values(spec["env_alias"])
     missing = missing_names(spec, values)
     if missing:
         die(instructions(name, spec, values), 1)
-    return spec, {**os.environ, **values, "DATABASE_URI": build_uri(spec, values)}
+    uri = build_uri(spec, values)
+    problem = probe and reachability(name, spec, uri)
+    if problem:
+        die(problem, 1)
+    return spec, {**os.environ, **values, "DATABASE_URI": uri}
 
 
 def main(argv):
@@ -146,23 +187,32 @@ def main(argv):
         if missing:
             print(instructions(name, spec, values))
             return 1
-        host = urlsplit(build_uri(spec, values)).hostname
+        uri = build_uri(spec, values)
+        host = urlsplit(uri).hostname
         print(f"database '{name}': all env var names are set ({', '.join(n for _, n in required_names(spec))}); "
               f"access {spec['access']}, {'local' if spec['local'] else 'remote'}.")
         if spec["local"] and not looks_local(host):
             print("warning: configured as local, but the host does not look local; --rw will be refused.")
         if not spec["local"] and spec["access"] == "read_only":
             print("Remote database: make sure the credentials are a read-only endpoint/role.")
+        problem = reachability(name, spec, uri)
+        if problem:
+            print(problem)
+            return 1
+        print("The server accepts connections.")
         return 0
     if cmd == "serve":
         rw = "--rw" in args[1:]
-        spec, env = connect_env(name)
+        spec, env = connect_env(name, probe=False)
         if rw:
             host = urlsplit(env["DATABASE_URI"]).hostname
             if spec["access"] != "read_write" or spec["local"] is not True:
                 die(f"database '{name}' is not a local read_write database; --rw refused")
             if not looks_local(host):
                 die(f"database '{name}' is marked local but its host does not look local; --rw refused")
+        problem = reachability(name, spec, env["DATABASE_URI"])
+        if problem:
+            die(problem, 1)
         mode = "unrestricted" if rw else "restricted"
         command = ["uvx", *POSTGRES_MCP_WITH, POSTGRES_MCP, f"--access-mode={mode}"]
         os.execvpe(command[0], command, env)

@@ -10,6 +10,8 @@
   is applied, run `/angon-update-db-map <db>`. Session start flags a map whose alembic revision is stale.
 - Connection data lives only in `envs/<alias>.env`. If it is missing, `.claude/angon/bin/dbmcp check <db>`
   prints exactly which variable names the user must add. Never ask for a credential in chat.
+  It also probes the server. dbmcp runs on the host, so a compose database needs its host-side URL
+  (localhost + the published port), not the in-network one (`db:5432`). The container must be running.
 - The MCP servers are defined inline in the specialist's agent file (there is no `.mcp.json`). Claude Code
   starts them only in a trusted project folder; if the specialist reports missing database tools while
   `dbmcp check` passes, the user must accept the trust dialog for project_dir.
