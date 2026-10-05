@@ -787,6 +787,80 @@ def deep_scan(repo):
 
 
 SETUP_TEMPLATE = TOOLING_ROOT / "scripts/setup_template.sh"
+SETUP_GUIDE_TEMPLATE = TOOLING_ROOT / "scripts/setup_instructions_template.md"
+
+
+def example_defaults(path):
+    """{NAME: has a non-empty default} from a .env.example; the values themselves are not kept."""
+    out = {}
+    for line in path.read_text(errors="ignore").splitlines() if path.is_file() else []:
+        line = line.strip()
+        line = line[7:].lstrip() if line.startswith("export ") else line
+        if line and not line.startswith("#") and "=" in line:
+            key, value = (x.strip() for x in line.split("=", 1))
+            if ENV_NAME_RE.match(key):
+                out[key] = value.strip("'\"") != ""
+    return out
+
+
+def setup_guide(cfg, enabled, project_dir, script, dir_name, env_files):
+    """Step-by-step markdown guide for the developer who receives setup_<project>.sh."""
+    repos = cfg["repos"]
+    tokens = {t.lower() for r in repos for t in r.get("stack", []) + r.get("profiles", [])}
+    tokens |= {t.lower() for r in repos for t in (r.get("test_command") or "").split()[:1]}
+    prereqs = ["- `git`, `python3` (>= 3.9) and the Claude Code CLI (`claude`, https://claude.com/claude-code)."]
+    if tokens & {"python", "python-uv", "uv"} or "db" in enabled:
+        prereqs.append("- `uv` (https://docs.astral.sh/uv/): Python repos and the database tools run through it.")
+    if tokens & {"node", "npm", "react", "typescript", "vite", "react-vite-ts"}:
+        prereqs.append("- Node.js with `npm`, for the frontend repos.")
+    if tokens & {"docker", "docker-compose"}:
+        prereqs.append("- Docker with the Compose plugin (`docker compose`), for the local stack.")
+    repo_rows = ["", "| repo | what it is |", "|---|---|"] + [
+        f"| `{r.get('path', r['name'])}` | {(r.get('description') or '').replace('|', '/')} |" for r in repos]
+
+    env_step, troubleshooting = "", ""
+    if env_files:
+        examples = {}
+        for r in repos:
+            examples[f"{repo_alias(r)}.env"] = example_defaults(project_dir / r.get("path", r["name"]) / ".env.example")
+        if "db" in enabled:
+            by_repo = {repo_alias(r): r for r in repos} | {r["name"]: r for r in repos}
+            for _, spec in databases(cfg):
+                owner = by_repo.get(spec.get("owner_repo") or "")
+                if owner:
+                    ex = example_defaults(project_dir / owner.get("path", owner["name"]) / ".env.example")
+                    examples.setdefault(f"{spec['env_alias']}.env", ex)
+        secrets = {f: [n for n in names if not examples.get(f, {}).get(n)] for f, names in env_files.items()}
+        lines = ["1. **Env files:** `envs/*.env` are private and never committed. After `/angon-init` they hold the "
+                 "dev-only local defaults from each repo's `.env.example`."]
+        if any(secrets.values()):
+            lines.append("   These values have no local default. Get them from the project owner through a secure "
+                         "channel (never chat, mail or a repo), and write them in yourself:")
+            lines += [f"   - `envs/{f}`: " + ", ".join(f"`{n}`" for n in names) for f, names in secrets.items() if names]
+        else:
+            lines.append("   Every variable has a local default, so there is nothing to fill in for the local stack.")
+        env_step = "\n".join(lines)
+    if "db" in enabled:
+        troubleshooting = ("- **dbmcp: \"looks like a compose service name\" / \"nothing accepts connections\"**: "
+                           "the database URL in `envs/<db alias>.env` must be the host-side one (`localhost` + "
+                           "the published port), and the database container must be running.\n")
+    run_steps = ""
+    if "ops" in enabled:
+        run_steps = ("1. **Start the local stack:** `make up` (or ask Claude: `/angon-ops`). `make status` shows "
+                     "what runs. If `make` says \"not configured yet\", run `/angon-ops-setup` first: the Makefile "
+                     "is written per machine.")
+    text = SETUP_GUIDE_TEMPLATE.read_text()
+    for key, value in {
+        "@PROJECT@": cfg["project_name"], "@DATE@": dt.date.today().isoformat(), "@SCRIPT@": script,
+        "@DIR_NAME@": dir_name, "@REPOS_LIST@": "\n".join(repo_rows), "@PREREQS@": "\n".join(prereqs),
+        "@ENV_STEP@": env_step,
+        "@SYNC_NOTE@": " It also fills `envs/*.env` with the local defaults." if "env" in enabled else "",
+        "@RUN_STEPS@": run_steps,
+        "@DB_MAP@": " With the database running, also `/angon-update-db-map all`." if "db" in enabled else "",
+        "@TROUBLESHOOTING@": troubleshooting,
+    }.items():
+        text = text.replace(key, value)
+    return re.sub(r"\n{3,}", "\n\n", re.sub(r"^\n(?=1\. )", "", text, flags=re.M))
 
 
 def env_file_names(project_dir, cfg, enabled):
@@ -848,12 +922,15 @@ def cmd_export_setup(args):
     slug = re.sub(r"[^a-z0-9]+", "_", cfg["project_name"].lower()).strip("_") or "project"
     dir_name = re.sub(r"[^A-Za-z0-9._-]+", "-", cfg["project_name"]).strip("-") or slug
     script = f"setup_{slug}.sh"
+    out = Path(args.out) if args.out else project_dir / script
+    guide = out.with_suffix(".md")
     env_files = env_file_names(project_dir, cfg, enabled)
     text = SETUP_TEMPLATE.read_text()
     for key, value in {
         "@PROJECT@": cfg["project_name"].replace('"', "'"),
         "@DATE@": dt.date.today().isoformat(),
         "@SCRIPT@": script,
+        "@GUIDE@": guide.name,
         "@DIR_NAME@": dir_name,
         "@TOOLING_URL@": tooling_url.replace('"', "").replace("$", ""),
         "@REPOS@": "\n".join("  " + shlex.quote("|".join(e)) for e in repos),
@@ -879,10 +956,11 @@ def cmd_export_setup(args):
                 overlay.append(f"  chmod +x {shlex.quote(rel)}")
             overlay += [f'  echo "  + {rel}"', "fi"]
     text = text.replace("@LOCAL_OVERLAY@", "\n".join(overlay) or "# (none)")
-    out = Path(args.out) if args.out else project_dir / script
     out.write_text(text)
     out.chmod(0o755)
+    guide.write_text(setup_guide(cfg, enabled, project_dir, out.name, dir_name, env_files))
     print(f"wrote {out}")
+    print(f"wrote {guide} (step-by-step guide to send along)")
     print(f"  angon_tooling: {tooling_url}")
     for path, url, base in repos:
         print(f"  {path}: {url} ({base})")

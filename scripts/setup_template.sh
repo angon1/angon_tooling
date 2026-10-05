@@ -95,12 +95,14 @@ fi
 
 step=1
 echo
-echo "Done. Next:"
+echo "Done. Step-by-step guide: @GUIDE@ (sent along with this script). Next:"
 echo "  $step. cd \"$PWD\""; step=$((step + 1))
+echo "  $step. run:  claude     then type:  /angon-init"; step=$((step + 1))
+echo "     It shows the project config: regenerate as-is, or adjust your personal settings (e.g. context window)."
 if [ ${#ENV_FILES[@]} -gt 0 ]; then
-  echo "  $step. fill in the values in envs/*.env (ask the project owner how to get them — never via chat):"
+  echo "     It also fills envs/*.env with the local defaults from each repo's .env.example."
+  echo "  $step. fill in the remaining (real secret) values yourself — ask the project owner, never via chat:"
   for entry in "${ENV_FILES[@]}"; do echo "       envs/${entry%%|*}"; done
   step=$((step + 1))
 fi
-echo "  $step. run:  claude     then type:  /angon-init"
-echo "     It shows the project config: regenerate as-is, or adjust your personal settings (e.g. context window)."
+echo "  $step. restart claude, so the generated agents, skills and hooks load"

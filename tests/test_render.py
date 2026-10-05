@@ -1,4 +1,5 @@
 import json
+import re
 
 from conftest import ALL_MODULES, TWO_REPOS, git_repo
 
@@ -276,6 +277,12 @@ def test_export_setup_script_recreates_the_project(project, tmp_path):
     text = script.read_text()
     assert "s3cr3t" not in text and "postgres://x" not in text  # names only, never values
     assert "'api.env|API_KEY DB_URL'" in text and '"project_name": "demo"' in text
+    guide = (project.root / "setup_demo.md").read_text()
+    assert "wrote " + str(project.root / "setup_demo.md") in out and "setup_demo.md" in text
+    assert "bash setup_demo.sh" in guide and "| `svc-api` |" in guide and "/angon-init" in guide
+    assert "- `envs/api.env`: `API_KEY`, `DB_URL`" in guide  # no .env.example defaults -> secrets to hand over
+    assert "s3cr3t" not in guide and "postgres://x" not in guide and not re.search(r"@[A-Z_]+@", guide)
+    assert "make up" not in guide  # ops not enabled
 
     dest = tmp_path / "elsewhere"
     dest.mkdir()

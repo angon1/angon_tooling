@@ -35,7 +35,7 @@ claude                                           # then: /angon-init
 Restart Claude after the first render so the generated CLAUDE.md, agents, skills and hooks load.
 
 **Sharing a project:** `/angon-get-setup-script` (or `python3 angon_tooling/scripts/angon.py export-setup`)
-writes `setup_<project>.sh`. A teammate runs it to clone angon_tooling + all repos, get the project config and
+writes `setup_<project>.sh` and a step-by-step guide `setup_<project>.md`. A teammate runs it to clone angon_tooling + all repos, get the project config and
 names-only env files, then runs `claude` + `/angon-init`. No secrets are in the script.
 
 ## Project-local tooling (`angon_local/`) and forks
