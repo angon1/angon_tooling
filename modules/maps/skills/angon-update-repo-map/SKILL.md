@@ -13,6 +13,10 @@ several comma-separated, or `all`). If it is empty, ask which repo.
 1. Resolve the target repos from the Repos table.
 2. For each repo, delegate the mapping to a subagent. Use its `angon-<alias>-specialist` if one exists, otherwise a
    general-purpose subagent. **Run repos in parallel** — they are independent.
+   Agents load at session start, so right after a render in this session the specialists are not available
+   yet. Don't try them and fail: use general-purpose subagents and put the body of
+   `.claude/agents/angon-<alias>-specialist.md` (below the frontmatter) at the top of each brief, so the
+   mapper still gets the repo's profile rules.
 
    Brief for each subagent (fill in the paths):
    > Map the repo at `<repo path>/` into `docs/repos/<alias>.md`. Read the current map first and

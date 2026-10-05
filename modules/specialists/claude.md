@@ -9,3 +9,7 @@ Each repo has a specialist subagent with deep, repeatable context: its repo map,
   then brief both sides.
 - You integrate: review what each specialist reports, run the cross-service checks, update the task files.
 - Per-repo rules load automatically when you touch that repo's files (`.claude/rules/<alias>.md`).
+- Agent definitions load at session start. If a specialist is "not found" (the instance was rendered
+  in this session), use a general-purpose subagent and paste the body of
+  `.claude/agents/angon-<alias>-specialist.md` (below the frontmatter) at the top of its brief. Tell the
+  user that a restart loads the specialists.

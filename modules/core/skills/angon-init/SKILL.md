@@ -151,8 +151,11 @@ If `db` is enabled: run `.claude/angon/bin/dbmcp check <db>` for each database. 
 the user its instructions (which names, which `envs/<alias>.env`, the format) and continue — the specialist
 and the maps work once the user has filled them in. If everything is set, offer `/angon-update-db-map all`.
 
-Offer to run `/angon-update-repo-map all` and then `/angon-update-project-map` now. This costs some tokens, and the user
+Offer to run `/angon-update-repo-map all` and then `/angon-update-project-map`. This costs some tokens, and the user
 decides. For empty repos, the seeded maps are enough until code exists.
+Agents, skills and hooks from this render load only after a restart. Offer both options: **restart first
+(recommended)**, then run the maps with the repo specialists; or run them now, with general-purpose mappers
+that get the specialist briefs pasted in (the map skill describes this).
 
 ### 7. Report
 - The modules enabled, the repos table and the files generated.
