@@ -37,7 +37,7 @@ class Project:
 
     def config(self, **overrides):
         cfg = {
-            "schema_version": 1,
+            "schema_version": 2,
             "project_name": "demo",
             "project_description": "Test project.",
             "language": "English",

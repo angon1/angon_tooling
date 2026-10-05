@@ -9,6 +9,8 @@ stack_tokens: react, vite
   - **same-origin `/api`** — relative URLs, with a proxy in dev (Vite `server.proxy`) and in production (nginx). Preferred when the web container fronts the API;
   - **`import.meta.env.VITE_API_URL`** — only `VITE_`-prefixed vars reach the client, and the value is baked in at build time.
 - Before any commit: `npm run lint && npm run build && npm test` (or the repo's equivalents in package.json).
+- Tests: vitest + Testing Library for units and components (`*.test.ts(x)` next to the code). Playwright for
+  end-to-end/UI flows (`e2e/`, run separately from `npm test`).
 - Use `npm ci` in CI/Docker; commit `package-lock.json`.
 
 ## Knowledge

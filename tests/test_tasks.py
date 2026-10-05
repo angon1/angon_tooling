@@ -48,7 +48,7 @@ def test_parallel_allocation_is_unique(proj):
 
 def test_update_status_touch_repos(proj):
     proj.tasks("new", "--slug", "x", "--repos", "api")
-    proj.tasks("update", "1", "--status", "done", "--touch", "a.py", "b.py", "--repos", "web")
+    proj.tasks("update", "1", "--status", "done", "--touch", "a.py", "b.py", "--repos", "api,web")
     proj.tasks("update", "0001", "--touch", "a.py")
     meta = json.loads(proj.read("tasks/0001_x/task.json"))
     assert meta["status"] == "done" and meta["touched"] == ["a.py", "b.py"] and meta["repos"] == ["api", "web"]
@@ -288,7 +288,9 @@ def test_roadmap_milestones_and_inherited_dependencies(proj):
         {"ref": 1, "slug": "create", "type": "feature", "repos": ["api"]}]}))                   # 0007
     out = nxt()
     assert out["next"]["id"] == "0005" and out["needs_planning"] == []
-    assert out["ready"] == [{"id": "0005", "title": "contract", "repos": []}]
+    assert out["ready"] == [{"id": "0005", "title": "contract", "type": "feature", "repos": [],
+                             "why": "no dependencies; no repo (coordinator work)"}]
+    assert out["parallel"] == ["0005"]
     assert out["waiting"] == {"0006": ["0005"], "0007": ["0002"]}  # 0007 inherits M2's dependency on M1
     assert nxt("--parent", "1")["next"]["id"] == "0005"  # scope = any descendant of the roadmap
     for t in ("5", "6", "2"):
@@ -313,4 +315,109 @@ def test_session_status_lists_milestones_to_plan(project):
     project.angon("render")
     project.tasks("new-batch", plan_file(project, ROADMAP))
     out = project.hook("session_status.py", {}).stdout
-    assert "Milestones ready to plan: 0002_m1_skeleton" in out and "Planned tasks" not in out
+    assert "Milestones ready to plan: 0002 M1 skeleton — /angon-plan-tasks --milestone <id>" in out
+    assert "Queue" not in out
+
+
+def test_parallel_set_uses_disjoint_repos(proj):
+    for slug, repos in (("a", "api"), ("b", "api,web"), ("c", "web"), ("d", ""), ("e", ""), ("f", "infra")):
+        proj.tasks("new", "--slug", slug, "--type", "feature", "--status", "planned", "--repos", repos)
+    proj.tasks("update", "6", "--depends-on", "1")
+    out = json.loads(proj.tasks("next").stdout)
+    assert [t["id"] for t in out["ready"]] == ["0001", "0002", "0003", "0004", "0005"]
+    assert out["parallel"] == ["0001", "0003", "0004"]  # 0002 shares api, 0005 shares the coordinator slot
+    assert out["waiting"] == {"0006": ["0001"]}
+    proj.tasks("update", "1", "--status", "done")
+    ready = {t["id"]: t["why"] for t in json.loads(proj.tasks("next").stdout)["ready"]}
+    assert ready["0006"] == "dependencies done (0001); repos infra"
+
+
+def test_closing_the_last_child_reports_the_parent_and_queue(proj):
+    proj.tasks("new-batch", plan_file(proj, ROADMAP))
+    proj.tasks("new-batch", plan_file(proj, {"parent_id": "2", "tasks": [
+        {"ref": 1, "slug": "one", "type": "feature"}, {"ref": 2, "slug": "two", "type": "feature"}]}))
+    first = json.loads(proj.tasks("update", "5", "--status", "done").stdout)["after_close"]
+    assert first["parent_complete"] is None and [t["id"] for t in first["ready"]] == ["0006"]
+    last = json.loads(proj.tasks("update", "6", "--status", "abandoned").stdout)["after_close"]
+    assert last["parent_complete"] == {"id": "0002", "title": "M1 skeleton", "type": "milestone"}
+    closed = json.loads(proj.tasks("update", "2", "--status", "done").stdout)["after_close"]
+    assert closed["parent_complete"] is None and closed["needs_planning"] == [{"id": "0003", "title": "m2 mvp"}]
+    assert "after_close" not in json.loads(proj.tasks("update", "3", "--title", "M2").stdout)
+
+
+@pytest.fixture
+def cfg_proj(project):
+    project.config(modules=["core", "tasks"], repos=[
+        {"name": "svc-api", "alias": "api", "path": "svc-api"},
+        {"name": "svc-docs", "alias": "docs", "path": "svc-docs", "workflow": "trunk", "test_command": None}],
+        layout={"status_page": "docs/project/status.md"})
+    project.angon("render")
+    return project
+
+
+def test_repos_are_validated_and_stored_as_names(cfg_proj):
+    out = json.loads(cfg_proj.tasks("new", "--slug", "x", "--type", "feature", "--repos", "api,svc-api").stdout)
+    assert out["repos"] == ["svc-api"] and out["branch"] == "feature/0001-x"
+    err = cfg_proj.tasks("new", "--slug", "y", "--repos", "nope", check=False)
+    assert err.returncode == 1 and "unknown repo(s) ['nope']" in err.stderr
+    assert not list((cfg_proj.root / "tasks").glob("0002_*"))
+    bad = {"tasks": [{"ref": 1, "slug": "z", "repos": ["nope"]}]}
+    assert "unknown repo" in cfg_proj.tasks("new-batch", plan_file(cfg_proj, bad), check=False).stderr
+
+
+def test_update_repos_replaces_list_derives_branch_and_memo_header(cfg_proj):
+    out = json.loads(cfg_proj.tasks("new", "--slug", "docs-only", "--type", "analysis", "--repos", "docs").stdout)
+    assert out["branch"] is None  # trunk repo: no task branch
+    out = json.loads(cfg_proj.tasks("update", "1", "--repos", "api,docs").stdout)
+    assert out["repos"] == ["svc-api", "svc-docs"] and out["branch"] == "analysis/0001-docs-only"
+    memo = cfg_proj.read("tasks/0001_docs_only/memo.md")
+    assert "**Repos:** svc-api, svc-docs | **Branch:** analysis/0001-docs-only | **Started:** 20" in memo
+    cfg_proj.tasks("update", "1", "--branch", "analysis/custom")
+    assert json.loads(cfg_proj.tasks("update", "1", "--repos", "api").stdout)["branch"] == "analysis/custom"
+    out = json.loads(cfg_proj.tasks("update", "1", "--repos", "").stdout)
+    assert out["repos"] == [] and out["branch"] is None
+    assert "**Repos:** - | **Branch:**  | **Started:**" in cfg_proj.read("tasks/0001_docs_only/memo.md")
+
+
+def test_status_page(cfg_proj):
+    cfg_proj.tasks("new-batch", plan_file(cfg_proj, ROADMAP))
+    cfg_proj.tasks("new-batch", plan_file(cfg_proj, {"parent_id": "2", "tasks": [
+        {"ref": 1, "slug": "api-work", "title": "API work", "type": "feature", "repos": ["api"]},
+        {"ref": 2, "slug": "later", "type": "feature", "depends_on": [1]}]}))
+    cfg_proj.tasks("new", "--slug", "loose", "--title", "Loose end", "--type", "bugfix")
+    cfg_proj.tasks("update", "5", "--status", "done")
+    page = cfg_proj.read("docs/project/status.md")
+    assert "do not edit by hand" in page and "✅ done 1 · 🔄 in progress 1 · ⬜ planned 1" in page
+    assert "- ⬜ **0001** golden-thoughts roadmap — _roadmap_\n  - ⬜ **0002** M1 skeleton — _milestone_\n" in page
+    assert "    - ✅ **0005** API work — _feature_ · api\n    - ⬜ **0006** later — _feature_ · after 0005\n" in page
+    assert "## Other tasks\n- 🔄 **0007** Loose end — _bugfix_" in page
+    mtime = (cfg_proj.root / "docs/project/status.md").stat().st_mtime_ns
+    cfg_proj.tasks("build-map")
+    assert (cfg_proj.root / "docs/project/status.md").stat().st_mtime_ns == mtime  # unchanged -> not rewritten
+
+
+def test_default_status_page_location(proj):
+    proj.tasks("new", "--slug", "x")
+    assert "🔄 **0001** x" in proj.read("tasks/STATUS.md")
+
+
+def test_cleanup_lists_candidates_and_deletes_nothing(cfg_proj):
+    root = cfg_proj.root
+    (root / "svc-api").mkdir()
+    (root / "old_setup.sh").write_text("x")
+    (root / "envs").mkdir()
+    (root / "notes/scratch").mkdir(parents=True)
+    (root / "notes/scratch/plan.json").write_text("{}")
+    cfg_proj.tasks("new", "--slug", "done-one")
+    cfg_proj.tasks("new", "--slug", "open-one")
+    (root / "tasks/0001_done_one/tmp/dump.txt").write_text("x" * 4096)
+    (root / "tasks/0002_open_one/tmp/dump.txt").write_text("x")
+    cfg_proj.tasks("update", "1", "--status", "done")
+    out = cfg_proj.tasks("cleanup").stdout
+    assert "old_setup.sh — not part of the project layout" in out
+    assert "envs/ — not part of the project layout (old env model" in out
+    assert "notes/scratch/plan.json" in out and "tasks/0001_done_one/tmp/ — tmp of a done task (4 KB)" in out
+    listed = [line.split(" — ")[0].rstrip("/") for line in out.splitlines()]
+    for kept in ("svc-api", "get_fresh_main.sh", "CLAUDE.md", "tasks", "notes", "tasks/0002_open_one/tmp"):
+        assert kept not in listed, kept
+    assert (root / "old_setup.sh").exists() and (root / "tasks/0001_done_one/tmp/dump.txt").exists()

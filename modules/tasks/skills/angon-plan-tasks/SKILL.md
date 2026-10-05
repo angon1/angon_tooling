@@ -101,7 +101,12 @@ on in parallel (different repos, or separate sessions).
 ## Roadmap mode (`--roadmap <blueprint>`)
 1. **Read** the blueprint (and the project context, as in step 1). Source is `materials`.
 2. **Clarify** as in step 2 — only questions that change the milestone cut (priorities, what must be demoable
-   first, hard deadlines, what can wait).
+   first, hard deadlines, what can wait). Always add one: **"Will other people follow this project?"**
+   - If yes, propose what they need: a docs repo (hub) for project-wide docs, ADRs and the roadmap; the
+     generated status page in it; `how-we-work.md`; where ADRs live; optionally a GitHub Projects mirror
+     through `external_ref`.
+   - These are config changes (`layout`, the `docs` module). Note them as a first task, or as a config step
+     before M1.
 3. **Cut milestones.** A milestone is a **demoable increment** with exit criteria a person can check (e.g.
    "compose up serves the app; a thought can be saved and listed"), typically 3–10 tasks. Rules:
    - M1 is the walking skeleton: every repo builds, runs and is tested end to end with the thinnest feature;
@@ -118,12 +123,16 @@ on in parallel (different repos, or separate sessions).
      one task per milestone with `"type": "milestone"`, no repos, `depends_on` = the previous milestone's ref,
      `goal`, `acceptance` = the exit criteria, `context` = in/out of scope notes;
    - M1's tasks: `"parent_id": "<M1 id>"`, as in story mode.
-   Then write `<roadmap dir>/roadmap.md` (the milestone table with real ids, rationale, assumptions, the
-   clarifying answers, "later / not planned") and `<roadmap dir>/blueprint.md` (a link to the original file,
+   Then write `<roadmap dir>/roadmap.md` (the milestone table with real ids and a status column, rationale,
+   assumptions, the clarifying answers, "later / not planned"). If the layout has a tracked docs hub, also
+   publish the roadmap there (e.g. `docs/project/roadmap.md`): no user quotes in it, and decisions as
+   "Decided by: project owner, <date>, task #<id>" and `<roadmap dir>/blueprint.md` (a link to the original file,
    plus a copy of pasted or fetched content). Write M1's `plan.md` in the M1 dir.
 6. **Report:** the roadmap table, M1's tasks, and the first task to start.
 
 ## Milestone mode (`--milestone <id>`)
+Also started by itself: when `/angon-new-task` closes a milestone's last task, it announces "milestone X is
+done, planning the next one" and invokes this mode. Nothing is created before the user approves the plan.
 1. Read `<roadmap dir>/roadmap.md`, the milestone's `memo.md` (goal, exit criteria, scope), and what the
    finished milestones taught: their `plan.md`, the memos of their done tasks (Progress log, decisions) and the
    current maps. The roadmap may need an update — say so before planning.

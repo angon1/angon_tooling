@@ -7,6 +7,8 @@ stack_tokens: uv
 - Run everything through the project env: `uv run pytest`, `uv run ruff check .`, `uv run ruff format .`.
 - After changing dependencies, commit both `pyproject.toml` and `uv.lock`.
 - Before any commit: `uv run ruff check . && uv run ruff format --check . && uv run pytest`.
+- Tests: pytest + pytest-mock (`uv add --dev pytest pytest-mock`). Mock through the `mocker` fixture, not
+  `unittest.mock.patch` decorators. Tests live in `tests/`, mirroring the package layout (`tests/test_<module>.py`).
 
 ## Knowledge
 - `uv sync` creates/updates `.venv` from the lockfile. In CI and Docker use `uv sync --locked`: it **fails if `uv.lock` is stale** relative to pyproject. (`--frozen` installs from the lock *without* checking it, so use it only where the lock was just verified.) `uv lock --upgrade-package <pkg>` bumps one package.

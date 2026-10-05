@@ -8,7 +8,9 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                [--status planned] [--parent 0001] [--depends-on 0002,0003] [--source materials]
                [--external-ref PROJ-12]
   tasks.py update 0002 [--status done] [--touch api/src/auth.py ...] [--description ...] [--branch ...]
-                       [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
+                       [--repos api,web | --repos ""] [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
+           (--repos replaces the list; the branch is derived when it needs one, cleared when it does not;
+            closing a task (done/abandoned) also reports a parent whose children are all finished, and the queue)
   tasks.py show 0002
   tasks.py list
   tasks.py new-batch plan.json    a parent feature task + planned children in one call (angon-plan-tasks):
@@ -18,11 +20,16 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                        "goal": ..., "acceptance": [...], "context": [...], "external_ref": ...}]}
            ("parent_id": "0007" instead of "parent" adds children to an existing task)
   tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done,
-                                  plus every ready task (ready), what the rest wait on (waiting), and
-                                  ready milestones that have no tasks yet (needs_planning)
+                                  plus every ready task with a one-line reason (ready), the ready tasks that can
+                                  run in parallel (parallel: no shared repo), what the rest wait on (waiting),
+                                  and ready milestones that have no tasks yet (needs_planning)
 Planning hierarchy (all in tasks/): roadmap -> milestone -> tasks (blueprint, angon-plan-tasks --roadmap), or
 story/feature parent -> tasks (one big story). roadmap/milestone are plan containers, never "next".
-  tasks.py build-map
+  tasks.py build-map             tasks/tasks_map.json + the human-readable status page (layout.status_page,
+                                  default tasks/STATUS.md)
+  tasks.py cleanup               list project_dir cleanup candidates (never deletes anything)
+Repos are validated against .claude/angon.config.json (an alias is stored as the repo name). A repo with
+"workflow": "trunk" gets no task branch.
 
 Planned tasks (from angon-plan-tasks) are started by setting --status in_progress.
 """
@@ -40,6 +47,10 @@ PLANNING_TYPES = ("roadmap", "milestone")  # plan containers: never worked on di
 SOURCES = ("chat", "materials", "tracker")  # where the task came from; "tracker" pairs with external_ref
 TASK_DIR_RE = re.compile(r"^(\d{4})_([a-z0-9][a-z0-9_]*)$")
 SUBDIRS = ("scripts", "logs", "tmp")
+FINISHED = ("done", "abandoned")
+ICON = {"done": "✅", "in_progress": "🔄", "planned": "⬜", "blocked": "⛔", "abandoned": "✖"}
+CONFIG_REL = Path(".claude/angon.config.json")
+DEFAULT_STATUS_PAGE = "tasks/STATUS.md"
 
 
 def die(msg):
@@ -54,6 +65,43 @@ def now():
 def default_project_dir():
     # .claude/angon/bin/tasks.py -> project_dir
     return Path(os.path.abspath(__file__)).parents[3]
+
+
+def load_config(project_dir):
+    try:
+        return json.loads((project_dir / CONFIG_REL).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def repo_names(cfg):
+    """{name or alias: repo name} from the config ({} without a config: repos are then taken as given)."""
+    out = {}
+    for r in cfg.get("repos", []):
+        out[r["name"]] = r["name"]
+        out[r.get("alias") or r["name"]] = r["name"]
+    return out
+
+
+def normalize_repos(cfg, repos):
+    known = repo_names(cfg)
+    if not known:
+        return list(dict.fromkeys(repos))
+    unknown = [r for r in repos if r not in known]
+    if unknown:
+        die(f"unknown repo(s) {unknown} (repos: {', '.join(sorted(set(known.values())))}; aliases work too)")
+    return list(dict.fromkeys(known[r] for r in repos))
+
+
+def trunk_repos(cfg):
+    return {r["name"] for r in cfg.get("repos", []) if r.get("workflow") == "trunk"}
+
+
+def derive_branch(meta, cfg):
+    """{type}/{id}-{slug-with-hyphens} when the task has a type and a repo that takes task branches."""
+    if not meta.get("type") or not [r for r in meta.get("repos", []) if r not in trunk_repos(cfg)]:
+        return None
+    return f"{meta['type']}/{meta['id']}-{meta['slug'].replace('_', '-')}"
 
 
 def task_dirs(tasks_root):
@@ -131,6 +179,25 @@ def slugify(text):
     return slug[:48]
 
 
+MEMO_HEADER_RE = re.compile(r"^\*\*Type:\*\* .*\| \*\*Started:\*\* (\S*)$", re.M)
+
+
+def memo_header(meta, started):
+    return (f"**Type:** {meta.get('type') or ''} | **Repos:** {', '.join(meta.get('repos', [])) or '-'} | "
+            f"**Branch:** {meta.get('branch') or ''} | **Started:** {started}")
+
+
+def refresh_memo_header(d, meta):
+    """Rewrite the memo's Type/Repos/Branch line after an update (the rest of the memo is never touched)."""
+    memo = d / "memo.md"
+    if not memo.exists():
+        return
+    text = memo.read_text()
+    new = MEMO_HEADER_RE.sub(lambda m: memo_header(meta, m.group(1)), text, count=1)
+    if new != text:
+        memo.write_text(new)
+
+
 ACCEPTANCE_HINT = "<!-- testable: behavior, tests that must pass, commands to run -->"
 CONTEXT_HINT = "<!-- relevant repos/files; what you learned before changing anything -->"
 
@@ -162,8 +229,10 @@ def create_task(tasks_root, project_dir, spec):
     """spec: slug, title, type, status, repos (list), branch, description, parent, depends_on (normalized ids),
     source, external_ref, and optionally goal / acceptance / context for the memo."""
     slug = slugify(spec["slug"])
+    cfg = load_config(project_dir)
+    repos = normalize_repos(cfg, spec.get("repos") or [])
     d, task_id = allocate_dir(tasks_root, slug)
-    typ, repos = spec.get("type"), spec.get("repos") or []
+    typ = spec.get("type")
     meta = {
         "id": task_id,
         "slug": slug,
@@ -171,8 +240,8 @@ def create_task(tasks_root, project_dir, spec):
         "type": typ,
         "status": spec.get("status") or "in_progress",
         "repos": repos,
-        # no repos (e.g. an analysis task) -> no branch
-        "branch": spec.get("branch") or (f"{typ}/{task_id}-{slug.replace('_', '-')}" if typ and repos else None),
+        # no repos (e.g. an analysis task) or only trunk repos -> no branch
+        "branch": spec.get("branch") or derive_branch({"type": typ, "id": task_id, "slug": slug, "repos": repos}, cfg),
         "description": spec.get("description") or "",
         "touched": [],
         "parent": spec.get("parent"),
@@ -232,6 +301,7 @@ def cmd_new_batch(args, tasks_root, project_dir):
     if source not in SOURCES:
         die(f"source must be one of {SOURCES}")
     children = plan.get("tasks") or die("the plan has no 'tasks'")
+    cfg = load_config(project_dir)
     refs = set()
     for i, t in enumerate(children):
         where = f"tasks[{i}]"
@@ -252,6 +322,7 @@ def cmd_new_batch(args, tasks_root, project_dir):
             die(f"{where}: a {t['type']} is a plan container: it has no repos (its tasks do)")
         if not isinstance(t.get("repos", []), list) or not isinstance(t.get("acceptance", []), list):
             die(f"{where}: 'repos' and 'acceptance' must be lists")
+        normalize_repos(cfg, t.get("repos", []))
         refs.add(t["ref"])
     parent_id = None
     if plan.get("parent"):
@@ -293,10 +364,13 @@ def cmd_update(args, tasks_root, project_dir):
         meta["description"] = args.description
     if args.title:
         meta["title"] = args.title
+    cfg = load_config(project_dir)
+    if args.repos is not None:
+        meta["repos"] = normalize_repos(cfg, [r.strip() for r in args.repos.split(",") if r.strip()])
+        derived = derive_branch(meta, cfg)
+        meta["branch"] = (meta.get("branch") or derived) if derived else None
     if args.branch:
         meta["branch"] = args.branch
-    if args.repos:
-        meta["repos"] = sorted(set(meta.get("repos", [])) | set(r for r in args.repos.split(",") if r))
     if args.parent is not None:
         meta["parent"] = task_id_of(args.parent) if args.parent else None
         if meta["parent"]:
@@ -310,8 +384,28 @@ def cmd_update(args, tasks_root, project_dir):
         if t not in meta["touched"]:
             meta["touched"].append(t)
     write_meta(d, meta)
+    refresh_memo_header(d, meta)
     build_map(tasks_root, project_dir)
-    print(json.dumps(meta, indent=2))
+    out = dict(meta)
+    if args.status in FINISHED:
+        out["after_close"] = after_close(tasks_root, project_dir, meta)
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+
+
+def after_close(tasks_root, project_dir, meta):
+    """What closing this task unlocks: its parent when every child is finished (the coordinator checks the
+    parent's exit criteria and closes it), plus the queue (ready/parallel/needs_planning)."""
+    metas = all_meta(tasks_root)
+    out = {"parent_complete": None}
+    parent = meta.get("parent")
+    if parent and metas.get(parent, {}).get("status") not in FINISHED:
+        kids = [m for m in metas.values() if m.get("parent") == parent]
+        if kids and all(m.get("status") in FINISHED for m in kids):
+            p = metas[parent]
+            out["parent_complete"] = {"id": parent, "title": p.get("title"), "type": p.get("type")}
+    q = queue(metas, cfg=load_config(project_dir))
+    out.update(ready=q["ready"], parallel=q["parallel"], needs_planning=q["needs_planning"])
+    return out
 
 
 def build_map(tasks_root, project_dir):
@@ -341,7 +435,56 @@ def build_map(tasks_root, project_dir):
     tmp = tasks_root / f".tasks_map.json.{os.getpid()}"
     tmp.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n")
     tmp.replace(tasks_root / "tasks_map.json")
+    write_status_page(tasks_root, project_dir, out)
     return missing
+
+
+def status_page(tmap, cfg):
+    """Markdown: roadmap -> milestones -> tasks, then the other top-level trees, with status icons."""
+    alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
+    tasks = {k[:4]: {**v, "id": k[:4]} for k, v in tmap.items() if v.get("status")}
+    kids = {}
+    for t in tasks.values():
+        kids.setdefault(t.get("parent"), []).append(t)
+
+    def line(t, depth):
+        deps = t.get("depends_on") or []
+        after = f" · after {', '.join(deps)}" if deps and t.get("type") != "milestone" else ""
+        repos = f" · {', '.join(alias.get(r, r) for r in t.get('repos') or [])}" if t.get("repos") else ""
+        return (f"{'  ' * depth}- {ICON.get(t['status'], '?')} **{t['id']}** {t.get('title') or ''} — "
+                f"_{t.get('type') or 'task'}_{repos}{after}")
+
+    def tree(t, depth, out):
+        out.append(line(t, depth))
+        for c in sorted(kids.get(t["id"], []), key=lambda x: x["id"]):
+            tree(c, depth + 1, out)
+
+    work = [t for t in tasks.values() if t.get("type") not in PLANNING_TYPES]
+    counts = [(s, sum(t["status"] == s for t in work)) for s in ICON]
+    out = ["# Status", "", "> Generated from the task files by `tasks.py build-map` — do not edit by hand.",
+           "> " + (" · ".join(f"{ICON[s]} {s.replace('_', ' ')} {n}" for s, n in counts if n) or "no tasks yet")]
+    top = sorted((t for t in tasks.values() if t.get("parent") not in tasks), key=lambda x: x["id"])
+    roadmaps = [t for t in top if t.get("type") == "roadmap"]
+    if roadmaps:
+        out += ["", "## Roadmap"]
+        for r in roadmaps:
+            tree(r, 0, out)
+    others = [t for t in top if t.get("type") != "roadmap"]
+    if others:
+        out += ["", "## Other tasks" if roadmaps else "## Tasks"]
+        for t in others:
+            tree(t, 0, out)
+    return "\n".join(out) + "\n"
+
+
+def write_status_page(tasks_root, project_dir, tmap):
+    cfg = load_config(project_dir)
+    rel = (cfg.get("layout") or {}).get("status_page") or DEFAULT_STATUS_PAGE
+    path = project_dir / rel
+    text = status_page(tmap, cfg)
+    if not path.exists() or path.read_text() != text:  # unchanged -> untouched (it may be a tracked file)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
 
 
 def ancestors(metas, tid):
@@ -363,14 +506,12 @@ def pending_deps(metas, tid):
     return sorted(set(deps))
 
 
-def cmd_next(args, tasks_root, project_dir):
-    """The first planned work task (lowest id) whose dependencies (own + ancestors') are done. Parents and
-    planning items (roadmap, milestone) are never 'next'; a ready milestone without tasks is reported in
-    needs_planning instead."""
-    metas = all_meta(tasks_root) if tasks_root.exists() else {}
+def queue(metas, scope=None, cfg=None):
+    """The planning queue (same rules as `next`): first ready task id, every ready task with a one-line reason,
+    a parallel set (ready tasks with pairwise disjoint repos; tasks without repos share the coordinator's
+    slot), what the rest wait on, and ready milestones without tasks."""
     parents = {m.get("parent") for m in metas.values()}
-    scope = task_id_of(args.parent) if args.parent else None
-    ready, waiting, needs_planning, all_ready = None, {}, [], []
+    first, waiting, needs_planning, ready = None, {}, [], []
     for tid, meta in sorted(metas.items()):
         if meta.get("status") != "planned":
             continue
@@ -384,13 +525,67 @@ def cmd_next(args, tasks_root, project_dir):
         if pending:
             waiting[tid] = pending
             continue
-        all_ready.append({"id": tid, "title": meta.get("title"), "repos": meta.get("repos", [])})
-        if ready is None:
-            d = find_task(tasks_root, tid)
-            ready = {"task_dir": str(d.relative_to(project_dir)), **meta}
-    # ready: everything startable now — tasks in different repos can run in parallel sessions
-    print(json.dumps({"next": ready, "ready": all_ready, "waiting": waiting, "needs_planning": needs_planning},
-                     indent=2, ensure_ascii=False))
+        deps = meta.get("depends_on") or []
+        repos = meta.get("repos", [])
+        alias = {r["name"]: r.get("alias") or r["name"] for r in (cfg or {}).get("repos", [])}
+        why = (f"dependencies done ({', '.join(deps)})" if deps else "no dependencies") + \
+              (f"; repos {', '.join(alias.get(r, r) for r in repos)}" if repos else "; no repo (coordinator work)")
+        ready.append({"id": tid, "title": meta.get("title"), "type": meta.get("type"), "repos": repos, "why": why})
+        first = first or tid
+    parallel, used = [], set()
+    for t in ready:
+        lanes = set(t["repos"]) or {"(coordinator)"}
+        if not lanes & used:
+            parallel.append(t["id"])
+            used |= lanes
+    return {"first": first, "ready": ready, "parallel": parallel, "waiting": waiting,
+            "needs_planning": needs_planning}
+
+
+def cmd_next(args, tasks_root, project_dir):
+    """The first planned work task (lowest id) whose dependencies (own + ancestors') are done. Parents and
+    planning items (roadmap, milestone) are never 'next'; a ready milestone without tasks is reported in
+    needs_planning instead."""
+    metas = all_meta(tasks_root) if tasks_root.exists() else {}
+    q = queue(metas, task_id_of(args.parent) if args.parent else None, load_config(project_dir))
+    nxt = None
+    if q["first"]:
+        d = find_task(tasks_root, q["first"])
+        nxt = {"task_dir": str(d.relative_to(project_dir)), **metas[q["first"]]}
+    # ready: everything startable now; parallel: the subset that can run at the same time (no shared repo)
+    print(json.dumps({"next": nxt, "ready": q["ready"], "parallel": q["parallel"], "waiting": q["waiting"],
+                      "needs_planning": q["needs_planning"]}, indent=2, ensure_ascii=False))
+
+
+KEEP_IN_PROJECT_DIR = {"CLAUDE.md", "CLAUDE.local.md", "angon_tooling", "angon_local", "tasks", "notes", "docs"}
+
+
+def cmd_cleanup(tasks_root, project_dir):
+    """List what does not belong in project_dir (never deletes): unexpected top-level entries, notes/scratch
+    files, and tmp/ contents of finished tasks. The coordinator shows the list and deletes after one ok."""
+    cfg = load_config(project_dir)
+    try:
+        manifest = json.loads((project_dir / ".claude/angon/manifest.json").read_text())
+    except (OSError, ValueError):
+        manifest = {}
+    keep = KEEP_IN_PROJECT_DIR | set(manifest.get("root_entries", []))
+    keep |= {Path(r.get("path", r["name"])).parts[0] for r in cfg.get("repos", [])}
+    out = []
+    for p in sorted(project_dir.iterdir()):
+        if p.name.startswith(".") or p.name in keep:
+            continue
+        note = " (old env model: move the values into each repo's .env yourself first)" if p.name == "envs" else ""
+        out.append(f"{p.name}{'/' if p.is_dir() else ''} — not part of the project layout{note}")
+    scratch = project_dir / "notes" / "scratch"
+    if scratch.is_dir():
+        out += [f"notes/scratch/{p.name} — scratch file: delete, or move it into a task dir"
+                for p in sorted(scratch.iterdir())]
+    for tid, meta in sorted(all_meta(tasks_root).items()) if tasks_root.exists() else []:
+        tmp = find_task(tasks_root, tid) / "tmp"
+        if meta.get("status") in FINISHED and tmp.is_dir() and any(tmp.iterdir()):
+            size = sum(f.stat().st_size for f in tmp.rglob("*") if f.is_file())
+            out.append(f"{tmp.relative_to(project_dir)}/ — tmp of a {meta['status']} task ({size // 1024} KB)")
+    print("\n".join(out) if out else "nothing to clean up")
 
 
 def main():
@@ -402,7 +597,7 @@ def main():
     n.add_argument("--slug", required=True)
     n.add_argument("--title")
     n.add_argument("--type")
-    n.add_argument("--repos", help="comma-separated repo names")
+    n.add_argument("--repos", help="comma-separated repo names or aliases")
     n.add_argument("--branch", help="override the derived branch name")
     n.add_argument("--description")
     n.add_argument("--status", choices=NEW_STATUSES, default="in_progress")
@@ -417,7 +612,7 @@ def main():
     u.add_argument("--title")
     u.add_argument("--description")
     u.add_argument("--branch")
-    u.add_argument("--repos", help="comma-separated, merged into the existing list")
+    u.add_argument("--repos", help="comma-separated names or aliases, replaces the list ('' clears it)")
     u.add_argument("--touch", nargs="+", help="paths/areas changed by this task (appended)")
     u.add_argument("--parent", help="parent task id ('' clears it)")
     u.add_argument("--depends-on", help="comma-separated ids, replaces the list ('' clears it)")
@@ -431,6 +626,7 @@ def main():
     x = sub.add_parser("next")
     x.add_argument("--parent", help="only children of this task")
     sub.add_parser("build-map")
+    sub.add_parser("cleanup")
 
     args = ap.parse_args()
     project_dir = Path(args.project_dir).resolve()
@@ -455,6 +651,8 @@ def main():
         cmd_new_batch(args, tasks_root, project_dir)
     elif args.cmd == "next":
         cmd_next(args, tasks_root, project_dir)
+    elif args.cmd == "cleanup":
+        cmd_cleanup(tasks_root, project_dir)
     elif args.cmd == "build-map":
         tasks_root.mkdir(exist_ok=True)
         missing = build_map(tasks_root, project_dir)

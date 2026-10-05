@@ -47,12 +47,18 @@ The handoff must point to these files, not duplicate them.
 ```
 Keep it tight: facts, paths and decisions, no narration. A reader with zero context must be able to continue.
 
-## 4. Give the user the switch instructions
+## 4. Cleanup
+Run `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once and delete after
+the user's ok. Never delete anything inside a repo, env files or data volumes. Record the removals in the memo.
+
+## 5. Give the user the switch instructions
 Print a short message in the user's language:
 - one line saying the handoff is ready, with its path;
-- a ready-to-paste prompt for the new session, in a code block:
+- how to continue: start a new session in project_dir (`claude`) and ask **"what is next?"**. `/angon-next`
+  finds this handoff by itself (the newest `handoff_*.md` of the in-progress task), so no prompt is needed;
+- for a precise restart, a ready-to-paste prompt as well, in a code block:
   ```
   Continue task <id> (<title>). Read <handoff path> first, then the files listed under "Read first".
   Do not re-ask settled decisions. Start with: <next step 1>.
   ```
-- a reminder: start the new session in project_dir (`claude`), paste the prompt, and close this one.
+- a reminder to close this session.

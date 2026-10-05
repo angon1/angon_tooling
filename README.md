@@ -10,9 +10,13 @@ project_dir/
   angon_tooling/        # this repo (source)
   repo-a/  repo-b/      # your repos — untouched
   CLAUDE.md  .claude/   # generated instance (from .claude/angon.config.json)
-  tasks/                # one dir per task (task.json, memo, scripts/, logs/, tmp/) + generated tasks_map.json
+  tasks/                # one dir per task (task.json, memo, scripts/, logs/, tmp/) + generated tasks_map.json, STATUS.md
   notes/                # private notes
+  docs/                 # maps, contracts, project docs
 ```
+`tasks/`, `notes/` and `docs/` are plain private dirs by default. With `"layout": {"home": "<docs repo>", ...}`
+they live inside a repo (e.g. a docs hub, `docs/` tracked and `tasks/` + `notes/` gitignored). Render then
+links them from project_dir, so every path in the tooling stays the same.
 
 ## Quick start
 ```bash
@@ -30,8 +34,15 @@ claude                                           # then: /angon-init
   ├─ repos with code        → angon-adopt  discover --deep + per-repo scan → notes/project_scan.md → render
   └─ description / config   → init         questions → .claude/angon.config.json → render
 /angon-plan-tasks <feature> sized, dependency-ordered tasks (status planned) under a parent feature task
-/angon-new-task <id>|next   start a planned task (or an ad-hoc one: <type> <slug> <repos>)
+/angon-next                 "what is next?": in-progress work + the queue (one task, or a parallel set)
+/angon-new-task <id>...|next start planned task(s) (or an ad-hoc one: <type> <slug> <repos>)
 ```
+Day to day, the user needs no command names:
+- "what is next?" → `/angon-next` shows the queue, one line why each;
+- "ok, do it" → `/angon-new-task` starts the proposed task(s);
+- closing a milestone's last task → the coordinator announces it and plans the next milestone itself;
+- a fresh session → the session-start status shows the queue and newest handoffs, and `/angon-next` picks up
+  from there.
 Restart Claude after the first render so the generated CLAUDE.md, agents, skills and hooks load.
 
 **Sharing a project:** `/angon-get-setup-script` (or `python3 angon_tooling/scripts/angon.py export-setup`)
@@ -65,19 +76,20 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 
 | module | provides |
 |---|---|
-| `core` | coordinator `CLAUDE.md`, `angon-code-searcher` agent (haiku), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos), `angon-get-setup-script` (shareable `setup_<project>.sh` for teammates) — always on |
-| `tasks` | `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies, `tasks.py next`), `./get_fresh_main.sh` (repos on a fresh base branch), `tasks.py` (task.json + generated `tasks/tasks_map.json`), memo template |
+| `core` | coordinator `CLAUDE.md` (Layout rendered from `layout`), `angon-code-searcher` agent (haiku), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos), `angon-get-setup-script` (shareable `setup_<project>.sh` for teammates) — always on |
+| `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./get_fresh_main.sh` (repos on a fresh base branch), `tasks.py` (task.json, generated `tasks/tasks_map.json` + status page, `cleanup` candidates), memo template |
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
 | `handoff` | UserPromptSubmit hook warning at a context-usage threshold + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md` + `angon-update-repo-map` / `angon-update-project-map` skills |
 | `specialists` | `angon-<alias>-specialist` agent per repo + path-scoped `.claude/rules/<alias>.md`, built from stack profiles |
 | `git-guard` | PreToolUse hook: no PR merges, no merging into / force-pushing the base branch, no Claude co-author trailers; hides Claude Code attribution |
 | `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command, plus `permissions` from the config |
-| `session-status` | SessionStart hook: in-progress tasks, repo branches, stale maps, stale instance |
+| `session-status` | SessionStart hook: in-progress tasks (+ newest handoff), the queue, repo branches (trunk repos may be dirty), stale maps, stale instance |
 | `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |
 | `db` | `angon-db-specialist` with a private Postgres MCP server per database (`<db>_ro` restricted; `<db>_rw` only for a local read_write DB, every write asks the user), `bin/dbmcp` (URI built from env var names, never printed), deterministic schema maps `docs/db/<db>/schema.md|json` + `/angon-update-db-map`, stale-map check at session start. Needs `env` and a `databases` config map |
-| `ops` | project-owned `Makefile` in project_dir (up/down/restart/logs/ps/status/test/fresh-main via envrun, written by `/angon-ops-setup`), `/angon-ops` for day-to-day service control, `angon-log-reader` (haiku) summarizes logs. Needs `env` + `tasks` |
-| `env` | values in `envs/<alias>.env` (private, 0600, outside repos); `envrun <alias> -- <cmd>` injects them; `--names/--check/--sync`; guard hook keeps values out of the agent's context and files |
+| `ops` | project-owned `Makefile` in project_dir (up/down/restart/logs/ps/status/test/fresh-main, written by `/angon-ops-setup`), `/angon-ops` for day-to-day service control, `angon-log-reader` (haiku) summarizes logs. Needs `env` + `tasks` |
+| `env` | local values only in each repo's gitignored `.env` (from `.env.example`); remote resources as `system_env` key → system env var NAME (exported by the user); `envrun <repo> -- <cmd>`, `--names/--check/--sync <repo>`, `--system`; guard hook keeps values out of the agent's context and files |
+| `docs` | versioned docs convention: per-repo `docs/` (README, architecture, ADRs), project-wide hub (`layout.home`), ADR/docs templates, no user quotes in tracked docs |
 
 Stack profiles live in `profiles/` (see its README). Maps are in `docs/`, not `.claude/`, because Claude Code
 asks for approval on every agent write under `.claude/`.
@@ -98,9 +110,9 @@ settings.json    deep-merged into .claude/settings.json
 ```
 A `__repo__` in a file path renders that file once per repo, named by the repo alias, with extra variables:
 `repo_name`, `repo_alias`, `repo_path`, `repo_description`, `repo_stack`, `repo_test_command`,
-`repo_profiles`, `repo_profiles_rules`, `repo_profiles_knowledge`, `repo_extra_rules`.
+`repo_profiles`, `repo_profiles_rules`, `repo_profiles_knowledge`, `repo_extra_rules`, `repo_workflow`.
 Template variables: `project_name`, `project_description`, `language`, `base_branch`, `task_types`,
-`commit_format`, `modules`, `repos_table`, `repos_layout`, `specialists_list`, `repo_maps_list`,
+`commit_format`, `modules`, `repos_table`, `layout_section`, `system_env_list`, `docs_hub`, `repos_layout`, `specialists_list`, `repo_maps_list`,
 `specialist_model`, `handoff_threshold_pct`, `rendered_at`, `skills_routing`; with `db` enabled also `db_names`, `db_list`,
 `db_mcp_servers`.
 An unknown variable is an error.
@@ -111,3 +123,9 @@ Stdlib-only Python (>= 3.9). Tests: `uv run --no-project --with pytest pytest -q
 database (it drops and recreates the `public` schema).
 
 The structure maps onto a Claude Code plugin; packaging as a (private) plugin is planned.
+
+Not done yet, by design:
+- **Task archive.** Done task dirs stay, because dependencies and the status page resolve them. `cleanup`
+  prunes their `tmp/` instead.
+- **Several people writing tasks.** Sequential `NNNN` ids and the generated map would conflict in git once
+  several people create tasks in a shared `tasks/`. Before that, ids need a per-author or date-based form.

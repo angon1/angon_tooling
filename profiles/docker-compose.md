@@ -5,11 +5,12 @@ stack_tokens: docker-compose
 ## Rules
 - `compose.yaml` builds services from sibling repo dirs (`build: { context: ../<repo> }`). Paths assume the project_dir layout — document that in the README.
 - Every service has a `healthcheck`. Dependents use `depends_on: { <svc>: { condition: service_healthy } }`.
-- Config comes from the environment: compose interpolates `${VAR}` from the process env. Run compose through the project's env loader when one exists (angon: `envrun <alias> -- docker compose ...`), otherwise from a git-ignored `.env`. `.env.example` lists every variable with safe dev defaults and is kept in sync.
-- Pass config into containers with `environment:` + `${VAR}` interpolation, so the values come from the process
-  env (envrun). Avoid `env_file:` pointing at a repo-local dotenv: values loaded through envrun never reach
-  those containers, and the same variable ends up with two sources. If an `env_file:` is unavoidable, it must be
-  git-ignored and documented as the only source of those variables.
+- Config comes from this repo's git-ignored `.env` — the single source of local values. Compose reads it for
+  `${VAR}` interpolation (run it with `--project-directory` set to this repo when called from elsewhere).
+  `.env.example` lists every variable with safe dev defaults and is kept in sync.
+- Pass config into containers with `environment:` + `${VAR}` interpolation (or `env_file: .env`, the same file).
+  Never point `env_file:` at another repo's dotenv or a second file holding the same variables: one source per
+  variable.
 - **No credentials in tracked compose text, not even interpolated:** never write
   `postgresql://user:${DB_PASSWORD}@db:5432/app`-style URLs in `compose.yaml` (secret scanners such as
   GitGuardian flag them as hard-coded passwords). Pass a whole `DATABASE_URL: ${DATABASE_URL}` from the env, or

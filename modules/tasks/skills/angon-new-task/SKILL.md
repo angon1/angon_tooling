@@ -1,7 +1,7 @@
 ---
 name: angon-new-task
-description: Start a task in this project — either a planned one (`<id>`, from angon-plan-tasks) or a new ad-hoc one — set up its task dir and memo, create the branch in affected repos, then work through plan → implement → test → (commit on request) → close. Use when the user asks to start/begin/open a task, ticket, feature or fix, or to continue with the next planned task.
-argument-hint: "<id> | next | <type> <short-slug> <repo(s)> [— description]"
+description: Start a task in this project — a planned one (`<id>`, `next`, or several ids that run in parallel) or a new ad-hoc one — set up its task dir and memo, create the branch in affected repos, then work through plan → tests first → implement → test → (commit on request) → close. Use when the user asks to start/begin/open a task, ticket, feature or fix, says "ok, do it / do the next task" after angon-next, or wants to continue with the next planned task.
+argument-hint: "<id> [<id> ...] | next | <type> <short-slug> <repo(s)> [— description]"
 ---
 
 # angon-new-task
@@ -9,10 +9,15 @@ argument-hint: "<id> | next | <type> <short-slug> <repo(s)> [— description]"
 Start and drive a task. Arguments: `$ARGUMENTS`
 
 ## 1. Parse
-**Planned task** — `$ARGUMENTS` is a task id (`7`, `0007`, `0007_slug`) or `next`:
+**Planned task** — `$ARGUMENTS` is a task id (`7`, `0007`, `0007_slug`), several ids, or `next`:
 - `next`: run `python3 .claude/angon/bin/tasks.py next` and use the returned task. If `next` is null, show
-  what the planned tasks are waiting on (`waiting`); if `needs_planning` lists a milestone, offer
-  `/angon-plan-tasks --milestone <id>`; then stop.
+  what the planned tasks are waiting on (`waiting`). If `needs_planning` lists a milestone, say so and run
+  `/angon-plan-tasks --milestone <id>` yourself (it asks for approval before creating anything). Then stop.
+- **Several ids (a parallel set):** they must not share a repo, and none may depend on another (check them
+  against `tasks.py next` → `parallel`). If two collide, say which and start them one after another instead.
+  - Run steps 1–4 for each task. Show the plans together and get one approval.
+  - Implement them in parallel, one specialist per repo (step 5).
+  - Test, close and report each task on its own.
 - A `roadmap` or `milestone` is a plan container, not work: never start one. Offer to plan it instead.
 - Read its `task.json` and `memo.md`, plus the parent's `plan.md` if it has a `parent` (for a task under a
   milestone also the roadmap's `roadmap.md`).
@@ -32,7 +37,8 @@ If type, slug or repos are missing or ambiguous, ask for all of them in ONE mess
 An `analysis` task may have no repos. It then gets no branch, and findings go into the memo only.
 
 ## 2. Pre-flight — start from a fresh base branch
-Run `./get_fresh_main.sh <repo> [<repo> ...]` for the affected repos. For each one it checks out the base
+Run `./get_fresh_main.sh <repo> [<repo> ...]` for the affected repos, except **trunk** repos: they stay on their
+base branch, and uncommitted work there is normal (don't stop for it). For each one it checks out the base
 branch, fetches with `--prune` and fast-forwards; it never stashes or discards anything.
 - **Exit 1 with "uncommitted changes":** nothing was changed in any repo. **Stop** and show the user the
   listed changes; never stash, reset or commit them yourself.
@@ -59,7 +65,8 @@ python3 .claude/angon/bin/tasks.py new --type <type> --slug <slug> --repos <r1,r
 The script prints the task dir and the branch name. It creates `task.json`, `memo.md`, `scripts/`, `logs/`
 and `tmp/`, and rebuilds `tasks/tasks_map.json`.
 
-Then, for each affected repo: `git -C <repo> checkout -b <branch>`.
+Then, for each affected repo: `git -C <repo> checkout -b <branch>`. A repo marked **trunk** in the Repos table
+gets no branch: work on its base branch. A task whose repos are all trunk has `branch: null`.
 
 ## 4. Memo and plan
 1. Fill in the Goal and Context sections of `memo.md`. Use **angon-code-searcher** to locate the relevant code.
@@ -68,19 +75,26 @@ Then, for each affected repo: `git -C <repo> checkout -b <branch>`.
    If the plan deliberately deviates from a rule, say so in the plan, and propose updating the rule or profile.
 3. For anything bigger than a small fix, write `implementation_plan.md`: steps, files, risks, test strategy.
    Show the plan to the user and wait for approval before implementing.
+   Plan code changes **test-first**, in this order:
+   1. the data contract (types, schemas, API shapes; `docs/api-contracts.md` when it crosses a service);
+   2. function and class declarations (signatures, docstrings, no bodies);
+   3. unit tests against them, which fail first;
+   4. the implementation, until the tests pass.
+   Tools come from the repo's profiles (e.g. pytest + pytest-mock, vitest; Playwright for e2e/UI). Docs-only
+   and analysis tasks skip this.
 4. Record non-obvious choices in `decisions.md` as they are made — user decisions with the user's words quoted
    (the decision rule in CLAUDE.md).
 
 ## 5. Implement
 - Delegate repo work to the right specialist subagent if one exists; otherwise do it directly.
-  Different repos can be worked on in parallel.
+  Different repos can be worked on in parallel. Briefs repeat the test-first order from step 4.
 - Keep all scratch work in the task dir (`scripts/`, `logs/`, `tmp/`).
 - Log progress briefly in `memo.md`. As you go, record what you touch:
   `python3 .claude/angon/bin/tasks.py update <id> --touch <repo/path> ...`
 
 ## 6. Test
 Run each affected repo's test command (from the Repos table in CLAUDE.md) and record the results in the memo's
-Tests section. If tests fail, fix them or report to the user — never commit with failing tests.
+Tests section. A repo whose test command is "none" (e.g. a docs repo) has nothing to run. If tests fail, fix them or report to the user — never commit with failing tests.
 
 ## 7. Commit (only when the user asks)
 - Commit message format: `{{commit_format}}`.
@@ -92,9 +106,19 @@ Tests section. If tests fail, fix them or report to the user — never commit wi
    If the task added or changed a migration and the project has databases (`docs/db/README.md`), apply it
    locally and run `/angon-update-db-map <db>`.
 2. Run `python3 .claude/angon/bin/tasks.py update <id> --status done --description "<final one-line summary of what changed>"`.
-   Use `abandoned` or `blocked` instead of `done` where that fits.
-3. If the task has a parent: if no child of the parent is left unfinished (`list`), set the parent to `done`
-   — for a milestone, first check its exit criteria (memo) and record the evidence; then go one level up
-   (the roadmap is done when all its milestones are). Then run `python3 .claude/angon/bin/tasks.py next` and
-   name the next ready task, or the milestone that now needs planning (`/angon-plan-tasks --milestone <id>`).
-4. Report to the user: what changed (per repo), the test results, the branch(es), and what is left.
+   Use `abandoned` or `blocked` instead of `done` where that fits. The output ends with `after_close`.
+3. **Cleanup:** run `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once and
+   delete after the user's ok. Record the removals in the memo's Progress log.
+4. **Parent complete** (`after_close.parent_complete` is set):
+   - For a milestone: check its exit criteria (memo) and record the evidence. Then set it `done` with
+     `tasks.py update <id> --status done`.
+   - If the roadmap's `roadmap.md` has a status column, update that milestone's row.
+   - Repeat one level up: the roadmap is done when all its milestones are.
+5. **What's next.** Don't wait to be asked:
+   - **A milestone was just closed** and the new `after_close.needs_planning` lists the next one: say
+     "milestone <name> is done — planning the next one: <name>", then invoke
+     `/angon-plan-tasks --milestone <id>` right away. The planning skill shows its plan and waits for
+     approval.
+   - **Otherwise:** name the `after_close.parallel` set (one line each, as `/angon-next` does) and ask
+     whether to start it.
+6. Report to the user: what changed (per repo), the test results, the branch(es), and what is left.

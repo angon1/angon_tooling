@@ -8,8 +8,11 @@
   read the schema map, and report when they need live data.
 - Schema changes go through migrations in the owner repo (its specialist writes them). After a migration
   is applied, run `/angon-update-db-map <db>`. Session start flags a map whose alembic revision is stale.
-- Connection data lives only in `envs/<alias>.env`. If it is missing, `.claude/angon/bin/dbmcp check <db>`
-  prints exactly which variable names the user must add. Never ask for a credential in chat.
+- "Check X in the qa database" → brief `angon-db-specialist` with the database by name (`qa`). The
+  tooling builds the connection from the configured variable names: a local database from its repo's `.env`,
+  a remote one from the user's system env. Nobody reads, prints or needs the password.
+- If a variable is missing, `.claude/angon/bin/dbmcp check <db>` prints exactly which names the user must add
+  and where (repo `.env`, or `export` in `~/.bashrc` + restart). Never ask for a credential in chat.
   It also probes the server. dbmcp runs on the host, so a compose database needs its host-side URL
   (localhost + the published port), not the in-network one (`db:5432`). The container must be running.
 - The MCP servers are defined inline in the specialist's agent file (there is no `.mcp.json`). Claude Code

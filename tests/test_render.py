@@ -203,6 +203,14 @@ def test_discover_deep_infers_conventions(project):
     assert deep["claude_files"] == ["CLAUDE.md"] and "README.md" in deep["docs"]
     assert deep["db"] == {"markers": ["alembic.ini"], "compose_services": ["postgres"]}
     assert deep["size"]["tracked_files"] == 11
+    assert deep["env"] == {"example": None, "dotenv_ignored": False, "other_files": [], "compose_env_file": [],
+                           "matches_default": False}
+    (repo / ".env.example").write_text("A=1\n")
+    (repo / ".gitignore").write_text(".env\n")
+    (repo / ".envrc").write_text("dotenv\n")
+    env = json.loads(project.angon("discover", "--deep").stdout)["repos"][1]["deep"]["env"]
+    assert env["example"] == ".env.example" and env["dotenv_ignored"] and env["other_files"] == [".envrc"]
+    assert env["matches_default"] is False  # direnv: the repo keeps its own convention
 
 
 def test_commit_convention_without_a_dominant_pattern():
@@ -215,14 +223,19 @@ def test_commit_convention_without_a_dominant_pattern():
     assert out["dominant"] == "conventional" and out["matches"] == {"conventional": 3}
     assert angon.infer_commit_convention(["a", "b", "#1: c"])["dominant"] is None
     assert angon.infer_commit_convention([])["dominant"] is None
+    bracket = angon.infer_commit_convention(["[0001] skeleton", "[0002] api"])
+    assert bracket["dominant"] == "bracket-id" and bracket["proposed_commit_format"] == "[{task_id}] {short description}"
 
 
 def test_apply_config_validates_before_installing(project):
     git_repo(project.root / "svc-api")
     (project.root / "notes").mkdir()
     draft = project.root / "notes/angon.config.draft.json"
-    cfg = {"schema_version": 1, "project_name": "demo", "project_description": "d", "modules": ["core", "nope"],
+    cfg = {"schema_version": 2, "project_name": "demo", "project_description": "d", "modules": ["core", "nope"],
            "repos": []}
+    draft.write_text(json.dumps({**cfg, "schema_version": 1}))
+    out = project.angon("apply-config", str(draft), check=False)
+    assert out.returncode == 1 and "schema_version 1" in out.stderr and "env_alias" in out.stderr
     draft.write_text(json.dumps(cfg))
     out = project.angon("apply-config", str(draft), check=False)
     assert out.returncode == 1 and "unknown module 'nope'" in out.stderr
@@ -263,28 +276,30 @@ def test_export_setup_script_recreates_the_project(project, tmp_path):
         origin = git_repo(remotes / name, {"README.md": name})
         run(["git", "clone", "-q", str(origin), str(project.root / name)])
     project.config(modules=["core", "tasks", "env", "permissions"], repos=TWO_REPOS,
-                   conventions={"base_branch": "main"})
+                   conventions={"base_branch": "main"}, system_env={"qa_db_url": "QA_DB_URL"})
     project.angon("render")
-    (project.root / "envs/api.env").write_text("API_KEY=s3cr3t-value\nexport DB_URL='postgres://x'\n")
+    (project.root / "svc-api/.env.example").write_text("API_KEY=\nexport DB_URL='postgres://localhost/dev'\n")
+    (project.root / "svc-api/.env").write_text("API_KEY=s3cr3t-value\n")
 
     (project.root / "angon_local/profiles").mkdir(parents=True)
     (project.root / "angon_local/profiles/team.md").write_text("---\ndescription: team\n---\n## Rules\n- $HOME stays literal\n")
     out = project.angon("export-setup", "--tooling-url", str(TOOLING)).stdout
     assert "angon_local/: 1 file(s) included" in out
     script = project.root / "setup_demo.sh"
-    assert "wrote" in out and "svc-api" in out and "api.env (2 names)" in out
+    assert "wrote" in out and "svc-api" in out and "values to hand over (names only): svc-api/.env: 1, system env: 1" in out
     assert "warning: svc-api: origin is a local path" in out
     text = script.read_text()
-    assert "s3cr3t" not in text and "postgres://x" not in text  # names only, never values
-    assert "'api.env|API_KEY DB_URL'" in text and '"project_name": "demo"' in text
+    assert "s3cr3t" not in text and "postgres://" not in text  # names only, never values
+    assert '"project_name": "demo"' in text and "ENV_FILES" not in text
     assert not (project.root / "setup_demo.md").exists()  # one file to send: the guide is in the script
     guide = run(["bash", str(script), "--guide"]).stdout
     bare = run(["bash", str(script)], cwd=tmp_path)  # no parent dir: usage + guide, nothing created
     assert "Nothing was done yet" in bare.stdout and "Steps:" in bare.stdout
     assert not (tmp_path / "demo").exists()
     assert "Steps:" in guide and "  - svc-api" in guide and "/angon-init" in guide
-    assert "  envs/api.env: API_KEY, DB_URL" in guide  # no .env.example defaults -> secrets to hand over
-    assert "s3cr3t" not in guide and "postgres://x" not in guide and not re.search(r"@[A-Z_]+@", text)
+    assert "  svc-api/.env: API_KEY\n" in guide  # only names without a local default (DB_URL has one)
+    assert "  export QA_DB_URL=..." in guide and "~/.bashrc" in guide
+    assert "s3cr3t" not in guide and "postgres://" not in guide and not re.search(r"@[A-Z_]+@", text)
     assert "make up" not in guide  # ops not enabled
 
     dest = tmp_path / "elsewhere"
@@ -297,14 +312,11 @@ def test_export_setup_script_recreates_the_project(project, tmp_path):
         assert (new / rel).exists(), rel
     assert json.loads((new / ".claude/angon.config.json").read_text())["repos"][0]["alias"] == "api"
     assert (new / "angon_local/profiles/team.md").read_text() == "---\ndescription: team\n---\n## Rules\n- $HOME stays literal\n"
-    assert (new / "envs/api.env").read_text().endswith("API_KEY=\nDB_URL=\n")
-    assert oct((new / "envs/api.env").stat().st_mode & 0o777) == "0o600"
-    assert "Done. Project dir:" in res.stdout and "Steps:" in res.stdout and "envs/api.env: API_KEY" in res.stdout
+    assert not (new / "envs").exists() and not (new / "tasks").exists()  # render creates the work dirs
+    assert "Done. Project dir:" in res.stdout and "Steps:" in res.stdout and "svc-api/.env: API_KEY" in res.stdout
 
-    (new / "envs/api.env").write_text("API_KEY=mine\n")
     again = run(["bash", str(script), str(dest)])  # re-runnable, keeps what exists
     assert "(already cloned)" in again.stdout and "(exists, kept)" in again.stdout
-    assert (new / "envs/api.env").read_text() == "API_KEY=mine\n"
 
     blocked = run(["bash", str(script), str(tmp_path / "x")], env={"ANGON_TOOLING_URL": str(tmp_path / "nope")},
                   check=False)
@@ -331,3 +343,84 @@ def test_every_skill_has_a_routing_entry_and_claude_md_lists_enabled_ones(projec
     claude = project.read("CLAUDE.md")
     assert "## Skills — use them" in claude and "| `/angon-plan-tasks` |" in claude
     assert "| `/angon-get-setup-script` |" in claude and "angon-ops" not in claude  # ops not enabled here
+
+
+def test_layout_links_work_dirs_into_the_home_repo(project):
+    hub = git_repo(project.root / "svc-docs", {"README.md": "d\n", ".gitignore": "tasks/\n"})
+    git_repo(project.root / "svc-api")
+    cfg = project.config(modules=["core", "tasks", "maps"], repos=[
+        {"name": "svc-api", "alias": "api", "path": "svc-api", "test_command": "uv run pytest"},
+        {"name": "svc-docs", "alias": "docs", "path": "svc-docs", "test_command": None, "workflow": "trunk"}],
+        layout={"home": "docs", "dirs": {"notes": "private/notes"}, "tracked": ["docs"],
+                "status_page": "docs/project/status.md"})
+    out = project.angon("render").stdout
+    import os
+    assert os.readlink(project.root / "tasks") == "svc-docs/tasks"
+    assert os.readlink(project.root / "notes") == "svc-docs/private/notes"
+    assert os.readlink(project.root / "docs") == "svc-docs/docs"
+    assert (hub / "docs/project-map.md").exists() and (hub / "docs/project/status.md").exists()
+    assert "@ tasks -> svc-docs/tasks (layout symlink)" in out
+    assert "warning: notes/ is private, but svc-docs does not ignore private/notes/" in out
+    claude = project.read("CLAUDE.md")
+    assert "tasks/                  → svc-docs/tasks/ — one dir per task" in claude
+    assert "(inside svc-docs, gitignored: private)" in claude and "(tracked in svc-docs: its git rules apply)" in claude
+    assert "Status page (generated by `tasks.py build-map`, never edit it): `docs/project/status.md`" in claude
+    assert "| `svc-docs/` | ? | none (no tests in this repo) | trunk (no task branch) |" in claude
+    assert "| `uv run pytest` | task branches |" in claude
+    assert "0 written/updated" in project.angon("render").stdout  # links are idempotent
+
+    # a real dir with content in the way: nothing is moved
+    (project.root / "tasks").unlink()
+    (project.root / "tasks").mkdir()
+    (project.root / "tasks/mine.md").write_text("x")
+    err = project.angon("render", check=False)
+    assert err.returncode == 1 and "tasks/ is a real dir with content" in err.stderr
+    assert (project.root / "tasks/mine.md").exists()
+
+
+def test_layout_validation(project):
+    git_repo(project.root / "svc-api")
+    for layout, error in (({"home": "nope"}, "layout.home 'nope' is not a repo"),
+                          ({"dirs": {"tasks": "t"}}, "layout.dirs needs layout.home"),
+                          ({"tracked": ["docs"]}, "layout.tracked needs layout.home"),
+                          ({"home": "api", "dirs": {"x": "y"}}, "'x' is not one of"),
+                          ({"home": "api", "dirs": {"tasks": "../t"}}, "relative path inside"),
+                          ({"status_page": "STATUS.md"}, "status_page must be a .md path under"),
+                          ({"bogus": 1}, "allowed keys")):
+        project.config(modules=["core"], repos=[{"name": "svc-api", "alias": "api"}], layout=layout)
+        out = project.angon("render", check=False)
+        assert out.returncode == 1 and error in out.stderr, (layout, out.stderr)
+    project.config(modules=["core"], repos=[{"name": "svc-api", "workflow": "gitflow"}])
+    assert "workflow must be" in project.angon("render", check=False).stderr
+    project.config(modules=["core"], repos=[], system_env={"qa": "postgresql://x"})
+    assert "is not an env var NAME" in project.angon("render", check=False).stderr
+
+
+def test_default_layout_and_commit_format(project):
+    project.config(modules=["core", "tasks"], repos=[])
+    project.angon("render")
+    assert (project.root / "tasks").is_dir() and not (project.root / "tasks").is_symlink()
+    claude = project.read("CLAUDE.md")
+    assert "tasks/                  one dir per task + generated tasks_map.json (private, unversioned)" in claude
+    assert "**Commits:** format `[{task_id}] {short description}`" in claude
+    entries = json.loads(project.read(".claude/angon/manifest.json"))["root_entries"]
+    assert {"CLAUDE.md", ".claude", "get_fresh_main.sh"} <= set(entries)
+
+
+def test_docs_module(project):
+    git_repo(project.root / "svc-docs", {"README.md": "d\n", ".gitignore": "tasks/\nnotes/\n"})
+    project.config(modules=["core", "docs", "specialists"], repos=[
+        {"name": "svc-docs", "alias": "docs", "path": "svc-docs", "test_command": None, "workflow": "trunk"}],
+        layout={"home": "docs", "tracked": ["docs"]})
+    project.angon("render")
+    claude = project.read("CLAUDE.md")
+    assert "## Project docs (versioned)" in claude and "`docs/project/` in **svc-docs** (tracked" in claude
+    for rel in ("adr.md", "decisions-README.md", "repo-README.md", "architecture.md", "how-we-work.md"):
+        assert project.exists(f".claude/angon/templates/docs/{rel}"), rel
+    assert '  - "**/docs/**"' in project.read(".claude/rules/angon-docs.md")
+    agent = project.read(".claude/agents/angon-docs-specialist.md")
+    assert "trunk: work directly on the base branch" in agent and "test-first" in agent
+    assert "Test: `none (no tests in this repo)`" in project.read(".claude/rules/docs.md")
+    project.config(modules=["core", "docs"], repos=[])
+    project.angon("render")
+    assert "no hub repo is configured" in project.read("CLAUDE.md")

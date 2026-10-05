@@ -39,37 +39,66 @@ def all_tasks(project_dir):
     return found
 
 
-def planned_summary(tasks):
-    """Planned work count + the next ready task + milestones that need planning (same rules as `tasks.py next`)."""
-    metas = {m.get("id", n[:4]): (n, m) for n, m in tasks}
-    parents = {m.get("parent") for _, m in tasks}
+def tasks_module(project_dir):
+    """The project's tasks.py (same queue rules as `tasks.py next`), or None without the tasks module."""
+    path = os.path.join(project_dir, ".claude/angon/bin/tasks.py")
+    if not os.path.exists(path):
+        return None
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+    loader = SourceFileLoader("angon_tasks", path)
+    module = module_from_spec(spec_from_loader("angon_tasks", loader))
+    loader.exec_module(module)
+    return module
 
-    def pending(tid):
-        deps, seen, t = [], set(), tid
-        while t and t not in seen:
-            seen.add(t)
-            meta = metas.get(t, ("", {}))[1]
-            deps += [d for d in meta.get("depends_on", []) if metas.get(d, ("", {}))[1].get("status") != "done"]
-            t = meta.get("parent")
-        return deps
 
-    work, needs_planning = [], []
-    for tid, (n, m) in sorted(metas.items()):
-        if m.get("status") != "planned":
-            continue
-        if m.get("type") in ("roadmap", "milestone") or tid in parents:
-            if m.get("type") == "milestone" and tid not in parents and not pending(tid):
-                needs_planning.append(n)
-            continue
-        work.append((tid, n, m))
+def queue_summary(project_dir):
+    """The queue: the ready tasks that can start now in parallel, how many wait, milestones to plan."""
+    tasks = tasks_module(project_dir)
+    root = os.path.join(project_dir, "tasks")
+    if tasks is None or not os.path.isdir(root):
+        return None
+    from pathlib import Path
+    metas = tasks.all_meta(Path(root))
+    cfg = tasks.load_config(Path(project_dir))
+    alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
+    q = tasks.queue(metas, cfg=cfg)
     lines = []
-    if work:
-        ready = next((f"{n} {m.get('title', '')}" for tid, n, m in work if not pending(tid)), None)
-        lines.append(f"Planned tasks: {len(work)}; next ready: " + (ready or "none (waiting on dependencies)")
-                     + " — start one with /angon-new-task <id>")
-    if needs_planning:
-        lines.append(f"Milestones ready to plan: {', '.join(needs_planning)} — /angon-plan-tasks --milestone <id>")
+    if q["ready"] or q["waiting"]:
+        by_id = {t["id"]: t for t in q["ready"]}
+        now = "; ".join(f"{i} {by_id[i]['title']} ({', '.join(alias.get(r, r) for r in by_id[i]['repos']) or 'no repo'})"
+                        for i in q["parallel"])
+        lines.append(f"Queue: {len(q['ready'])} ready, {len(q['waiting'])} waiting on dependencies"
+                     + (f"; can start now (in parallel): {now}" if now else ""))
+    if q["needs_planning"]:
+        lines.append("Milestones ready to plan: " + ", ".join(f"{m['id']} {m['title']}" for m in q["needs_planning"])
+                     + " — /angon-plan-tasks --milestone <id>")
+    if lines:
+        lines.append("When the user asks what is next (or where we are), use /angon-next; \"ok, do it\" starts "
+                     "the proposed task(s) with /angon-new-task.")
     return "\n".join(lines) or None
+
+
+def newest_handoff(project_dir, name):
+    d = os.path.join(project_dir, "tasks", name)
+    found = sorted(f for f in os.listdir(d) if f.startswith("handoff_") and f.endswith(".md")) if os.path.isdir(d) else []
+    return f"tasks/{name}/{found[-1]}" if found else None
+
+
+MAP_PATHS = ("docs/repos", "docs/project-map.md", "docs/api-contracts.md", "docs/db")
+
+
+def map_excludes(project_dir, repo_dir, cfg):
+    """Pathspec excludes for a repo that holds the maps themselves (a docs/hub repo): committing a map or the
+    status page must not make that repo's own map stale. [] for every other repo."""
+    real_repo = os.path.realpath(repo_dir)
+    status_page = ((cfg.get("layout") or {}).get("status_page")) or "tasks/STATUS.md"
+    out = []
+    for rel in MAP_PATHS + (status_page,):
+        real = os.path.realpath(os.path.join(project_dir, rel))
+        if real.startswith(real_repo + os.sep):
+            out.append(f":(exclude){os.path.relpath(real, real_repo)}")
+    return out
 
 
 REVISION_RE = re.compile(r"^revision\s*(?::\s*[\w\[\], |]+)?=\s*['\"]([^'\"]+)['\"]", re.M)
@@ -142,13 +171,18 @@ def status(project_dir):
     if tasks:
         lines.append("Tasks in progress:")
         for name, meta in tasks:
+            handoff = newest_handoff(project_dir, name)
             lines.append(f"  - {name} [{meta.get('status')}] {meta.get('title', '')}"
-                         f" — branch {meta.get('branch') or '-'}, repos {', '.join(meta.get('repos', [])) or '-'}")
+                         f" — branch {meta.get('branch') or '-'}, repos {', '.join(meta.get('repos', [])) or '-'}"
+                         + (f"; newest handoff {handoff}" if handoff else ""))
             for r in meta.get("repos", []):
                 expected_branch.setdefault(r, []).append((name, meta.get("branch")))
     else:
         lines.append("Tasks in progress: none")
-    planned = planned_summary(every_task)
+    try:
+        planned = queue_summary(project_dir)
+    except Exception as exc:  # the queue is a convenience; never lose the rest of the status
+        planned = f"Queue unavailable: {exc}"
     if planned:
         lines.append(planned)
 
@@ -163,11 +197,14 @@ def status(project_dir):
         head = git(repo_dir, "rev-parse", "--short", "HEAD")
         branch = git(repo_dir, "branch", "--show-current") or "(detached)"
         dirty = git(repo_dir, "status", "--porcelain")
+        trunk = repo.get("workflow") == "trunk"
         note = "clean" if not dirty else f"{len(dirty.splitlines())} uncommitted change(s)"
+        if dirty and trunk:
+            note += " (trunk repo: work in progress on the base branch is normal)"
         if head is None:
             note += ", no commits yet"
         wanted = [b for _, b in expected_branch.get(repo["name"], []) + expected_branch.get(alias, []) if b]
-        if wanted and branch not in wanted:
+        if wanted and branch not in wanted and not trunk:
             note += f" — ⚠ in-progress task expects branch {' or '.join(wanted)}"
         repo_lines.append(f"  - {repo['name']}: {branch}, {note}")
 
@@ -179,9 +216,11 @@ def status(project_dir):
             if mapped == "-":
                 map_lines.append(f"  - {alias}: never mapped from code (run /angon-update-repo-map {alias})")
             elif not head.startswith(mapped) and not mapped.startswith(head):
-                n = git(repo_dir, "rev-list", "--count", f"{mapped}..HEAD")
-                behind = f"{n} commit(s) behind" if n and n.isdigit() else "differs from HEAD"
-                map_lines.append(f"  - {alias}: map at {mapped}, HEAD {head} ({behind})")
+                excludes = map_excludes(project_dir, repo_dir, cfg)
+                n = git(repo_dir, "rev-list", "--count", f"{mapped}..HEAD", *(["--", "."] + excludes if excludes else []))
+                if not (excludes and n == "0"):  # a hub repo with only map commits since is up to date
+                    behind = f"{n} commit(s) behind" if n and n.isdigit() else "differs from HEAD"
+                    map_lines.append(f"  - {alias}: map at {mapped}, HEAD {head} ({behind})")
     if repo_lines:
         lines.append("Repos:")
         lines += repo_lines
@@ -209,6 +248,9 @@ def status(project_dir):
     local = os.path.join(project_dir, "angon_local")
     if "local_overlay_sha256" in manifest and overlay_digest(local) != manifest["local_overlay_sha256"]:
         stale.append("angon_local/ changed since the last render")
+    if os.path.isdir(os.path.join(project_dir, "envs")):
+        lines.append("envs/ is left over from the old env model: the values belong in each repo's gitignored .env "
+                     "(the user moves them; never read them), then envs/ can go.")
     if stale:
         lines.append("Tooling instance is stale: " + "; ".join(stale) +
                      " → run `python3 angon_tooling/scripts/angon.py render`, then restart the session.")

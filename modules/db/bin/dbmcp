@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Database access for agents, with connection data taken only from env files (never printed).
+"""Database access for agents, with connection data taken only from the env (never printed).
 
-  dbmcp list               configured databases (names, env alias, access, map) — no values
+  dbmcp list               configured databases (names, where the values come from, access, map) — no values
   dbmcp check <db>         are the env var NAMES for <db> set, and does the server answer? (exit 1 with
                            instructions if not)
   dbmcp serve <db> [--rw]  run Postgres MCP Pro on stdio (restricted = read-only; --rw = unrestricted,
                            only for a local read_write database) — used by the angon-db-specialist agent
   dbmcp map <db>           regenerate the schema map (dbmap.py) in a read-only transaction
 
-The URI is built inside this process from envs/shared.env + envs/<env_alias>.env (via envrun's parser) and
-passed to the child as DATABASE_URI. If any variable is missing, nothing is done against the database.
+The URI is built inside this process and passed to the child as DATABASE_URI. A local database's variables
+come from its repo's gitignored .env (env_repo, else owner_repo) over the process env; a remote database's
+only from the process env, i.e. the user's system env (`export QA_DB_URL=...` in ~/.bashrc). If any variable is missing, nothing is done against the database.
 dbmcp runs on the host, never inside a container: the URI must be the host-side address (localhost + the
 published port), not a compose service name. A SQLAlchemy driver suffix (postgresql+psycopg://) is dropped.
 """
@@ -50,18 +51,20 @@ def envrun():
     return module
 
 
-def env_values(alias):
-    """shared.env + <alias>.env; a missing file just means nothing is set (-> instructions, not an error)."""
-    er = envrun()
-    return {**er.parse(er.ENVS / "shared.env"), **er.parse(er.ENVS / f"{alias}.env")}
+def full_config():
+    try:
+        return json.loads((PROJECT_DIR / ".claude/angon.config.json").read_text())
+    except (OSError, ValueError) as exc:
+        die(f"cannot read .claude/angon.config.json: {exc}")
 
 
 def config():
-    try:
-        cfg = json.loads((PROJECT_DIR / ".claude/angon.config.json").read_text())
-    except (OSError, ValueError) as exc:
-        die(f"cannot read .claude/angon.config.json: {exc}")
-    return cfg.get("databases") or {}
+    return full_config().get("databases") or {}
+
+
+def env_values(spec):
+    """(values, source): a missing .env just means nothing is set (-> instructions, not an error)."""
+    return envrun().db_values(spec, full_config())
 
 
 def database(name):
@@ -84,14 +87,23 @@ def missing_names(spec, values):
     return [(k, n) for k, n in required_names(spec) if k not in OPTIONAL and not values.get(n)]
 
 
-def instructions(name, spec, values):
+def instructions(name, spec, values, source):
     missing = missing_names(spec, values)
     optional = [(k, n) for k, n in required_names(spec) if k in OPTIONAL and not values.get(n)]
-    lines = [f"database '{name}': env vars missing or empty — nothing was done against the database.",
-             f"Ask the user to add them to envs/{spec['env_alias']}.env (KEY=VALUE lines; the user edits the file "
-             f"themselves, values never go into chat or any other file):"]
-    lines += [f"  {n}={FORMATS[k]}" for k, n in missing]
-    lines += [f"  {n}={FORMATS[k]}   (optional)" for k, n in optional]
+    lines = [f"database '{name}': env vars missing or empty — nothing was done against the database."]
+    if spec.get("local"):
+        lines.append(f"Ask the user to add them to {source} (KEY=VALUE lines; `.claude/angon/bin/envrun --sync "
+                     f"<repo>` copies the local defaults from .env.example; the user edits the file themselves, "
+                     f"values never go into chat or any other file):")
+        lines += [f"  {n}={FORMATS[k]}" for k, n in missing]
+        lines += [f"  {n}={FORMATS[k]}   (optional)" for k, n in optional]
+    else:
+        lines.append("This is a remote database: its values come only from the system env. Ask the user to export "
+                     "them in ~/.bashrc and restart Claude Code (the env is read when it starts); values never go "
+                     "into chat or any file:")
+        shape = lambda k: FORMATS[k].split("  (")[0]  # the value's shape only; the note is about local URLs
+        lines += [f"  export {n}='{shape(k)}'" for k, n in missing]
+        lines += [f"  export {n}='{shape(k)}'   (optional)" for k, n in optional]
     present = [n for _, n in required_names(spec) if values.get(n)]
     if present:
         lines.append("Already set: " + ", ".join(present))
@@ -137,7 +149,7 @@ def reachability(name, spec, uri):
     if "." not in host and ":" not in host and host != "localhost" and not resolves(host):
         return (f"database '{name}': host `{host}` does not resolve on this machine — it looks like a compose "
                 f"service name. dbmcp runs on the host, not inside the compose network, so "
-                f"envs/{spec['env_alias']}.env needs the host-side address: localhost and the port the container "
+                f"the database URL needs the host-side address: localhost and the port the container "
                 f"publishes (e.g. postgresql://<user>:<password>@localhost:<DB_HOST_PORT>/<dbname>). The owner "
                 f"repo's .env.example usually has this form. Ask the user to change it, then run "
                 f"`.claude/angon/bin/dbmcp check {name}`.")
@@ -154,15 +166,15 @@ def reachability(name, spec, uri):
 def connect_env(name, probe=True):
     """-> (spec, env for the child process with DATABASE_URI) or exit 1 with instructions."""
     spec = database(name)
-    values = env_values(spec["env_alias"])
+    values, source = env_values(spec)
     missing = missing_names(spec, values)
     if missing:
-        die(instructions(name, spec, values), 1)
+        die(instructions(name, spec, values, source), 1)
     uri = build_uri(spec, values)
     problem = probe and reachability(name, spec, uri)
     if problem:
         die(problem, 1)
-    return spec, {**os.environ, **values, "DATABASE_URI": uri}
+    return spec, {**values, "DATABASE_URI": uri}
 
 
 def main(argv):
@@ -173,8 +185,9 @@ def main(argv):
     if cmd == "list":
         for name, spec in sorted(config().items()):
             spec = database(name)
+            source = env_values(spec)[1]
             print(f"{name}: {spec.get('engine', 'postgres')}, {spec['access']}, "
-                  f"{'local' if spec['local'] else 'remote'}, env envs/{spec['env_alias']}.env "
+                  f"{'local' if spec['local'] else 'remote'}, env from {source} "
                   f"({', '.join(n for _, n in required_names(spec))}), map {spec['map']}")
         return 0
     if not args:
@@ -182,10 +195,10 @@ def main(argv):
     name = args[0]
     if cmd == "check":
         spec = database(name)
-        values = env_values(spec["env_alias"])
+        values, source = env_values(spec)
         missing = missing_names(spec, values)
         if missing:
-            print(instructions(name, spec, values))
+            print(instructions(name, spec, values, source))
             return 1
         uri = build_uri(spec, values)
         host = urlsplit(uri).hostname

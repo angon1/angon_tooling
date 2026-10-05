@@ -21,15 +21,20 @@ Arguments: `$ARGUMENTS`
      (HTTPS URLs need `gh auth login` or a token). The script checks access first and creates nothing
      without it;
    - **warnings:** a local-path origin cannot be cloned on another machine;
-   - **env files:** the script creates `envs/*.env` with the variable NAMES only. `/angon-init` later fills
-     the local defaults from each repo's `.env.example`. The guide (`--guide`) lists the names without a default: tell
-     the user to hand those values over through their usual secure channel, never in the script, chat or a
-     repo. If a local-stack value is listed there, it belongs in `.env.example` as a dev-only default;
-   - **not included:** `tasks/`, `notes/` and the maps in `docs/` stay private. The other developer
+   - **env:** the script writes no env files. `/angon-init` creates each repo's `.env` from its
+     `.env.example`. The guide (`--guide`) lists, by name only:
+     - the repo variables without a local default;
+     - the system env names (`system_env`, remote databases) to export in `~/.bashrc`.
+
+     Tell the user to hand those values over through their usual secure channel, never in the script, chat or
+     a repo. If a local-stack value is listed there, it belongs in `.env.example` as a dev-only default.
+   - **layout:** a docs/hub repo (`layout.home`) is cloned like every other repo. The first render recreates
+     the `tasks/`, `notes/`, `docs/` links into it.
+   - **not included:** private `tasks/` and `notes/`, and maps in an untracked `docs/`. The other developer
      regenerates maps with `/angon-update-repo-map all` + `/angon-update-project-map`.
 4. Only the `.sh` file is sent. How the other developer uses it (the printed guide has the details):
    `bash setup_<project>.sh <parent_dir>` (`.` = here) → `cd <project dir>` → `claude` + `/angon-init` (it finds the config,
    offers to regenerate as-is or adjust personal settings such as the context window, and fills the local env
-   defaults) → fill in the remaining secrets in `envs/*.env` → restart Claude. The script is safe to send:
+   defaults) → fill in the remaining secrets in the repo `.env` files and `~/.bashrc` → restart Claude. The script is safe to send:
    it holds no secrets. Re-run this skill after adding a repo
    or changing the config.

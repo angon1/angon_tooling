@@ -1,6 +1,7 @@
 # Project helper Makefile — PROJECT-OWNED: seeded once by angon_tooling, never overwritten by a re-render.
 # Fill it in (or refresh it after the stack changes) with /angon-ops-setup. Edit freely.
-# Env values come only from envs/ through envrun — never write values into this file.
+# Env values live only in each repo's gitignored .env (compose reads it via --project-directory <repo>);
+# never write values into this file. envrun <repo> -- <cmd> is for commands that do not read .env themselves.
 ENVRUN := .claude/angon/bin/envrun
 s ?=
 n ?= 200

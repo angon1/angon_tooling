@@ -29,13 +29,13 @@ Everything goes through the project `Makefile` (`make help` lists the targets). 
 
 ## After a start or restart
 Check `make status`. If a service is unhealthy or exited: read its last logs (as above), name the most likely
-cause (port in use, missing env var — `envrun --check <alias>`, failed migration, build error), and propose the
+cause (port in use, missing env var — `envrun --check <repo>`, failed migration, build error), and propose the
 fix. Do not loop restarts: at most one retry, then report.
 
 ## Safety
 - `down -v`, `reset-db` or anything that deletes data: only when the user explicitly asks, after saying what
   will be lost.
-- If env vars are missing, give the user the variable names and the `envs/<alias>.env` file; never ask for
-  values in chat.
+- If env vars are missing, give the user the variable names and where they go (the repo's `.env`, or an
+  `export` in `~/.bashrc` for a remote resource); never ask for values in chat.
 - In a task, record what you ran and what you found in the task memo; save long log excerpts the user wants
   kept to the task's `logs/` (never `/tmp`).

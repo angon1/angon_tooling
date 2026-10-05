@@ -10,9 +10,9 @@ import pytest
 from conftest import TOOLING, TWO_REPOS, git_repo, run
 
 DATABASES = {
-    "local": {"engine": "postgres", "env_alias": "db_local", "local": True, "access": "read_write",
+    "local": {"engine": "postgres", "local": True, "access": "read_write",
               "url_env": "DATABASE_URL", "owner_repo": "api"},
-    "prod": {"engine": "postgres", "env_alias": "db_prod", "local": False, "access": "read_only",
+    "prod": {"engine": "postgres", "local": False, "access": "read_only",
              "host_env": "PROD_DB_HOST", "port_env": "PROD_DB_PORT", "name_env": "PROD_DB_NAME",
              "user_env": "PROD_DB_USER", "password_env": "PROD_DB_PASSWORD", "owner_repo": "api"},
 }
@@ -36,14 +36,18 @@ def proj(project):
     return project
 
 
-def env_file(proj, alias, text):
-    path = proj.root / "envs" / f"{alias}.env"
-    path.write_text(text)
-    path.chmod(0o600)
+def env_file(proj, db, text):
+    """local: the owner repo's .env; prod (remote): the system env the dbmcp process starts with."""
+    if db == "local":
+        (proj.root / "svc-api/.env").write_text(text)
+    else:
+        proj.sysenv = {k: v.strip("'") for k, v in (line.split("=", 1) for line in text.splitlines())}
 
 
 def dbmcp(proj, *args, path_dir=None):
-    env = {"PATH": f"{path_dir}{os.pathsep}{os.environ['PATH']}"} if path_dir else None
+    env = dict(getattr(proj, "sysenv", {}))
+    if path_dir:
+        env["PATH"] = f"{path_dir}{os.pathsep}{os.environ['PATH']}"
     return run([sys.executable, str(proj.root / ".claude/angon/bin/dbmcp"), *args], env=env, check=False)
 
 
@@ -87,10 +91,13 @@ def test_render_specialist_servers_permissions_and_index(proj):
     assert not any("_rw" in a for a in perms["allow"])
 
     index = proj.read("docs/db/README.md")
-    assert "GENERATED" in index and "`envs/db_prod.env`: PROD_DB_HOST, PROD_DB_PORT" in index
-    assert "| `local` | postgres | `envs/db_local.env`: DATABASE_URL | read_write | yes | api | `docs/db/local/schema.md` |" in index
+    assert "GENERATED" in index and "| system env: PROD_DB_HOST, PROD_DB_PORT" in index
+    assert "| `local` | postgres | `svc-api/.env`: DATABASE_URL | read_write | yes | api | `docs/db/local/schema.md` |" in index
+    assert "not a Postgres installed in the system" in index
     claude = proj.read("CLAUDE.md")
     assert "## Databases" in claude and "`local_rw` (writes ask the user)" in claude
+    assert "published port — not a Postgres installed in the system); values from `svc-api/.env`" in claude
+    assert "`prod` — read_only, remote: values from the system env (exported by the user)" in claude
     assert proj.exists(".claude/skills/angon-update-db-map/SKILL.md")
     assert "docs/db/README.md" in json.loads(proj.read(".claude/angon/manifest.json"))["files"]
 
@@ -105,15 +112,18 @@ def test_db_without_permissions_module_still_asks_for_writes(project):
 @pytest.mark.parametrize("change, error", [
     ({"prod": {**DATABASES["prod"], "access": "read_write"}}, "read_write is allowed only for a local"),
     ({"local": {**DATABASES["local"], "local": "yes"}}, "read_write is allowed only for a local"),
-    ({"x": {"env_alias": "e"}}, "set 'url_env', or the component names host_env, name_env, user_env"),
-    ({"x": {"env_alias": "e", "url_env": "U", "host_env": "H"}}, "either 'url_env' or the component"),
-    ({"x": {"env_alias": "e", "url_env": "postgresql://u:p@h/db"}}, "is not an env var NAME"),
-    ({"Bad-Name": {"env_alias": "e", "url_env": "U"}}, "name must match"),
-    ({"x": {"url_env": "U"}}, "'env_alias' is required"),
-    ({"x": {"env_alias": "e", "url_env": "U", "engine": "mysql"}}, "not supported"),
-    ({"x": {"env_alias": "e", "url_env": "U", "map": ".claude/x.md"}}, "under docs/"),
-    ({"x": {"env_alias": "e", "url_env": "U", "owner_repo": "nope"}}, "is not a repo name or alias"),
-    ({"x": {"env_alias": "e", "url_env": "U", "map": "docs/db/local/schema.md"}}, "its own map path"),
+    ({"x": {}}, "set 'url_env', or the component names host_env, name_env, user_env"),
+    ({"x": {"url_env": "U", "host_env": "H"}}, "either 'url_env' or the component"),
+    ({"x": {"url_env": "postgresql://u:p@h/db"}}, "is not an env var NAME"),
+    ({"Bad-Name": {"url_env": "U"}}, "name must match"),
+    ({"x": {"url_env": "U", "env_alias": "e"}}, "'env_alias' was removed in schema 2"),
+    ({"x": {"url_env": "U", "local": True}}, "a local database needs 'owner_repo' (or 'env_repo')"),
+    ({"x": {"url_env": "U", "local": True, "env_repo": "nope"}}, "env_repo 'nope' is not a repo"),
+    ({"x": {"url_env": "U", "env_repo": "api"}}, "a remote database reads only the system env"),
+    ({"x": {"url_env": "U", "engine": "mysql"}}, "not supported"),
+    ({"x": {"url_env": "U", "map": ".claude/x.md"}}, "under docs/"),
+    ({"x": {"url_env": "U", "owner_repo": "nope"}}, "is not a repo name or alias"),
+    ({"x": {"url_env": "U", "map": "docs/db/local/schema.md"}}, "its own map path"),
 ])
 def test_databases_config_validation(project, change, error):
     project.config(modules=MODULES, repos=TWO_REPOS, databases={**DATABASES, **change})
@@ -131,8 +141,9 @@ def test_db_module_requires_databases(project):
 def test_check_reports_missing_names_without_values(proj, pg_port):
     out = dbmcp(proj, "check", "prod")
     assert out.returncode == 1
-    assert "nothing was done against the database" in out.stdout and "envs/db_prod.env" in out.stdout
-    assert "PROD_DB_HOST=<hostname or IP>\n" in out.stdout and "PROD_DB_PASSWORD=<password, may be empty>   (optional)" in out.stdout
+    assert "nothing was done against the database" in out.stdout and "~/.bashrc" in out.stdout
+    assert "export PROD_DB_HOST='<hostname or IP>'\n" in out.stdout
+    assert "export PROD_DB_PASSWORD='<password, may be empty>'   (optional)" in out.stdout
     assert "Already set" not in out.stdout
     assert "read-only endpoint" in out.stdout  # remote
     env_file(proj, "db_prod", f"PROD_DB_HOST=127.0.0.1\nPROD_DB_PORT={pg_port}\nPROD_DB_NAME=app\n"
@@ -143,7 +154,8 @@ def test_check_reports_missing_names_without_values(proj, pg_port):
     assert "s3cr3t" not in out.stdout + out.stderr and "127.0.0.1" not in out.stdout
     assert dbmcp(proj, "check", "nope").returncode == 2
     listing = dbmcp(proj, "list").stdout
-    assert "local: postgres, read_write, local, env envs/db_local.env (DATABASE_URL)" in listing
+    assert "local: postgres, read_write, local, env from svc-api/.env (DATABASE_URL)" in listing
+    assert "prod: postgres, read_only, remote, env from system env" in listing
 
 
 def test_serve_builds_uri_and_enforces_modes(proj, tmp_path, pg_port):
@@ -160,6 +172,7 @@ def test_serve_builds_uri_and_enforces_modes(proj, tmp_path, pg_port):
 
     missing = dbmcp(proj, "serve", "local", path_dir=fake)
     assert missing.returncode == 1 and "DATABASE_URL=postgresql://" in missing.stderr
+    assert "svc-api/.env" in missing.stderr and "envrun --sync" in missing.stderr
 
     env_file(proj, "db_local", f"DATABASE_URL=postgresql://u:p@localhost:{pg_port}/app\n")
     assert dbmcp(proj, "serve", "local", "--rw", path_dir=fake).returncode == 0

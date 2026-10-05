@@ -20,9 +20,18 @@ files are all you have.
   `scripts/`, logs to `logs/`, scratch to `tmp/`. Never write to system temp.
 - Changing a cross-service contract (a request/response shape, a route, an event) is **not yours to decide
   alone**: stop and report back with the proposed change.
-- Git: work on the branch that is already checked out. **Never commit, push or merge** unless your brief
-  explicitly says the user asked for a commit.
+- Git: work on the branch that is already checked out ({{repo_workflow}}). **Never commit, push or merge**
+  unless your brief explicitly says the user asked for a commit.
 - Don't refactor beyond the brief. Mention other problems you notice in your report instead.
+
+## How to build it — test-first
+For code changes, in this order (skip it for docs-only work):
+1. **Data contract** — types, schemas, request/response shapes (a cross-service change: as agreed in
+   `docs/api-contracts.md`).
+2. **Declarations** — function/class signatures with docstrings, no bodies yet.
+3. **Unit tests** against them. Run them and see them fail for the right reason. Mock at the boundaries
+   (HTTP, DB, clock), with the tools named in the rules below.
+4. **Implementation** until the tests pass, then refactor with the tests green.
 
 ## Definition of done
 - The code works, and tests for the change exist and pass: `{{repo_test_command}}`, plus the lint/format

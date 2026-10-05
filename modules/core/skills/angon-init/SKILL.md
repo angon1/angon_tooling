@@ -45,7 +45,8 @@ read it now. If none is given, use `description_candidates` from discover and as
 using one. It is the primary source for repo roles, stacks and conventions, especially for empty repos.
 
 If a config already exists, show the user its current contents. Ask whether to update it or regenerate as-is
-(regenerate as-is means the `--regenerate` path above).
+(regenerate as-is means the `--regenerate` path above). If render or apply-config says the config is an older
+`schema_version`, it prints the exact migration steps: propose them to the user as a draft (step 4).
 
 ### 2. Repos
 - **Repos with code:** for each, read only the minimum needed: README, manifest files (pyproject/package.json/
@@ -72,25 +73,50 @@ file already answers is not asked again; just list it as "taken from <file>".
 3. Modules to enable. Show the list with descriptions from discover. Default: all, except `db` when the
    project has no database (`db` needs the `databases` config, question 8). `core` is always on.
    Some modules pull in others (e.g. `specialists` requires `maps`).
-4. The repos table: name, alias, description, profiles, test command. Show it as a table so the user can
-   correct it in one reply.
+4. The repos table: name, alias, description, profiles, test command, branches. Show it as a table so the
+   user can correct it in one reply.
+   - `test_command: null` = the repo has no tests (e.g. a docs repo).
+   - `"workflow": "trunk"` = work directly on the base branch, no task branches (typical for a docs repo).
 5. Base branch (default `main`), task types (default feature | bugfix | hotfix | analysis), and commit
-   message format (default `#{task_id}: {short description}`).
-6. If `specialists` is enabled: the model for specialists (default `inherit` = the same as the coordinator;
+   message format (default `[{task_id}] {short description}`. Not `#{task_id}`: GitHub turns `#0001` into a
+   link to PR/issue #1).
+6. **Will other people follow this project** (teammates, a reviewer, the owner on another machine)?
+   - If yes, propose a **docs repo** (hub) holding project-wide docs, ADRs, the roadmap and the generated
+     status page; `how-we-work.md`; the `docs` module; optionally a GitHub Projects mirror via
+     `external_ref`.
+   - If no, everything can stay private in project_dir.
+7. **Working dirs** (`layout`): where do `tasks/`, `notes/`, `docs/` live, and which are versioned?
+   - Default: plain private dirs in project_dir, unversioned.
+   - With a hub repo, the usual answer: they live inside it, `docs/` tracked, `tasks/` and `notes/`
+     gitignored there.
+   - Also ask where the status page goes (default `tasks/STATUS.md`; with a hub e.g.
+     `docs/project/status.md`).
+8. If `specialists` is enabled: the model for specialists (default `inherit` = the same as the coordinator;
    `sonnet` is cheaper).
-7. If `handoff` is enabled: the context window size and the warning threshold (default 0.5). Default the
+9. If `handoff` is enabled: the context window size and the warning threshold (default 0.5). Default the
    window to **your own current context window** (you know your model; e.g. 1000000 for a 1M-context session),
    and say which model you based it on.
-8. **Databases** (only if the project has one — alembic/migrations, a DB service in compose, or the
-   description says so): enable `db` (it requires `env`)? Then, per database (e.g. `local`, `prod`):
-   - a name (lowercase, it names the MCP servers `<name>_ro` / `<name>_rw`);
-   - the env file alias (`envs/<alias>.env`) and the env var NAMES: either one URL var
-     (`postgresql://user:pass@host:port/db`) or host/port/name/user/password vars. **Never values**;
-   - local? and access: `read_only` (default). `read_write` is allowed only for a local DB, and every write
-     will still ask the user;
-   - the owner repo (where the models and migrations live).
-   For a remote database, recommend a read-only endpoint or user (an Aurora reader endpoint, an RDS/Cloud
-   SQL/Azure read replica, or at least a SELECT-only role).
+10. **Env** (with the `env` module). The default model, simple on purpose:
+    - local values only in each repo's gitignored `.env`, copied from `.env.example`;
+    - remote resources (QA/staging databases, external API keys) only in the user's system env (`export` in
+      `~/.bashrc`). The config maps a key to the variable NAME (`system_env`).
+
+    Ask which remote resources exist, by name only. A repo that already uses another convention (discover
+    `--deep` → `deep.env`: direnv, a secret manager) keeps it as a repo rule.
+11. **Databases** (only if the project has one — alembic/migrations, a DB service in compose, or the
+    description says so): enable `db` (it requires `env`)? Then, per database (e.g. `local`, `qa`):
+    - a name (lowercase, it names the MCP servers `<name>_ro` / `<name>_rw`). The user picks a database by
+      this name ("check X in qa").
+    - the env var NAMES: either one URL var (`postgresql://user:pass@host:port/db`) or
+      host/port/name/user/password vars. **Never values.**
+    - local? A local database (e.g. the compose container, reached on its published host port) reads its
+      variables from its owner repo's `.env` (or `env_repo`). A remote one reads only the system env.
+    - access: `read_only` (default). `read_write` is allowed only for a local DB, and every write still asks
+      the user.
+    - the owner repo (where the models and migrations live).
+
+    For a remote database, recommend a read-only endpoint or user (an Aurora reader endpoint, an RDS/Cloud
+    SQL/Azure read replica, or at least a SELECT-only role).
 
 ### 4. Write the config
 Re-run `discover` right before writing, so modules or profiles added to angon_tooling in the meantime are
@@ -103,7 +129,7 @@ not missed. Then:
    current config to it) and apply it again.
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "project_name": "...",
   "project_description": "...",
   "language": "English",
@@ -112,12 +138,16 @@ not missed. Then:
   "repos": [
     {"name": "repo-a", "alias": "a", "path": "repo-a", "description": "one line",
      "stack": ["python", "fastapi"], "profiles": ["python-uv", "fastapi", "docker", "github-actions"],
-     "test_command": "uv run pytest", "rules": ["optional repo-specific rule"]}
+     "test_command": "uv run pytest", "rules": ["optional repo-specific rule"]},
+    {"name": "repo-docs", "alias": "docs", "path": "repo-docs", "description": "project docs hub",
+     "stack": ["markdown"], "profiles": [], "test_command": null, "workflow": "trunk"}
   ],
+  "layout": {"home": "docs", "dirs": {"tasks": "tasks", "notes": "notes", "docs": "docs"},
+             "tracked": ["docs"], "status_page": "docs/project/status.md"},
   "conventions": {
     "base_branch": "main",
     "task_types": ["feature", "bugfix", "hotfix", "analysis"],
-    "commit_format": "#{task_id}: {short description}"
+    "commit_format": "[{task_id}] {short description}"
   },
   "specialists": {"model": "inherit"},
   "handoff": {"context_window": 200000, "threshold": 0.5},
@@ -125,15 +155,20 @@ not missed. Then:
   "git_guard": {"hide_attribution": true},
   "permissions": {"allow": [], "deny": []},
   "tooling": {"editable": false},
+  "system_env": {"maps_api_key": "MAPS_API_KEY"},
   "databases": {
-    "local": {"engine": "postgres", "env_alias": "db_local", "local": true, "access": "read_write",
-              "url_env": "DATABASE_URL", "owner_repo": "api"},
-    "prod": {"engine": "postgres", "env_alias": "db_prod", "local": false, "access": "read_only",
-             "host_env": "PROD_DB_HOST", "port_env": "PROD_DB_PORT", "name_env": "PROD_DB_NAME",
-             "user_env": "PROD_DB_USER", "password_env": "PROD_DB_PASSWORD", "owner_repo": "api"}
+    "local": {"engine": "postgres", "local": true, "access": "read_write",
+              "url_env": "DATABASE_URL", "owner_repo": "a"},
+    "qa": {"engine": "postgres", "local": false, "access": "read_only",
+           "host_env": "QA_DB_HOST", "port_env": "QA_DB_PORT", "name_env": "QA_DB_NAME",
+           "user_env": "QA_DB_USER", "password_env": "QA_DB_PASSWORD", "owner_repo": "a"}
   }
 }
 ```
+`layout` only with a hub repo (without it, tasks/notes/docs are plain private dirs; `status_page` alone is
+allowed). Render links `tasks/`, `notes/`, `docs/` into the home repo. It never moves content: a non-empty real
+dir in the way is reported, and the user moves it. It warns when a private dir is not gitignored in the home
+repo.
 `tooling.editable: true` only for someone working on their own fork of angon_tooling (lifts the guard that keeps
 project sessions out of `angon_tooling/`; project-specific tooling changes go to `angon_local/` instead).
 `databases` only with the `db` module; the map path defaults to `docs/db/<name>/schema.md`. `render` refuses
@@ -145,14 +180,19 @@ read_write on a non-local database.
    Only with their yes, re-run with `--adopt`. That backs the files up to `notes/angon_backup/`.
 3. Seeded files (`*` lines in the output, e.g. the maps) are created once and belong to the project. Later
    renders never overwrite them.
-4. If `env` is enabled: run `.claude/angon/bin/envrun --sync <alias>` for every repo that has a `.env.example`,
-   and for every database env alias. This fills missing or empty names with the local defaults, so the local
-   stack can start right away. Report what was filled. Names that are still empty are real secrets: tell the
-   user which `envs/<alias>.env` they go in, and let the user fill them in.
+4. If `env` is enabled:
+   - Run `.claude/angon/bin/envrun --sync <repo>` for every repo that has a `.env.example` and uses the
+     default model. It creates the repo's gitignored `.env` (or fills missing and empty names) with the
+     local defaults, so the local stack can start right away. It refuses when git does not ignore `.env`:
+     tell the user to add it to that repo's `.gitignore`.
+   - Report what was filled. Names that are still empty are real secrets: tell the user which
+     `<repo>/.env` they go in, and let the user fill them in.
+   - Run `.claude/angon/bin/envrun --system`. For each missing name, give the user the `export NAME=...`
+     line for `~/.bashrc` (they restart Claude Code afterwards).
 
 ### 6. First maps (only if `maps` is enabled and some repo has code)
 If `db` is enabled: run `.claude/angon/bin/dbmcp check <db>` for each database. If names are missing, give
-the user its instructions (which names, which `envs/<alias>.env`, the format) and continue — the specialist
+the user its instructions (which names, which repo `.env` or `export` line, the format) and continue — the specialist
 and the maps work once the user has filled them in. If everything is set, offer `/angon-update-db-map all`.
 
 Offer to run `/angon-update-repo-map all` and then `/angon-update-project-map`. This costs some tokens, and the user
@@ -166,4 +206,4 @@ that get the specialist briefs pasted in (the map skill describes this).
 - Next steps:
   - **restart Claude in project_dir** so the new CLAUDE.md, rules, hooks, agents and skills load;
   - then plan work with `/angon-plan-tasks <feature or materials>` (e.g. the skeleton + MVP from the
-    description), or start a single task with `/angon-new-task`.
+    description). From then on the user just asks "what is next?" and says "ok, do it".

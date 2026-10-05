@@ -8,7 +8,7 @@ Subcommands:
               .claude/angon.config.json — agents write the draft, so no .claude/ write prompt is needed
   render      (re)generate the instance from <project_dir>/.claude/angon.config.json
   export-setup  write setup_<project>.sh: a shareable script that recreates this project_dir elsewhere
-              (clones angon_tooling + all repos, installs the config, names-only env files, install.sh)
+              (clones angon_tooling + all repos, installs the config and angon_local/, install.sh)
 
 Stdlib only. The instance is fully owned by this script: every generated file is recorded in
 .claude/angon/manifest.json, and files that are no longer produced (e.g. a disabled module) are removed.
@@ -32,7 +32,17 @@ LOCAL_DIR = "angon_local"  # project_dir/angon_local: the project's own tooling 
 LOCAL_ROOT = None          # set by use_local_overlay(); None = no overlay
 CONFIG_REL = Path(".claude/angon.config.json")
 MANIFEST_REL = Path(".claude/angon/manifest.json")
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+MIGRATE_FROM_1 = """the config is schema_version 1; schema 2 changed the env model and added the layout. Edit a copy
+(notes/angon.config.draft.json), then `angon.py apply-config notes/angon.config.draft.json` and render:
+  1. "schema_version": 2
+  2. databases: delete every "env_alias". A local database reads its variables from its repo's .env
+     (owner_repo, or "env_repo"); a remote one (local: false) only from the system env (export in ~/.bashrc).
+  3. move the values from envs/*.env into each repo's gitignored .env yourself, then delete envs/
+     (`.claude/angon/bin/envrun --sync <repo>` creates a repo's .env from its .env.example).
+  4. optional: "system_env": {"<key>": "<ENV_VAR_NAME>"} for remote resources (QA/staging, external API keys);
+     "layout": {...} when tasks/notes/docs live in a repo; "workflow": "trunk" on a repo without task branches;
+     "commit_format": "[{task_id}] {short description}" (GitHub links "#0001" to PR/issue #1)."""
 
 # module dir entry -> instance destination (relative to project_dir)
 LAYOUT = {
@@ -59,6 +69,9 @@ STACK_MARKERS = {
     "uv.lock": "uv", "poetry.lock": "poetry", "Pipfile": "pipenv",
 }
 NON_REPO_DIRS = {"tasks", "notes", "docs", ".claude", "infra", "envs", LOCAL_DIR}
+WORK_DIRS = ("tasks", "notes", "docs")  # the coordinator's working dirs; `layout` can place them in a repo
+DEFAULT_COMMIT_FORMAT = "[{task_id}] {short description}"  # "#0001" would be autolinked to GitHub PR/issue #1
+ENV_EXAMPLES = (".env.example", ".env.sample", ".env.template")
 # needed before the first render, so bootstrap installs them (all live in modules/core/skills/)
 INIT_SKILLS = ("angon-init", "angon-start", "angon-adopt")
 DESCRIPTION_HINTS = ("description", "blueprint", "brief", "spec", "readme")
@@ -68,6 +81,7 @@ COMMIT_PATTERNS = {  # name -> (regex on the subject, the commit_format to propo
     "ticket-prefix": (r"^[A-Z][A-Z0-9]+-\d+[: ]", "{ticket}: {short description}"),
     "bracket-ticket": (r"^\[[A-Z][A-Z0-9]+-\d+\]", "[{ticket}] {short description}"),
     "hash-id": (r"^#\d+[: ]", "#{task_id}: {short description}"),
+    "bracket-id": (r"^\[\d+\] ", DEFAULT_COMMIT_FORMAT),
 }
 DB_MARKERS = ("alembic.ini", "migrations", "alembic", "prisma/schema.prisma", "db/migrate", "flyway.conf")
 
@@ -91,12 +105,69 @@ def load_config(project_dir, path=None):
         cfg = json.loads(path.read_text())
     except ValueError as exc:
         die(f"{path} is not valid JSON: {exc}")
+    if cfg.get("schema_version") == 1:
+        die(MIGRATE_FROM_1)
     if cfg.get("schema_version") != SCHEMA_VERSION:
         die(f"unsupported schema_version {cfg.get('schema_version')!r} (expected {SCHEMA_VERSION})")
     for key in ("project_name", "modules", "repos"):
         if key not in cfg:
             die(f"config is missing '{key}'")
+    for r in cfg["repos"]:
+        if r.get("workflow", "branches") not in ("branches", "trunk"):
+            die(f"repo '{r['name']}': workflow must be 'branches' (task branches, default) or 'trunk' (work on "
+                f"the base branch)")
+    system_env(cfg)
+    layout(cfg)
     return cfg
+
+
+SYSTEM_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
+
+
+def system_env(cfg):
+    """{key: ENV_VAR_NAME} for remote resources whose values live in the user's system env (never in files)."""
+    raw = cfg.get("system_env") or {}
+    if not isinstance(raw, dict):
+        die("system_env must be a map {\"<key>\": \"<ENV_VAR_NAME>\"}")
+    for key, name in raw.items():
+        if not SYSTEM_KEY_RE.match(key):
+            die(f"system_env: key {key!r} must match {SYSTEM_KEY_RE.pattern}")
+        if not isinstance(name, str) or not ENV_NAME_RE.match(name):
+            die(f"system_env.{key}: {name!r} is not an env var NAME (values never go in the config)")
+    return raw
+
+
+def layout(cfg):
+    """Validated `layout`: where tasks/, notes/, docs/ really live. home = a repo (alias or name) holding them,
+    or None (plain dirs in project_dir). With a home, project_dir/<dir> is a symlink into it, so every path
+    in the tooling stays tasks/, notes/, docs/."""
+    raw = cfg.get("layout") or {}
+    if not isinstance(raw, dict) or set(raw) - {"home", "dirs", "tracked", "status_page"}:
+        die("layout: allowed keys are home, dirs, tracked, status_page")
+    home = None
+    if raw.get("home"):
+        home = next((r for r in cfg["repos"] if raw["home"] in (r["name"], repo_alias(r))), None)
+        if not home:
+            die(f"layout.home {raw['home']!r} is not a repo name or alias")
+    dirs = {d: d for d in WORK_DIRS}
+    for d, rel in (raw.get("dirs") or {}).items():
+        if d not in WORK_DIRS:
+            die(f"layout.dirs: {d!r} is not one of {', '.join(WORK_DIRS)}")
+        if not home:
+            die("layout.dirs needs layout.home (the repo the dirs live in)")
+        if not rel or Path(rel).is_absolute() or ".." in Path(rel).parts:
+            die(f"layout.dirs.{d} must be a relative path inside the home repo")
+        dirs[d] = rel
+    tracked = raw.get("tracked") or []
+    if tracked and not home:
+        die("layout.tracked needs layout.home: project_dir itself is not versioned")
+    if set(tracked) - set(WORK_DIRS):
+        die(f"layout.tracked: only {', '.join(WORK_DIRS)}")
+    page = raw.get("status_page") or "tasks/STATUS.md"
+    if not page.endswith(".md") or Path(page).is_absolute() or ".." in Path(page).parts \
+            or Path(page).parts[0] not in WORK_DIRS:
+        die("layout.status_page must be a .md path under tasks/, notes/ or docs/")
+    return {"home": home, "dirs": dirs, "tracked": tracked, "status_page": page}
 
 
 DB_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,30}$")
@@ -120,8 +191,10 @@ def databases(cfg):
                 "map": f"docs/db/{name}/schema.md", **spec}
         if spec["engine"] != "postgres":
             die(f"{where}: engine {spec['engine']!r} is not supported (postgres only)")
-        if not spec.get("env_alias"):
-            die(f"{where}: 'env_alias' is required (the envs/<alias>.env file holding its variables)")
+        if "env_alias" in spec:
+            die(f"{where}: 'env_alias' was removed in schema 2 (there is no envs/ dir any more): a local database "
+                f"reads its variables from its repo's .env (owner_repo, or env_repo), a remote one from the "
+                f"system env")
         if spec["access"] not in ("read_only", "read_write"):
             die(f"{where}: access must be read_only or read_write")
         if spec["access"] == "read_write" and spec["local"] is not True:
@@ -142,6 +215,20 @@ def databases(cfg):
             die(f"{where}.map must be a .md path under docs/")
         if spec.get("owner_repo") and spec["owner_repo"] not in repo_names:
             die(f"{where}.owner_repo {spec['owner_repo']!r} is not a repo name or alias")
+        if spec["local"]:
+            src = spec.get("env_repo") or spec.get("owner_repo")
+            if not src:
+                die(f"{where}: a local database needs 'owner_repo' (or 'env_repo'): the repo whose .env holds its "
+                    f"variables")
+            repo = next((r for r in cfg["repos"] if src in (r["name"], repo_alias(r))), None)
+            if not repo:
+                die(f"{where}.env_repo {src!r} is not a repo name or alias")
+            spec["env_file"] = f"{repo.get('path', repo['name'])}/.env"
+        elif spec.get("env_repo"):
+            die(f"{where}: a remote database reads only the system env (the user exports the variables in "
+                f"~/.bashrc); drop 'env_repo'")
+        else:
+            spec["env_file"] = None
         out.append((name, spec))
     maps = [s["map"] for _, s in out]
     if len(set(maps)) != len(maps):
@@ -255,7 +342,7 @@ def build_context(cfg, enabled):
         "language": cfg.get("language", "English"),
         "base_branch": conv.get("base_branch", "main"),
         "task_types": " | ".join(conv.get("task_types", ["feature", "bugfix", "hotfix", "analysis"])),
-        "commit_format": conv.get("commit_format", "#{task_id}: {short description}"),
+        "commit_format": conv.get("commit_format", DEFAULT_COMMIT_FORMAT),
         "modules": ", ".join(enabled),
         "rendered_at": dt.date.today().isoformat(),
         "handoff_threshold_pct": str(int(float(cfg.get("handoff", {}).get("threshold", 0.5)) * 100)),
@@ -270,15 +357,28 @@ def build_context(cfg, enabled):
         ctx["db_names"] = ", ".join(name for name, _ in dbs)
         ctx["db_mcp_servers"] = db_mcp_servers_yaml(dbs)
         ctx["db_list"] = "\n".join(
-            f"- `{name}` — {spec['access']}{' (local)' if spec['local'] else ''}, map `{spec['map']}`"
+            f"- `{name}` — {spec['access']}, "
+            + (f"local: runs on this machine (a compose database is its container, reached from the host on its "
+               f"published port — not a Postgres installed in the system); values from `{spec['env_file']}`"
+               if spec["local"] else "remote: values from the system env (exported by the user)")
+            + f" ({', '.join(db_env_names(spec))}); map `{spec['map']}`"
             + (f", migrations in `{spec['owner_repo']}`" if spec.get("owner_repo") else "")
             + (f"; MCP `{name}_ro`" + (f" + `{name}_rw` (writes ask the user)" if spec["access"] == "read_write" else ""))
             for name, spec in dbs)
+    sys_env = system_env(cfg)
+    ctx["system_env_list"] = "\n".join(f"- `{k}` → `{n}`" for k, n in sys_env.items()) or "- _(none configured)_"
+    ctx["layout_section"] = layout_section(cfg)
+    lay = layout(cfg)
+    ctx["docs_hub"] = (f"`docs/project/` in **{lay['home']['name']}** (tracked; `docs/` links there)"
+                       if lay["home"] and "docs" in lay["tracked"] else
+                       "no hub repo is configured (`layout.home`), so they stay in `docs/project/` (private). "
+                       "Propose a docs repo as soon as other people follow the project")
     if repos:
         ctx["repos_table"] = md_table(
-            ["repo", "alias", "path", "stack", "test command"],
+            ["repo", "alias", "path", "stack", "test command", "branches"],
             [(r["name"], repo_alias(r), f"`{r.get('path', r['name'])}/`", ", ".join(r.get("stack", [])) or "?",
-              f"`{r['test_command']}`" if r.get("test_command") else "_unknown — ask_") for r in repos])
+              test_label(r, "`{}`", "_unknown — ask_"),
+              "trunk (no task branch)" if r.get("workflow") == "trunk" else "task branches") for r in repos])
         ctx["repos_layout"] = "\n".join(
             f"- `{r.get('path', r['name'])}/` — {r.get('description', '').strip() or ', '.join(r.get('stack', [])) or 'repo'}"
             for r in repos)
@@ -294,6 +394,48 @@ def build_context(cfg, enabled):
         ctx["repo_maps_list"] = "- _(no repos yet)_"
     ctx["specialist_model"] = cfg.get("specialists", {}).get("model", "inherit")
     return ctx
+
+
+def test_label(repo, fmt, unknown):
+    """`test_command: null` = the repo has no tests (e.g. docs); a missing key = not known yet."""
+    if repo.get("test_command"):
+        return fmt.format(repo["test_command"])
+    return "none (no tests in this repo)" if "test_command" in repo else unknown
+
+
+def db_env_names(spec):
+    return [spec["url_env"]] if spec.get("url_env") else [spec[k] for k in DB_COMPONENT_ENVS if spec.get(k)]
+
+
+WORK_DIR_ROLES = {
+    "tasks": "one dir per task + generated tasks_map.json",
+    "notes": "free-form notes, drafts, scratch that belongs to no task",
+    "docs": "project + repo maps, cross-service contracts, project docs",
+}
+
+
+def layout_section(cfg):
+    lay = layout(cfg)
+    home = lay["home"]
+    lines = ["CLAUDE.md, .claude/     generated tooling (coordinator instance) — do not hand-edit",
+             "angon_tooling/          tooling source (upstream) — project changes go to angon_local/",
+             "<repos>/                project repos (below) — never write tooling files into them"]
+    for d in WORK_DIRS:
+        if home:
+            target = f"{home.get('path', home['name'])}/{lay['dirs'][d]}"
+            where = (f"tracked in {home['name']}: its git rules apply" if d in lay["tracked"]
+                     else f"inside {home['name']}, gitignored: private")
+            lines.append(f"{d + '/':<24}→ {target}/ — {WORK_DIR_ROLES[d]} ({where})")
+        else:
+            lines.append(f"{d + '/':<24}{WORK_DIR_ROLES[d]} (private, unversioned)")
+    out = "```\n" + "\n".join(lines) + "\n```\n"
+    out += f"Status page (generated by `tasks.py build-map`, never edit it): `{lay['status_page']}`."
+    if home:
+        tracked = ", ".join(f"`{d}/`" for d in lay["tracked"]) or "nothing"
+        out += (f"\n`tasks/`, `notes/`, `docs/` are symlinks into **{home['name']}** (render creates them); "
+                f"tracked there: {tracked}. Tracked files are shared with the team: no secrets, env values or "
+                f"verbatim user quotes in them.")
+    return out
 
 
 def split_frontmatter(text):
@@ -360,7 +502,9 @@ def repo_context(ctx, cfg, repo, profiles):
         "repo_path": repo.get("path", repo["name"]),
         "repo_description": repo.get("description", "").strip() or "(no description)",
         "repo_stack": ", ".join(repo.get("stack", [])) or "unknown",
-        "repo_test_command": repo.get("test_command") or "unknown — ask the coordinator",
+        "repo_test_command": test_label(repo, "{}", "unknown — ask the coordinator"),
+        "repo_workflow": ("trunk: work directly on the base branch, no task branch" if repo.get("workflow") == "trunk"
+                          else "a task branch per task"),
         "repo_profiles": ", ".join(names) or "none",
         "repo_profiles_rules": joined("rules"),
         "repo_profiles_knowledge": joined("knowledge"),
@@ -418,6 +562,9 @@ def dynamic_settings(cfg, enabled):
             for target in ("help", "up", "down", "restart", "logs", "ps", "status", "test", "fresh-main"):
                 allow += [f"Bash(make {target})", f"Bash(make {target} *)"]
             allow += ["Bash(make -n *)"]
+        if "session-status" in enabled:  # /angon-next re-reads the status
+            allow += ["Bash(python3 .claude/angon/hooks/session_status.py)",
+                      "Bash(python3 .claude/angon/hooks/session_status.py *)"]
         allow += [f"Bash(git {sub} *)" for sub in READONLY_GIT]
         for repo in cfg["repos"]:
             # literal repo path: a `*` before the git subcommand would trigger a Claude Code startup warning
@@ -526,12 +673,15 @@ def plan_outputs(cfg, project_dir):
 def db_index(dbs):
     rows = []
     for name, spec in dbs:
-        names = [spec["url_env"]] if spec.get("url_env") else [spec[k] for k in DB_COMPONENT_ENVS if spec.get(k)]
-        rows.append((f"`{name}`", spec["engine"], f"`envs/{spec['env_alias']}.env`: " + ", ".join(names),
+        source = f"`{spec['env_file']}`" if spec["local"] else "system env"
+        rows.append((f"`{name}`", spec["engine"], f"{source}: " + ", ".join(db_env_names(spec)),
                      spec["access"], "yes" if spec["local"] else "no", spec.get("owner_repo") or "-",
                      f"`{spec['map']}`"))
     return (GENERATED_NOTE.format(module="db") + "\n\n# Databases\n\n"
-            "Connection data lives only in env files (names below); never in config, code or chat.\n"
+            "Connection data lives only in the env (names below): a local database in its repo's gitignored "
+            "`.env`, a remote one in the user's system env. Never in config, code or chat.\n"
+            "A local database runs on this machine — for a compose database, its container reached from the "
+            "host on its published port (not a Postgres installed in the system).\n"
             "Live access: the **angon-db-specialist** agent (MCP `<db>_ro`, plus `<db>_rw` for local read_write — "
             "every write asks the user). Schema maps: `/angon-update-db-map <db>`.\n\n"
             + md_table(["db", "engine", "env (names only)", "access", "local", "owner repo", "schema map"], rows) + "\n")
@@ -539,11 +689,55 @@ def db_index(dbs):
 
 # ---------------------------------------------------------------- commands
 
+def layout_links(cfg, project_dir, dry_run):
+    """Make project_dir/<dir> a symlink into layout.home for tasks/notes/docs (or a plain dir without a home).
+    Never moves content: a non-empty real dir in the way is an error. Returns (actions, warnings)."""
+    lay = layout(cfg)
+    actions, warnings = [], []
+    if not lay["home"]:
+        if not dry_run:
+            for d in ("tasks", "notes"):
+                (project_dir / d).mkdir(exist_ok=True)
+        return actions, warnings
+    repo_path = lay["home"].get("path", lay["home"]["name"])
+    if not (project_dir / repo_path).is_dir():
+        die(f"layout.home: the repo {repo_path}/ is missing — clone it first")
+    for d in WORK_DIRS:
+        rel_target = Path(repo_path) / lay["dirs"][d]
+        link = project_dir / d
+        if link.is_symlink():
+            if (project_dir / os.readlink(link)).resolve() == (project_dir / rel_target).resolve():
+                continue
+            die(f"{d} is a symlink to {os.readlink(link)}, but layout says {rel_target}; remove the link (it holds "
+                f"no data) and re-render")
+        if link.exists():
+            if link.is_dir() and not any(link.iterdir()):
+                if not dry_run:
+                    link.rmdir()
+            else:
+                die(f"{d}/ is a real dir with content, but layout puts it in {rel_target}/. Move its content there "
+                    f"yourself (nothing is moved automatically), remove {d}/, then re-render")
+        actions.append(f"{d} -> {rel_target}")
+        if not dry_run:
+            (project_dir / rel_target).mkdir(parents=True, exist_ok=True)
+            link.symlink_to(rel_target)
+    for d in WORK_DIRS:
+        ignored = subprocess.run(["git", "-C", str(project_dir / repo_path), "check-ignore", "-q", lay["dirs"][d]],
+                                 capture_output=True).returncode == 0
+        if d in lay["tracked"] and ignored:
+            warnings.append(f"{d}/ is configured as tracked, but {repo_path}/.gitignore ignores {lay['dirs'][d]}")
+        if d not in lay["tracked"] and not ignored:
+            warnings.append(f"{d}/ is private, but {repo_path} does not ignore {lay['dirs'][d]}/: add it to "
+                            f"{repo_path}/.gitignore")
+    return actions, warnings
+
+
 def cmd_render(args):
     project_dir = Path(args.project_dir).resolve()
     use_local_overlay(project_dir)
     cfg = load_config(project_dir)
     outputs, seeds, enabled = plan_outputs(cfg, project_dir)
+    links, link_warnings = layout_links(cfg, project_dir, args.dry_run)
 
     manifest_path = project_dir / MANIFEST_REL
     old = set()
@@ -589,9 +783,7 @@ def cmd_render(args):
         for rel in seeded:
             (project_dir / rel).parent.mkdir(parents=True, exist_ok=True)
             (project_dir / rel).write_bytes(seeds[rel])
-        for d in ("tasks", "notes"):
-            (project_dir / d).mkdir(exist_ok=True)
-        for name in enabled:  # module-declared project dirs, e.g. envs/ (0700)
+        for name in enabled:  # module-declared project dirs
             meta = json.loads(module_file(name, "module.json").read_text())
             for d, mode in meta.get("dirs", {}).items():
                 (project_dir / d).mkdir(exist_ok=True)
@@ -607,6 +799,8 @@ def cmd_render(args):
             "config_sha256": hashlib.sha256((project_dir / CONFIG_REL).read_bytes()).hexdigest(),
             "local_overlay_sha256": overlay_digest(),
             "files": sorted(str(p) for p in outputs),
+            # top-level names the instance owns in project_dir (generated or seeded); `tasks.py cleanup` keeps them
+            "root_entries": sorted({Path(p).parts[0] for p in list(outputs) + list(seeds)}),
         }, indent=2) + "\n")
         tasks_bin = project_dir / ".claude/angon/bin/tasks.py"
         if tasks_bin.exists():
@@ -622,6 +816,13 @@ def cmd_render(args):
         print(f"  - {rel}")
     for rel in seeded:
         print(f"  * {rel} (seeded — project-owned from now on)")
+    for link in links:
+        print(f"  @ {link} (layout symlink)")
+    for w in link_warnings:
+        print(f"warning: {w}")
+    if (project_dir / "envs").is_dir():
+        print("warning: envs/ is left over from the old env model: move its values into each repo's gitignored "
+              ".env yourself, then delete envs/")
 
 
 def cmd_apply_config(args):
@@ -764,6 +965,22 @@ def infer_commands(repo):
     return found
 
 
+def env_convention(repo):
+    """How a repo keeps its config (names of files only, never their contents): the angon default is a
+    gitignored .env + .env.example; anything else found here is kept as that repo's own convention."""
+    names = {p.name for p in repo.iterdir() if p.name.startswith(".env") or p.name in (".envrc", "secrets.yaml")}
+    example = next((n for n in ENV_EXAMPLES if n in names), None)
+    ignored = subprocess.run(["git", "-C", str(repo), "check-ignore", "-q", ".env"], capture_output=True).returncode == 0
+    other = sorted(n for n in names if n not in ENV_EXAMPLES and n != ".env")
+    compose_env_files = []
+    for c in ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"):
+        if (repo / c).is_file():
+            compose_env_files += re.findall(r"^\s*env_file:\s*(\S.*)$", (repo / c).read_text(errors="ignore"), re.M)
+    return {"example": example, "dotenv_ignored": ignored, "other_files": other,
+            "compose_env_file": compose_env_files,
+            "matches_default": bool(example) and ignored and not [n for n in other if n == ".envrc"]}
+
+
 def deep_scan(repo):
     tracked = git_out(repo, "ls-files").splitlines()
     size = sum((repo / f).stat().st_size for f in tracked if (repo / f).is_file())
@@ -781,6 +998,7 @@ def deep_scan(repo):
         "docs": sorted(p.name for p in repo.iterdir() if p.suffix.lower() in (".md", ".rst") and p.is_file())
                 + (["docs/"] if (repo / "docs").is_dir() else []),
         "claude_files": claude,  # reported only, never modified
+        "env": env_convention(repo),
         "db": {"markers": [m for m in DB_MARKERS if (repo / m).exists()], "compose_services": sorted(set(db_services))},
         "size": {"tracked_files": len(tracked), "tracked_kb": size // 1024},
     }
@@ -802,7 +1020,24 @@ def example_defaults(path):
     return out
 
 
-def setup_guide(cfg, enabled, project_dir, dir_name, env_files):
+def env_handover(cfg, enabled, project_dir):
+    """({repo path: [names without a local default in .env.example]}, [system env names]). Names only."""
+    if "env" not in enabled:
+        return {}, []
+    repo_secrets = {}
+    for r in cfg["repos"]:
+        path = r.get("path", r["name"])
+        example = next((project_dir / path / n for n in ENV_EXAMPLES if (project_dir / path / n).is_file()), None)
+        names = [n for n, has_default in example_defaults(example).items() if not has_default] if example else []
+        if names:
+            repo_secrets[path] = names
+    system = list(system_env(cfg).values())
+    if "db" in enabled:
+        system += [n for _, spec in databases(cfg) if not spec["local"] for n in db_env_names(spec) if n not in system]
+    return repo_secrets, system
+
+
+def setup_guide(cfg, enabled, project_dir, dir_name):
     """Plain-text step-by-step guide that setup_<project>.sh prints (after setting up, or with --guide)."""
     repos = cfg["repos"]
     tokens = {t.lower() for r in repos for t in r.get("stack", []) + r.get("profiles", [])}
@@ -817,30 +1052,27 @@ def setup_guide(cfg, enabled, project_dir, dir_name, env_files):
         out.append("  - Docker with the Compose plugin (docker compose), for the local stack")
     out.append("  - the Claude Code CLI: claude (https://claude.com/claude-code)")
 
+    home = layout(cfg)["home"]
     steps = [f"cd into the project dir (<parent_dir>/{dir_name}/ unless you passed another dir_name).",
              "Run: claude   then type: /angon-init\n"
              "It finds the project config. Choose \"regenerate as-is\", unless you want to change a personal\n"
-             "setting such as the context window." + (" It also fills envs/*.env with the local defaults from each\n"
-                                                      "repo's .env.example (dev-only values for the local stack)."
-                                                      if "env" in enabled else "")]
-    if env_files:
-        examples = {f"{repo_alias(r)}.env": example_defaults(project_dir / r.get("path", r["name"]) / ".env.example")
-                    for r in repos}
-        if "db" in enabled:
-            by_repo = {repo_alias(r): r for r in repos} | {r["name"]: r for r in repos}
-            for _, spec in databases(cfg):
-                owner = by_repo.get(spec.get("owner_repo") or "")
-                if owner:
-                    examples.setdefault(f"{spec['env_alias']}.env",
-                                        example_defaults(project_dir / owner.get("path", owner["name"]) / ".env.example"))
-        secrets = {f: [n for n in names if not examples.get(f, {}).get(n)] for f, names in env_files.items()}
-        if any(secrets.values()):
-            steps.append("Fill in the values that have no local default. Get them from the project owner through a\n"
-                         "secure channel (never chat, mail or a repo) and write them in yourself:\n"
-                         + "\n".join(f"  envs/{f}: {', '.join(n)}" for f, n in secrets.items() if n))
-        else:
-            steps.append("Env files: every variable has a local default, so there is nothing to fill in for the\n"
-                         "local stack. envs/*.env are private: never commit, share or paste them.")
+             "setting such as the context window."
+             + (f"\nIt links tasks/, notes/ and docs/ into {home.get('path', home['name'])}/." if home else "")
+             + ("\nIt also creates each repo's .env from its .env.example (dev-only defaults for the local stack)."
+                if "env" in enabled else "")]
+    repo_secrets, system = env_handover(cfg, enabled, project_dir)
+    if repo_secrets:
+        steps.append("Fill in the values that have no local default. Get them from the project owner through a\n"
+                     "secure channel (never chat, mail or a repo) and write them into the repo's .env yourself:\n"
+                     + "\n".join(f"  {path}/.env: {', '.join(n)}" for path, n in repo_secrets.items()))
+    if system:
+        steps.append("Remote resources (QA/staging databases, external APIs) come from your system env. Get the\n"
+                     "values from the project owner through a secure channel and export them in ~/.bashrc:\n"
+                     + "\n".join(f"  export {n}=..." for n in system)
+                     + "\nThen open a new terminal, so Claude Code starts with them.")
+    if "env" in enabled and not repo_secrets and not system:
+        steps.append("Env: every variable has a local default, so there is nothing to fill in for the local\n"
+                     "stack. Each repo's .env is private: never commit, share or paste it.")
     steps.append("Restart Claude (exit, then claude again in the project dir). The generated agents, skills and\n"
                  "hooks load only at session start.")
     if "ops" in enabled:
@@ -851,7 +1083,7 @@ def setup_guide(cfg, enabled, project_dir, dir_name, env_files):
                      "/angon-update-repo-map all, then /angon-update-project-map"
                      + (".\nWith the database running, also /angon-update-db-map all." if "db" in enabled else "."))
     if "tasks" in enabled:
-        steps.append("Start working: /angon-new-task next takes the next planned task.")
+        steps.append("Start working: ask Claude \"what is the next task?\", then \"ok, do it\".")
     out += ["", "Steps:"]
     for i, step in enumerate(steps, 1):
         first, *rest = step.split("\n")
@@ -860,34 +1092,10 @@ def setup_guide(cfg, enabled, project_dir, dir_name, env_files):
             "  - a specialist agent is \"not found\": restart Claude after /angon-init."]
     if "db" in enabled:
         out += ["  - dbmcp says \"looks like a compose service name\" or \"nothing accepts connections\": the",
-                "    database URL in envs/<db alias>.env must be the host-side one (localhost + the published",
-                "    port), and the database container must be running."]
+                "    local database URL in the owner repo's .env must be the host-side one (localhost + the",
+                "    published port), and the database container must be running."]
     out += ["  - Claude logs tooling friction in notes/angon_feedback.md; pass useful entries to the project owner."]
     return "\n".join(out)
-
-
-def env_file_names(project_dir, cfg, enabled):
-    """{file: [names]}: env var NAMES the project uses (existing envs/*.env + the databases config). Never values."""
-    if "env" not in enabled:
-        return {}
-    out = {}
-    envs = project_dir / "envs"
-    for f in sorted(envs.glob("*.env")) if envs.is_dir() else []:
-        names = []
-        for line in f.read_text(errors="ignore").splitlines():
-            line = line.strip()
-            if line and not line.startswith("#") and "=" in line:
-                key = line.split("=", 1)[0].strip()
-                key = key[7:].strip() if key.startswith("export ") else key
-                if ENV_NAME_RE.match(key) and key not in names:
-                    names.append(key)
-        if names:
-            out[f.name] = names
-    if "db" in enabled:
-        for _, spec in databases(cfg):
-            current = out.setdefault(f"{spec['env_alias']}.env", [])
-            current += [spec[k] for k in ("url_env",) + DB_COMPONENT_ENVS if spec.get(k) and spec[k] not in current]
-    return out
 
 
 def git_origin(path, warnings):
@@ -926,17 +1134,15 @@ def cmd_export_setup(args):
     dir_name = re.sub(r"[^A-Za-z0-9._-]+", "-", cfg["project_name"]).strip("-") or slug
     script = f"setup_{slug}.sh"
     out = Path(args.out) if args.out else project_dir / script
-    env_files = env_file_names(project_dir, cfg, enabled)
     text = SETUP_TEMPLATE.read_text()
     for key, value in {
         "@PROJECT@": cfg["project_name"].replace('"', "'"),
         "@DATE@": dt.date.today().isoformat(),
         "@SCRIPT@": script,
-        "@GUIDE@": setup_guide(cfg, enabled, project_dir, dir_name, env_files),
+        "@GUIDE@": setup_guide(cfg, enabled, project_dir, dir_name),
         "@DIR_NAME@": dir_name,
         "@TOOLING_URL@": tooling_url.replace('"', "").replace("$", ""),
         "@REPOS@": "\n".join("  " + shlex.quote("|".join(e)) for e in repos),
-        "@ENV_FILES@": "\n".join("  " + shlex.quote(f"{f}|{' '.join(n)}") for f, n in env_files.items()),
         "@CONFIG@": json.dumps(cfg, indent=2, ensure_ascii=False),
     }.items():
         text = text.replace(key, value)
@@ -966,8 +1172,11 @@ def cmd_export_setup(args):
         print(f"  {path}: {url} ({base})")
     if n_overlay:
         print(f"  {LOCAL_DIR}/: {n_overlay} file(s) included")
-    if env_files:
-        print("  env files (names only): " + ", ".join(f"{f} ({len(n)} names)" for f, n in env_files.items()))
+    repo_secrets, system = env_handover(cfg, enabled, project_dir)
+    if repo_secrets or system:
+        print("  values to hand over (names only): "
+              + ", ".join([f"{p}/.env: {len(n)}" for p, n in repo_secrets.items()]
+                          + ([f"system env: {len(system)}"] if system else [])))
     for w in warnings:
         print(f"warning: {w}")
 

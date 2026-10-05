@@ -1,0 +1,47 @@
+---
+name: angon-next
+description: Say where the project stands and what to do next. Shows the work in progress and the queue: the next task, or several that can run in parallel, one line why each. Then starts them on "ok". Use when the user asks what is next, what is in the queue, where we are, what to work on, or to resume/continue, and at the start of a fresh session that has no hand-written prompt.
+argument-hint: "[--parent <id>]"
+---
+
+# angon-next
+
+Orient yourself from the files, then propose the next step. Arguments: `$ARGUMENTS`
+
+## 1. Read (cheap, in this order)
+1. The `[angon status]` block from session start, if this session has one. Otherwise run
+   `python3 .claude/angon/hooks/session_status.py < /dev/null`.
+2. `python3 .claude/angon/bin/tasks.py next` (add `--parent <id>` if given). It returns:
+   - `next`: the first ready task;
+   - `ready`: every ready task with a `why`;
+   - `parallel`: the ready tasks that share no repo;
+   - `waiting`: what the rest wait on;
+   - `needs_planning`: milestones without tasks.
+3. Work in progress: for each `in_progress` or `blocked` task, read its `memo.md` (Goal, Progress log) and its
+   newest `handoff_*.md`, if there is one. Read nothing else of those task dirs.
+4. The roadmap, only if one exists: the status page (see Layout in CLAUDE.md) and the active milestone's
+   `plan.md`. Skim them, don't summarize them back.
+
+## 2. Answer in a few lines (the user's language)
+- **In progress** (if any): task, one-line state from its memo or handoff, and the next step from the
+  handoff. Unfinished work comes first: propose continuing it before starting anything new.
+- **Queue:** the `parallel` set, one line each: `NNNN title — why (repos)`.
+  - One task: "the next task is …".
+  - Several: "these can run in parallel: …". They touch different repos and do not depend on each other.
+  - Mention how many other tasks are ready and how many are waiting, in one line.
+- **Nothing ready:**
+  - a milestone needs planning → say so, and offer to plan it (`/angon-plan-tasks --milestone <id>`);
+  - otherwise say what the planned tasks wait on (`waiting`), or that the plan is empty → offer
+    `/angon-plan-tasks`.
+- Anything from the status block that needs attention: a dirty repo, a branch that doesn't match its task, a
+  stale instance or map, the `envs/` leftover.
+- End with one question: "Start <id> (or the parallel set)?"
+
+## 3. On "ok" / "do it" / "rób"
+Invoke `/angon-new-task` with exactly what you proposed:
+- one task → `/angon-new-task <id>`;
+- the parallel set → `/angon-new-task <id> <id> ...`;
+- continuing in-progress work → resume that task: read its memo and handoff, and continue from the
+  handoff's next step.
+
+If the user picks a different task, start that one. Never start anything before the user's go.

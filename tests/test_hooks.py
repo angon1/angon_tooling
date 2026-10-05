@@ -108,11 +108,47 @@ def test_session_status(proj):
     assert "svc-api: feature/x, clean" in out
     assert "svc-web: main" in out and "expects branch feature/0001-y" in out
     assert "api: never mapped from code" in out
-    assert "Planned tasks" not in out
-    proj.tasks("new", "--slug", "p1", "--status", "planned")
+    assert "Queue" not in out and "envs/" not in out
+    proj.tasks("new", "--slug", "p1", "--status", "planned", "--repos", "api")
     proj.tasks("new", "--slug", "p2", "--status", "planned", "--depends-on", "2")
+    proj.tasks("new", "--slug", "p3", "--status", "planned")
+    (proj.root / "tasks/0001_y/handoff_2026-10-01_0900.md").write_text("old")
+    (proj.root / "tasks/0001_y/handoff_2026-10-05_1548.md").write_text("new")
     out = proj.hook("session_status.py", {}).stdout
-    assert "Planned tasks: 2; next ready: 0002_p1" in out and "0002_p1 [" not in out
+    assert "Queue: 2 ready, 1 waiting on dependencies; can start now (in parallel): 0002 p1 (api); " \
+           "0004 p3 (no repo)" in out
+    assert "use /angon-next" in out and "0002_p1 [" not in out
+    assert "newest handoff tasks/0001_y/handoff_2026-10-05_1548.md" in out
+    (proj.root / "envs").mkdir()
+    assert "envs/ is left over from the old env model" in proj.hook("session_status.py", {}).stdout
+
+
+def test_session_status_trunk_repo_and_hub_map(project):
+    git_repo(project.root / "svc-api", {"app.py": "x\n"})
+    hub = git_repo(project.root / "svc-docs", {"README.md": "docs\n", ".gitignore": "tasks/\nnotes/\n"})
+    project.config(modules=["core", "tasks", "maps", "session-status"], repos=[
+        TWO_REPOS[0], {"name": "svc-docs", "alias": "docs", "path": "svc-docs", "workflow": "trunk",
+                       "test_command": None}],
+        layout={"home": "docs", "tracked": ["docs"], "status_page": "docs/project/status.md"})
+    project.angon("render")
+    commit = lambda msg: subprocess.run(["git", "-C", str(hub), "-c", "user.email=t@t", "-c", "user.name=t",
+                                         "commit", "-qam" if msg == "readme" else "-qm", msg], check=True)
+    subprocess.run(["git", "-C", str(hub), "add", "docs"], check=True)
+    commit("maps seeded")
+    head = subprocess.run(["git", "-C", str(hub), "rev-parse", "--short", "HEAD"], capture_output=True,
+                          text=True).stdout.strip()
+    m = hub / "docs/repos/docs.md"
+    m.write_text(m.read_text().replace("Mapped at commit: -", f"Mapped at commit: {head}"))
+    project.tasks("new", "--slug", "t", "--repos", "docs")  # rewrites the tracked status page
+    subprocess.run(["git", "-C", str(hub), "add", "docs"], check=True)
+    commit("map + status")  # only map/status commits since the mapped one -> not stale
+    (hub / "README.md").write_text("changed\n")
+    out = project.hook("session_status.py", {}).stdout
+    assert "  - docs: map at" not in out and "  - docs: never mapped" not in out
+    assert "svc-docs: main, 1 uncommitted change(s) (trunk repo" in out and "expects branch" not in out
+    commit("readme")
+    out = project.hook("session_status.py", {}).stdout
+    assert f"  - docs: map at {head}" in out and "(1 commit(s) behind)" in out
 
 
 def test_session_status_detects_stale_config(proj):

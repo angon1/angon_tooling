@@ -18,7 +18,10 @@ Run `python3 angon_tooling/scripts/angon.py discover --deep`. Per repo with code
 - `deep.branches`: the base branch, branch prefixes (e.g. `feature`, `bugfix`) with counts, examples;
 - `deep.commands`: where commands are declared (CI workflows, Make targets, npm scripts, pyproject tools);
 - `deep.docs`, `deep.claude_files` (existing CLAUDE.md/.claude/AGENTS.md — report only), `deep.db`
-  (migrations dirs, DB services in compose), `deep.size`.
+  (migrations dirs, DB services in compose), `deep.size`;
+- `deep.env`: how the repo keeps its config — file names only, never contents. It reports `.env.example`,
+  whether git ignores `.env`, other files (`.envrc`, …), compose `env_file:` entries, and
+  `matches_default`.
 
 If `$ARGUMENTS` names a description file, or `description_candidates` lists one, read it too: it outranks
 inference for roles and intent.
@@ -46,6 +49,13 @@ For a single small repo (`tracked_files` < 200) you may read it yourself instead
 - **Inferred conventions** (one table): base branch, branch naming (from `branches.prefixes`), commit
   format (from `commits.proposed_commit_format`, with 2 real examples), task types (from the branch prefixes;
   default feature | bugfix | hotfix | analysis).
+- **Env model per repo** (from `deep.env`):
+  - `matches_default` → the angon default: a gitignored `.env` from `.env.example`;
+  - a repo with its own convention (direnv `.envrc`, a secret manager) keeps it: propose a repo rule that
+    describes it. Never move a repo to `.env` unasked;
+  - `.env` not ignored → flag it (values could get committed).
+- **Remote resources** found in docs or config (QA/staging databases, external APIs): propose `system_env`
+  keys and remote `databases` entries, with variable NAMES only.
 - **Proposed tooling:** modules (default all; `db` if a database was found — remind that it needs the `env`
   module and connection data as env var names only), repo aliases, profiles per repo, specialists, extra
   per-repo rules derived from the findings, the specialist model.
