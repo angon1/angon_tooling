@@ -4,9 +4,23 @@
 # the angon config (env var NAMES, never values) and env file names.
 #
 #   usage: ./@SCRIPT@ [parent_dir] [dir_name]     -> creates <parent_dir>/<dir_name> (default: ./@DIR_NAME@)
+#          ./@SCRIPT@ --guide                     -> only print the step-by-step guide (also printed at the end)
 #   env:   ANGON_TOOLING_URL / ANGON_TOOLING_REF  override where / which version of angon_tooling is cloned
 # Re-runnable: existing clones are kept, an existing config or env file is never overwritten.
 set -euo pipefail
+
+guide() {
+  cat <<'ANGON_GUIDE_END'
+@GUIDE@
+ANGON_GUIDE_END
+}
+if [ "${1:-}" = "--guide" ] || [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+  echo "Setting up \"@PROJECT@\": bash @SCRIPT@ [parent_dir] [dir_name] clones everything into"
+  echo "<parent_dir>/<dir_name> (default: ./@DIR_NAME@). Afterwards:"
+  echo
+  guide
+  exit 0
+fi
 
 TOOLING_URL="${ANGON_TOOLING_URL:-@TOOLING_URL@}"
 TOOLING_REF="${ANGON_TOOLING_REF:-}"
@@ -93,16 +107,7 @@ else
   echo "  + angon-init / angon-start / angon-adopt skills (install.sh)"
 fi
 
-step=1
 echo
-echo "Done. Step-by-step guide: @GUIDE@ (sent along with this script). Next:"
-echo "  $step. cd \"$PWD\""; step=$((step + 1))
-echo "  $step. run:  claude     then type:  /angon-init"; step=$((step + 1))
-echo "     It shows the project config: regenerate as-is, or adjust your personal settings (e.g. context window)."
-if [ ${#ENV_FILES[@]} -gt 0 ]; then
-  echo "     It also fills envs/*.env with the local defaults from each repo's .env.example."
-  echo "  $step. fill in the remaining (real secret) values yourself — ask the project owner, never via chat:"
-  for entry in "${ENV_FILES[@]}"; do echo "       envs/${entry%%|*}"; done
-  step=$((step + 1))
-fi
-echo "  $step. restart claude, so the generated agents, skills and hooks load"
+echo "Done. Project dir: $PWD"
+echo
+guide
