@@ -30,7 +30,8 @@ Nothing under `.claude/` is edited by agents — the harness guards it, and ango
 ## Skills — use them, don't improvise
 When a request matches a row below (in any language or wording), invoke that skill with the Skill tool
 instead of doing the work by hand — the skills carry the project's rules, scripts and safety checks. If a
-skill does not fit the situation, say why before working around it.
+skill does not fit the situation, say why before working around it. A row marked **user-only** is a skill you
+cannot invoke: reply with the exact command for the user to type, and do nothing else.
 
 {{skills_routing}}
 

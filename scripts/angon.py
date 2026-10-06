@@ -237,14 +237,14 @@ def databases(cfg):
 
 
 def db_mcp_servers_yaml(dbs):
-    """mcpServers entries for the db specialist: <db>_ro always, <db>_rw for a local read_write database."""
+    """mcpServers entries for the db specialist: angon-<db>_ro always, angon-<db>_rw for a local read_write database."""
     lines = []
     for name, spec in dbs:
         modes = [("ro", "")] + ([("rw", " --rw")] if spec["access"] == "read_write" else [])
         for suffix, flag in modes:
             cmd = f'exec "${{CLAUDE_PROJECT_DIR:-.}}/.claude/angon/bin/dbmcp" serve {name}{flag}'
             # JSON flow style is valid YAML and needs no YAML escaping rules
-            lines += [f"  - {name}_{suffix}:", "      type: stdio", "      command: sh",
+            lines += [f"  - angon-{name}_{suffix}:", "      type: stdio", "      command: sh",
                       f"      args: {json.dumps(['-c', cmd])}"]
     return "\n".join(lines)
 
@@ -363,7 +363,7 @@ def build_context(cfg, enabled):
                if spec["local"] else "remote: values from the system env (exported by the user)")
             + f" ({', '.join(db_env_names(spec))}); map `{spec['map']}`"
             + (f", migrations in `{spec['owner_repo']}`" if spec.get("owner_repo") else "")
-            + (f"; MCP `{name}_ro`" + (f" + `{name}_rw` (writes ask the user)" if spec["access"] == "read_write" else ""))
+            + (f"; MCP `angon-{name}_ro`" + (f" + `angon-{name}_rw` (writes ask the user)" if spec["access"] == "read_write" else ""))
             for name, spec in dbs)
     sys_env = system_env(cfg)
     ctx["system_env_list"] = "\n".join(f"- `{k}` → `{n}`" for k, n in sys_env.items()) or "- _(none configured)_"
@@ -576,14 +576,14 @@ def dynamic_settings(cfg, enabled):
         extra = cfg.get("permissions", {})
         out["permissions"] = {"allow": allow + extra.get("allow", []), "deny": extra.get("deny", [])}
     if "db" in enabled:
-        # reads through <db>_ro stay prompt-free; every tool of a <db>_rw server asks the user each time
+        # reads through angon-<db>_ro stay prompt-free; every tool of an angon-<db>_rw server asks the user each time
         dbs = databases(cfg)
         perms = out.setdefault("permissions", {})
         perms.setdefault("allow", [])
-        perms["allow"] += [f"mcp__{name}_ro__*" for name, _ in dbs]
+        perms["allow"] += [f"mcp__angon-{name}_ro__*" for name, _ in dbs]
         perms["allow"] += [f"Bash(.claude/angon/bin/dbmcp {sub} *)" for sub in ("check", "map")]
         perms["allow"] += ["Bash(.claude/angon/bin/dbmcp list)"]
-        perms["ask"] = [f"mcp__{name}_rw__*" for name, spec in dbs if spec["access"] == "read_write"]
+        perms["ask"] = [f"mcp__angon-{name}_rw__*" for name, spec in dbs if spec["access"] == "read_write"]
     if "git-guard" in enabled and cfg.get("git_guard", {}).get("hide_attribution", True):
         # object form (not `false`) so older Claude Code versions accept the file too
         out["attribution"] = {"commit": "", "pr": "", "sessionUrl": False}
@@ -682,7 +682,7 @@ def db_index(dbs):
             "`.env`, a remote one in the user's system env. Never in config, code or chat.\n"
             "A local database runs on this machine — for a compose database, its container reached from the "
             "host on its published port (not a Postgres installed in the system).\n"
-            "Live access: the **angon-db-specialist** agent (MCP `<db>_ro`, plus `<db>_rw` for local read_write — "
+            "Live access: the **angon-db-specialist** agent (MCP `angon-<db>_ro`, plus `angon-<db>_rw` for local read_write — "
             "every write asks the user). Schema maps: `/angon-update-db-map <db>`.\n\n"
             + md_table(["db", "engine", "env (names only)", "access", "local", "owner repo", "schema map"], rows) + "\n")
 

@@ -240,7 +240,7 @@ def test_local_overlay_overrides_and_extends(project):
     assert ".claude/skills/angon-team-release/SKILL.md" in out
     assert "# local new-task main" in project.read(".claude/skills/angon-new-task/SKILL.md")
     assert project.exists(".claude/skills/angon-plan-tasks/SKILL.md")  # untouched upstream files stay
-    rule = project.read(".claude/rules/api.md")
+    rule = project.read(".claude/rules/angon-repo-api.md")
     assert "LOCAL FASTAPI RULE" in rule and "TEAM RULE" in rule and "### python-uv" in rule
     claude = project.read("CLAUDE.md")
     assert "Team fragment." in claude and "| `/angon-team-release` | cut a release |" in claude

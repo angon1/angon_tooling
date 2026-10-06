@@ -105,7 +105,7 @@ file already answers is not asked again; just list it as "taken from <file>".
     `--deep` → `deep.env`: direnv, a secret manager) keeps it as a repo rule.
 11. **Databases** (only if the project has one — alembic/migrations, a DB service in compose, or the
     description says so): enable `db` (it requires `env`)? Then, per database (e.g. `local`, `qa`):
-    - a name (lowercase, it names the MCP servers `<name>_ro` / `<name>_rw`). The user picks a database by
+    - a name (lowercase, it names the MCP servers `angon-<name>_ro` / `angon-<name>_rw`). The user picks a database by
       this name ("check X in qa").
     - the env var NAMES: either one URL var (`postgresql://user:pass@host:port/db`) or
       host/port/name/user/password vars. **Never values.**

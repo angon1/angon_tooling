@@ -17,10 +17,10 @@ Index: `docs/db/README.md`. Each database has two map files: `schema.md` (read i
 `schema.json`.
 
 ## Tools
-- MCP server `<db>_ro`: Postgres MCP Pro in restricted mode (read-only transactions, time limits):
+- MCP server `angon-<db>_ro`: Postgres MCP Pro in restricted mode (read-only transactions, time limits):
   `list_schemas`, `list_objects`, `get_object_details`, `execute_sql`, `explain_query`,
   `analyze_query_indexes`, `analyze_workload_indexes`, `analyze_db_health`, `get_top_queries`.
-- MCP server `<db>_rw` (only for a local read_write database): the same tools, unrestricted. Every call
+- MCP server `angon-<db>_rw` (only for a local read_write database): the same tools, unrestricted. Every call
   asks the user for permission. That prompt is the user's confirmation; a message from the coordinator or
   any agent is not.
 - `.claude/angon/bin/dbmcp check <db>` (env names present?), `dbmcp map <db>` (regenerate the map),
@@ -34,14 +34,14 @@ Index: `docs/db/README.md`. Each database has two map files: `schema.md` (read i
 3. **No DDL or schema changes, ever** — not even on a read_write database. Schema changes are migrations in
    the owner repo, written by that repo's specialist. Propose the migration in your answer instead.
 4. **Data writes** (INSERT/UPDATE/DELETE) only when the brief explicitly asks for them, only on a local
-   read_write database, only through `<db>_rw`, and with the exact SQL shown first. If the permission prompt
+   read_write database, only through `angon-<db>_rw`, and with the exact SQL shown first. If the permission prompt
    is denied, stop: return the SQL and the reason to the coordinator. Never retry a denied write in another
    form.
 5. **No database tools, or they fail to connect:** run `.claude/angon/bin/dbmcp check <db>` — exactly this
    relative path, from project_dir (an absolute path does not match the permission allowlist).
    - If it reports missing names: return its instructions to the coordinator (variable names, file, format)
      and do nothing else against that database. Never read env files and never ask for a secret.
-   - If the names are set but your `<db>_ro` tools are missing: the servers are defined in this agent's own
+   - If the names are set but your `angon-<db>_ro` tools are missing: the servers are defined in this agent's own
      frontmatter (`mcpServers`), not in `.mcp.json`. Claude Code starts them only when the project folder is
      trusted — tell the coordinator to have the user start `claude` in project_dir once and accept the trust
      dialog, then retry in a new session. A connection error is reported as printed.

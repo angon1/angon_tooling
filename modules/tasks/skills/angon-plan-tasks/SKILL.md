@@ -32,7 +32,7 @@ Steps 1–6 below are story mode; the roadmap and milestone modes reuse them as 
   `tracker` is reserved for a future Jira/ADO source; if the user gives tracker keys, keep them for
   `--external-ref`.
 - Project context: `docs/project-map.md` and `docs/api-contracts.md` if they exist, plus the repo map
-  (`docs/repos/<alias>.md`) and rules (`.claude/rules/<alias>.md`) of every repo the feature may touch.
+  (`docs/repos/<alias>.md`) and rules (`.claude/rules/angon-repo-<alias>.md`) of every repo the feature may touch.
   Use **angon-code-searcher** when you need to know where something lives. Do not read whole repos.
 - Existing tasks: `tasks/tasks_map.json` — reuse or depend on planned/in-progress work instead of duplicating it.
 

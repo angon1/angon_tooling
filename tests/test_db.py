@@ -79,15 +79,15 @@ def pg_port():
 def test_render_specialist_servers_permissions_and_index(proj):
     agent = proj.read(".claude/agents/angon-db-specialist.md")
     front = agent.split("---")[1]
-    assert re.findall(r"^  - (\w+):$", front, re.M) == ["local_ro", "local_rw", "prod_ro"]
+    assert re.findall(r"^  - ([\w-]+):$", front, re.M) == ["angon-local_ro", "angon-local_rw", "angon-prod_ro"]
     args = [json.loads(m) for m in re.findall(r"^      args: (.*)$", front, re.M)]
     assert args[0] == ["-c", 'exec "${CLAUDE_PROJECT_DIR:-.}/.claude/angon/bin/dbmcp" serve local']
     assert args[1][1].endswith("serve local --rw") and args[2][1].endswith("serve prod")
     assert "disallowedTools: Edit, Write, NotebookEdit" in front and "{{" not in agent
 
     perms = json.loads(proj.read(".claude/settings.json"))["permissions"]
-    assert {"mcp__local_ro__*", "mcp__prod_ro__*", "Bash(.claude/angon/bin/dbmcp check *)"} <= set(perms["allow"])
-    assert perms["ask"] == ["mcp__local_rw__*"]
+    assert {"mcp__angon-local_ro__*", "mcp__angon-prod_ro__*", "Bash(.claude/angon/bin/dbmcp check *)"} <= set(perms["allow"])
+    assert perms["ask"] == ["mcp__angon-local_rw__*"]
     assert not any("_rw" in a for a in perms["allow"])
 
     index = proj.read("docs/db/README.md")
@@ -95,7 +95,7 @@ def test_render_specialist_servers_permissions_and_index(proj):
     assert "| `local` | postgres | `svc-api/.env`: DATABASE_URL | read_write | yes | api | `docs/db/local/schema.md` |" in index
     assert "not a Postgres installed in the system" in index
     claude = proj.read("CLAUDE.md")
-    assert "## Databases" in claude and "`local_rw` (writes ask the user)" in claude
+    assert "## Databases" in claude and "`angon-local_rw` (writes ask the user)" in claude
     assert "published port — not a Postgres installed in the system); values from `svc-api/.env`" in claude
     assert "`prod` — read_only, remote: values from the system env (exported by the user)" in claude
     assert proj.exists(".claude/skills/angon-update-db-map/SKILL.md")
@@ -106,7 +106,7 @@ def test_db_without_permissions_module_still_asks_for_writes(project):
     project.config(modules=["core", "env", "db"], repos=TWO_REPOS, databases=DATABASES)
     project.angon("render")
     perms = json.loads(project.read(".claude/settings.json"))["permissions"]
-    assert perms["ask"] == ["mcp__local_rw__*"]
+    assert perms["ask"] == ["mcp__angon-local_rw__*"]
 
 
 @pytest.mark.parametrize("change, error", [

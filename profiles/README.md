@@ -10,7 +10,7 @@ Format:
 description: one line
 stack_tokens: comma, separated, tokens   # matched against the stack detected by `discover`
 ---
-## Rules        # short, imperative; goes into the repo's path-scoped rule (.claude/rules/<alias>.md)
+## Rules        # short, imperative; goes into the repo's path-scoped rule (.claude/rules/angon-repo-<alias>.md)
 ## Knowledge    # longer reference; goes into the repo specialist agent's prompt only
 ```
 

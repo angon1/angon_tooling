@@ -70,7 +70,7 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
 
 ## 4. Memo and plan
 1. Fill in the Goal and Context sections of `memo.md`. Use **angon-code-searcher** to locate the relevant code.
-2. **Before planning, read `.claude/rules/<alias>.md` for every affected repo** (if they exist). They only load
+2. **Before planning, read `.claude/rules/angon-repo-<alias>.md` for every affected repo** (if they exist). They only load
    automatically once you touch that repo's files, so without this step the plan can contradict the stack rules.
    If the plan deliberately deviates from a rule, say so in the plan, and propose updating the rule or profile.
 3. For anything bigger than a small fix, write `implementation_plan.md`: steps, files, risks, test strategy.

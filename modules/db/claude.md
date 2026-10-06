@@ -18,4 +18,4 @@
 - The MCP servers are defined inline in the specialist's agent file (there is no `.mcp.json`). Claude Code
   starts them only in a trusted project folder; if the specialist reports missing database tools while
   `dbmcp check` passes, the user must accept the trust dialog for project_dir.
-- Writes are possible only on a local read_write database, through `<db>_rw`, and each one asks the user.
+- Writes are possible only on a local read_write database, through `angon-<db>_rw`, and each one asks the user.
