@@ -345,7 +345,8 @@ def build_context(cfg, enabled):
         "commit_format": conv.get("commit_format", DEFAULT_COMMIT_FORMAT),
         "modules": ", ".join(enabled),
         "rendered_at": dt.date.today().isoformat(),
-        "handoff_threshold_pct": str(int(float(cfg.get("handoff", {}).get("threshold", 0.5)) * 100)),
+        "handoff_warn_at": " and ".join(f"{int(t) // 1000}k" for t in sorted(
+            cfg.get("handoff", {}).get("warn_at_tokens", [200000, 400000]))),
     }
     rows = []
     for name in enabled:

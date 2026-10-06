@@ -100,7 +100,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | `core` | coordinator `CLAUDE.md` (Layout rendered from `layout`), `angon-code-searcher` agent (haiku), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos), `angon-get-setup-script` (shareable `setup_<project>.sh` for teammates) — always on |
 | `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./angon-get-fresh-main.sh` (repos on a fresh base branch), `tasks.py` (task.json, generated `tasks/tasks_map.json` + status page, `cleanup` candidates), memo template |
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
-| `handoff` | UserPromptSubmit hook warning at a context-usage threshold + `angon-handoff` skill |
+| `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md` + `angon-update-repo-map` / `angon-update-project-map` skills |
 | `specialists` | `angon-<alias>-specialist` agent per repo + path-scoped `.claude/rules/angon-repo-<alias>.md`, built from stack profiles |
 | `git-guard` | PreToolUse hook: no PR merges, no merging into / force-pushing the base branch, no Claude co-author trailers; hides Claude Code attribution |
@@ -134,7 +134,7 @@ A `__repo__` in a file path renders that file once per repo, named by the repo a
 `repo_profiles`, `repo_profiles_rules`, `repo_profiles_knowledge`, `repo_extra_rules`, `repo_workflow`.
 Template variables: `project_name`, `project_description`, `language`, `base_branch`, `task_types`,
 `commit_format`, `modules`, `repos_table`, `layout_section`, `system_env_list`, `docs_hub`, `repos_layout`, `specialists_list`, `repo_maps_list`,
-`specialist_model`, `handoff_threshold_pct`, `rendered_at`, `skills_routing`; with `db` enabled also `db_names`, `db_list`,
+`specialist_model`, `handoff_warn_at`, `rendered_at`, `skills_routing`; with `db` enabled also `db_names`, `db_list`,
 `db_mcp_servers`.
 An unknown variable is an error.
 

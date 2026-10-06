@@ -93,9 +93,8 @@ file already answers is not asked again; just list it as "taken from <file>".
      `docs/project/status.md`).
 8. If `specialists` is enabled: the model for specialists (default `inherit` = the same as the coordinator;
    `sonnet` is cheaper).
-9. If `handoff` is enabled: the context window size and the warning threshold (default 0.5). Default the
-   window to **your own current context window** (you know your model; e.g. 1000000 for a 1M-context session),
-   and say which model you based it on.
+9. If `handoff` is enabled: the context sizes to warn at, in tokens (default 200000 and 400000). They are
+   absolute on purpose: every request re-reads the whole context, so cost grows with size whatever the window.
 10. **Env** (with the `env` module). The default model, simple on purpose:
     - local values only in each repo's gitignored `.env`, copied from `.env.example`;
     - remote resources (QA/staging databases, external API keys) only in the user's system env (`export` in
@@ -150,7 +149,7 @@ not missed. Then:
     "commit_format": "[{task_id}] {short description}"
   },
   "specialists": {"model": "inherit"},
-  "handoff": {"context_window": 200000, "threshold": 0.5},
+  "handoff": {"warn_at_tokens": [200000, 400000]},
   "tmp_guard": {"allow": []},
   "git_guard": {"hide_attribution": true},
   "permissions": {"allow": [], "deny": []},

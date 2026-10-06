@@ -1,27 +1,30 @@
 #!/usr/bin/env python3
 """UserPromptSubmit hook: warn the coordinator when session context gets heavy.
 
-Context in use = input + cache_creation + cache_read + output tokens of the last main-thread assistant
-message in the transcript. Above handoff.threshold × handoff.context_window (from .claude/angon.config.json)
-it prints a reminder, which Claude Code adds to the model's context. It warns once per 10% step, so it does
-not nag on every prompt. Per-session state lives in .claude/angon/state/.
+Context in use = input + cache_creation + cache_read + output tokens of the last real main-thread assistant
+message in the transcript (synthetic ones, e.g. "session limit" or API errors, carry no usage and are skipped).
+It warns once per level in handoff.warn_at_tokens (from .claude/angon.config.json, absolute token counts, so
+the warning means the same with a 200k or a 1M window). Every request re-reads the whole context, so these
+are levels where a session gets expensive, not where the window runs out. When usage drops below the first
+level again (compaction), the state resets so the next climb warns again. Per-session state lives in
+.claude/angon/state/.
 """
 import json
 import os
 import sys
 
-DEFAULT_WINDOW = 200_000
-DEFAULT_THRESHOLD = 0.5
-STEP = 0.10
+DEFAULT_WARN_AT = (200_000, 400_000)
+USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 
 
-def load_config(project_dir):
+def load_levels(project_dir):
     try:
         with open(os.path.join(project_dir, ".claude/angon.config.json")) as f:
-            cfg = json.load(f).get("handoff", {})
-    except (OSError, ValueError):
-        cfg = {}
-    return int(cfg.get("context_window", DEFAULT_WINDOW)), float(cfg.get("threshold", DEFAULT_THRESHOLD))
+            levels = json.load(f).get("handoff", {}).get("warn_at_tokens", DEFAULT_WARN_AT)
+        levels = sorted(int(x) for x in levels)
+    except (OSError, ValueError, TypeError, AttributeError):
+        levels = list(DEFAULT_WARN_AT)
+    return levels or list(DEFAULT_WARN_AT)
 
 
 def context_tokens(transcript_path):
@@ -35,15 +38,15 @@ def context_tokens(transcript_path):
                     continue
                 if entry.get("type") != "assistant" or entry.get("isSidechain"):
                     continue
-                usage = (entry.get("message") or {}).get("usage")
-                if usage:
-                    last = usage
+                message = entry.get("message") or {}
+                if message.get("model") == "<synthetic>":
+                    continue
+                used = sum(int((message.get("usage") or {}).get(k) or 0) for k in USAGE_KEYS)
+                if used:
+                    last = used
     except OSError:
         return None
-    if not last:
-        return None
-    return sum(int(last.get(k) or 0) for k in
-               ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
+    return last
 
 
 def main():
@@ -55,29 +58,32 @@ def main():
     used = context_tokens(event.get("transcript_path") or "")
     if used is None:
         return
-    window, threshold = load_config(project_dir)
-    ratio = used / window
-    if ratio < threshold:
-        return
-
-    bucket = int((ratio - threshold) / STEP)
+    levels = load_levels(project_dir)
     state_dir = os.path.join(project_dir, ".claude/angon/state")
     state_file = os.path.join(state_dir, f"handoff_{event.get('session_id', 'unknown')}.json")
+
+    reached = sum(1 for level in levels if used >= level)  # how many levels are crossed
+    if reached == 0:
+        if os.path.exists(state_file):
+            os.remove(state_file)  # back under the first level (compaction): warn again on the next climb
+        return
     try:
         with open(state_file) as f:
-            warned = json.load(f).get("bucket", -1)
-    except (OSError, ValueError):
-        warned = -1
-    if bucket <= warned:
+            warned = int(json.load(f).get("reached", 0))
+    except (OSError, ValueError, TypeError):
+        warned = 0
+    if reached <= warned:
         return
     os.makedirs(state_dir, exist_ok=True)
     with open(state_file, "w") as f:
-        json.dump({"bucket": bucket, "used": used, "window": window}, f)
+        json.dump({"reached": reached, "used": used}, f)
 
-    print(f"[angon handoff] Context usage is ~{ratio:.0%} ({used // 1000}k of {window // 1000}k tokens), above the "
-          f"{threshold:.0%} threshold. At the start of your reply, tell the user in one line. Recommend finishing "
-          f"the current step and running /angon-handoff, which writes a handoff file and a prompt for a fresh "
-          f"coordinator session. Do not run it without their ok.")
+    level = levels[reached - 1]
+    urgency = "Strongly recommend" if reached == len(levels) and len(levels) > 1 else "Recommend"
+    print(f"[angon handoff] Context is ~{used // 1000}k tokens, past the {level // 1000}k warning level. Every "
+          f"request re-reads the whole context, so the session is getting expensive. At the start of your reply, "
+          f"tell the user in one line. {urgency} finishing the current step and running /angon-handoff, which "
+          f"writes a handoff file and a prompt for a fresh coordinator session. Do not run it without their ok.")
 
 
 if __name__ == "__main__":

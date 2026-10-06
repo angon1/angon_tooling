@@ -1,5 +1,6 @@
 ## Context handoff
-Long coordinator sessions degrade. A hook warns you when context usage passes {{handoff_threshold_pct}}%.
+Long coordinator sessions degrade. A hook warns you when the context passes {{handoff_warn_at}} tokens
+(every request re-reads the whole context, so big sessions burn usage fast).
 - When it does, tell the user in one line and recommend **`/angon-handoff`**. It writes
   `tasks/NNNN_slug/handoff_<date>.md` and gives the user a prompt for a fresh session.
 - Also offer a handoff yourself at milestone boundaries if the session has been long.

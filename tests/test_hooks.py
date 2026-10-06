@@ -10,7 +10,7 @@ from conftest import ALL_MODULES, TWO_REPOS, git_repo
 def proj(project):
     git_repo(project.root / "svc-api", {"app.py": "x\n"})
     git_repo(project.root / "svc-web", {"a.js": "x\n"})
-    project.config(modules=ALL_MODULES, repos=TWO_REPOS, handoff={"context_window": 1000, "threshold": 0.5})
+    project.config(modules=ALL_MODULES, repos=TWO_REPOS, handoff={"warn_at_tokens": [400000, 200000]})
     project.angon("render")
     subprocess.run(["git", "-C", str(project.root / "svc-api"), "checkout", "-qb", "feature/x"], check=True)
     return project
@@ -83,19 +83,27 @@ def transcript(proj, tokens):
     path = proj.root / "notes" / "t.jsonl"
     path.parent.mkdir(exist_ok=True)
     rows = [{"type": "assistant", "message": {"usage": {"input_tokens": 1, "cache_read_input_tokens": tokens - 1}}},
-            {"type": "assistant", "isSidechain": True, "message": {"usage": {"input_tokens": 10 ** 9}}}]
+            {"type": "assistant", "isSidechain": True, "message": {"usage": {"input_tokens": 10 ** 9}}},
+            # "session limit" / API error entries: no usage, must not hide the real size
+            {"type": "assistant", "message": {"model": "<synthetic>", "usage": {"input_tokens": 0}}}]
     path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
     return str(path)
 
 
-def test_context_monitor_thresholds(proj):
+def test_context_monitor_levels(proj):
     def fire(tokens):
         return proj.hook("context_monitor.py", {"session_id": "s", "transcript_path": transcript(proj, tokens)}).stdout
-    assert fire(300) == ""                  # 30% < 50%
-    assert "~52%" in fire(520)              # crosses the threshold
-    assert fire(540) == ""                  # same 10% step: no nagging
-    assert "~61%" in fire(610)              # next step
-    assert (proj.root / ".claude/angon/state/handoff_s.json").exists()
+    state = proj.root / ".claude/angon/state/handoff_s.json"
+    assert fire(150_000) == ""              # under the first level
+    out = fire(210_000)
+    assert "~210k tokens, past the 200k" in out and "Recommend finishing" in out
+    assert fire(300_000) == ""              # same level: no nagging
+    out = fire(420_000)
+    assert "past the 400k" in out and "Strongly recommend" in out
+    assert fire(500_000) == ""
+    assert state.exists()
+    assert fire(90_000) == "" and not state.exists()  # compaction: state resets
+    assert "past the 200k" in fire(250_000)  # and the next climb warns again
 
 
 # ---------------------------------------------------------------- session status
