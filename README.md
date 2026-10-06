@@ -98,7 +98,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | module | provides |
 |---|---|
 | `core` | coordinator `CLAUDE.md` (Layout rendered from `layout`), `angon-code-searcher` agent (haiku), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos), `angon-get-setup-script` (shareable `setup_<project>.sh` for teammates) — always on |
-| `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./get_fresh_main.sh` (repos on a fresh base branch), `tasks.py` (task.json, generated `tasks/tasks_map.json` + status page, `cleanup` candidates), memo template |
+| `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./angon-get-fresh-main.sh` (repos on a fresh base branch), `tasks.py` (task.json, generated `tasks/tasks_map.json` + status page, `cleanup` candidates), memo template |
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
 | `handoff` | UserPromptSubmit hook warning at a context-usage threshold + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md` + `angon-update-repo-map` / `angon-update-project-map` skills |
@@ -124,7 +124,7 @@ skills/<name>/   -> .claude/skills/<name>/   (.md rendered)
 agents/*.md      -> .claude/agents/           (rendered)
 rules/*.md       -> .claude/rules/            (rendered)
 bin/, hooks/     -> .claude/angon/bin|hooks/  (copied)
-root/            -> <project_dir>/            (copied; user-facing helpers such as get_fresh_main.sh)
+root/            -> <project_dir>/            (copied; user-facing helpers such as angon-get-fresh-main.sh)
 templates/       -> .claude/angon/templates/  (copied)
 seed/<path>      -> <project_dir>/<path>      (rendered once if missing, then project-owned; never overwritten)
 settings.json    deep-merged into .claude/settings.json

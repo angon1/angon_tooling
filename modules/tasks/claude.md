@@ -41,7 +41,7 @@ Task metadata only through the script `python3 .claude/angon/bin/tasks.py`:
   tasks). It deletes nothing.
 
 Workflow rules:
-- **Fresh base:** `./get_fresh_main.sh [repo ...]` puts repos on an up-to-date base branch (checkout, fetch,
+- **Fresh base:** `./angon-get-fresh-main.sh [repo ...]` puts repos on an up-to-date base branch (checkout, fetch,
   ff-only pull). It refuses to touch anything if a repo has uncommitted changes. Use it before starting a
   task, or mid-task when you need the latest base (e.g. before rebasing). The user runs it too.
 - **Recording decisions** (memo, `decisions.md`, plan.md): each decision says who made it.

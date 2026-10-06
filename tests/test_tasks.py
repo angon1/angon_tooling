@@ -202,7 +202,7 @@ def test_new_batch_into_existing_parent(proj):
     assert json.loads((proj.root / "tasks/0001_feature/plan.json").read_text()) == saved
 
 
-# ---------------------------------------------------------------- get_fresh_main.sh
+# ---------------------------------------------------------------- angon-get-fresh-main.sh
 
 def fresh_project(project, tmp_path):
     from conftest import TWO_REPOS, git_repo, run
@@ -217,13 +217,13 @@ def fresh_project(project, tmp_path):
 
 def fresh(project, *args):
     from conftest import run
-    return run([str(project.root / "get_fresh_main.sh"), *args], cwd=project.root, check=False)
+    return run([str(project.root / "angon-get-fresh-main.sh"), *args], cwd=project.root, check=False)
 
 
 def test_fresh_main_updates_and_reports(project, tmp_path):
     origin, git = fresh_project(project, tmp_path)
     api = project.root / "svc-api"
-    assert os.access(project.root / "get_fresh_main.sh", os.X_OK)
+    assert os.access(project.root / "angon-get-fresh-main.sh", os.X_OK)
     git(api, "checkout", "-qb", "feature/0001-x")
     (origin / "b.txt").write_text("2\n")
     git(origin, "add", "-A")
@@ -237,7 +237,7 @@ def test_fresh_main_updates_and_reports(project, tmp_path):
     assert "up to date" in again.stdout and "svc-web" not in again.stdout
     assert "unknown repo(s) nope" in fresh(project, "nope").stderr
     allow = json.loads(project.read(".claude/settings.json"))["permissions"]["allow"]
-    assert "Bash(./get_fresh_main.sh *)" in allow
+    assert "Bash(./angon-get-fresh-main.sh *)" in allow
 
 
 def test_fresh_main_touches_nothing_when_a_repo_is_dirty(project, tmp_path):
@@ -418,7 +418,7 @@ def test_cleanup_lists_candidates_and_deletes_nothing(cfg_proj):
     assert "envs/ — not part of the project layout (old env model" in out
     assert "notes/scratch/plan.json" in out and "tasks/0001_done_one/tmp/ — tmp of a done task (4 KB)" in out
     listed = [line.split(" — ")[0].rstrip("/") for line in out.splitlines()]
-    for kept in ("svc-api", "get_fresh_main.sh", "CLAUDE.md", "tasks", "notes", "tasks/0002_open_one/tmp"):
+    for kept in ("svc-api", "angon-get-fresh-main.sh", "CLAUDE.md", "tasks", "notes", "tasks/0002_open_one/tmp"):
         assert kept not in listed, kept
     assert (root / "old_setup.sh").exists() and (root / "tasks/0001_done_one/tmp/dump.txt").exists()
 

@@ -37,7 +37,7 @@ If type, slug or repos are missing or ambiguous, ask for all of them in ONE mess
 An `analysis` task may have no repos. It then gets no branch, and findings go into the memo only.
 
 ## 2. Pre-flight — start from a fresh base branch
-Run `./get_fresh_main.sh <repo> [<repo> ...]` for the affected repos, except **trunk** repos: they stay on their
+Run `./angon-get-fresh-main.sh <repo> [<repo> ...]` for the affected repos, except **trunk** repos: they stay on their
 base branch, and uncommitted work there is normal (don't stop for it). For each one it checks out the base
 branch, fetches with `--prune` and fast-forwards; it never stashes or discards anything.
 - **Exit 1 with "uncommitted changes":** nothing was changed in any repo. **Stop** and show the user the

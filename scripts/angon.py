@@ -52,7 +52,7 @@ LAYOUT = {
     "hooks": Path(".claude/angon/hooks"),
     "templates": Path(".claude/angon/templates"),
     "rules": Path(".claude/rules"),
-    "root": Path("."),  # user-facing helpers in project_dir itself (e.g. get_fresh_main.sh); generated, tracked
+    "root": Path("."),  # user-facing helpers in project_dir itself (e.g. angon-get-fresh-main.sh); generated, tracked
 }
 RENDERED_ENTRIES = ("skills", "agents", "rules")
 RENDERED_SUFFIXES = {".md"}
@@ -557,7 +557,7 @@ def dynamic_settings(cfg, enabled):
         allow += [f"Bash(python3 angon_tooling/scripts/angon.py {c})" for c in ("discover", "export-setup")]
         allow += [f"Bash(python3 angon_tooling/scripts/angon.py {c} *)" for c in ("discover", "export-setup")]
         if "tasks" in enabled:
-            allow += ["Bash(./get_fresh_main.sh)", "Bash(./get_fresh_main.sh *)"]
+            allow += ["Bash(./angon-get-fresh-main.sh)", "Bash(./angon-get-fresh-main.sh *)"]
         if "ops" in enabled:  # local dev services; nothing here deletes data (down keeps volumes)
             for target in ("help", "up", "down", "restart", "logs", "ps", "status", "test", "fresh-main"):
                 allow += [f"Bash(make {target})", f"Bash(make {target} *)"]

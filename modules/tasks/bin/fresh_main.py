@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Put the project's repos on a fresh base branch: checkout <base>, fetch --prune, pull --ff-only.
 
-  ./get_fresh_main.sh [repo ...]        all repos from .claude/angon.config.json, or only the named ones
+  ./angon-get-fresh-main.sh [repo ...]        all repos from .claude/angon.config.json, or only the named ones
                                         (name or alias)
 Safety: nothing is stashed, reset or discarded. If ANY selected repo has uncommitted changes, nothing is
 touched at all and the dirty repos are listed (exit 1). A repo whose base cannot be fast-forwarded is reported
@@ -31,7 +31,7 @@ def select(cfg, names):
     unknown = [n for n in names if n not in by_name]
     if unknown:
         known = ", ".join(sorted({r.get("alias") or r["name"] for r in repos}))
-        sys.exit(f"get_fresh_main: unknown repo(s) {', '.join(unknown)} (known: {known})")
+        sys.exit(f"angon-get-fresh-main: unknown repo(s) {', '.join(unknown)} (known: {known})")
     return list({by_name[n]["name"]: by_name[n] for n in names}.values())
 
 
@@ -42,7 +42,7 @@ def main(argv):
     try:
         cfg = json.loads((PROJECT_DIR / ".claude/angon.config.json").read_text())
     except (OSError, ValueError) as exc:
-        sys.exit(f"get_fresh_main: cannot read .claude/angon.config.json: {exc}")
+        sys.exit(f"angon-get-fresh-main: cannot read .claude/angon.config.json: {exc}")
     default_base = cfg.get("conventions", {}).get("base_branch", "main")
     repos = select(cfg, argv)
 
@@ -63,7 +63,7 @@ def main(argv):
         plan.append((r, path, r.get("base_branch") or default_base))
 
     if dirty:
-        print("get_fresh_main: uncommitted changes — nothing was changed in any repo. Commit, stash or discard them "
+        print("angon-get-fresh-main: uncommitted changes — nothing was changed in any repo. Commit, stash or discard them "
               "yourself (or ask the user), then run it again:")
         for name, lines in dirty:
             print(f"  {name}:")

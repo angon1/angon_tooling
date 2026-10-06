@@ -257,7 +257,7 @@ def test_ops_module_seeds_makefile_and_allowlist(project):
     project.angon("render")
     assert project.exists(".claude/skills/angon-ops/SKILL.md") and project.exists(".claude/agents/angon-log-reader.md")
     mk = project.read("Makefile")
-    assert "PROJECT-OWNED" in mk and "\t./get_fresh_main.sh $(repos)" in mk
+    assert "PROJECT-OWNED" in mk and "\t./angon-get-fresh-main.sh $(repos)" in mk
     out = run(["make", "up"], cwd=project.root, check=False)
     assert out.returncode != 0 and "not configured yet — run /angon-ops-setup" in out.stderr
     assert "fresh-main" in run(["make", "help"], cwd=project.root).stdout
@@ -404,7 +404,7 @@ def test_default_layout_and_commit_format(project):
     assert "tasks/                  one dir per task + generated tasks_map.json (private, unversioned)" in claude
     assert "**Commits:** format `[{task_id}] {short description}`" in claude
     entries = json.loads(project.read(".claude/angon/manifest.json"))["root_entries"]
-    assert {"CLAUDE.md", ".claude", "get_fresh_main.sh"} <= set(entries)
+    assert {"CLAUDE.md", ".claude", "angon-get-fresh-main.sh"} <= set(entries)
 
 
 def test_docs_module(project):
