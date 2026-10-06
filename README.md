@@ -47,12 +47,22 @@ skills and hooks load.
 /angon-next                 "what is next?": in-progress work + the queue (one task, or a parallel set)
 /angon-new-task <id>...|next start planned task(s) (or an ad-hoc one: <type> <slug> <repos>)
 ```
-Day to day, the user needs no command names:
+Day to day, the user needs no command names. Every skill is also triggered by plain language, in any
+language: the generated CLAUDE.md has a routing table ("use it when ...") and tells the coordinator to invoke
+the matching skill. For example:
 - "what is next?" → `/angon-next` shows the queue, one line why each;
 - "ok, do it" → `/angon-new-task` starts the proposed task(s);
+- "plan this feature: ..." → `/angon-plan-tasks`; "restart the backend", "why does it crash?" → `/angon-ops`;
+- "the db map is stale" → `/angon-update-db-map`; "give me a setup script for a teammate" →
+  `/angon-get-setup-script`; "context is getting heavy" → `/angon-handoff`;
+- "update / re-render the tooling" → the coordinator runs `angon.py render` itself (what
+  `/angon-init --regenerate` does), and for a config change it edits a draft and runs `apply-config` first;
 - closing a milestone's last task → the coordinator announces it and plans the next milestone itself;
 - a fresh session → the session-start status shows the queue and newest handoffs, and `/angon-next` picks up
   from there.
+
+The one exception is `/angon-init` itself: it is user-only (`disable-model-invocation`), so Claude never starts
+it on its own. Type it to set up the project, or to go through the full config interview again.
 
 **Sharing a project:** `/angon-get-setup-script` (or `python3 angon_tooling/scripts/angon.py export-setup`)
 writes `setup_<project>.sh` (it prints its own step-by-step guide; `--guide` shows it alone). A teammate
@@ -76,6 +86,7 @@ The instance is regenerated, never patched. Edit `angon_tooling/` (or `.claude/a
 ```bash
 python3 angon_tooling/scripts/angon.py render   # or /angon-init --regenerate
 ```
+In a session it is enough to ask the coordinator to "update the tooling" or "re-render": it runs the same command.
 Every generated file is recorded in `.claude/angon/manifest.json`. Files no longer produced (e.g. from a
 disabled module) are removed. Pre-existing files are never overwritten silently: `render` refuses, and
 `--adopt` backs them up to `notes/angon_backup/` first. Your own overrides go in `.claude/settings.local.json`
