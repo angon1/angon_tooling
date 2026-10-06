@@ -18,7 +18,8 @@ project_dir/
 they live inside a repo (e.g. a docs hub, `docs/` tracked and `tasks/` + `notes/` gitignored). Render then
 links them from project_dir, so every path in the tooling stays the same.
 
-## Quick start
+## Installation
+Requires Python >= 3.9 and the `claude` CLI.
 ```bash
 mkdir my_project && cd my_project
 git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
@@ -26,6 +27,15 @@ git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
 ./angon_tooling/install.sh                       # installs only angon-init / angon-start / angon-adopt
 claude                                           # then: /angon-init
 ```
+`install.sh` run without arguments does not print a help screen: it installs right away. The target is always
+the parent dir of the angon_tooling checkout, wherever you run it from (a symlinked checkout counts as being
+in the dir that holds the link). It writes `.claude/skills/{angon-init,angon-start,angon-adopt}/` and
+`.claude/angon/manifest.json` there, and nothing else. If those skills already exist it stops; `--force`
+overwrites them (`--help` lists the options).
+
+`/angon-init` then writes the config and renders the full instance (`CLAUDE.md`, the rest of `.claude/`,
+`tasks/`, `notes/`, `docs/`). Restart Claude after that first render so the generated CLAUDE.md, agents,
+skills and hooks load.
 
 ## Workflow
 ```
@@ -43,11 +53,11 @@ Day to day, the user needs no command names:
 - closing a milestone's last task → the coordinator announces it and plans the next milestone itself;
 - a fresh session → the session-start status shows the queue and newest handoffs, and `/angon-next` picks up
   from there.
-Restart Claude after the first render so the generated CLAUDE.md, agents, skills and hooks load.
 
 **Sharing a project:** `/angon-get-setup-script` (or `python3 angon_tooling/scripts/angon.py export-setup`)
-writes `setup_<project>.sh` (it prints its own step-by-step guide; `--guide` shows it alone). A teammate runs it to clone angon_tooling + all repos, get the project config and
-names-only env files, then runs `claude` + `/angon-init`. No secrets are in the script.
+writes `setup_<project>.sh` (it prints its own step-by-step guide; `--guide` shows it alone). A teammate
+runs it to clone angon_tooling + all repos, get the project config and names-only env files, then runs
+`claude` + `/angon-init`. No secrets are in the script.
 
 ## Project-local tooling (`angon_local/`) and forks
 `angon_tooling/` is the upstream starting point; a project session never edits it (the core `tooling_guard`
