@@ -145,6 +145,8 @@ database (it drops and recreates the `public` schema).
 
 The structure maps onto a Claude Code plugin; packaging as a (private) plugin is planned.
 
+Loose ideas for later live in `BACKLOG.md`.
+
 Not done yet, by design:
 - **Task archive.** Done task dirs stay, because dependencies and the status page resolve them. `cleanup`
   prunes their `tmp/` instead.
