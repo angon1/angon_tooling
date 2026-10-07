@@ -53,6 +53,9 @@ Sizing rules (each task must satisfy all of them):
 - Prefer a **vertical slice** (thin end-to-end) over a horizontal layer when it stays small.
 - **Testable acceptance criteria** for each task: observable behavior, tests that must exist and pass,
   commands to run. "Works" is not a criterion.
+- **Architectural decisions made while planning** (clarifying answers that meet the ADR criteria in CLAUDE.md,
+  if it has a "Project docs" section) are not written here: planning creates no repo files. Give each one to
+  the first task that depends on it, with the acceptance criterion `ADR "<title>" accepted in <repo> | hub`.
 - Order by dependencies; avoid chains longer than needed — independent tasks can run in parallel.
 - Size: S (≤ 2h), M (≤ half a day), L (≤ 1 day). Anything bigger is split.
 

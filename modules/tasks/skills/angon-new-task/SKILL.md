@@ -87,6 +87,11 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
    and analysis tasks skip this.
 4. Record non-obvious choices in `decisions.md` as they are made — user decisions with the user's words quoted
    (the decision rule in CLAUDE.md).
+5. **ADR candidates** (only if CLAUDE.md has a "Project docs" section): check the plan and the decisions
+   against "When a decision needs an ADR" there. Name each candidate in the plan
+   (`ADR: <title> → <repo> | hub`) and draft it as `proposed` before asking for approval. A decision that
+   comes up later in the task gets the same treatment when it is made. No candidates → say so in one line of
+   the plan.
 
 ## 5. Implement
 - Delegate repo work to the right specialist subagent if one exists; otherwise do it directly.
@@ -108,6 +113,9 @@ Tests section. A repo whose test command is "none" (e.g. a docs repo) has nothin
 1. Check the memo's Acceptance criteria one by one and record the evidence. Unmet criteria → not done.
    If the task added or changed a migration and the project has databases (`docs/db/README.md`), apply it
    locally and run `/angon-update-db-map <db>`.
+   With a "Project docs" section in CLAUDE.md: every decision in `decisions.md` that meets the ADR criteria
+   has an ADR (status `accepted`, listed in its `decisions/README.md`, linked from `architecture.md`), and
+   `architecture.md` matches what changed (modules, data flow). Missing → write it now, in this task.
    If a decision in this task changed a repo's role or the project's scope, check the repo descriptions in
    `.claude/angon.config.json` and the project map. Propose the config update (draft → apply-config →
    render) before closing.

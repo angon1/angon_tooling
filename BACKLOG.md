@@ -1,6 +1,81 @@
 # Backlog
 
-Loose ideas for the tooling. Not planned, not scheduled. An item becomes work only when someone picks it up.
+Future work for the tooling. Each item has a status: **idea** (loose, not decided) or **planned** (decided,
+not started). An item becomes work only when someone picks it up.
+
+## Feature docs: living functional description (planned, 2026-10-08)
+Status: planned, not started. The ADR part (when an ADR is needed, written in the task, checked at close) is
+done.
+
+**Gap:** we document where code lives (maps), structure (`architecture.md`), interfaces (`api-contracts.md`)
+and decisions (ADRs). Nothing versioned says what the system *does* now: features, business rules,
+scenarios. Acceptance criteria die in private task memos.
+
+**Plan** (in the `docs` module, no external tool):
+1. **Convention + template.**
+   - `<repo>/docs/features/<capability>.md`; a feature that spans repos lives in the hub
+     (`docs/project/features/`).
+   - Template `templates/docs/feature.md`, per requirement:
+     - `### Requirement: <name>` (one sentence, SHALL/MUST);
+     - `#### Scenario: <name>` (Given / When / Then);
+     - links to ADRs and to `task #NNNN` (no user quotes, as in all tracked docs).
+   - `docs/features/README.md` is the index (capability → file, one line each).
+   - The format is OpenSpec-compatible on purpose (see the item below), so it can move to `openspec/specs/`.
+2. **`angon-plan-tasks` fills the features in the repo** (the planning output, not just the tasks):
+   - reads the existing `features/*.md` of the touched repos first;
+   - drafts the feature delta as part of the plan (`ADDED` / `MODIFIED` / `REMOVED` requirements +
+     scenarios) and shows it next to the task table;
+   - the acceptance criteria of the tasks come from those scenarios (each task names the scenarios it
+     delivers);
+   - planning creates no repo files, so `new-batch` stores the approved delta in the parent's
+     `features_delta.md`. The first task that touches the repo writes it into `docs/features/` with the
+     status `planned`, on its branch.
+3. **`angon-new-task`:**
+   - step 4 reads the repo's `features/*.md`;
+   - ad-hoc tasks draft their own delta in the plan;
+   - close: the scenarios the task delivered change from `planned` to current in `features/*.md`, in the
+     same task. A behavior change with no features update is not done.
+4. **Specialist report:** "Feature impact: none, or the requirements/scenarios that changed".
+5. **`angon-adopt` / brownfield:** no upfront spec writing. `features/` grows with the tasks. Optional: an
+   `analysis` task can document one capability when the team needs it.
+6. **Tests:** template present, routing entries, render of the docs rule. Update the README docs row.
+
+Open: is a scenario status needed (`planned` vs current), or is "written only at close" simpler? Decide when
+it is picked up.
+
+## External task sources: GitHub Issues/Projects, Jira, Azure DevOps (planned, 2026-10-08)
+Status: planned, not started. Goal: tasks come from the team's tracker. The tooling stays light and modular.
+
+**What exists:** `task.json` has `source` (`chat | materials | tracker`) and `external_ref`;
+`tasks.py new --external-ref`; `angon-plan-tasks` keeps tracker keys.
+
+**Plan:**
+1. **Chosen at init.**
+   - `angon-init` / `angon-start` / `angon-adopt` ask: "where do tasks come from?" with the options none /
+     GitHub / Jira / Azure DevOps.
+   - Config: `"tracker": {"kind": "github" | "jira" | "ado", ...}`, with ids and URLs only. Credentials are
+     system env var NAMES (the `env` module model), never values.
+2. **One module per tracker** (`tracker-github`, `tracker-jira`, `tracker-ado`), each optional and small.
+   - Instructions + a thin stdlib adapter, or the tracker's own CLI/MCP when one exists (`gh` for GitHub;
+     the official Atlassian / Azure DevOps MCP servers where available). No SDK dependencies.
+   - A shared contract in the `tasks` module, so `tasks.py` never learns tracker specifics:
+     `tracker list|show|link|comment|set-status`. Every adapter maps its states to ours
+     (planned / in_progress / blocked / done).
+3. **Flows:**
+   - **import:** a tracker item → `tasks.py new --source tracker --external-ref <key>`. The item's text goes to
+     `materials.md`, and `angon-plan-tasks` can decompose an epic into planned tasks linked to child items;
+   - **status back:** on start / close, propose updating the item (status, a comment with the branch / PR
+     link). Every write asks the user first, like the db `_rw` server;
+   - **`angon-next`:** shows tracker items assigned to the user that have no task yet ("3 new items in the
+     tracker");
+   - **features / ADRs:** an imported story's acceptance criteria feed the feature delta (item above).
+4. **Read-only default.** Writing to the tracker is opt-in in the config (`"write": true`), and each write is
+   still confirmed.
+5. **Tests:** contract tests with a fake adapter; no network in CI.
+
+Open: does GitHub Projects (v2, GraphQL via `gh api`) count as a separate kind from plain Issues, or as one
+`github` kind with an optional project number? Do sequential `NNNN` ids need to change once several people
+import tasks (see "Several people writing tasks" in the README)?
 
 ## Spec-driven development: OpenSpec / Spec Kit (idea, 2026-10-07)
 Status: idea only, not doing it now.

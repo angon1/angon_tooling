@@ -110,7 +110,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | `db` | `angon-db-specialist` with a private Postgres MCP server per database (`angon-<db>_ro` restricted; `angon-<db>_rw` only for a local read_write DB, every write asks the user), `bin/dbmcp` (URI built from env var names, never printed), deterministic schema maps `docs/db/<db>/schema.md|json` + `/angon-update-db-map`, stale-map check at session start. Needs `env` and a `databases` config map |
 | `ops` | project-owned `Makefile` in project_dir (up/down/restart/logs/ps/status/test/fresh-main, written by `/angon-ops-setup`), `/angon-ops` for day-to-day service control, `angon-log-reader` (haiku) summarizes logs. Needs `env` + `tasks` |
 | `env` | local values only in each repo's gitignored `.env` (from `.env.example`); remote resources as `system_env` key → system env var NAME (exported by the user); `envrun <repo> -- <cmd>`, `--names/--check/--sync <repo>`, `--system`; guard hook keeps values out of the agent's context and files |
-| `docs` | versioned docs convention: per-repo `docs/` (README, architecture, ADRs), project-wide hub (`layout.home`), ADR/docs templates, no user quotes in tracked docs |
+| `docs` | versioned docs convention: per-repo `docs/` (README, architecture, ADRs), project-wide hub (`layout.home`), ADR/docs templates, when a decision needs an ADR (written in the task, checked at close), no user quotes in tracked docs |
 
 Stack profiles live in `profiles/` (see its README). Maps are in `docs/`, not `.claude/`, because Claude Code
 asks for approval on every agent write under `.claude/`.
@@ -145,7 +145,7 @@ database (it drops and recreates the `public` schema).
 
 The structure maps onto a Claude Code plugin; packaging as a (private) plugin is planned.
 
-Loose ideas for later live in `BACKLOG.md`.
+Ideas and planned future work live in `BACKLOG.md`.
 
 Not done yet, by design:
 - **Task archive.** Done task dirs stay, because dependencies and the status page resolve them. `cleanup`
