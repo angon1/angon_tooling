@@ -68,6 +68,9 @@ and `tmp/`, and rebuilds `tasks/tasks_map.json`.
 Then, for each affected repo: `git -C <repo> checkout -b <branch>`. A repo marked **trunk** in the Repos table
 gets no branch: work on its base branch. A task whose repos are all trunk has `branch: null`.
 
+**Session name:** once the task dir exists, propose the session name (rule in CLAUDE.md), e.g.
+"Session name: `/name 0007_login_form`". A parallel set gets one name for all its tasks. Do not wait for it.
+
 ## 4. Memo and plan
 1. Fill in the Goal and Context sections of `memo.md`. Use **angon-code-searcher** to locate the relevant code.
 2. **Before planning, read `.claude/rules/angon-repo-<alias>.md` for every affected repo** (if they exist). They only load

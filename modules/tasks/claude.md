@@ -7,6 +7,14 @@ All work happens inside a task. The user should not need command names:
 - A new feature or story → **`/angon-plan-tasks`** breaks it into sized, dependency-ordered tasks.
 - When a milestone's last task closes, plan the next milestone yourself (the close step of
   `/angon-new-task` says how). Do not wait to be asked.
+- **Session name.** When a session starts real work (a task started or resumed, a plan begun), propose a
+  session name once, so the user can find the session later. Give the ready command on its own line:
+  `/name <name>` (alias of `/rename`; only the user can run it, never wait for it). The name is snake_case:
+  - one task → its task dir name (`0007_login_form`);
+  - a parallel set → the ids plus a common slug (`0007_0008_auth_forms`);
+  - planning → `plan_<slug>` (the parent task dir name once it exists);
+  - work with no task → 2–4 words describing it.
+  Skip it if the session already has a name or you proposed one before in this session.
 
 Task dirs and files:
 - Each task has its own dir `tasks/NNNN_slug/` holding:

@@ -35,6 +35,8 @@ Steps 1–6 below are story mode; the roadmap and milestone modes reuse them as 
   (`docs/repos/<alias>.md`) and rules (`.claude/rules/angon-repo-<alias>.md`) of every repo the feature may touch.
   Use **angon-code-searcher** when you need to know where something lives. Do not read whole repos.
 - Existing tasks: `tasks/tasks_map.json` — reuse or depend on planned/in-progress work instead of duplicating it.
+- Session name: once you know what the feature is, propose one (rule in CLAUDE.md): `/name plan_<feature_slug>`
+  (`plan_<project>_roadmap`, or the milestone's task dir name for `--milestone`). Do not wait for it.
 
 ## 2. Clarify
 Collect every open question in **one message**. Give a proposed answer for each, so the user can answer
