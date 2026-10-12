@@ -115,7 +115,8 @@ VERSION_LINE = re.compile(r'^[+-]\s*"?version"?\s*[:=]\s*"[^"]*",?\s*$')
 def map_lag(repo_dir, mapped, excludes):
     """Why a repo map lags HEAD, or None when the code it describes is unchanged. Compares trees, not commit
     counts: a merge of the very branch the map was made on, release-only commits (version bumps, lock files,
-    changelog) and map/status commits in a hub repo (excludes) do not make a map stale."""
+    changelog) and map/status commits in a hub repo (excludes) do not make a map stale. In a hub repo only
+    structure counts: an edit of an existing Markdown page (roadmap, open problems) is content, not structure."""
     if git(repo_dir, "cat-file", "-e", f"{mapped}^{{commit}}") is None:
         return "map commit unknown in this clone: fetch, or refresh the map"
     try:
@@ -124,7 +125,11 @@ def map_lag(repo_dir, mapped, excludes):
     except (OSError, subprocess.SubprocessError):
         on_head = True
     spec = ["--", "."] + excludes
-    changed = [f for f in (git(repo_dir, "diff", "--name-only", mapped, "HEAD", *spec) or "").splitlines() if f]
+    changed = []
+    for ln in (git(repo_dir, "diff", "--name-status", "--no-renames", mapped, "HEAD", *spec) or "").splitlines():
+        st, _, f = ln.partition("\t")
+        if f and not (excludes and st == "M" and f.endswith(".md")):
+            changed.append(f)
     changed = [f for f in changed if not RELEASE_ONLY_FILES.search(f)]
     version_files = [f for f in changed if VERSION_FILES.search(f)]
     if version_files:

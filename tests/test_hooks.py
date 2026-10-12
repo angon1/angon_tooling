@@ -162,9 +162,13 @@ def test_session_status_trunk_repo_and_hub_map(project):
     out = project.hook("session_status.py", {}).stdout
     assert "  - docs: map at" not in out and "  - docs: never mapped" not in out
     assert "svc-docs: main, 1 uncommitted change(s) (trunk repo" in out and "expects branch" not in out
-    commit("readme")
+    commit("readme")  # content edit of an existing page in the hub: not structure
+    assert "  - docs: map at" not in project.hook("session_status.py", {}).stdout
+    (hub / "guide.md").write_text("new page\n")
+    subprocess.run(["git", "-C", str(hub), "add", "guide.md"], check=True)
+    commit("new page")
     out = project.hook("session_status.py", {}).stdout
-    assert f"  - docs: map at {head}" in out and "(1 file(s) changed since: README.md)" in out
+    assert f"  - docs: map at {head}" in out and "(1 file(s) changed since: guide.md)" in out
 
 
 def test_session_status_map_lag_ignores_merges_releases_and_flags_unmerged(project):
