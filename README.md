@@ -88,6 +88,10 @@ conventions → `CLAUDE.local.md` or the repo's `rules`. Host problems, harness 
 
 Project knobs (all optional):
 - `layout.keep_in_project_dir: ["count_loc.py"]` — top-level names `tasks.py cleanup` never lists.
+- `repos[].lint_command` — runs before every commit next to `test_command` (Repos table, specialists, allowlist).
+- `repos[].git: "ask" | "commit" | "push"` (default `ask`) — how much git the agents do without asking: commit
+  green steps; or also push the task branch and open the PR. Never merge, never force-push the base branch
+  (git-guard). Not time-boxed: change it when the project phase changes.
 
 ## Project-local tooling (`angon_local/`) and forks
 `angon_tooling/` is the upstream starting point; a project session never edits it (the core `tooling_guard`
@@ -117,7 +121,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | module | provides |
 |---|---|
 | `core` | coordinator `CLAUDE.md` (Layout rendered from `layout`), `angon-code-searcher` agent (haiku), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos), `angon-get-setup-script` (shareable `setup_<project>.sh` for teammates) — always on |
-| `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./angon-get-fresh-main.sh` (repos on a fresh base branch), `tasks.py` (task.json, generated `tasks/tasks_map.json` + status page, `cleanup` candidates), memo template |
+| `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./angon-get-fresh-main.sh` (repos on a fresh base branch), `bin/prchecks` (waits for a PR's CI checks), `tasks.py` (task.json, generated `tasks/tasks_map.json` + status page, `cleanup` candidates), memo template |
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
 | `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md` + `angon-update-repo-map` / `angon-update-project-map` skills |

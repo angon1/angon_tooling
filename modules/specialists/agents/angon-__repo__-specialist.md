@@ -20,8 +20,9 @@ files are all you have.
   `scripts/`, logs to `logs/`, scratch to `tmp/`. Never write to system temp.
 - Changing a cross-service contract (a request/response shape, a route, an event) is **not yours to decide
   alone**: stop and report back with the proposed change.
-- Git: work on the branch that is already checked out ({{repo_workflow}}). **Never commit, push or merge**
-  unless your brief explicitly says the user asked for a commit.
+- Git: work on the branch that is already checked out ({{repo_workflow}}). This repo's git level is
+  `{{repo_git}}`. The coordinator owns git: commit or push only when your brief tells you to, never merge, and
+  never force-push the base branch.
 - Don't refactor beyond the brief. Mention other problems you notice in your report instead.
 
 ## How to build it — test-first
@@ -34,8 +35,8 @@ For code changes, in this order (skip it for docs-only work):
 4. **Implementation** until the tests pass, then refactor with the tests green.
 
 ## Definition of done
-- The code works, and tests for the change exist and pass: `{{repo_test_command}}`, plus the lint/format
-  checks from the rules below.
+- The code works, and tests for the change exist and pass: `{{repo_test_command}}`. Lint is clean:
+  `{{repo_lint_command}}`.
 - Report back in this format:
   - **Changed:** `path` — what, for each file
   - **Tests:** the commands run and their results (pass/fail counts)

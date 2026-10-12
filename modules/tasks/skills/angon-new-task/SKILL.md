@@ -1,6 +1,6 @@
 ---
 name: angon-new-task
-description: Start a task in this project — a planned one (`<id>`, `next`, or several ids that run in parallel) or a new ad-hoc one — set up its task dir and memo, create the branch in affected repos, then work through plan → tests first → implement → test → (commit on request) → close. Use when the user asks to start/begin/open a task, ticket, feature or fix, says "ok, do it / do the next task" after angon-next, or wants to continue with the next planned task.
+description: Start a task in this project — a planned one (`<id>`, `next`, or several ids that run in parallel) or a new ad-hoc one — set up its task dir and memo, create the branch in affected repos, then work through plan → tests first → implement → test → commit/push/PR per the repo git level → close. Use when the user asks to start/begin/open a task, ticket, feature or fix, says "ok, do it / do the next task" after angon-next, or wants to continue with the next planned task.
 argument-hint: "<id> [<id> ...] | next | <type> <short-slug> <repo(s)> [— description]"
 ---
 
@@ -101,13 +101,26 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
   `python3 .claude/angon/bin/tasks.py update <id> --touch <repo/path> ...`
 
 ## 6. Test
-Run each affected repo's test command (from the Repos table in CLAUDE.md) and record the results in the memo's
-Tests section. A repo whose test command is "none" (e.g. a docs repo) has nothing to run. If tests fail, fix them or report to the user — never commit with failing tests.
+Run each affected repo's test command and lint command (Repos table in CLAUDE.md) and record the results in
+the memo's Tests section. A repo whose test command is "none" (e.g. a docs repo) has nothing to run. If tests
+or lint fail, fix them or report to the user — never commit with failing tests or lint.
 
-## 7. Commit (only when the user asks)
-- Commit message format: `{{commit_format}}`.
+## 7. Commit, push, PR (per the repo's `git` level)
+Each repo's `git` column in the Repos table says what you do without asking: `ask` → only on the user's
+explicit ask; `commit` → commit each green step, push on ask; `push` → commit, push the task branch, open the
+PR. A user's "ask me first" wins.
+- Before each commit: the test and lint commands pass (step 6). Message format: `{{commit_format}}`.
 - Stage only files belonging to this task. Never commit task dirs, notes or tooling.
-- Never push without an explicit ask. Never merge.
+- **PR:** `gh pr create --base {{base_branch}}` from the task branch, body = the memo's goal, what changed,
+  tests. Base it on another task's branch (a stacked PR) only after telling the user that merging the child
+  merges it into the parent branch, not into {{base_branch}}; prefer merging the parent first, then retarget.
+- **CI:** wait for the checks with `.claude/angon/bin/prchecks <repo_path> <pr>` (polls; `gh pr checks
+  --watch` is not reliable). Failed checks are part of the task: read the log (`gh run view --log-failed`),
+  fix, push again.
+- Always put the PR URL(s) in your reply to the user, with the check result.
+- `gh pr edit --body-file` can fail on the "Projects (classic)" deprecation; use
+  `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -F body=@<file>` instead.
+- Never merge, at any level.
 
 ## 8. Close
 1. Check the memo's Acceptance criteria one by one and record the evidence. Unmet criteria → not done.
@@ -135,4 +148,5 @@ Tests section. A repo whose test command is "none" (e.g. a docs repo) has nothin
      approval.
    - **Otherwise:** name the `after_close.parallel` set (one line each, as `/angon-next` does) and ask
      whether to start it.
-6. Report to the user: what changed (per repo), the test results, the branch(es), and what is left.
+6. Report to the user: what changed (per repo), the test results, the branch(es), the PR link(s) with their
+   check status, and what is left.

@@ -116,6 +116,11 @@ def load_config(project_dir, path=None):
         if r.get("workflow", "branches") not in ("branches", "trunk"):
             die(f"repo '{r['name']}': workflow must be 'branches' (task branches, default) or 'trunk' (work on "
                 f"the base branch)")
+        if r.get("git", "ask") not in GIT_LEVELS:
+            die(f"repo '{r['name']}': git must be one of {', '.join(GIT_LEVELS)} (how much git the agents do "
+                f"without asking; default ask)")
+        if r.get("lint_command") is not None and not isinstance(r["lint_command"], str):
+            die(f"repo '{r['name']}': lint_command must be a command string (or null)")
     system_env(cfg)
     layout(cfg)
     return cfg
@@ -412,10 +417,11 @@ def build_context(cfg, enabled):
                        "Propose a docs repo as soon as other people follow the project")
     if repos:
         ctx["repos_table"] = md_table(
-            ["repo", "alias", "path", "stack", "test command", "branches"],
+            ["repo", "alias", "path", "stack", "test command", "lint command", "branches", "git"],
             [(r["name"], repo_alias(r), f"`{r.get('path', r['name'])}/`", ", ".join(r.get("stack", [])) or "?",
-              test_label(r, "`{}`", "_unknown — ask_"),
-              "trunk (no task branch)" if r.get("workflow") == "trunk" else "task branches") for r in repos])
+              test_label(r, "`{}`", "_unknown — ask_"), f"`{r['lint_command']}`" if r.get("lint_command") else "—",
+              "trunk (no task branch)" if r.get("workflow") == "trunk" else "task branches", git_level(r))
+             for r in repos])
         ctx["repos_layout"] = "\n".join(
             f"- `{r.get('path', r['name'])}/` — {r.get('description', '').strip() or ', '.join(r.get('stack', [])) or 'repo'}"
             for r in repos)
@@ -431,6 +437,19 @@ def build_context(cfg, enabled):
         ctx["repo_maps_list"] = "- _(no repos yet)_"
     ctx["specialist_model"] = cfg.get("specialists", {}).get("model", "inherit")
     return ctx
+
+
+GIT_LEVELS = {
+    "ask": "commit and push only when the user asks, every single time",
+    "commit": "commit each green logical step of a task without asking (tests + lint pass first); push only "
+              "when the user asks",
+    "push": "commit each green step, push the task branch and open its PR without asking (trunk repo: push the "
+            "base branch); never merge",
+}
+
+
+def git_level(repo):
+    return repo.get("git", "ask")
 
 
 def test_label(repo, fmt, unknown):
@@ -540,6 +559,8 @@ def repo_context(ctx, cfg, repo, profiles):
         "repo_description": repo.get("description", "").strip() or "(no description)",
         "repo_stack": ", ".join(repo.get("stack", [])) or "unknown",
         "repo_test_command": test_label(repo, "{}", "unknown — ask the coordinator"),
+        "repo_lint_command": repo.get("lint_command") or "none configured (use the lint/format checks of the rules below)",
+        "repo_git": f"{git_level(repo)}: {GIT_LEVELS[git_level(repo)]}",
         "repo_workflow": ("trunk: work directly on the base branch, no task branch" if repo.get("workflow") == "trunk"
                           else "a task branch per task"),
         "repo_profiles": ", ".join(names) or "none",
@@ -594,7 +615,8 @@ def dynamic_settings(cfg, enabled):
         allow += [f"Bash(python3 angon_tooling/scripts/angon.py {c})" for c in ("discover", "export-setup")]
         allow += [f"Bash(python3 angon_tooling/scripts/angon.py {c} *)" for c in ("discover", "export-setup")]
         if "tasks" in enabled:
-            allow += ["Bash(./angon-get-fresh-main.sh)", "Bash(./angon-get-fresh-main.sh *)"]
+            allow += ["Bash(./angon-get-fresh-main.sh)", "Bash(./angon-get-fresh-main.sh *)",
+                      "Bash(.claude/angon/bin/prchecks *)"]  # read-only: polls a PR's checks
         if "ops" in enabled:  # local dev services; nothing here deletes data (down keeps volumes)
             for target in ("help", "up", "down", "restart", "logs", "ps", "status", "test", "fresh-main"):
                 allow += [f"Bash(make {target})", f"Bash(make {target} *)"]
@@ -607,9 +629,9 @@ def dynamic_settings(cfg, enabled):
             # literal repo path: a `*` before the git subcommand would trigger a Claude Code startup warning
             path = repo.get("path", repo["name"])
             allow += [f"Bash(git -C {path} {sub} *)" for sub in READONLY_GIT]
-            cmd = repo.get("test_command")
-            if cmd:
-                allow += [f"Bash({cmd})", f"Bash({cmd} *)"]
+            for cmd in (repo.get("test_command"), repo.get("lint_command")):
+                if cmd:
+                    allow += [f"Bash({cmd})", f"Bash({cmd} *)"]
         extra = cfg.get("permissions", {})
         out["permissions"] = {"allow": allow + extra.get("allow", []), "deny": extra.get("deny", [])}
     if "db" in enabled:

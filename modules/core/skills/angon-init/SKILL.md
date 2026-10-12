@@ -73,9 +73,13 @@ file already answers is not asked again; just list it as "taken from <file>".
 3. Modules to enable. Show the list with descriptions from discover. Default: all, except `db` when the
    project has no database (`db` needs the `databases` config, question 8). `core` is always on.
    Some modules pull in others (e.g. `specialists` requires `maps`).
-4. The repos table: name, alias, description, profiles, test command, branches. Show it as a table so the
-   user can correct it in one reply.
+4. The repos table: name, alias, description, profiles, test command, lint command, branches, git level.
+   Show it as a table so the user can correct it in one reply.
    - `test_command: null` = the repo has no tests (e.g. a docs repo).
+   - `lint_command`: the repo's lint/format check (e.g. `uv run ruff check && uv run ruff format --check`,
+     `npm run lint`); it runs before every commit. Take it from the repo's scripts/CI when present.
+   - `git`: how much git the agents do without asking: `ask` (default: commit/push only on request), `commit`
+     (commit green steps, push on request), `push` (commit, push the task branch, open the PR). Never merge.
    - `"workflow": "trunk"` = work directly on the base branch, no task branches (typical for a docs repo).
 5. Base branch (default `main`), task types (default feature | bugfix | hotfix | analysis), and commit
    message format (default `[{task_id}] {short description}`. Not `#{task_id}`: GitHub turns `#0001` into a
@@ -137,9 +141,10 @@ not missed. Then:
   "repos": [
     {"name": "repo-a", "alias": "a", "path": "repo-a", "description": "one line",
      "stack": ["python", "fastapi"], "profiles": ["python-uv", "fastapi", "docker", "github-actions"],
-     "test_command": "uv run pytest", "rules": ["optional repo-specific rule"]},
+     "test_command": "uv run pytest", "lint_command": "uv run ruff check", "git": "ask",
+     "rules": ["optional repo-specific rule"]},
     {"name": "repo-docs", "alias": "docs", "path": "repo-docs", "description": "project docs hub",
-     "stack": ["markdown"], "profiles": [], "test_command": null, "workflow": "trunk"}
+     "stack": ["markdown"], "profiles": [], "test_command": null, "workflow": "trunk", "git": "push"}
   ],
   "layout": {"home": "docs", "dirs": {"tasks": "tasks", "notes": "notes", "docs": "docs"},
              "tracked": ["docs"], "status_page": "docs/project/status.md"},

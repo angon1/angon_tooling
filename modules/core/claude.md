@@ -46,10 +46,17 @@ cannot invoke: reply with the exact command for the user to type, and do nothing
 
 ## Git rules
 - Base branch: `{{base_branch}}`. A repo marked "trunk" in the Repos table has no task branches: work happens
-  directly on the base branch (commits still only when the user asks).
-- Commit/push **only when the user explicitly asks — every single time.** An earlier "push it" does not
-  carry forward.
-- **Never merge a PR** into the base branch, by any means. Merging is a human action.
+  directly on the base branch.
+- How much git you do without asking is set **per repo** (column `git` in the Repos table, config `repos[].git`):
+  - `ask`: commit and push **only when the user explicitly asks, every single time**. An earlier "push it" does
+    not carry forward.
+  - `commit`: commit each green logical step of a task without asking (test + lint command pass first). Push
+    only when the user asks.
+  - `push`: as `commit`, plus push the task branch and open its PR without asking (a trunk repo: push the base
+    branch). Put the PR link in your reply.
+  A user's "ask me first" in the conversation wins over the level for as long as they say.
+- At every level: **never merge a PR** into the base branch, by any means (merging is a human action), and never
+  force-push the base branch.
 - Never comment on or reply to PRs/issues unless explicitly asked.
 
 ## Changing the tooling
