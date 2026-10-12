@@ -617,6 +617,8 @@ def dynamic_settings(cfg, enabled):
         if "tasks" in enabled:
             allow += ["Bash(./angon-get-fresh-main.sh)", "Bash(./angon-get-fresh-main.sh *)",
                       "Bash(.claude/angon/bin/prchecks *)"]  # read-only: polls a PR's checks
+        if "maps" in enabled:  # read-only lint
+            allow += ["Bash(python3 .claude/angon/bin/check_maps.py)", "Bash(python3 .claude/angon/bin/check_maps.py *)"]
         if "ops" in enabled:  # local dev services; nothing here deletes data (down keeps volumes)
             for target in ("help", "up", "down", "restart", "logs", "ps", "status", "test", "fresh-main"):
                 allow += [f"Bash(make {target})", f"Bash(make {target} *)"]

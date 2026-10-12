@@ -121,3 +121,15 @@ has its own numbering and task list that compete with `tasks.py`, and no multi-r
 
 Sources: github.com/Fission-AI/OpenSpec (docs/existing-projects.md, cli.md, customization.md,
 stores-beta/user-guide.md), github.com/github/spec-kit, github.github.io/spec-kit/guides/existing-projects.html.
+
+## Map sidecars: generated tables next to the maps (idea, 2026-10-12)
+Status: idea. From the playground map reviews (#0089, #0093, #0098).
+Mechanical map tables (routes from openapi.json, env names from `.env.example`, symbols by script) generated into
+a JSON sidecar plus a rendered MD table, like `docs/db/<db>/schema.md|json`. Checkable, no rot. Needs one
+extractor per stack, so it waits until `check_maps.py` shows which tables still rot.
+
+## `/angon-review-maps`: measured map review (idea, 2026-10-12)
+Status: idea, opt-in module only. A cold agent answers ~10 realistic developer questions from the maps only,
+then verifies in code (HIT / PARTIAL / MISS + where the truth is); a code-only arm next to it catches what the
+maps hide (it found a real proxy-limit bug). Costs ~0.5–0.7M tokens per run, so it is never automatic: on
+request, or offered at milestone close.

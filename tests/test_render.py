@@ -546,3 +546,24 @@ print(json.dumps({{"url": "https://x/pr/1", "statusCheckRollup": [
                           env={**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"})
     assert proc.returncode == 1 and "https://x/pr/1: 1/2 checks passed; failed: test (failure)" in proc.stdout
     assert state.read_text() == "2"
+
+
+def test_check_maps_flags_history_line_pointers_and_long_cells(project):
+    import subprocess
+    import sys
+    project.config(modules=["core", "maps", "permissions"], repos=[TWO_REPOS[0]])
+    project.angon("render")
+    lint = lambda: subprocess.run([sys.executable, str(project.root / ".claude/angon/bin/check_maps.py"),
+                                   "--project-dir", str(project.root)], capture_output=True, text=True)
+    seeded = lint()
+    assert seeded.returncode == 0 and "maps clean (4 checked)" in seeded.stdout  # seeds follow the rules
+    m = project.root / "docs/repos/api.md"
+    m.write_text(m.read_text() + "\n## Planned (M3)\n- `app/main.py:42` handler, added in #0042\n"
+                 "- 128 tests pass\n| " + "x" * 300 + " |\nMapped at commit: `abc1234`\n")
+    out = lint()
+    assert out.returncode == 1
+    for needle in ("docs/repos/api.md:", "planned/state section", "line pointer `app/main.py:42`",
+                   "task reference #0042", "volatile fact '128 tests'", "cell/line over 250 chars", "backticked sha"):
+        assert needle in out.stdout, needle
+    assert "Bash(python3 .claude/angon/bin/check_maps.py *)" in project.read(".claude/settings.json")
+    assert "## Failure paths" in m.read_text() and project.exists("docs/change-recipes.md")

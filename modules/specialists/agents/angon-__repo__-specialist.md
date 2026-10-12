@@ -24,6 +24,9 @@ files are all you have.
   `{{repo_git}}`. The coordinator owns git: commit or push only when your brief tells you to, never merge, and
   never force-push the base branch.
 - Don't refactor beyond the brief. Mention other problems you notice in your report instead.
+- Work file by file and save as you go, so a relaunch can continue from what is on disk.
+- Clean up only what you created: never prune docker images/volumes/networks or delete containers you did not
+  start.
 
 ## How to build it — test-first
 For code changes, in this order (skip it for docs-only work):

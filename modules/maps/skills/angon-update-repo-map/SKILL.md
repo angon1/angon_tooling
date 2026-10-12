@@ -21,23 +21,37 @@ several comma-separated, or `all`). If it is empty, ask which repo.
    Brief for each subagent (fill in the paths):
    > Map the repo at `<repo path>/` into `docs/repos/<alias>.md`. Read the current map first and
    > keep its section structure: Purpose, Entry points, Layout, Key modules / components, Data models,
-   > Interfaces, Config, Commands, Gotchas. **Verify every claim against the code — don't trust the old map.**
-   > Collect:
+   > Interfaces, Failure paths, Invariant guards, Config, Commands, Gotchas (add a missing section).
+   > **Verify every claim against the code — don't trust the old map.** Collect:
    > - entry point(s) and the listen port;
    > - top-level source dirs, with a one-line note each for non-obvious ones;
    > - key modules/components;
    > - data models/schemas (where they live, main entities);
-   > - interfaces: HTTP routes exposed (method + path + handler file), outbound calls to other services
+   > - interfaces: HTTP routes exposed (method + path + handler), outbound calls to other services
    >   (target + where in code), events;
+   > - failure paths: per job, outbound call and external dependency, what happens on error (status code,
+   >   retry, fallback);
+   > - invariant guards: each invariant that matters → the test that guards it;
    > - env var NAMES from settings/.env.example (never values);
    > - commands: install/run/test/lint/migrate, from pyproject/package.json/Makefile/CI;
    > - gotchas worth knowing.
    >
-   > Write it token-dense: tables and `path:line` pointers, no prose padding, ideally under ~150 lines.
-   > Set `Updated:` to today and `Mapped at commit:` to `<short sha> (<branch>)`, from
-   > `git -C <repo path> rev-parse --short HEAD` and `git -C <repo path> branch --show-current`.
+   > **Structure only, current state only:**
+   > - pointers are `file` + `symbol` (grep-able), never `path:line`;
+   > - no task history (`#NNNN did`, "since", "planned", "was added in"), no roadmap or milestone state, no
+   >   volatile facts (test counts). At most one line "not built yet: <area> (see roadmap)";
+   > - table cells under ~250 chars, the whole map ideally under ~150 lines. Spend bytes on what crosses
+   >   repos (who calls this, what it calls, shared names); a single-area detail the repo README already
+   >   holds gets one pointer.
+   > Set `Updated:` to today and `Mapped at commit:` to `<short sha> (<branch>)` with a plain sha (no
+   > backticks), from `git -C <repo path> rev-parse --short HEAD` and `git -C <repo path> branch --show-current`.
+   > If `docs/change-recipes.md` exists: verify every step of it in this repo against the code (file, symbol,
+   > order) and report corrections — don't edit that file yourself.
+   > Run `python3 .claude/angon/bin/check_maps.py docs/repos/<alias>.md` and fix what it reports.
+   > Work file by file and save as you go, so a relaunch can continue from disk.
    > If the repo is empty, say so in Purpose and leave the other sections as "(empty repo)".
-   > Reply with 3–6 bullets: what changed compared to the previous map.
-3. Collect the replies. If any repo's interfaces changed (routes, outbound calls), tell the user that
+   > Reply with 3–6 bullets: what changed compared to the previous map, plus the recipe corrections.
+3. Collect the replies. Apply the recipe corrections to `docs/change-recipes.md` yourself (one writer). If any
+   repo's interfaces changed (routes, outbound calls), tell the user that
    `/angon-update-project-map` should follow, and offer to run it.
 4. Report per repo: the map path and the change bullets.

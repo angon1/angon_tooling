@@ -22,6 +22,14 @@
 <!-- endpoints exposed, clients/endpoints consumed, events -->
 (not mapped yet)
 
+## Failure paths
+<!-- per job / outbound call / external dependency: what happens on error (status, retry, fallback) — file + symbol -->
+(not mapped yet)
+
+## Invariant guards
+<!-- invariant → the test that guards it (file + test name) -->
+(not mapped yet)
+
 ## Config (env var NAMES only)
 (not mapped yet)
 

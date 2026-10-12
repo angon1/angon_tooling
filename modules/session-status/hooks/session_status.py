@@ -85,7 +85,7 @@ def newest_handoff(project_dir, name):
     return f"tasks/{name}/{found[-1]}" if found else None
 
 
-MAP_PATHS = ("docs/repos", "docs/project-map.md", "docs/api-contracts.md", "docs/db")
+MAP_PATHS = ("docs/repos", "docs/project-map.md", "docs/api-contracts.md", "docs/change-recipes.md", "docs/db")
 
 
 def map_excludes(project_dir, repo_dir, cfg):
