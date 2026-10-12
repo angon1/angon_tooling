@@ -31,6 +31,9 @@ Task files are private working notes. What the team should keep goes into versio
     hub ADR).
 - **No verbatim user quotes, secrets, env values or personal data in tracked docs.** Write
   `Decided by: project owner, <date>, task #<id>`. The quote stays in the task's `decisions.md`.
+- **Open problems** (optional): known problems accepted for now go to `open-problems.md` in the hub's
+  `docs/project/` (template `.claude/angon/templates/docs/open-problems.md`). `/angon-next` and
+  `/angon-plan-tasks` read it when it exists; a problem with no task is the backlog.
 - **Missing docs skeleton:** a repo that has no `docs/` yet gets one inside a task, from the templates in
   `.claude/angon/templates/docs/` (`repo-README.md`, `architecture.md`, `decisions-README.md`). The hub gets
   `how-we-work.md` from there too.

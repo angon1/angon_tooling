@@ -317,6 +317,10 @@ def test_session_status_lists_milestones_to_plan(project):
     out = project.hook("session_status.py", {}).stdout
     assert "Milestones ready to plan: 0002 M1 skeleton — /angon-plan-tasks --milestone <id>" in out
     assert "Queue" not in out
+    m1 = next(p for p in (project.root / "tasks").iterdir() if p.name.startswith("0002_"))
+    (m1 / "handoff_2026-10-08_1200.md").write_text("planning half done")
+    out = project.hook("session_status.py", {}).stdout
+    assert f"0002 M1 skeleton (handoff tasks/{m1.name}/handoff_2026-10-08_1200.md)" in out
 
 
 def test_parallel_set_uses_disjoint_repos(proj):
@@ -456,3 +460,25 @@ def test_cleanup_keep_list_and_applied_draft(project):
     assert "notes/angon.config.draft.json — already applied" in project.tasks("cleanup").stdout
     project.config(modules=["core"], layout={"keep_in_project_dir": ["a/b"]})
     assert "keep_in_project_dir" in project.angon("render", check=False).stderr
+
+
+def test_insert_before_rewires_the_chain(cfg_proj):
+    cfg_proj.tasks("new", "--slug", "m1", "--type", "milestone", "--status", "planned")
+    cfg_proj.tasks("new", "--slug", "m2", "--type", "milestone", "--status", "planned", "--depends-on", "1")
+    out = json.loads(cfg_proj.tasks("new", "--slug", "m1b", "--type", "milestone", "--status", "planned",
+                                    "--insert-before", "2").stdout)
+    assert out["depends_on"] == ["0001"] and out["inserted_before"]["depends_on_was"] == ["0001"]
+    assert json.loads(cfg_proj.read("tasks/0002_m2/task.json"))["depends_on"] == ["0003"]
+
+
+def test_new_batch_rewrites_plan_local_refs(cfg_proj):
+    plan = cfg_proj.root / "notes/plan.json"
+    plan.parent.mkdir(exist_ok=True)
+    plan.write_text(json.dumps({"parent": {"slug": "feat"}, "tasks": [
+        {"ref": 1, "slug": "contract", "goal": "Agree the contract."},
+        {"ref": 2, "slug": "impl", "depends_on": [1], "description": "after #1",
+         "goal": "Implement what #1 agreed; see also #0001 and issue #99."}]}))
+    cfg_proj.tasks("new-batch", str(plan))
+    memo = cfg_proj.read("tasks/0003_impl/memo.md")
+    assert "Implement what #0002 agreed; see also #0001 and issue #99." in memo
+    assert json.loads(cfg_proj.read("tasks/0003_impl/task.json"))["description"] == "after #0002"

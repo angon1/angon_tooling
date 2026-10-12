@@ -35,6 +35,9 @@ Steps 1–6 below are story mode; the roadmap and milestone modes reuse them as 
   (`docs/repos/<alias>.md`) and rules (`.claude/rules/angon-repo-<alias>.md`) of every repo the feature may touch.
   Use **angon-code-searcher** when you need to know where something lives. Do not read whole repos.
 - Existing tasks: `tasks/tasks_map.json` — reuse or depend on planned/in-progress work instead of duplicating it.
+- Open problems: `docs/project/open-problems.md` (`docs/open-problems.md` without a hub), if it exists. Each
+  problem without a task that fits the feature or milestone is a candidate task: propose it in the plan, or
+  say why it waits. When a task is created for it, put the task id in the problem's `task` column.
 - Session name: once you know what the feature is, propose one (rule in CLAUDE.md): `/name plan_<feature_slug>`
   (`plan_<project>_roadmap`, or the milestone's task dir name for `--milestone`). Do not wait for it.
 
@@ -60,7 +63,8 @@ Sizing rules (each task must satisfy all of them):
 - Size: S (≤ 2h), M (≤ half a day), L (≤ 1 day). Anything bigger is split.
 
 ## 4. Show the plan and wait
-Show a table and wait for approval or edits:
+Show a table and wait for approval or edits. Refer to other tasks of the plan as `#<ref>` (e.g. "uses the
+schema from #2"): `new-batch` rewrites those to the real ids in the memos.
 
 | # | title | type | repos | depends on | size | acceptance |
 |---|---|---|---|---|---|---|
@@ -143,3 +147,12 @@ done, planning the next one" and invokes this mode. Nothing is created before th
    current maps. The roadmap may need an update — say so before planning.
 2. Continue with story mode steps 2–6 for this milestone: `"parent_id": "<milestone id>"`, its `plan.md` in
    the milestone dir. If the milestone's scope changed, update its memo and `roadmap.md` too.
+
+## Changing an existing plan
+- **Insert a milestone (or any task) into a chain:** `tasks.py new --slug <slug> --type milestone --status
+  planned --parent <roadmap id> --insert-before <id>`. The new one takes `<id>`'s place: it inherits its
+  dependencies, and `<id>` then depends on it. The output lists what was rewired. Then update the
+  `roadmap.md` table (and the published roadmap): order, titles, version numbers of the shifted milestones.
+- **Split or narrow a planned task:** the old task's memo still holds the pre-split Goal and Acceptance
+  criteria. Rewrite them in the same step (what stays in it, what moved to the new task id), and repoint
+  `--depends-on` of the tasks that waited on the moved part.

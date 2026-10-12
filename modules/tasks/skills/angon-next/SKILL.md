@@ -18,9 +18,12 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
    - `waiting`: what the rest wait on;
    - `needs_planning`: milestones without tasks.
 3. Work in progress: for each `in_progress` or `blocked` task, read its `memo.md` (Goal, Progress log) and its
-   newest `handoff_*.md`, if there is one. Read nothing else of those task dirs.
+   newest `handoff_*.md`, if there is one. Also the newest `handoff_*.md` in the dir of each milestone in
+   `needs_planning` (planning work handed off before the milestone had tasks). Read nothing else of those dirs.
 4. The roadmap, only if one exists: the status page (see Layout in CLAUDE.md) and the active milestone's
    `plan.md`. Skim them, don't summarize them back.
+5. Open problems: `docs/project/open-problems.md` (`docs/open-problems.md` without a hub), if it exists. Note
+   every problem whose `task` column is empty: that is the backlog.
 
 ## 2. Answer in a few lines (the user's language)
 - **In progress** (if any): task, one-line state from its memo or handoff, and the next step from the
@@ -33,6 +36,8 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
   - a milestone needs planning → say so, and offer to plan it (`/angon-plan-tasks --milestone <id>`);
   - otherwise say what the planned tasks wait on (`waiting`), or that the plan is empty → offer
     `/angon-plan-tasks`.
+- **Open problems** (if any has no task): one line, "N open problems without a task: OP-x, OP-y", and offer
+  to plan them (as tasks in the active milestone, or at the next milestone planning). Don't solve them here.
 - Anything from the status block that needs attention: a dirty repo, a branch that doesn't match its task, a
   stale instance or map, the `envs/` leftover.
 - End with one question: "Start <id> (or the parallel set)?"

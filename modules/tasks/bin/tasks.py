@@ -6,7 +6,9 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
 
   tasks.py new --slug add-login --title "Add login" --type feature --repos api,web [--description ...]
                [--status planned] [--parent 0001] [--depends-on 0002,0003] [--source materials]
-               [--external-ref PROJ-12]
+               [--external-ref PROJ-12] [--insert-before 0012]
+           (--insert-before: the new task takes 0012's place in the chain — it inherits 0012's depends_on
+            unless given, and 0012 then depends on the new task; e.g. a milestone inserted into a roadmap)
   tasks.py update 0002 [--status done] [--touch api/src/auth.py ...] [--description ...] [--branch ...]
                        [--repos api,web | --repos ""] [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
            (--repos replaces the list; the branch is derived when it needs one, cleared when it does not;
@@ -275,6 +277,11 @@ def cmd_new(args, tasks_root, project_dir):
     if args.parent:
         find_task(tasks_root, args.parent)
     depends_on = resolve_ids(tasks_root, args.depends_on or "")  # fail before allocating a number
+    before = None
+    if args.insert_before:
+        before = find_task(tasks_root, args.insert_before)
+        if not args.depends_on:  # take the place of <before> in the chain
+            depends_on = read_meta(before).get("depends_on", [])
     if args.type in PLANNING_TYPES and args.repos:
         die(f"a {args.type} is a plan container: it has no repos (its tasks do)")
     d, meta = create_task(tasks_root, project_dir, {
@@ -282,8 +289,33 @@ def cmd_new(args, tasks_root, project_dir):
         "repos": [r for r in (args.repos or "").split(",") if r], "branch": args.branch,
         "description": args.description, "parent": task_id_of(args.parent) if args.parent else None,
         "depends_on": depends_on, "source": args.source, "external_ref": args.external_ref})
+    out = {"task_dir": str(d.relative_to(project_dir)), **meta}
+    if before:
+        bmeta = read_meta(before)
+        old = bmeta.get("depends_on", [])
+        bmeta["depends_on"] = [meta["id"]]
+        write_meta(before, bmeta)
+        out["inserted_before"] = {"id": bmeta["id"], "depends_on_was": old, "depends_on_now": [meta["id"]],
+                                  "todo": "update the roadmap/plan table rows (order, titles, versions) by hand"}
     build_map(tasks_root, project_dir)
-    print(json.dumps({"task_dir": str(d.relative_to(project_dir)), **meta}, indent=2))
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+
+
+def rewrite_plan_refs(tasks_root, ids):
+    """Plan texts say `#3` for the plan-local ref 3; in the created memos and descriptions that becomes the
+    real task id (`#0067`). Numbers that are no ref of this plan stay as they are."""
+    pattern = re.compile(r"(?<![\w#&])#(\d{1,3})\b")
+    sub = lambda text: pattern.sub(lambda m: f"#{ids[int(m.group(1))]}" if int(m.group(1)) in ids else m.group(0),
+                                   text)
+    for tid in ids.values():
+        d = find_task(tasks_root, tid)
+        memo = d / "memo.md"
+        if memo.exists():
+            memo.write_text(sub(memo.read_text()))
+        meta = read_meta(d) or {}
+        if meta.get("description") and sub(meta["description"]) != meta["description"]:
+            meta["description"] = sub(meta["description"])
+            write_meta(d, meta)
 
 
 BATCH_KEYS = {"ref", "slug", "title", "type", "repos", "depends_on", "description", "goal", "acceptance",
@@ -343,6 +375,7 @@ def cmd_new_batch(args, tasks_root, project_dir):
         ids[t["ref"]] = meta["id"]
         rows.append({"ref": t["ref"], "id": meta["id"], "task_dir": str(d.relative_to(project_dir)),
                      "title": meta["title"], "branch": meta["branch"], "depends_on": deps})
+    rewrite_plan_refs(tasks_root, ids)
     build_map(tasks_root, project_dir)
     result = {"parent": parent_id, "tasks": rows}
     if parent_id:  # keep the input next to plan.md, with the real ids; a later batch never overwrites an earlier one
@@ -614,6 +647,8 @@ def main():
     n.add_argument("--status", choices=NEW_STATUSES, default="in_progress")
     n.add_argument("--parent", help="id of the parent (feature) task")
     n.add_argument("--depends-on", help="comma-separated ids of tasks that must be done first")
+    n.add_argument("--insert-before", help="id: the new task takes that task's place in the dependency chain "
+                                           "(inherits its depends_on unless given; that task then depends on it)")
     n.add_argument("--source", choices=SOURCES, default="chat")
     n.add_argument("--external-ref", help="tracker key (e.g. a Jira/ADO id)")
 

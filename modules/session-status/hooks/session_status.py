@@ -71,7 +71,11 @@ def queue_summary(project_dir):
         lines.append(f"Queue: {len(q['ready'])} ready, {len(q['waiting'])} waiting on dependencies"
                      + (f"; can start now (in parallel): {now}" if now else ""))
     if q["needs_planning"]:
-        lines.append("Milestones ready to plan: " + ", ".join(f"{m['id']} {m['title']}" for m in q["needs_planning"])
+        def planned(m):
+            name = next((n for n in os.listdir(root) if n.startswith(m["id"] + "_")), None)
+            handoff = newest_handoff(project_dir, name) if name else None
+            return f"{m['id']} {m['title']}" + (f" (handoff {handoff})" if handoff else "")
+        lines.append("Milestones ready to plan: " + ", ".join(planned(m) for m in q["needs_planning"])
                      + " — /angon-plan-tasks --milestone <id>")
     if lines:
         lines.append("When the user asks what is next (or where we are), use /angon-next; \"ok, do it\" starts "

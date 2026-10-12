@@ -11,6 +11,8 @@ Prepare a clean switch to a new coordinator session. Arguments: `$ARGUMENTS`
 ## 1. Pick the task
 - Use the task given in `$ARGUMENTS`, else the task this session has been working on.
 - If there is none, or it is ambiguous, check `tasks/tasks_map.json` for `in_progress` tasks and ask.
+- Several sibling tasks of one milestone, or planning a milestone that has no tasks yet: the handoff goes in
+  the milestone's dir (`/angon-next` reads handoffs there too).
 - Work that has no task goes to `notes/handoff_<YYYY-MM-DD_HHMM>.md`.
 
 ## 2. Bring the task files up to date first
