@@ -156,7 +156,34 @@ def test_session_status_trunk_repo_and_hub_map(project):
     assert "svc-docs: main, 1 uncommitted change(s) (trunk repo" in out and "expects branch" not in out
     commit("readme")
     out = project.hook("session_status.py", {}).stdout
-    assert f"  - docs: map at {head}" in out and "(1 commit(s) behind)" in out
+    assert f"  - docs: map at {head}" in out and "(1 file(s) changed since: README.md)" in out
+
+
+def test_session_status_map_lag_ignores_merges_releases_and_flags_unmerged(project):
+    repo = git_repo(project.root / "svc-api", {"app.py": "x\n", "pyproject.toml": 'name = "a"\nversion = "0.1.0"\n'})
+    project.config(modules=["core", "maps", "session-status"], repos=[TWO_REPOS[0]])
+    project.angon("render")
+    g = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t", *a],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+    g("checkout", "-qb", "feature/x")
+    (repo / "app.py").write_text("y\n")
+    g("commit", "-qam", "feature")
+    mapped = g("rev-parse", "--short", "HEAD")
+    map_file = project.root / "docs/repos/api.md"
+    map_file.write_text(map_file.read_text().replace("Mapped at commit: -", f"Mapped at commit: `{mapped}`"))
+    g("checkout", "-q", "main")
+    status = lambda: project.hook("session_status.py", {}).stdout
+    assert "unmerged branch?" in status()  # the map describes code main does not have
+    g("merge", "-q", "--no-ff", "-m", "merge PR", "feature/x")
+    assert "  - api: map at" not in status() and "never mapped" not in status()  # backticks parsed; merge only
+    (repo / "pyproject.toml").write_text('name = "a"\nversion = "0.2.0"\n')
+    (repo / "uv.lock").write_text("lock\n")
+    g("add", "-A")
+    g("commit", "-qm", "release 0.2.0")
+    assert "  - api: map at" not in status()  # release-only
+    (repo / "app.py").write_text("z\n")
+    g("commit", "-qam", "code")
+    assert f"  - api: map at {mapped}" in status() and "(1 file(s) changed since: app.py)" in status()
 
 
 def test_session_status_detects_stale_config(proj):

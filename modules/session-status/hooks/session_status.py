@@ -101,6 +101,40 @@ def map_excludes(project_dir, repo_dir, cfg):
     return out
 
 
+MAPPED_RE = re.compile(r"Mapped at commit:\s*`?([0-9a-f]{7,40}|-)`?")
+RELEASE_ONLY_FILES = re.compile(r"(^|/)(uv\.lock|poetry\.lock|Pipfile\.lock|package-lock\.json|pnpm-lock\.yaml|"
+                                r"yarn\.lock|CHANGELOG(\.md)?)$")
+VERSION_FILES = re.compile(r"(^|/)(pyproject\.toml|package\.json)$")
+VERSION_LINE = re.compile(r'^[+-]\s*"?version"?\s*[:=]\s*"[^"]*",?\s*$')
+
+
+def map_lag(repo_dir, mapped, excludes):
+    """Why a repo map lags HEAD, or None when the code it describes is unchanged. Compares trees, not commit
+    counts: a merge of the very branch the map was made on, release-only commits (version bumps, lock files,
+    changelog) and map/status commits in a hub repo (excludes) do not make a map stale."""
+    if git(repo_dir, "cat-file", "-e", f"{mapped}^{{commit}}") is None:
+        return "map commit unknown in this clone: fetch, or refresh the map"
+    try:
+        on_head = subprocess.run(["git", "-C", repo_dir, "merge-base", "--is-ancestor", mapped, "HEAD"],
+                                 capture_output=True, timeout=5).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        on_head = True
+    spec = ["--", "."] + excludes
+    changed = [f for f in (git(repo_dir, "diff", "--name-only", mapped, "HEAD", *spec) or "").splitlines() if f]
+    changed = [f for f in changed if not RELEASE_ONLY_FILES.search(f)]
+    version_files = [f for f in changed if VERSION_FILES.search(f)]
+    if version_files:
+        diff = git(repo_dir, "diff", "-U0", mapped, "HEAD", "--", *version_files) or ""
+        body = [ln for ln in diff.splitlines() if ln[:1] in "+-" and not ln.startswith(("+++", "---"))]
+        if all(VERSION_LINE.match(ln) for ln in body):
+            changed = [f for f in changed if f not in version_files]
+    if not changed:
+        return None
+    if not on_head:
+        return f"map made on a commit not in HEAD history (unmerged branch?); {len(changed)} file(s) differ"
+    return f"{len(changed)} file(s) changed since: " + ", ".join(changed[:3]) + (", …" if len(changed) > 3 else "")
+
+
 REVISION_RE = re.compile(r"^revision\s*(?::\s*[\w\[\], |]+)?=\s*['\"]([^'\"]+)['\"]", re.M)
 DOWN_RE = re.compile(r"^down_revision\s*(?::[^=]+)?=\s*(.+)$", re.M)
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
@@ -211,16 +245,14 @@ def status(project_dir):
         map_path = os.path.join(project_dir, "docs/repos", f"{alias}.md")
         if head and os.path.exists(map_path):
             with open(map_path) as f:
-                m = re.search(r"Mapped at commit:\s*([0-9a-f]{7,40}|-)", f.read())
+                m = MAPPED_RE.search(f.read())
             mapped = m.group(1) if m else "-"
             if mapped == "-":
                 map_lines.append(f"  - {alias}: never mapped from code (run /angon-update-repo-map {alias})")
             elif not head.startswith(mapped) and not mapped.startswith(head):
-                excludes = map_excludes(project_dir, repo_dir, cfg)
-                n = git(repo_dir, "rev-list", "--count", f"{mapped}..HEAD", *(["--", "."] + excludes if excludes else []))
-                if not (excludes and n == "0"):  # a hub repo with only map commits since is up to date
-                    behind = f"{n} commit(s) behind" if n and n.isdigit() else "differs from HEAD"
-                    map_lines.append(f"  - {alias}: map at {mapped}, HEAD {head} ({behind})")
+                why = map_lag(repo_dir, mapped, map_excludes(project_dir, repo_dir, cfg))
+                if why:
+                    map_lines.append(f"  - {alias}: map at {mapped}, HEAD {head} ({why})")
     if repo_lines:
         lines.append("Repos:")
         lines += repo_lines
