@@ -135,7 +135,8 @@ PR. A user's "ask me first" wins.
 2. Run `python3 .claude/angon/bin/tasks.py update <id> --status done --description "<final one-line summary of what changed>"`.
    Use `abandoned` or `blocked` instead of `done` where that fits. The output ends with `after_close`.
 3. **Cleanup:** run `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once and
-   delete after the user's ok. Record the removals in the memo's Progress log.
+   delete after the user's ok. Record the removals in the memo's Progress log. A large `logs/` the user keeps on
+   purpose (evidence the memo cites) gets a one-line `logs/KEEP` with the reason, so cleanup stops listing it.
 4. **Parent complete** (`after_close.parent_complete` is set):
    - For a milestone: check its exit criteria (memo) and record the evidence. Then set it `done` with
      `tasks.py update <id> --status done`.

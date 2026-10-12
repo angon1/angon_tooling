@@ -46,7 +46,7 @@ Task metadata only through the script `python3 .claude/angon/bin/tasks.py`:
 - **Generated files** (never edit them by hand): `build-map` (run by every change) writes
   `tasks/tasks_map.json` and the status page (see Layout).
 - **`cleanup`** lists cleanup candidates in project_dir (stray files, `notes/scratch/`, `tmp/` of finished
-  tasks). It deletes nothing.
+  tasks, large `logs/` of finished tasks without a `logs/KEEP` note). It deletes nothing.
 
 Workflow rules:
 - **Fresh base:** `./angon-get-fresh-main.sh [repo ...]` puts repos on an up-to-date base branch (checkout, fetch,

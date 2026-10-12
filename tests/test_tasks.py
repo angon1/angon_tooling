@@ -428,6 +428,8 @@ def test_cleanup_lists_candidates_and_deletes_nothing(cfg_proj):
     for kept in ("svc-api", "angon-get-fresh-main.sh", "CLAUDE.md", "tasks", "notes", "tasks/0002_open_one/tmp"):
         assert kept not in listed, kept
     assert (root / "old_setup.sh").exists() and (root / "tasks/0001_done_one/tmp/dump.txt").exists()
+    (root / "tasks/0001_done_one/logs/KEEP").write_text("screenshots cited in the memo\n")
+    assert "0001_done_one/logs" not in cfg_proj.tasks("cleanup").stdout  # kept on purpose: not repeated
 
 
 def test_cleanup_project_owned_files_and_backups_by_age(cfg_proj):

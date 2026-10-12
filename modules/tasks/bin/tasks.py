@@ -591,6 +591,7 @@ def cmd_next(args, tasks_root, project_dir):
 
 
 LARGE_LOGS = 1024 * 1024  # logs/ of a finished task above this size is a cleanup candidate
+LOGS_KEEP = "KEEP"  # logs/KEEP (one line: why) marks a large logs/ as kept on purpose: never listed again
 KEEP_IN_PROJECT_DIR = {"CLAUDE.md", "CLAUDE.local.md", "angon_tooling", "angon_local", "tasks", "notes", "docs"}
 
 
@@ -634,9 +635,10 @@ def cmd_cleanup(tasks_root, project_dir):
             size = sum(f.stat().st_size for f in tmp.rglob("*") if f.is_file())
             out.append(f"{tmp.relative_to(project_dir)}/ — tmp of a {meta['status']} task ({size // 1024} KB)")
         size = sum(f.stat().st_size for f in logs.rglob("*") if f.is_file()) if logs.is_dir() else 0
-        if size > LARGE_LOGS:
+        if size > LARGE_LOGS and not (logs / LOGS_KEEP).exists():
             out.append(f"{logs.relative_to(project_dir)}/ — logs of a {meta['status']} task ({size // 1024} KB): "
-                       f"keep what the memo cites, prune the rest")
+                       f"keep what the memo cites, prune the rest; kept on purpose → write the reason to "
+                       f"logs/{LOGS_KEEP}")
     print("\n".join(out) if out else "nothing to clean up")
 
 
