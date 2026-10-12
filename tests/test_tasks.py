@@ -415,12 +415,15 @@ def test_cleanup_lists_candidates_and_deletes_nothing(cfg_proj):
     cfg_proj.tasks("new", "--slug", "done-one")
     cfg_proj.tasks("new", "--slug", "open-one")
     (root / "tasks/0001_done_one/tmp/dump.txt").write_text("x" * 4096)
+    (root / "tasks/0001_done_one/logs/run.log").write_text("x" * (1024 * 1024 + 1))
+    (root / "tasks/0002_open_one/logs/run.log").write_text("x" * (2 * 1024 * 1024))
     (root / "tasks/0002_open_one/tmp/dump.txt").write_text("x")
     cfg_proj.tasks("update", "1", "--status", "done")
     out = cfg_proj.tasks("cleanup").stdout
     assert "old_setup.sh — not part of the project layout" in out
     assert "envs/ — not part of the project layout (old env model" in out
     assert "notes/scratch/plan.json" in out and "tasks/0001_done_one/tmp/ — tmp of a done task (4 KB)" in out
+    assert "tasks/0001_done_one/logs/ — logs of a done task (1024 KB)" in out and "0002_open_one/logs" not in out
     listed = [line.split(" — ")[0].rstrip("/") for line in out.splitlines()]
     for kept in ("svc-api", "angon-get-fresh-main.sh", "CLAUDE.md", "tasks", "notes", "tasks/0002_open_one/tmp"):
         assert kept not in listed, kept

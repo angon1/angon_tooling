@@ -590,6 +590,7 @@ def cmd_next(args, tasks_root, project_dir):
                       "needs_planning": q["needs_planning"]}, indent=2, ensure_ascii=False))
 
 
+LARGE_LOGS = 1024 * 1024  # logs/ of a finished task above this size is a cleanup candidate
 KEEP_IN_PROJECT_DIR = {"CLAUDE.md", "CLAUDE.local.md", "angon_tooling", "angon_local", "tasks", "notes", "docs"}
 
 
@@ -625,10 +626,17 @@ def cmd_cleanup(tasks_root, project_dir):
         out += [f"notes/scratch/{p.name} — scratch file: delete, or move it into a task dir"
                 for p in sorted(scratch.iterdir())]
     for tid, meta in sorted(all_meta(tasks_root).items()) if tasks_root.exists() else []:
-        tmp = find_task(tasks_root, tid) / "tmp"
-        if meta.get("status") in FINISHED and tmp.is_dir() and any(tmp.iterdir()):
+        if meta.get("status") not in FINISHED:
+            continue
+        d = find_task(tasks_root, tid)
+        tmp, logs = d / "tmp", d / "logs"
+        if tmp.is_dir() and any(tmp.iterdir()):
             size = sum(f.stat().st_size for f in tmp.rglob("*") if f.is_file())
             out.append(f"{tmp.relative_to(project_dir)}/ — tmp of a {meta['status']} task ({size // 1024} KB)")
+        size = sum(f.stat().st_size for f in logs.rglob("*") if f.is_file()) if logs.is_dir() else 0
+        if size > LARGE_LOGS:
+            out.append(f"{logs.relative_to(project_dir)}/ — logs of a {meta['status']} task ({size // 1024} KB): "
+                       f"keep what the memo cites, prune the rest")
     print("\n".join(out) if out else "nothing to clean up")
 
 
