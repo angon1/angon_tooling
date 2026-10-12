@@ -70,6 +70,25 @@ writes `setup_<project>.sh` (it prints its own step-by-step guide; `--guide` sho
 runs it to clone angon_tooling + all repos, get the project config and names-only env files, then runs
 `claude` + `/angon-init`. No secrets are in the script.
 
+## Who owns what
+| class | files | render | checks |
+|---|---|---|---|
+| generated | `CLAUDE.md`, `.claude/**`, status page, `tasks_map.json`, `docs/db/README.md`, `angon-get-fresh-main.sh` | overwrites; removes what is no longer produced | session start: instance older than tooling / config / `angon_local/` |
+| maps (tooling-maintained, project-owned) | `docs/project-map.md`, `docs/repos/*.md`, `docs/api-contracts.md`, `docs/change-recipes.md`, `docs/db/<db>/schema.*` | seeds once, never overwrites | session start: map behind the code; `check_maps.py` lint. Format changes come as a lint, never as a re-render |
+| project-owned | seeded `Makefile`, `setup_<project>.sh`, `CLAUDE.local.md`, `.claude/settings.local.json`, `angon_local/**`, `layout.keep_in_project_dir` entries | seeds once, never touches again | none: no age, freshness or location checks |
+| project data | `tasks/`, `notes/`, other `docs/` | dirs / symlinks only | `tasks.py cleanup` lists candidates by convention |
+
+Two render-time warnings concern project-owned files, and each one is printed once: a project file that still names
+a generated file this render removed (a module's `"renamed"` map gives the new name), and an `angon_local/` file
+whose upstream original changed after the override was made.
+
+**Where a change goes:** a bug or a convention every project needs → angon_tooling. A project change that only
+sets a value, list or level → a config key (below). Behavior specific to the project → `angon_local/`. Prose
+conventions → `CLAUDE.local.md` or the repo's `rules`. Host problems, harness and gh CLI quirks are out of scope.
+
+Project knobs (all optional):
+- `layout.keep_in_project_dir: ["count_loc.py"]` — top-level names `tasks.py cleanup` never lists.
+
 ## Project-local tooling (`angon_local/`) and forks
 `angon_tooling/` is the upstream starting point; a project session never edits it (the core `tooling_guard`
 hook blocks writes there). Project-specific changes live in `project_dir/angon_local/`, with the same layout:

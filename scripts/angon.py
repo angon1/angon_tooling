@@ -142,8 +142,11 @@ def layout(cfg):
     or None (plain dirs in project_dir). With a home, project_dir/<dir> is a symlink into it, so every path
     in the tooling stays tasks/, notes/, docs/."""
     raw = cfg.get("layout") or {}
-    if not isinstance(raw, dict) or set(raw) - {"home", "dirs", "tracked", "status_page"}:
-        die("layout: allowed keys are home, dirs, tracked, status_page")
+    if not isinstance(raw, dict) or set(raw) - {"home", "dirs", "tracked", "status_page", "keep_in_project_dir"}:
+        die("layout: allowed keys are home, dirs, tracked, status_page, keep_in_project_dir")
+    keep = raw.get("keep_in_project_dir") or []
+    if not isinstance(keep, list) or not all(isinstance(k, str) and k and "/" not in k for k in keep):
+        die("layout.keep_in_project_dir must be a list of top-level names in project_dir (no paths)")
     home = None
     if raw.get("home"):
         home = next((r for r in cfg["repos"] if raw["home"] in (r["name"], repo_alias(r))), None)
@@ -167,7 +170,7 @@ def layout(cfg):
     if not page.endswith(".md") or Path(page).is_absolute() or ".." in Path(page).parts \
             or Path(page).parts[0] not in WORK_DIRS:
         die("layout.status_page must be a .md path under tasks/, notes/ or docs/")
-    return {"home": home, "dirs": dirs, "tracked": tracked, "status_page": page}
+    return {"home": home, "dirs": dirs, "tracked": tracked, "status_page": page, "keep_in_project_dir": keep}
 
 
 DB_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,30}$")
@@ -301,6 +304,39 @@ def overlay_digest():
     for f in sorted(files, key=lambda f: str(f.relative_to(LOCAL_ROOT))):  # same order as session_status.py
         h.update(str(f.relative_to(LOCAL_ROOT)).encode() + b"\0" + f.read_bytes() + b"\0")
     return h.hexdigest()
+
+
+def local_overrides():
+    """{overlay path: sha256 of the upstream file it replaces} — the base each override was made from."""
+    if not LOCAL_ROOT:
+        return {}
+    out = {}
+    for f in sorted(p for p in LOCAL_ROOT.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+        upstream = TOOLING_ROOT / f.relative_to(LOCAL_ROOT)
+        if upstream.is_file():
+            out[str(f.relative_to(LOCAL_ROOT))] = hashlib.sha256(upstream.read_bytes()).hexdigest()
+    return out
+
+
+def rename_warnings(project_dir, removed, outputs, renames):
+    """One line per project-owned top-level file that still names a generated file this render removed.
+    Printed only by the render that removes it; project-owned files are never patched."""
+    if not removed:
+        return []
+    owned = [p for p in sorted(project_dir.iterdir()) if p.is_file() and not p.name.startswith(".")
+             and Path(p.name) not in outputs and p.stat().st_size < 1_000_000]
+    out = []
+    for rel in removed:
+        name = rel.name if len(rel.parts) == 1 else str(rel)
+        now = f", now {renames[str(rel)]}" if str(rel) in renames else ""
+        for f in owned:
+            try:
+                if name in f.read_text():
+                    out.append(f"{f.name} still references {name} (no longer generated{now}): update it yourself, "
+                               f"render never touches project-owned files")
+            except UnicodeDecodeError:
+                pass
+    return out
 
 
 def load_modules(names):
@@ -780,6 +816,16 @@ def cmd_render(args):
                 parent = parent.parent
 
     seeded = [rel for rel in sorted(seeds) if not (project_dir / rel).exists()]
+    renames = {}
+    for name in enabled:
+        renames.update(json.loads(module_file(name, "module.json").read_text()).get("renamed", {}))
+    warnings = rename_warnings(project_dir, [Path(r) for r in removed], outputs, renames)
+    overrides = local_overrides()
+    old_overrides = (json.loads(manifest_path.read_text()).get("local_overrides") or {}
+                     if manifest_path.exists() else {})
+    warnings += [f"{LOCAL_DIR}/{rel} overrides an upstream file that changed since the override was made: compare "
+                 f"and merge (or delete the override if upstream now covers it)"
+                 for rel, sha in overrides.items() if rel in old_overrides and old_overrides[rel] != sha]
     if not args.dry_run:
         for rel in seeded:
             (project_dir / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -799,6 +845,7 @@ def cmd_render(args):
             "tooling_dirty": dirty,
             "config_sha256": hashlib.sha256((project_dir / CONFIG_REL).read_bytes()).hexdigest(),
             "local_overlay_sha256": overlay_digest(),
+            "local_overrides": overrides,  # overlay path -> upstream sha it replaces (drift warning, once)
             "files": sorted(str(p) for p in outputs),
             # top-level names the instance owns in project_dir (generated or seeded); `tasks.py cleanup` keeps them
             "root_entries": sorted({Path(p).parts[0] for p in list(outputs) + list(seeds)}),
@@ -819,7 +866,7 @@ def cmd_render(args):
         print(f"  * {rel} (seeded — project-owned from now on)")
     for link in links:
         print(f"  @ {link} (layout symlink)")
-    for w in link_warnings:
+    for w in link_warnings + warnings:
         print(f"warning: {w}")
     if (project_dir / "envs").is_dir():
         print("warning: envs/ is left over from the old env model: move its values into each repo's gitignored "
@@ -1195,6 +1242,8 @@ def cmd_export_setup(args):
         "@TOOLING_REF@": ref,
         "@REPOS@": "\n".join("  " + shlex.quote("|".join(e)) for e in repos),
         "@CONFIG@": json.dumps(cfg, indent=2, ensure_ascii=False),
+        "@TOOLING_COMMIT@": tooling_state()[0] or "unknown",
+        "@CONFIG_SHA@": hashlib.sha256((project_dir / CONFIG_REL).read_bytes()).hexdigest()[:12],
     }.items():
         text = text.replace(key, value)
     overlay, n_overlay = [], 0

@@ -423,21 +423,36 @@ def test_cleanup_lists_candidates_and_deletes_nothing(cfg_proj):
     assert (root / "old_setup.sh").exists() and (root / "tasks/0001_done_one/tmp/dump.txt").exists()
 
 
-def test_cleanup_setup_script_and_backups_by_age(cfg_proj):
+def test_cleanup_project_owned_files_and_backups_by_age(cfg_proj):
     root = cfg_proj.root
     manifest = root / ".claude/angon/manifest.json"
     old_backup = root / "notes/angon_backup/20261001_120000"
     old_backup.mkdir(parents=True)
-    script = root / "setup_demo.sh"
-    script.write_text("#!/bin/sh\n")
     t = manifest.stat().st_mtime
     os.utime(old_backup, (t - 100, t - 100))
-    assert "setup_demo.sh" not in cfg_proj.tasks("cleanup").stdout  # newer than the render: current
-    os.utime(script, (t - 50, t - 50))
+    script = root / "setup_demo.sh"
+    script.write_text("#!/bin/sh\n")
+    os.utime(script, (t - 50, t - 50))  # project-owned: never a candidate, however old
     out = cfg_proj.tasks("cleanup").stdout
-    assert "setup_demo.sh — older than the config/last render" in out
+    assert "setup_demo.sh" not in out
     assert "notes/angon_backup/20261001_120000/ — backup from before the last render" in out
     new_backup = root / "notes/angon_backup/fresh"
     new_backup.mkdir()
     os.utime(new_backup, (t + 100, t + 100))
     assert "fresh" not in cfg_proj.tasks("cleanup").stdout
+
+
+def test_cleanup_keep_list_and_applied_draft(project):
+    project.config(modules=["core", "tasks"], layout={"keep_in_project_dir": ["count_loc.py"]})
+    project.angon("render")
+    (project.root / "count_loc.py").write_text("x")
+    (project.root / "stray.txt").write_text("x")
+    draft = project.root / "notes/angon.config.draft.json"
+    draft.write_text("{}")
+    out = project.tasks("cleanup").stdout
+    assert "count_loc.py" not in out and "stray.txt — not part of the project layout" in out
+    assert "angon.config.draft.json" not in out  # differs from the config: not applied yet
+    draft.write_bytes((project.root / ".claude/angon.config.json").read_bytes())
+    assert "notes/angon.config.draft.json — already applied" in project.tasks("cleanup").stdout
+    project.config(modules=["core"], layout={"keep_in_project_dir": ["a/b"]})
+    assert "keep_in_project_dir" in project.angon("render", check=False).stderr

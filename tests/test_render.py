@@ -468,3 +468,36 @@ def test_discover_finds_the_stack_of_monorepo_subprojects(project):
     assert cmds["subprojects"]["frontend"]["npm_scripts"] == {"dev": "vite", "lint": "eslint ."}  # no test script
     assert cmds["subprojects"]["backend"]["pyproject_tools"] == ["pytest", "ruff"]
     assert repo["deep"]["db"]["markers"] == ["backend/alembic.ini"]
+
+
+def test_render_warns_once_about_renamed_and_drifted_files(project):
+    project.config(modules=["core", "tasks"])
+    project.angon("render")
+    manifest = project.root / ".claude/angon/manifest.json"
+    m = json.loads(manifest.read_text())
+    m["files"].append("get_fresh_main.sh")  # as if an older render had generated it
+    m["local_overrides"] = {"modules/tasks/skills/angon-next/SKILL.md": "0" * 64}
+    manifest.write_text(json.dumps(m))
+    (project.root / "get_fresh_main.sh").write_text("old")
+    (project.root / "Makefile").write_text("fresh-main:\n\t./get_fresh_main.sh\n")
+    skill = project.root / "angon_local/modules/tasks/skills/angon-next/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: angon-next\ndescription: local\n---\nlocal\n")
+    out = project.angon("render").stdout
+    assert "warning: Makefile still references get_fresh_main.sh (no longer generated, now " \
+           "angon-get-fresh-main.sh)" in out
+    assert "warning: angon_local/modules/tasks/skills/angon-next/SKILL.md overrides an upstream file that " \
+           "changed" in out
+    assert project.read("Makefile") == "fresh-main:\n\t./get_fresh_main.sh\n"  # never patched
+    assert "warning" not in project.angon("render").stdout  # once: the next render is quiet
+
+
+def test_setup_script_records_its_source_for_reference(project, tmp_path):
+    from conftest import git_repo, run
+    remote = git_repo(tmp_path / "remote_api", {"README.md": "x"})
+    run(["git", "clone", "-q", str(remote), str(project.root / "svc-api")])
+    project.config(modules=["core"], repos=[{"name": "svc-api", "path": "svc-api"}])
+    project.angon("render")
+    project.angon("export-setup", "--tooling-url", "https://example.invalid/t.git")
+    head = project.read("setup_demo.sh").splitlines()[4]
+    assert head.startswith("# Made from angon_tooling ") and "config sha256 " in head

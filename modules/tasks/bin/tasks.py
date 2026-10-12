@@ -570,19 +570,13 @@ def cmd_cleanup(tasks_root, project_dir):
     except (OSError, ValueError):
         manifest = {}
     rendered = manifest_path.stat().st_mtime if manifest_path.exists() else None
-    config_path = project_dir / CONFIG_REL
-    newest_input = max([t for t in (rendered, config_path.stat().st_mtime if config_path.exists() else None) if t]
-                       or [0])
+    # project-owned files are never candidates: setup scripts, the seeded Makefile, layout.keep_in_project_dir
     keep = KEEP_IN_PROJECT_DIR | set(manifest.get("root_entries", []))
+    keep |= set((cfg.get("layout") or {}).get("keep_in_project_dir") or [])
     keep |= {Path(r.get("path", r["name"])).parts[0] for r in cfg.get("repos", [])}
     out = []
     for p in sorted(project_dir.iterdir()):
-        if p.name.startswith(".") or p.name in keep:
-            continue
-        if re.fullmatch(r"setup_\w+\.sh", p.name):  # /angon-get-setup-script output: fine while current
-            if p.stat().st_mtime < newest_input:
-                out.append(f"{p.name} — older than the config/last render: delete it, or regenerate it with "
-                           f"/angon-get-setup-script when it is needed")
+        if p.name.startswith(".") or p.name in keep or re.fullmatch(r"setup_\w+\.sh", p.name):
             continue
         note = " (old env model: move the values into each repo's .env yourself first)" if p.name == "envs" else ""
         out.append(f"{p.name}{'/' if p.is_dir() else ''} — not part of the project layout{note}")
@@ -590,6 +584,9 @@ def cmd_cleanup(tasks_root, project_dir):
     if backups.is_dir() and rendered:
         out += [f"notes/angon_backup/{p.name}{'/' if p.is_dir() else ''} — backup from before the last render"
                 for p in sorted(backups.iterdir()) if p.stat().st_mtime < rendered]
+    draft, config_path = project_dir / "notes" / "angon.config.draft.json", project_dir / CONFIG_REL
+    if draft.is_file() and config_path.is_file() and draft.read_bytes() == config_path.read_bytes():
+        out.append("notes/angon.config.draft.json — already applied (identical to the config)")
     scratch = project_dir / "notes" / "scratch"
     if scratch.is_dir():
         out += [f"notes/scratch/{p.name} — scratch file: delete, or move it into a task dir"

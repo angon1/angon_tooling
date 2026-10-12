@@ -53,12 +53,23 @@ cannot invoke: reply with the exact command for the user to type, and do nothing
 - Never comment on or reply to PRs/issues unless explicitly asked.
 
 ## Changing the tooling
-Tooling is regenerated, never patched in place.
+Tooling is regenerated, never patched in place. Who owns what:
+- **generated** (`CLAUDE.md`, `.claude/`, the status page, `docs/db/`, `angon-get-fresh-main.sh`): render
+  overwrites them. Never edit them.
+- **maps** (`docs/project-map.md`, `docs/repos/`, `docs/api-contracts.md`, `docs/change-recipes.md`): project
+  content, but written only through the map skills. Session start flags a map that lags the code.
+- **project-owned** (the seeded `Makefile`, `setup_<project>.sh`, `CLAUDE.local.md`, `angon_local/`, the names
+  in `layout.keep_in_project_dir`): written once, then the project's. Edit them freely. The tooling never checks
+  them for age or freshness, and never flags them as misplaced.
 - `angon_tooling/` is the upstream starting point: **do not edit it** from this project (a guard hook blocks it).
+- A project change that only sets a value, a list or a level (keep a file in project_dir, a lint command, how much
+  git autonomy a repo gets) is a **config key**, not a copied file. Look for the key first (README of
+  angon_tooling); if there is none, log it as feedback and only then override a file.
 - The project's own tooling changes go to **`angon_local/`** — same layout as angon_tooling
   (`angon_local/profiles/<name>.md`, `angon_local/modules/<module>/<path>`, or a whole new module). A file there
   replaces the upstream file at the same path; copy the upstream file first, then edit the copy. Then run
   `python3 angon_tooling/scripts/angon.py render`. `angon_local/` is shared by `/angon-get-setup-script`.
+  When an overridden upstream file changes later, render prints one warning: compare and merge the override.
 - Config changes: copy `.claude/angon.config.json` to `notes/angon.config.draft.json`, edit it, then
   `python3 angon_tooling/scripts/angon.py apply-config notes/angon.config.draft.json` and render.
 - Ideas that would help every project go to `notes/angon_feedback.md` (for upstream).
