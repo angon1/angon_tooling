@@ -9,6 +9,7 @@ endpoint, a new env var, a migration, a new integration).
 
 <!--
 ## <Recipe name>
+**Order:** <repo> (<artifact the next one waits for, e.g. commit openapi.json>) → <repo> → <repo>
 **<repo alias>**
 1. `<file>` `<symbol>`: what to add or change.
 2. Tests `<file>`. Check: `<test command>`, `<lint command>`.

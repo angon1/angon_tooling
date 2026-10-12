@@ -24,9 +24,26 @@ BUDGETS = {"docs/project-map.md": 120}  # always loaded: lines
 REPO_MAP_LINES = 200
 
 
+def recipes_without_order(text):
+    """(line, name) of each `## recipe` in change-recipes.md with no `**Order:**` line (HTML comments skipped)."""
+    out, current = [], None
+    text = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group(0).count("\n"), text, flags=re.S)
+    for n, line in enumerate(text.splitlines() + ["## "], 1):
+        if line.startswith("## "):
+            if current:
+                out.append(current)
+            current = (n, line[3:].strip()) if line[3:].strip() else None
+        elif current and line.startswith("**Order:**"):
+            current = None
+    return out
+
+
 def lint(rel, text):
     out = []
     fenced = False
+    if rel.endswith("change-recipes.md"):
+        out += [f"{rel}:{n}: recipe '{name}' has no **Order:** line — state the cross-repo order (repo → repo, "
+                f"with the artifact each waits for)" for n, name in recipes_without_order(text)]
     for n, line in enumerate(text.splitlines(), 1):
         if line.startswith("```"):
             fenced = not fenced

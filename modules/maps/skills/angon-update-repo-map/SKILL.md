@@ -28,7 +28,8 @@ several comma-separated, or `all`). If it is empty, ask which repo.
    > - key modules/components;
    > - data models/schemas (where they live, main entities);
    > - interfaces: HTTP routes exposed (method + path + handler), outbound calls to other services
-   >   (target + where in code), events;
+   >   (target + where in code), events; a proxy/gateway config in this repo (nginx, ingress): its routes and
+   >   limits (body size, buffering, timeouts), even when they are the defaults;
    > - failure paths: per job, outbound call and external dependency, what happens on error (status code,
    >   retry, fallback);
    > - invariant guards: each invariant that matters → the test that guards it;
@@ -37,7 +38,8 @@ several comma-separated, or `all`). If it is empty, ask which repo.
    > - gotchas worth knowing.
    >
    > **Structure only, current state only:**
-   > - pointers are `file` + `symbol` (grep-able), never `path:line`;
+   > - pointers are `file` + `symbol` (grep-able), never `path:line`; a row that covers several files names
+   >   each symbol with its own file, so nobody guesses which file holds it;
    > - no task history (`#NNNN did`, "since", "planned", "was added in"), no roadmap or milestone state, no
    >   volatile facts (test counts). At most one line "not built yet: <area> (see roadmap)";
    > - table cells under ~250 chars, the whole map ideally under ~150 lines. Spend bytes on what crosses

@@ -567,3 +567,8 @@ def test_check_maps_flags_history_line_pointers_and_long_cells(project):
         assert needle in out.stdout, needle
     assert "Bash(python3 .claude/angon/bin/check_maps.py *)" in project.read(".claude/settings.json")
     assert "## Failure paths" in m.read_text() and project.exists("docs/change-recipes.md")
+    r = project.root / "docs/change-recipes.md"
+    r.write_text(r.read_text() + "\n## New field\n**Order:** api → web\n**api**\n1. x\n\n## New source\n**api**\n")
+    out = lint().stdout
+    assert "recipe 'New source' has no **Order:** line" in out and "'New field'" not in out
+    assert "<Recipe name>" not in out  # the commented-out template is not a recipe
