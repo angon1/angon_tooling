@@ -31,6 +31,14 @@ def proj(project):
     ("Bash", {"command": "mktemp -p tasks/0001_x/tmp"}, False),
     ("Bash", {"command": "ls ./src/tmp/x 2>/dev/null"}, False),
     ("Read", {"file_path": "/tmp/x"}, False),
+    ("Bash", {"command": "cat >> tasks/0001_x/memo.md <<'EOF'\nnginx buffers bodies in /tmp/client_temp\nEOF"}, False),
+    ("Bash", {"command": "echo 'nginx uses /tmp/client_temp' >> tasks/0001_x/memo.md"}, False),
+    ("Bash", {"command": "grep -rn \"/tmp/client_temp\" svc-infra/"}, False),
+    ("Bash", {"command": "docker compose exec web ls -la /tmp/client_temp"}, False),
+    ("Bash", {"command": "ls tasks/0093_x/tmp/ && cat tasks/0093_x/tmp/a"}, False),
+    ("Bash", {"command": "python3 - <<'EOF'\nopen('/tmp/x', 'w').write('1')\nEOF"}, True),
+    ("Bash", {"command": "echo hi | tee /tmp/a"}, True),
+    ("Bash", {"command": "docker run -v /tmp/data:/data img"}, True),
 ])
 def test_tmp_guard(proj, tool, inp, blocked):
     inp = {k: v.replace("PROJECT", str(proj.root)) for k, v in inp.items()}

@@ -7,6 +7,10 @@ stack_tokens: docker
 - Multi-stage builds; the final stage is minimal (slim/alpine) and runs as a non-root user.
 - Keep a `.dockerignore` (at least `.git`, `.venv`, `node_modules`, `__pycache__`, `.env`, `dist`/build output).
 - No secrets in images or build args. Config comes from env at runtime.
+- A container that writes into a mounted host dir (project_dir, a task's `tmp/`) runs with
+  `--user "$(id -u):$(id -g)"`, so the files it leaves are not root-owned.
+- Clean up only what you created: never `docker image|volume|system prune` or remove containers you did not
+  start (they may belong to other projects on the host).
 
 ## Knowledge
 - Order layers for caching: dependency manifests + lockfile → install deps → copy source → build.

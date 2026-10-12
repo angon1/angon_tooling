@@ -10,7 +10,7 @@ repos ?=
 .PHONY: help fresh-main up down restart logs logs-follow ps status test
 
 help: ## list targets
-	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 16
+	@grep -E '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 16
 
 fresh-main: ## repos on a fresh base branch (repos="api web" to limit)
 	./angon-get-fresh-main.sh $(repos)

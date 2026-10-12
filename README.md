@@ -124,7 +124,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./angon-get-fresh-main.sh` (repos on a fresh base branch), `bin/prchecks` (waits for a PR's CI checks), `tasks.py` (task.json, generated `tasks/tasks_map.json` + status page, `cleanup` candidates), memo template |
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
 | `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
-| `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md` + `angon-update-repo-map` / `angon-update-project-map` skills |
+| `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md`, `docs/change-recipes.md` + `angon-update-repo-map` / `angon-update-project-map` skills; `check_maps.py` lint (structure only, no history, `file` + `symbol` pointers, size budgets) |
 | `specialists` | `angon-<alias>-specialist` agent per repo + path-scoped `.claude/rules/angon-repo-<alias>.md`, built from stack profiles |
 | `git-guard` | PreToolUse hook: no PR merges, no merging into / force-pushing the base branch, no Claude co-author trailers; hides Claude Code attribution |
 | `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command, plus `permissions` from the config |
@@ -132,7 +132,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |
 | `db` | `angon-db-specialist` with a private Postgres MCP server per database (`angon-<db>_ro` restricted; `angon-<db>_rw` only for a local read_write DB, every write asks the user), `bin/dbmcp` (URI built from env var names, never printed), deterministic schema maps `docs/db/<db>/schema.md|json` + `/angon-update-db-map`, stale-map check at session start. Needs `env` and a `databases` config map |
 | `ops` | project-owned `Makefile` in project_dir (up/down/restart/logs/ps/status/test/fresh-main, written by `/angon-ops-setup`), `/angon-ops` for day-to-day service control, `angon-log-reader` (haiku) summarizes logs. Needs `env` + `tasks` |
-| `env` | local values only in each repo's gitignored `.env` (from `.env.example`); remote resources as `system_env` key → system env var NAME (exported by the user); `envrun <repo> -- <cmd>`, `--names/--check/--sync <repo>`, `--system`; guard hook keeps values out of the agent's context and files |
+| `env` | local values only in each repo's gitignored `.env` (from `.env.example`); remote resources as `system_env` key → system env var NAME (exported by the user); `envrun <repo> -- <cmd>`, `--names/--check/--sync/--prune <repo>`, `--system`; guard hook keeps values out of the agent's context and files |
 | `docs` | versioned docs convention: per-repo `docs/` (README, architecture, ADRs), project-wide hub (`layout.home`), ADR/docs templates, when a decision needs an ADR (written in the task, checked at close), no user quotes in tracked docs |
 
 Stack profiles live in `profiles/` (see its README). Maps are in `docs/`, not `.claude/`, because Claude Code

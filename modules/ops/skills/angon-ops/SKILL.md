@@ -33,6 +33,12 @@ cause (port in use, missing env var — `envrun --check <repo>`, failed migratio
 fix. Do not loop restarts: at most one retry, then report.
 
 ## Safety
+- Destructive docker cleanup outside this project (foreign containers, prune) and anything that needs `sudo`:
+  hand the exact command to the user up front. Auto mode blocks it even with an ok, and `!` has no TTY for a
+  sudo password, so the user runs it in a separate terminal.
+- "Port is already allocated" while `docker ps` shows nothing on it: check who holds it (`ss -ltnp`); another
+  docker engine on the host (e.g. a native dockerd next to Docker Desktop in WSL) hides its containers from
+  this CLI.
 - `down -v`, `reset-db` or anything that deletes data: only when the user explicitly asks, after saying what
   will be lost.
 - If env vars are missing, give the user the variable names and where they go (the repo's `.env`, or an

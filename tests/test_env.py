@@ -153,3 +153,14 @@ def test_settings(proj):
     assert "Bash(.claude/angon/bin/envrun --system)" in s["permissions"]["allow"]
     env_hook = [h for h in s["hooks"]["PreToolUse"] if "env_guard.py" in h["hooks"][0]["command"]]
     assert env_hook[0]["matcher"].startswith("Bash|Read")
+
+
+def test_prune_lists_then_removes_names_not_in_example(proj):
+    f = proj.root / "svc-api/.env"
+    f.write_text("# mine\nDATABASE_URL=x\nAPI_KEY=k\nexport OLD_TOKEN=secret-old\nLEGACY=1\n")
+    out = envrun(proj, "--prune", "api").stdout
+    assert "['OLD_TOKEN', 'LEGACY']" in out and "--yes" in out and "secret-old" not in out
+    assert "LEGACY" in f.read_text()  # dry run
+    assert "removed ['OLD_TOKEN', 'LEGACY']" in envrun(proj, "--prune", "api", "--yes").stdout
+    assert f.read_text() == "# mine\nDATABASE_URL=x\nAPI_KEY=k\n"
+    assert "nothing to prune" in envrun(proj, "--prune", "api").stdout

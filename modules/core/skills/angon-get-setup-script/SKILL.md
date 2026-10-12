@@ -17,7 +17,10 @@ Arguments: `$ARGUMENTS`
    they must be pushed somewhere the other developer can reach (offer `gh repo create <name> --private
    --source <dir> --push` only on their explicit request).
 3. Review its output with the user:
-   - **access:** private repos need the other developer to be a collaborator; SSH URLs need their SSH key
+   - **access:** private repos need the other developer to be a collaborator (a personal account's private
+     repos allow only write access for collaborators — GitHub rejects a read invite with 422; read-only roles
+     need an organization). Invite with `gh api -X PUT repos/<owner>/<repo>/collaborators/<user>`, once per
+     repo, after the user's ok; SSH URLs need their SSH key
      (HTTPS URLs need `gh auth login` or a token). The script checks access first and creates nothing
      without it;
    - **warnings:** a local-path origin cannot be cloned on another machine;

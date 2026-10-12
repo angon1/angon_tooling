@@ -24,7 +24,9 @@
   - `envrun --check <repo>` compares them with the repo's `.env.example`;
   - `envrun --sync <repo>` creates `<repo>/.env` from `.env.example` if it is missing (only when git ignores
     it), adds missing names and fills empty ones with the defaults. Values that are already set are never
-    touched.
+    touched;
+  - `envrun --prune <repo>` lists the names `.env.example` no longer has; `--prune <repo> --yes` removes them
+    (after the user's ok).
 - **Missing variable:**
   - add it to the repo's `.env.example` (name plus its local default, or empty for a real secret);
   - run `--sync`;

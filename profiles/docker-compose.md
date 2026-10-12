@@ -11,6 +11,8 @@ stack_tokens: docker-compose
 - Pass config into containers with `environment:` + `${VAR}` interpolation (or `env_file: .env`, the same file).
   Never point `env_file:` at another repo's dotenv or a second file holding the same variables: one source per
   variable.
+- Verify the env wiring by NAMES only: `docker compose config --format json | jq '.services.<svc>.environment
+  | keys'` (or `config --services`). A plain `docker compose config` prints the interpolated values.
 - **No credentials in tracked compose text, not even interpolated:** never write
   `postgresql://user:${DB_PASSWORD}@db:5432/app`-style URLs in `compose.yaml` (secret scanners such as
   GitGuardian flag them as hard-coded passwords). Pass a whole `DATABASE_URL: ${DATABASE_URL}` from the env, or

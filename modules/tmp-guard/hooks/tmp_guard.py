@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """PreToolUse hook: block writes to /tmp, /var/tmp and $TMPDIR.
 
+Bash commands are checked word by word: text that merely mentions a temp path is not a target and passes —
+the body of a `cat`/`tee` heredoc, `echo`/`printf` text, a grep/sed pattern, and the command run inside a
+container (`docker exec`, `docker compose exec`, `kubectl exec`), where /tmp is the container's own.
+
 Task scratch work must stay in tasks/NNNN_slug/{tmp,scripts,logs}/ so the user can trace and re-run it.
 Exit code 2 blocks the tool call and feeds stderr back to Claude.
 Allowlist: "tmp_guard": {"allow": ["<regex>", ...]} in .claude/angon.config.json, matched against the
@@ -9,6 +13,7 @@ offending path or the Bash command.
 import json
 import os
 import re
+import shlex
 import sys
 
 FILE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
@@ -41,13 +46,93 @@ def under_temp(path, project_dir):
     return any(inside(path, r) for r in temp_roots())
 
 
-def bash_offence(command, project_dir):
-    command = command.replace(os.path.abspath(project_dir), "PROJECT_DIR")
+HEREDOC_RE = re.compile(r"(^|\n)([^\n]*?)<<-?\s*(['\"]?)(\w+)\3[^\n]*\n.*?\n\s*\4[ \t]*(?=\n|$)", re.S)
+CONTENT_CMDS = {"cat", "tee"}  # a heredoc fed to these is text; fed to an interpreter it is code
+TEXT_CMDS = {"echo", "printf"}
+PATTERN_FIRST = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk"}
+CONTAINER_EXEC = {"docker", "podman", "kubectl"}
+OPERATORS = {";", "&&", "||", "|", "&", "(", ")", ";;", "|&"}
+
+
+def mentions_temp(text):
     for root in temp_roots():
         # the path as a token: not preceded by a path/word char, followed by / or a token boundary
-        m = re.search(r"(?<![\w./-])" + re.escape(root) + r"(?=/|$|[\s'\"`;|&)>])", command)
-        if m:
+        if re.search(r"(?<![\w./-])" + re.escape(root) + r"(?=/|$|[\s'\"`;|&)>:])", text):
             return root
+    return None
+
+
+def drop_text_heredocs(command):
+    def sub(m):
+        words = m.group(2).split()
+        prog = os.path.basename(words[0]) if words else ""
+        if prog == "sudo" and len(words) > 1:
+            prog = os.path.basename(words[1])
+        return m.group(1) + m.group(2) if prog in CONTENT_CMDS else m.group(0)
+    return HEREDOC_RE.sub(sub, command)
+
+
+def simple_commands(command):
+    lex = shlex.shlex(command, posix=True, punctuation_chars=";&|()<>")
+    lex.whitespace_split = True
+    lex.commenters = ""
+    try:
+        tokens = list(lex)
+    except ValueError:
+        return None
+    out, cur = [], []
+    for t in tokens:
+        if t in OPERATORS:
+            if cur:
+                out.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    if cur:
+        out.append(cur)
+    return out
+
+
+def target_words(words):
+    """The words of one simple command that can name a host path (text, patterns, container args dropped)."""
+    i = 0
+    while i < len(words) and re.fullmatch(r"[A-Za-z_]\w*=.*", words[i]):
+        i += 1
+    if i >= len(words):
+        return []
+    prog, args = os.path.basename(words[i]), words[i + 1:]
+    redirects = [args[k + 1] for k, a in enumerate(args[:-1]) if a in (">", ">>", "<")]
+    if prog in TEXT_CMDS:
+        return redirects
+    if prog in CONTAINER_EXEC and "exec" in args:
+        return [words[i]] + args[:args.index("exec")] + redirects
+    if prog in PATTERN_FIRST:
+        out, skipped, j = [], False, 0
+        while j < len(args):
+            if not skipped and args[j] in ("-e", "--regexp"):
+                skipped, j = True, j + 2
+                continue
+            if not skipped and not args[j].startswith("-"):
+                skipped, j = True, j + 1
+                continue
+            out.append(args[j])
+            j += 1
+        return out
+    return words[i:]
+
+
+def bash_offence(command, project_dir):
+    command = command.replace(os.path.abspath(project_dir), "PROJECT_DIR")
+    command = drop_text_heredocs(command)
+    commands = simple_commands(command)
+    if commands is None:  # unparseable: strict text scan
+        root = mentions_temp(command)
+    else:
+        root = next((r for words in commands for w in target_words(words) for r in [mentions_temp(w)] if r), None)
+        # code in an interpreter heredoc is not split into words: scan what shlex saw as one body
+        root = root or (mentions_temp(command) if HEREDOC_RE.search(command) else None)
+    if root:
+        return root
     # mktemp without an explicit target dir defaults to the system temp
     if re.search(r"(?<![\w-])mktemp\b(?![^;|&\n]*(-p\s|--tmpdir=|\s\./|\s[\w.-]+/))", command):
         return "mktemp (system temp by default)"

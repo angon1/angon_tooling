@@ -12,6 +12,9 @@ of remote resources (QA/staging databases, external API keys) live in the user's
   envrun --sync <repo>                                 create <repo>/.env from .env.example (only when git ignores
                                                        it), add missing names, fill empty ones with the example's
                                                        local defaults (values that are set are never touched)
+  envrun --prune <repo> [--yes]                        names in <repo>/.env that its .env.example no longer has:
+                                                       listed (dry run), removed with --yes (after the user's ok;
+                                                       values are never shown)
   envrun --system                                      the system env names the project uses (system_env + remote
                                                        databases): set or missing, never the values
 A <repo> is a repo alias or name from .claude/angon.config.json. Dotenv syntax: KEY=VALUE, optional `export `,
@@ -155,6 +158,31 @@ def sync(repo):
     return 0
 
 
+def prune(repo, apply):
+    found = example(repo)
+    if found is None:
+        die(f"no .env.example found in {repo['path']}/", 1)
+    target = dotenv(repo)
+    extra = [k for k in parse(target) if k not in found[1]]
+    rel = os.path.relpath(target, PROJECT_DIR)
+    if not extra:
+        print(f"{rel}: nothing to prune")
+        return 0
+    if not apply:
+        print(f"{rel}: not in {found[0].name}: {extra} — rerun with --yes to remove them (ask the user first)")
+        return 0
+    keep = []
+    for raw in target.read_text().splitlines():
+        line = raw.strip()
+        line = line[7:].lstrip() if line.startswith("export ") else line
+        if "=" in line and not line.startswith("#") and line.split("=", 1)[0].strip() in extra:
+            continue
+        keep.append(raw)
+    target.write_text("\n".join(keep) + "\n")
+    print(f"{rel}: removed {extra}")
+    return 0
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)
@@ -171,6 +199,10 @@ def main(argv):
             print("The user exports the missing ones in ~/.bashrc (`export NAME=...`) and restarts Claude Code; "
                   "values never go into chat or any file.")
         return 1 if missing else 0
+    if argv[0] == "--prune":
+        if len(argv) not in (2, 3) or (len(argv) == 3 and argv[2] != "--yes"):
+            die("usage: envrun --prune <repo> [--yes]")
+        return prune(resolve(argv[1]), len(argv) == 3)
     if argv[0] in ("--names", "--check", "--sync"):
         if len(argv) != 2:
             die(f"usage: envrun {argv[0]} <repo>")
