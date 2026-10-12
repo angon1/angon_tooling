@@ -31,10 +31,11 @@ Refresh the project-level maps. Optional focus: `$ARGUMENTS`.
      buffering, timeouts). A hop nobody verified means the claim is not made;
    - no "Planned" sections, no task history, no decision trail (ADRs hold the why; link the ADR).
 4. Update `docs/change-recipes.md` (seed it from the template if missing): 3–6 recipes for the changes that
-   recur and cross repos. Each step is repo + file + symbol, in the order the repos must change. To build or
-   re-check a recipe, start it with an `**Order:**` line (repo → repo, with the artifact each one waits for,
-   e.g. a committed `openapi.json`; `<repo> only` for a one-repo recipe) so per-repo specialists keep it, and give each repo's specialist the same fixed anchors (the recipe names) in parallel: it
-   reports its repo's steps verified in code and edits only its own map; you assemble the one file.
+   recur and cross repos. Each recipe starts with an `**Order:**` line (repo → repo, with the artifact each one
+   waits for, e.g. a committed `openapi.json`; `<repo> only` for a one-repo recipe), so per-repo specialists
+   keep the order. Each step is repo + file + symbol, in that order. To build or re-check a recipe, give each
+   repo's specialist the same fixed anchors (the recipe names) in parallel: it reports its repo's steps
+   verified in code and edits only its own map; you assemble the one file.
 5. Update `docs/project-map.md`:
    - keep its structure: Product, Repos / services, Request flow (ASCII diagram, the most valuable part —
      keep it accurate), Local run, Details;
