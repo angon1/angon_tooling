@@ -129,6 +129,8 @@ def load_config(project_dir, path=None):
                 f"without asking; default ask)")
         if r.get("lint_command") is not None and not isinstance(r["lint_command"], str):
             die(f"repo '{r['name']}': lint_command must be a command string (or null)")
+        if r.get("model") is not None:
+            check_model(r["model"], f"repo '{r['name']}': model")
     system_env(cfg)
     layout(cfg)
     models(cfg)
@@ -150,13 +152,17 @@ def models(cfg):
         if role == "coordinator" and value is None:
             out[role] = None
             continue
-        if not (value in MODEL_ALIASES or (value == "inherit" and role != "coordinator")
-                or (isinstance(value, str) and MODEL_ID_RE.match(value))):
-            die(f"models.{role}: {value!r} is not {', '.join(MODEL_ALIASES)}, "
-                + ("null (the user's own model)" if role == "coordinator" else "inherit (the coordinator's model)")
-                + " or a model ID (claude-...)")
-        out[role] = value
+        out[role] = check_model(value, f"models.{role}", subagent=role != "coordinator")
     return out
+
+
+def check_model(value, where, subagent=True):
+    if not (value in MODEL_ALIASES or (subagent and value == "inherit")
+            or (isinstance(value, str) and MODEL_ID_RE.match(value))):
+        die(f"{where}: {value!r} is not {', '.join(MODEL_ALIASES)}, "
+            + ("inherit (the coordinator's model)" if subagent else "null (the user's own model)")
+            + " or a model ID (claude-...)")
+    return value
 
 
 SYSTEM_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
@@ -601,6 +607,7 @@ def repo_context(ctx, cfg, repo, profiles):
         "repo_profiles_rules": joined("rules"),
         "repo_profiles_knowledge": joined("knowledge"),
         "repo_extra_rules": "\n".join(f"- {r}" for r in repo.get("rules", [])) or "_None._",
+        "specialist_model": repo.get("model") or ctx["specialist_model"],
     })
     return rctx
 

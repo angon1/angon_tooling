@@ -596,6 +596,11 @@ def test_models_default_per_role_and_can_be_changed(project):
     assert "model" not in json.loads(project.read(".claude/settings.json"))
     assert set(agent_models().values()) == {"claude-opus-5-5", "sonnet"}
 
+    project.config(**{**cfg, "repos": [{**TWO_REPOS[0], "model": "opus"}, TWO_REPOS[1]]})  # one repo on another model
+    project.angon("render")
+    assert agent_models()["angon-api-specialist.md"] == "opus"
+    assert "model: sonnet" in project.read(".claude/agents/angon-web-specialist.md")
+
     project.config(**cfg, specialists={"model": "inherit"})  # the old key still counts, with a warning
     assert "move it to models.specialists" in project.angon("render").stdout
     assert agent_models()["angon-db-specialist.md"] == "inherit"
@@ -605,3 +610,5 @@ def test_models_default_per_role_and_can_be_changed(project):
                      ({"searcher": "haiku"}, "unknown role(s) searcher")]:
         project.config(**cfg, models=bad)
         assert err in project.angon("render", check=False).stderr
+    project.config(**{**cfg, "repos": [{**TWO_REPOS[0], "model": "gpt"}, TWO_REPOS[1]]})
+    assert "repo 'svc-api': model: 'gpt'" in project.angon("render", check=False).stderr

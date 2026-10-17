@@ -92,7 +92,8 @@ Project knobs (all optional):
 - `models: {"coordinator": "opus", "specialists": "sonnet", "helpers": "haiku"}` (the defaults) — the coordinator
   session (`model` in `.claude/settings.json`; `null` leaves it to the user), the repo + db specialists, and the
   code searcher + log reader. Aliases follow the newest model of a family; a `claude-...` ID pins one. One person
-  overrides the coordinator in `.claude/settings.local.json` or with `/model`.
+  overrides the coordinator in `.claude/settings.local.json` or with `/model`; `repos[].model` puts one repo's
+  specialist on another model.
 - `repos[].git: "ask" | "commit" | "push"` (default `ask`) — how much git the agents do without asking: commit
   green steps; or also push the task branch and open the PR. Never merge, never force-push the base branch
   (git-guard). Not time-boxed: change it when the project phase changes.

@@ -100,6 +100,7 @@ file already answers is not asked again; just list it as "taken from <file>".
    - `specialists`: `sonnet` (repo specialists and `angon-db-specialist`; `opus` for harder code, `inherit` = the
      coordinator's model);
    - `helpers`: `haiku` (`angon-code-searcher`, `angon-log-reader`).
+   - per repo, only when one differs: `repos[].model` (e.g. `haiku` for a docs repo, `opus` for a hard core).
 
    An alias (`opus`, `sonnet`, `haiku`, `fable`) always means the newest model of that family. A full ID
    (`claude-sonnet-5-5`) pins one version. A config with the old `specialists.model` key: move its value to
