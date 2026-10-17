@@ -9,6 +9,7 @@ paths:
 
 - Substantial work in this repo is delegated to **angon-{{repo_alias}}-specialist**. The coordinator does small edits only.
 - Repo map: `docs/repos/{{repo_alias}}.md`.
+{{repo_spec_line}}
 
 {{repo_profiles_rules}}
 

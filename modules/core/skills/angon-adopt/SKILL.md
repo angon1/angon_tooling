@@ -17,6 +17,8 @@ Run `python3 angon_tooling/scripts/angon.py discover --deep`. Per repo with code
   examples);
 - `deep.branches`: the base branch, branch prefixes (e.g. `feature`, `bugfix`) with counts, examples;
 - `deep.commands`: where commands are declared (CI workflows, Make targets, npm scripts, pyproject tools);
+- `spec`: a spec-driven setup (`openspec`: its capabilities, active changes, a store; `speckit`: features,
+  constitution) — report only, the repo keeps its own flow;
 - `deep.docs`, `deep.claude_files` (existing CLAUDE.md/.claude/AGENTS.md — report only), `deep.db`
   (migrations dirs, DB services in compose), `deep.size`;
 - `subprojects` (a monorepo: `backend/`, `frontend/`, … with their own manifests): the stack per subproject.
@@ -63,7 +65,8 @@ For a single small repo (`tracked_files` < 200) you may read it yourself instead
   keys and remote `databases` entries, with variable NAMES only.
 - **Proposed tooling:** modules (default all; `db` if a database was found — remind that it needs the `env`
   module and connection data as env var names only), repo aliases, profiles per repo, specialists, extra
-  per-repo rules derived from the findings, the specialist model.
+  per-repo rules derived from the findings, the models, `spec` per repo (and the `openspec` module for an
+  OpenSpec repo, if the team wants tasks to run as OpenSpec changes).
 - **First maps:** worth running now? Based on size: small repos yes; large ones (thousands of files) — say
   what it would cost and let the user choose.
 - **Questions:** only what could not be inferred, each with a proposed answer.

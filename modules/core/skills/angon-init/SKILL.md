@@ -71,7 +71,8 @@ file already answers is not asked again; just list it as "taken from <file>".
 1. Project name and a 1–2 sentence description.
 2. Language for talking to the user (default: English; files are always in English).
 3. Modules to enable. Show the list with descriptions from discover. Default: all, except `db` when the
-   project has no database (`db` needs the `databases` config, question 8). `core` is always on.
+   project has no database (`db` needs the `databases` config, question 11), and `openspec` unless a repo
+   uses OpenSpec (question 4). `core` is always on.
    Some modules pull in others (e.g. `specialists` requires `maps`).
 4. The repos table: name, alias, description, profiles, test command, lint command, branches, git level.
    Show it as a table so the user can correct it in one reply.
@@ -81,6 +82,12 @@ file already answers is not asked again; just list it as "taken from <file>".
    - `git`: how much git the agents do without asking: `ask` (default: commit/push only on request), `commit`
      (commit green steps, push on request), `push` (commit, push the task branch, open the PR). Never merge.
    - `"workflow": "trunk"` = work directly on the base branch, no task branches (typical for a docs repo).
+   - `spec`: from discover's `spec` per repo (`openspec` / `speckit`; omit for none). The specialist then
+     reads the specs and reports a spec delta. For an OpenSpec repo, also offer the `openspec` module: a
+     behavior-changing task becomes one OpenSpec change (validated and archived at close). It needs the
+     `openspec` CLI (Node >= 20.19, installed by the user); `"openspec": {"command": "openspec"}` sets how it
+     is called (e.g. `npx -y @fission-ai/openspec@<version>` to pin one). Without the module the repo is only
+     detected and respected.
 5. Base branch (default `main`), task types (default feature | bugfix | hotfix | analysis), and commit
    message format (default `[{task_id}] {short description}`. Not `#{task_id}`: GitHub turns `#0001` into a
    link to PR/issue #1).
@@ -149,7 +156,7 @@ not missed. Then:
   "repos": [
     {"name": "repo-a", "alias": "a", "path": "repo-a", "description": "one line",
      "stack": ["python", "fastapi"], "profiles": ["python-uv", "fastapi", "docker", "github-actions"],
-     "test_command": "uv run pytest", "lint_command": "uv run ruff check", "git": "ask",
+     "test_command": "uv run pytest", "lint_command": "uv run ruff check", "git": "ask", "spec": "openspec",
      "rules": ["optional repo-specific rule"]},
     {"name": "repo-docs", "alias": "docs", "path": "repo-docs", "description": "project docs hub",
      "stack": ["markdown"], "profiles": [], "test_command": null, "workflow": "trunk", "git": "push"}

@@ -92,6 +92,10 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
    (`ADR: <title> → <repo> | hub`) and draft it as `proposed` before asking for approval. A decision that
    comes up later in the task gets the same treatment when it is made. No candidates → say so in one line of
    the plan.
+6. **Specs** (a repo with specs in the Specialists list of CLAUDE.md): if the task changes behavior there,
+   the plan includes the spec delta. With an "OpenSpec" section in CLAUDE.md, an OpenSpec repo's delta is an
+   OpenSpec change: run `/angon-openspec start <id>`. Otherwise the delta goes in the plan (per requirement:
+   ADDED / MODIFIED / REMOVED, with scenarios); the team updates the specs.
 
 ## 5. Implement
 - Delegate repo work to the right specialist subagent if one exists; otherwise do it directly.
@@ -132,6 +136,7 @@ PR. A user's "ask me first" wins.
    If a decision in this task changed a repo's role or the project's scope, check the repo descriptions in
    `.claude/angon.config.json` and the project map. Propose the config update (draft → apply-config →
    render) before closing.
+   An OpenSpec change of this task (see the memo) is closed with `/angon-openspec close <id>` first.
 2. Run `python3 .claude/angon/bin/tasks.py update <id> --status done --description "<final one-line summary of what changed>"`.
    Use `abandoned` or `blocked` instead of `done` where that fits. The output ends with `after_close`.
 3. **Cleanup:** run `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once and

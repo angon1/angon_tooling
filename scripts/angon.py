@@ -91,6 +91,8 @@ MODEL_ROLES = {
 }
 MODEL_ALIASES = ("opus", "sonnet", "haiku", "fable")
 MODEL_ID_RE = re.compile(r"^claude-[a-z0-9][a-z0-9.-]*(\[1m\])?$")  # a pinned ID, e.g. claude-sonnet-5-5
+SPEC_FRAMEWORKS = ("openspec", "speckit")  # repos[].spec: the repo's own spec-driven setup, detected by spec_scan()
+OPENSPEC_READONLY = ("list", "show", "status", "validate", "instructions")  # allowlisted with the openspec module
 DB_MARKERS = ("alembic.ini", "migrations", "alembic", "prisma/schema.prisma", "db/migrate", "flyway.conf")
 
 
@@ -131,6 +133,10 @@ def load_config(project_dir, path=None):
             die(f"repo '{r['name']}': lint_command must be a command string (or null)")
         if r.get("model") is not None:
             check_model(r["model"], f"repo '{r['name']}': model")
+        if r.get("spec") not in (None, "none") + SPEC_FRAMEWORKS:
+            die(f"repo '{r['name']}': spec must be one of {', '.join(SPEC_FRAMEWORKS)} (or none)")
+    if not isinstance((cfg.get("openspec") or {}).get("command", "openspec"), str):
+        die('openspec.command must be a command string (e.g. "openspec" or "npx -y @fission-ai/openspec@1.14.1")')
     system_env(cfg)
     layout(cfg)
     models(cfg)
@@ -466,7 +472,8 @@ def build_context(cfg, enabled):
             for r in repos)
         ctx["specialists_list"] = "\n".join(
             f"- **angon-{repo_alias(r)}-specialist** — owns `{r.get('path', r['name'])}/`"
-            f" ({r.get('description', '').strip() or ', '.join(r.get('stack', [])) or 'repo'})" for r in repos)
+            f" ({r.get('description', '').strip() or ', '.join(r.get('stack', [])) or 'repo'})"
+            + (f" · specs: {SPEC_NAMES[r['spec']]}" if r.get("spec") in SPEC_NAMES else "") for r in repos)
         ctx["repo_maps_list"] = "\n".join(
             f"  - `{r['name']}` → `docs/repos/{repo_alias(r)}.md`" for r in repos)
     else:
@@ -474,6 +481,9 @@ def build_context(cfg, enabled):
         ctx["repos_layout"] = "- _(no repos yet)_"
         ctx["specialists_list"] = "- _(no repos yet)_"
         ctx["repo_maps_list"] = "- _(no repos yet)_"
+    ctx["openspec_command"] = (cfg.get("openspec") or {}).get("command", "openspec")
+    ctx["openspec_repos"] = ", ".join(f"`{r.get('path', r['name'])}/` ({repo_alias(r)})" for r in repos
+                                      if r.get("spec") == "openspec") or "_none yet (repos[].spec)_"
     ctx["specialist_model"] = models(cfg)["specialists"]
     ctx["helper_model"] = models(cfg)["helpers"]
     return ctx
@@ -581,6 +591,34 @@ def repo_alias(repo):
     return repo.get("alias") or repo["name"]
 
 
+SPEC_NAMES = {"openspec": "OpenSpec", "speckit": "Spec Kit"}
+
+
+def spec_section(spec, flow):
+    """The specialist's section for a spec-driven repo ("" for none). flow = the openspec module is enabled."""
+    if spec == "openspec":
+        change = ("Your brief names the change (`openspec/changes/<id>/`): implement its `tasks.md` in order and "
+                  "tick each item as you finish it. A spec delta the change lacks is a finding: report it." if flow
+                  else "No change dir is created for you: report the spec delta instead (per requirement: ADDED / "
+                  "MODIFIED / REMOVED, with its scenarios), and the team updates the specs.")
+        return ("## Specs (OpenSpec)\n"
+                "This repo is spec-driven. `openspec/specs/<capability>/spec.md` is the current behavior (requirements "
+                "+ scenarios), `openspec/changes/<id>/` holds proposed changes, `openspec/changes/archive/` is history.\n"
+                "- Before changing behavior, read the specs of the capabilities you touch. A contradiction between "
+                "spec and code is a finding: report it, don't pick a side silently.\n"
+                f"- Never edit `openspec/specs/` directly: behavior changes go through a change. {change}\n"
+                "- Add to your report: **Spec impact:** none, or the capabilities and requirements that change.\n")
+    if spec == "speckit":
+        return ("## Specs (Spec Kit)\n"
+                "This repo uses Spec Kit: `.specify/memory/constitution.md` holds its principles, `specs/NNN-<feature>/` "
+                "the spec, plan and tasks of each feature.\n"
+                "- Read the constitution before any change. It outranks the profile rules below.\n"
+                "- If your brief names a feature dir, follow its `spec.md` / `plan.md` / `tasks.md` and tick tasks as "
+                "done. Run no Spec Kit command and create no feature dir unless the brief says so.\n"
+                "- Add to your report: **Spec impact:** none, or the spec/plan statements the change affects.\n")
+    return ""
+
+
 def repo_context(ctx, cfg, repo, profiles):
     names = repo.get("profiles", [])
     unknown = [n for n in names if n not in profiles]
@@ -608,6 +646,11 @@ def repo_context(ctx, cfg, repo, profiles):
         "repo_profiles_knowledge": joined("knowledge"),
         "repo_extra_rules": "\n".join(f"- {r}" for r in repo.get("rules", [])) or "_None._",
         "specialist_model": repo.get("model") or ctx["specialist_model"],
+        "repo_spec": spec_section(repo.get("spec"), "openspec" in ctx["modules"].split(", ")),
+        "repo_spec_line": {"openspec": "- Specs: OpenSpec. Current behavior is in `openspec/specs/`; behavior changes "
+                                       "go through `openspec/changes/<id>/`, never by editing the specs directly.",
+                           "speckit": "- Specs: Spec Kit. Read `.specify/memory/constitution.md` before changes; "
+                                      "features live in `specs/NNN-<feature>/`."}.get(repo.get("spec"), ""),
     })
     return rctx
 
@@ -689,6 +732,9 @@ def dynamic_settings(cfg, enabled):
         perms["allow"] += [f"Bash(.claude/angon/bin/dbmcp {sub} *)" for sub in ("check", "map")]
         perms["allow"] += ["Bash(.claude/angon/bin/dbmcp list)"]
         perms["ask"] = [f"mcp__angon-{name}_rw__*" for name, spec in dbs if spec["access"] == "read_write"]
+    if "openspec" in enabled and "permissions" in enabled:  # read-only CLI calls; new / archive stay prompted
+        cmd = (cfg.get("openspec") or {}).get("command", "openspec")
+        out["permissions"]["allow"] += [f"Bash({cmd} {sub} *)" for sub in OPENSPEC_READONLY]
     if "git-guard" in enabled and cfg.get("git_guard", {}).get("hide_attribution", True):
         # object form (not `false`) so older Claude Code versions accept the file too
         out["attribution"] = {"commit": "", "pr": "", "sessionUrl": False}
@@ -1129,6 +1175,20 @@ def env_convention(repo):
             "matches_default": bool(example) and ignored and not [n for n in other if n == ".envrc"]}
 
 
+def spec_scan(repo):
+    """The repo's spec-driven setup, read only: OpenSpec (openspec/) or Spec Kit (.specify/), or None."""
+    def dirs(path, skip=()):
+        return sorted(p.name for p in path.iterdir() if p.is_dir() and p.name not in skip) if path.is_dir() else []
+    op = repo / "openspec"
+    if op.is_dir():
+        return {"framework": "openspec", "specs": dirs(op / "specs"),
+                "active_changes": dirs(op / "changes", ("archive",)), "store": (repo / ".openspec-store").is_dir()}
+    if (repo / ".specify").is_dir():
+        return {"framework": "speckit", "features": dirs(repo / "specs"),
+                "constitution": (repo / ".specify/memory/constitution.md").is_file()}
+    return None
+
+
 def deep_scan(repo):
     tracked = git_out(repo, "ls-files").splitlines()
     size = sum((repo / f).stat().st_size for f in tracked if (repo / f).is_file())
@@ -1367,6 +1427,7 @@ def cmd_discover(args):
             repos.append({"name": d.name, "path": d.name, "empty": is_empty, "stack": stack,
                           "suggested_profiles": suggest_profiles(stack, profiles),
                           "has_tests_dir": (d / "tests").is_dir() or any((d / n / "tests").is_dir() for n in subs),
+                          "spec": spec_scan(d),
                           **({"subprojects": subs} if subs else {})})
             if args.deep and not is_empty:
                 repos[-1]["deep"] = deep_scan(d)

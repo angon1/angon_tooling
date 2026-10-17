@@ -56,5 +56,6 @@ For code changes, in this order (skip it for docs-only work):
 Repo-specific:
 {{repo_extra_rules}}
 
+{{repo_spec}}
 ## Stack knowledge
 {{repo_profiles_knowledge}}

@@ -612,3 +612,39 @@ def test_models_default_per_role_and_can_be_changed(project):
         assert err in project.angon("render", check=False).stderr
     project.config(**{**cfg, "repos": [{**TWO_REPOS[0], "model": "gpt"}, TWO_REPOS[1]]})
     assert "repo 'svc-api': model: 'gpt'" in project.angon("render", check=False).stderr
+
+
+def test_spec_repos_are_detected_respected_and_the_openspec_flow_is_opt_in(project):
+    git_repo(project.root / "svc-api", {"openspec/specs/auth/spec.md": "# auth\n", "openspec/config.yaml": "x\n",
+                                        "openspec/changes/add-login/proposal.md": "p\n",
+                                        "openspec/changes/archive/old/proposal.md": "p\n"})
+    git_repo(project.root / "svc-web", {".specify/memory/constitution.md": "c\n", "specs/001-cart/spec.md": "s\n"})
+    repos = {r["name"]: r for r in json.loads(project.angon("discover").stdout)["repos"]}
+    assert repos["svc-api"]["spec"] == {"framework": "openspec", "specs": ["auth"], "active_changes": ["add-login"],
+                                        "store": False}
+    assert repos["svc-web"]["spec"] == {"framework": "speckit", "features": ["001-cart"], "constitution": True}
+
+    spec_repos = [{**TWO_REPOS[0], "spec": "openspec"}, {**TWO_REPOS[1], "spec": "speckit"}]
+    project.config(modules=["core", "specialists", "permissions"], repos=spec_repos)
+    project.angon("render")
+    api = project.read(".claude/agents/angon-api-specialist.md")
+    assert "## Specs (OpenSpec)" in api and "report the spec delta instead" in api and "**Spec impact:**" in api
+    assert "## Specs (Spec Kit)" in project.read(".claude/agents/angon-web-specialist.md")
+    assert "- Specs: OpenSpec." in project.read(".claude/rules/angon-repo-api.md")
+    assert "· specs: OpenSpec" in project.read("CLAUDE.md") and "## OpenSpec" not in project.read("CLAUDE.md")
+    assert not project.exists(".claude/skills/angon-openspec/SKILL.md")
+
+    project.config(modules=["core", "specialists", "permissions", "openspec"], repos=spec_repos,
+                   openspec={"command": "npx -y @fission-ai/openspec@1.14.1"})
+    out = project.angon("render").stdout
+    assert "modules: core, maps, specialists, permissions, tasks, openspec" in out
+    claude = project.read("CLAUDE.md")
+    assert "## OpenSpec (task = change)" in claude and "`svc-api/` (api)" in claude
+    assert "npx -y @fission-ai/openspec@1.14.1 new change <slug>" in project.read(".claude/skills/angon-openspec/SKILL.md")
+    assert "implement its `tasks.md` in order" in project.read(".claude/agents/angon-api-specialist.md")
+    allow = json.loads(project.read(".claude/settings.json"))["permissions"]["allow"]
+    assert "Bash(npx -y @fission-ai/openspec@1.14.1 validate *)" in allow
+    assert not any("archive" in a for a in allow)
+
+    project.config(modules=["core"], repos=[{**TWO_REPOS[0], "spec": "rfc"}])
+    assert "spec must be one of openspec, speckit" in project.angon("render", check=False).stderr

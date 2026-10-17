@@ -297,3 +297,17 @@ def test_local_overlay_overrides_and_extends(project):
     assert json.loads(project.read(".claude/angon/manifest.json"))["local_overlay_sha256"] != m1
     d = json.loads(project.angon("discover").stdout)
     assert d["local_overlay"] == "angon_local" and "team" in d["available_modules"]
+
+
+def test_session_status_reports_spec_drift_and_active_changes(project):
+    git_repo(project.root / "svc-api", {"openspec/changes/add-login/proposal.md": "p\n"})
+    git_repo(project.root / "svc-web", {"app.js": "x\n"})
+    project.config(modules=["core", "session-status"], repos=TWO_REPOS)
+    project.angon("render")
+    out = project.hook("session_status.py", {}).stdout
+    assert "api: has openspec files but the config says spec none" in out and "web:" not in out.split("Specs:")[1]
+    project.config(modules=["core", "session-status"], repos=[{**TWO_REPOS[0], "spec": "openspec"},
+                                                              {**TWO_REPOS[1], "spec": "speckit"}])
+    out = project.hook("session_status.py", {}).stdout
+    assert "api: OpenSpec, active change(s): add-login" in out
+    assert "web: the config says spec speckit, but the repo has no speckit files" in out

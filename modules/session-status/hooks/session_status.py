@@ -206,6 +206,30 @@ def overlay_digest(root):
     return h.hexdigest()
 
 
+def repo_spec(repo_dir):
+    """The repo's spec framework on disk (same markers as angon.py spec_scan), or None."""
+    if os.path.isdir(os.path.join(repo_dir, "openspec")):
+        return "openspec"
+    return "speckit" if os.path.isdir(os.path.join(repo_dir, ".specify")) else None
+
+
+def spec_line(repo, repo_dir):
+    """One line when the repo's spec setup needs attention: config drift, or active OpenSpec changes."""
+    on_disk, configured = repo_spec(repo_dir), repo.get("spec") if repo.get("spec") != "none" else None
+    alias = repo.get("alias") or repo["name"]
+    if on_disk != configured:
+        return (f"  - {alias}: has {on_disk} files but the config says spec {configured or 'none'} → set "
+                f"repos[].spec (/angon-init)" if on_disk else
+                f"  - {alias}: the config says spec {configured}, but the repo has no {configured} files")
+    if on_disk == "openspec":
+        changes = os.path.join(repo_dir, "openspec", "changes")
+        active = sorted(n for n in os.listdir(changes) if n != "archive"
+                        and os.path.isdir(os.path.join(changes, n))) if os.path.isdir(changes) else []
+        if active:
+            return f"  - {alias}: OpenSpec, active change(s): {', '.join(active)}"
+    return None
+
+
 def status(project_dir):
     cfg = load_json(os.path.join(project_dir, ".claude/angon.config.json")) or {}
     lines = []
@@ -231,7 +255,7 @@ def status(project_dir):
     if planned:
         lines.append(planned)
 
-    repo_lines, map_lines = [], []
+    repo_lines, map_lines, spec_lines = [], [], []
     for repo in cfg.get("repos", []):
         path = repo.get("path", repo["name"])
         repo_dir = os.path.join(project_dir, path)
@@ -252,6 +276,9 @@ def status(project_dir):
         if wanted and branch not in wanted and not trunk:
             note += f" — ⚠ in-progress task expects branch {' or '.join(wanted)}"
         repo_lines.append(f"  - {repo['name']}: {branch}, {note}")
+        spec = spec_line(repo, repo_dir)
+        if spec:
+            spec_lines.append(spec)
 
         map_path = os.path.join(project_dir, "docs/repos", f"{alias}.md")
         if head and os.path.exists(map_path):
@@ -267,6 +294,9 @@ def status(project_dir):
     if repo_lines:
         lines.append("Repos:")
         lines += repo_lines
+    if spec_lines:
+        lines.append("Specs:")
+        lines += spec_lines
     if "db" in cfg.get("modules", []):
         map_lines += db_map_lines(project_dir, cfg)
     if map_lines:
