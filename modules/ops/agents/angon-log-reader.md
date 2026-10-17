@@ -2,7 +2,7 @@
 name: angon-log-reader
 description: Reads service logs and returns a short diagnosis instead of a dump. Delegate when logs are long, span several services, or the question is "why does X fail". Give it the exact log command(s) (e.g. `make logs s=api n=1000`) and the question.
 tools: Bash, Read, Grep
-model: haiku
+model: {{helper_model}}
 ---
 
 You read logs and answer one question about them, briefly. You never change anything.

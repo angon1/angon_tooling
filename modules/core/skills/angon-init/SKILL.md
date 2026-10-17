@@ -95,8 +95,15 @@ file already answers is not asked again; just list it as "taken from <file>".
      gitignored there.
    - Also ask where the status page goes (default `tasks/STATUS.md`; with a hub e.g.
      `docs/project/status.md`).
-8. If `specialists` is enabled: the model for specialists (default `inherit` = the same as the coordinator;
-   `sonnet` is cheaper).
+8. **Models** (`models`). Propose the defaults, and the user changes any of them in one reply:
+   - `coordinator`: `opus` (the session in project_dir; `null` = leave it to the user's own `/model`);
+   - `specialists`: `sonnet` (repo specialists and `angon-db-specialist`; `opus` for harder code, `inherit` = the
+     coordinator's model);
+   - `helpers`: `haiku` (`angon-code-searcher`, `angon-log-reader`).
+
+   An alias (`opus`, `sonnet`, `haiku`, `fable`) always means the newest model of that family. A full ID
+   (`claude-sonnet-5-5`) pins one version. A config with the old `specialists.model` key: move its value to
+   `models.specialists`.
 9. If `handoff` is enabled: the context sizes to warn at, in tokens (default 200000 and 400000). They are
    absolute on purpose: every request re-reads the whole context, so cost grows with size whatever the window.
 10. **Env** (with the `env` module). The default model, simple on purpose:
@@ -153,7 +160,7 @@ not missed. Then:
     "task_types": ["feature", "bugfix", "hotfix", "analysis"],
     "commit_format": "[{task_id}] {short description}"
   },
-  "specialists": {"model": "inherit"},
+  "models": {"coordinator": "opus", "specialists": "sonnet", "helpers": "haiku"},
   "handoff": {"warn_at_tokens": [200000, 400000]},
   "tmp_guard": {"allow": []},
   "git_guard": {"hide_attribution": true},

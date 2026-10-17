@@ -83,6 +83,14 @@ COMMIT_PATTERNS = {  # name -> (regex on the subject, the commit_format to propo
     "hash-id": (r"^#\d+[: ]", "#{task_id}: {short description}"),
     "bracket-id": (r"^\[\d+\] ", DEFAULT_COMMIT_FORMAT),
 }
+# role -> default model. Aliases make Claude Code use the newest model of that family, so no ID goes stale.
+MODEL_ROLES = {
+    "coordinator": "opus",    # .claude/settings.json "model": the session in project_dir (null = the user's own choice)
+    "specialists": "sonnet",  # angon-<alias>-specialist per repo + angon-db-specialist
+    "helpers": "haiku",       # angon-code-searcher, angon-log-reader
+}
+MODEL_ALIASES = ("opus", "sonnet", "haiku", "fable")
+MODEL_ID_RE = re.compile(r"^claude-[a-z0-9][a-z0-9.-]*(\[1m\])?$")  # a pinned ID, e.g. claude-sonnet-5-5
 DB_MARKERS = ("alembic.ini", "migrations", "alembic", "prisma/schema.prisma", "db/migrate", "flyway.conf")
 
 
@@ -123,7 +131,32 @@ def load_config(project_dir, path=None):
             die(f"repo '{r['name']}': lint_command must be a command string (or null)")
     system_env(cfg)
     layout(cfg)
+    models(cfg)
     return cfg
+
+
+def models(cfg):
+    """{role: model} from `models`, defaults from MODEL_ROLES. The old `specialists.model` still counts."""
+    raw = cfg.get("models") or {}
+    if not isinstance(raw, dict):
+        die('models must be a map {"coordinator": ..., "specialists": ..., "helpers": ...}')
+    unknown = sorted(set(raw) - set(MODEL_ROLES))
+    if unknown:
+        die(f"models: unknown role(s) {', '.join(unknown)} (known: {', '.join(MODEL_ROLES)})")
+    legacy = (cfg.get("specialists") or {}).get("model")
+    out = {}
+    for role, default in MODEL_ROLES.items():
+        value = raw.get(role, legacy or default) if role == "specialists" else raw.get(role, default)
+        if role == "coordinator" and value is None:
+            out[role] = None
+            continue
+        if not (value in MODEL_ALIASES or (value == "inherit" and role != "coordinator")
+                or (isinstance(value, str) and MODEL_ID_RE.match(value))):
+            die(f"models.{role}: {value!r} is not {', '.join(MODEL_ALIASES)}, "
+                + ("null (the user's own model)" if role == "coordinator" else "inherit (the coordinator's model)")
+                + " or a model ID (claude-...)")
+        out[role] = value
+    return out
 
 
 SYSTEM_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,40}$")
@@ -435,7 +468,8 @@ def build_context(cfg, enabled):
         ctx["repos_layout"] = "- _(no repos yet)_"
         ctx["specialists_list"] = "- _(no repos yet)_"
         ctx["repo_maps_list"] = "- _(no repos yet)_"
-    ctx["specialist_model"] = cfg.get("specialists", {}).get("model", "inherit")
+    ctx["specialist_model"] = models(cfg)["specialists"]
+    ctx["helper_model"] = models(cfg)["helpers"]
     return ctx
 
 
@@ -609,6 +643,9 @@ def merge_settings(into, extra, where, path=""):
 def dynamic_settings(cfg, enabled):
     """Settings that depend on the config rather than on module files."""
     out = {}
+    coordinator = models(cfg)["coordinator"]
+    if coordinator:  # .claude/settings.local.json or /model still override it for one person or one session
+        out["model"] = coordinator
     if "permissions" in enabled:
         allow = ["Bash(python3 .claude/angon/bin/tasks.py *)"]
         # read-only / write-only-a-new-file angon commands (render and apply-config stay prompted)
@@ -844,6 +881,9 @@ def cmd_render(args):
     for name in enabled:
         renames.update(json.loads(module_file(name, "module.json").read_text()).get("renamed", {}))
     warnings = rename_warnings(project_dir, [Path(r) for r in removed], outputs, renames)
+    if (cfg.get("specialists") or {}).get("model"):
+        warnings.append("specialists.model is the old key: move it to models.specialists (models also sets the "
+                        "coordinator and helper models)")
     overrides = local_overrides()
     old_overrides = (json.loads(manifest_path.read_text()).get("local_overrides") or {}
                      if manifest_path.exists() else {})

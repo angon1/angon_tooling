@@ -74,7 +74,7 @@ def test_disabling_modules_removes_their_files(project):
         assert not project.exists(rel), rel
     assert not project.exists(".claude/rules")  # emptied dirs are removed
     settings = json.loads(project.read(".claude/settings.json"))
-    assert list(settings) == ["hooks"]  # only core's tooling-guard is left
+    assert list(settings) == ["hooks", "model"]  # only core's tooling-guard and the coordinator model are left
     assert [h["hooks"][0]["command"].rsplit("/", 1)[-1] for h in settings["hooks"]["PreToolUse"]] == ['tooling_guard.py"']
     claude = project.read("CLAUDE.md")
     for word in ("handoff", "tmp-guard", "Specialists", "Git guard", "@docs/"):
@@ -572,3 +572,36 @@ def test_check_maps_flags_history_line_pointers_and_long_cells(project):
     out = lint().stdout
     assert "recipe 'New source' has no **Order:** line" in out and "'New field'" not in out
     assert "<Recipe name>" not in out  # the commented-out template is not a recipe
+
+
+def test_models_default_per_role_and_can_be_changed(project):
+    cfg = full(project)
+    cfg["modules"] = ALL_MODULES + ["ops", "db"]
+    cfg["databases"] = {"local": {"engine": "postgres", "local": True, "access": "read_only",
+                                  "url_env": "DATABASE_URL", "owner_repo": "api"}}
+
+    def agent_models():
+        return {rel: re.search(r"^model: (.*)$", project.read(f".claude/agents/{rel}"), re.M).group(1)
+                for rel in ("angon-api-specialist.md", "angon-db-specialist.md", "angon-code-searcher.md",
+                            "angon-log-reader.md")}
+
+    project.config(**cfg)
+    project.angon("render")
+    assert json.loads(project.read(".claude/settings.json"))["model"] == "opus"
+    assert agent_models() == {"angon-api-specialist.md": "sonnet", "angon-db-specialist.md": "sonnet",
+                              "angon-code-searcher.md": "haiku", "angon-log-reader.md": "haiku"}
+
+    project.config(**cfg, models={"coordinator": None, "specialists": "claude-opus-5-5", "helpers": "sonnet"})
+    project.angon("render")
+    assert "model" not in json.loads(project.read(".claude/settings.json"))
+    assert set(agent_models().values()) == {"claude-opus-5-5", "sonnet"}
+
+    project.config(**cfg, specialists={"model": "inherit"})  # the old key still counts, with a warning
+    assert "move it to models.specialists" in project.angon("render").stdout
+    assert agent_models()["angon-db-specialist.md"] == "inherit"
+
+    for bad, err in [({"helpers": "gpt-5"}, "models.helpers: 'gpt-5'"),
+                     ({"coordinator": "inherit"}, "models.coordinator: 'inherit'"),
+                     ({"searcher": "haiku"}, "unknown role(s) searcher")]:
+        project.config(**cfg, models=bad)
+        assert err in project.angon("render", check=False).stderr
