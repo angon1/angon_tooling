@@ -1,0 +1,4 @@
+{
+  "description": "PreToolUse hook blocking writes to /tmp and system temp; scratch work goes to the task dir.",
+  "requires": ["tasks"]
+}

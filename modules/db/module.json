@@ -1,0 +1,9 @@
+{
+  "description": "Databases: angon-db-specialist with a private Postgres MCP server per database (read-only by default; local read_write asks the user on every write), deterministic schema maps in docs/db/, connection data only from env files. Needs a 'databases' config map.",
+  "requires": [
+    "env"
+  ],
+  "skills": {
+    "angon-update-db-map": "after a migration, or when session start says a DB map is stale"
+  }
+}

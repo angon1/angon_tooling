@@ -1,0 +1,186 @@
+# angon_tooling
+
+Lightweight, modular Claude Code tooling for multi-repo projects. You clone it into a *project_dir*
+(a plain, non-git working dir). It then generates a **coordinator instance** there: `CLAUDE.md` plus
+`.claude/` (skills, agents, hooks). Claude runs in project_dir as the coordinator, and delegates work
+per repo. The tooling never writes into your repos.
+
+```
+project_dir/
+  angon_tooling/        # this repo (source)
+  repo-a/  repo-b/      # your repos — untouched
+  CLAUDE.md  .claude/   # generated instance (from .claude/angon.config.json)
+  tasks/                # one dir per task (task.json, memo, scripts/, logs/, tmp/) + generated tasks_map.json, STATUS.md
+  notes/                # private notes
+  docs/                 # maps, contracts, project docs
+```
+`tasks/`, `notes/` and `docs/` are plain private dirs by default. With `"layout": {"home": "<docs repo>", ...}`
+they live inside a repo (e.g. a docs hub, `docs/` tracked and `tasks/` + `notes/` gitignored). Render then
+links them from project_dir, so every path in the tooling stays the same.
+
+## Installation
+Requires Python >= 3.9 and the `claude` CLI.
+```bash
+mkdir my_project && cd my_project
+git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
+# clone your repos here too (or let angon-init create them)
+./angon_tooling/install.sh                       # installs only angon-init / angon-start / angon-adopt
+claude                                           # then: /angon-init
+```
+`install.sh` run without arguments does not print a help screen: it installs right away. The target is always
+the parent dir of the angon_tooling checkout, wherever you run it from (a symlinked checkout counts as being
+in the dir that holds the link). It writes `.claude/skills/{angon-init,angon-start,angon-adopt}/` and
+`.claude/angon/manifest.json` there, and nothing else. If those skills already exist it stops; `--force`
+overwrites them (`--help` lists the options).
+
+`/angon-init` then writes the config and renders the full instance (`CLAUDE.md`, the rest of `.claude/`,
+`tasks/`, `notes/`, `docs/`). Restart Claude after that first render so the generated CLAUDE.md, agents,
+skills and hooks load.
+
+## Workflow
+```
+/angon-init                 dispatcher (run once per project, or --regenerate)
+  ├─ nothing yet            → angon-start  interview → notes/project_description.md → local repos → render
+  ├─ repos with code        → angon-adopt  discover --deep + per-repo scan → notes/project_scan.md → render
+  └─ description / config   → init         questions → .claude/angon.config.json → render
+/angon-plan-tasks <feature> sized, dependency-ordered tasks (status planned) under a parent feature task
+/angon-next                 "what is next?": in-progress work + the queue (one task, or a parallel set)
+/angon-new-task <id>...|next start planned task(s) (or an ad-hoc one: <type> <slug> <repos>)
+```
+Day to day, the user needs no command names. Every skill but `/angon-init` is triggered by plain language, in any
+language: the generated CLAUDE.md has a routing table ("use it when ...") and tells the coordinator to invoke
+the matching skill. For example:
+- "what is next?" → `/angon-next` shows the queue, one line why each;
+- "ok, do it" → `/angon-new-task` starts the proposed task(s);
+- "plan this feature: ..." → `/angon-plan-tasks`; "restart the backend", "why does it crash?" → `/angon-ops`;
+- "the db map is stale" → `/angon-update-db-map`; "give me a setup script for a teammate" →
+  `/angon-get-setup-script`; "context is getting heavy" → `/angon-handoff`;
+- closing a milestone's last task → the coordinator announces it and plans the next milestone itself;
+- a fresh session → the session-start status shows the queue and newest handoffs, and `/angon-next` picks up
+  from there.
+
+The one exception is `/angon-init`: it is user-only (`disable-model-invocation`), so Claude never starts it.
+Asked in plain language to set up, re-init or re-render the tooling, the coordinator only replies with the
+command to type: `/angon-init` (setup, full config interview) or `/angon-init --regenerate` (re-render as-is).
+After a change it made itself (a config draft through `apply-config`, a file in `angon_local/`) the coordinator
+still runs `render` on its own.
+
+**Sharing a project:** `/angon-get-setup-script` (or `python3 angon_tooling/scripts/angon.py export-setup`)
+writes `setup_<project>.sh` (it prints its own step-by-step guide; `--guide` shows it alone). A teammate
+runs it to clone angon_tooling + all repos, get the project config and names-only env files, then runs
+`claude` + `/angon-init`. No secrets are in the script.
+
+## Who owns what
+| class | files | render | checks |
+|---|---|---|---|
+| generated | `CLAUDE.md`, `.claude/**`, status page, `tasks_map.json`, `docs/db/README.md`, `angon-get-fresh-main.sh` | overwrites; removes what is no longer produced | session start: instance older than tooling / config / `angon_local/` |
+| maps (tooling-maintained, project-owned) | `docs/project-map.md`, `docs/repos/*.md`, `docs/api-contracts.md`, `docs/change-recipes.md`, `docs/db/<db>/schema.*` | seeds once, never overwrites | session start: map behind the code; `check_maps.py` lint. Format changes come as a lint, never as a re-render |
+| project-owned | seeded `Makefile`, `setup_<project>.sh`, `CLAUDE.local.md`, `.claude/settings.local.json`, `angon_local/**`, `layout.keep_in_project_dir` entries | seeds once, never touches again | none: no age, freshness or location checks |
+| project data | `tasks/`, `notes/`, other `docs/` | dirs / symlinks only | `tasks.py cleanup` lists candidates by convention |
+
+Two render-time warnings concern project-owned files, and each one is printed once: a project file that still names
+a generated file this render removed (a module's `"renamed"` map gives the new name), and an `angon_local/` file
+whose upstream original changed after the override was made.
+
+**Where a change goes:** a bug or a convention every project needs → angon_tooling. A project change that only
+sets a value, list or level → a config key (below). Behavior specific to the project → `angon_local/`. Prose
+conventions → `CLAUDE.local.md` or the repo's `rules`. Host problems, harness and gh CLI quirks are out of scope.
+
+Project knobs (all optional):
+- `layout.keep_in_project_dir: ["count_loc.py"]` — top-level names `tasks.py cleanup` never lists.
+- `repos[].lint_command` — runs before every commit next to `test_command` (Repos table, specialists, allowlist).
+- `models: {"coordinator": "opus", "specialists": "sonnet", "helpers": "haiku"}` (the defaults) — the coordinator
+  session (`model` in `.claude/settings.json`; `null` leaves it to the user), the repo + db specialists, and the
+  code searcher + log reader. Aliases follow the newest model of a family; a `claude-...` ID pins one. One person
+  overrides the coordinator in `.claude/settings.local.json` or with `/model`; `repos[].model` puts one repo's
+  specialist on another model.
+- `repos[].spec: "openspec" | "speckit"` — the repo is spec-driven (discover detects it; session-status flags drift).
+  The specialist reads the specs and reports the spec delta; the `openspec` module adds the full change flow.
+- `repos[].git: "ask" | "commit" | "push"` (default `ask`) — how much git the agents do without asking: commit
+  green steps; or also push the task branch and open the PR. Never merge, never force-push the base branch
+  (git-guard). Not time-boxed: change it when the project phase changes.
+
+## Project-local tooling (`angon_local/`) and forks
+`angon_tooling/` is the upstream starting point; a project session never edits it (the core `tooling_guard`
+hook blocks writes there). Project-specific changes live in `project_dir/angon_local/`, with the same layout:
+```
+angon_local/profiles/fastapi.md                         replaces the upstream profile (or adds a new one)
+angon_local/modules/tasks/skills/angon-new-task/SKILL.md replaces one file of an upstream module
+angon_local/modules/team/{module.json,skills/...}       a whole new module (enable it in the config)
+```
+`render` overlays it (local file wins, new files are added); `session-status` flags a changed overlay;
+`export-setup` ships it to teammates. Ideas for everyone go to `notes/angon_feedback.md`.
+Your own fork: set `"tooling": {"editable": true}` in the config to edit `angon_tooling/` directly.
+
+## Updating
+The instance is regenerated, never patched. Edit `angon_tooling/` (or `.claude/angon.config.json`), then:
+```bash
+python3 angon_tooling/scripts/angon.py render   # or /angon-init --regenerate
+```
+Every generated file is recorded in `.claude/angon/manifest.json`. Files no longer produced (e.g. from a
+disabled module) are removed. Pre-existing files are never overwritten silently: `render` refuses, and
+`--adopt` backs them up to `notes/angon_backup/` first. Your own overrides go in `.claude/settings.local.json`
+and `CLAUDE.local.md`, which are never touched.
+
+## Modules
+Each module in `modules/<name>/` is self-contained and optional (`core` is always on):
+
+| module | provides |
+|---|---|
+| `core` | coordinator `CLAUDE.md` (Layout rendered from `layout`), `angon-code-searcher` agent (helper model), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos), `angon-get-setup-script` (shareable `setup_<project>.sh` for teammates) — always on |
+| `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./angon-get-fresh-main.sh` (repos on a fresh base branch), `bin/prchecks` (waits for a PR's CI checks), `tasks.py` (task.json, generated `tasks/tasks_map.json` + status page, `cleanup` candidates), memo template |
+| `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
+| `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
+| `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md`, `docs/change-recipes.md` + `angon-update-repo-map` / `angon-update-project-map` skills; `check_maps.py` lint (structure only, no history, `file` + `symbol` pointers, size budgets) |
+| `specialists` | `angon-<alias>-specialist` agent per repo + path-scoped `.claude/rules/angon-repo-<alias>.md`, built from stack profiles |
+| `git-guard` | PreToolUse hook: no PR merges, no merging into / force-pushing the base branch, no Claude co-author trailers; hides Claude Code attribution |
+| `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command, plus `permissions` from the config |
+| `session-status` | SessionStart hook: in-progress tasks (+ newest handoff), the queue, repo branches (trunk repos may be dirty), stale maps, stale instance |
+| `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |
+| `db` | `angon-db-specialist` with a private Postgres MCP server per database (`angon-<db>_ro` restricted; `angon-<db>_rw` only for a local read_write DB, every write asks the user), `bin/dbmcp` (URI built from env var names, never printed), deterministic schema maps `docs/db/<db>/schema.md|json` + `/angon-update-db-map`, stale-map check at session start. Needs `env` and a `databases` config map |
+| `ops` | project-owned `Makefile` in project_dir (up/down/restart/logs/ps/status/test/fresh-main, written by `/angon-ops-setup`), `/angon-ops` for day-to-day service control, `angon-log-reader` (helper model) summarizes logs. Needs `env` + `tasks` |
+| `env` | local values only in each repo's gitignored `.env` (from `.env.example`); remote resources as `system_env` key → system env var NAME (exported by the user); `envrun <repo> -- <cmd>`, `--names/--check/--sync/--prune <repo>`, `--system`; guard hook keeps values out of the agent's context and files |
+| `openspec` | opt-in, for repos with `"spec": "openspec"`: a behavior-changing task is one OpenSpec change (`new change` → artifacts as the plan → `validate --strict` → `archive` on the task branch), `/angon-openspec`, read-only CLI calls allowlisted. Needs the user-installed `openspec` CLI (`openspec.command`). Without it, spec repos are still detected (discover, session-status drift + active changes) and respected (specialist reads the specs, reports the spec delta) |
+| `docs` | versioned docs convention: per-repo `docs/` (README, architecture, ADRs), project-wide hub (`layout.home`), ADR/docs templates, when a decision needs an ADR (written in the task, checked at close), features (`docs/features/<capability>.md`: requirements + GIVEN/WHEN/THEN scenarios in OpenSpec format; planning drafts the delta, the delivering task writes it, specialists report "Feature impact"), no user quotes in tracked docs |
+
+Stack profiles live in `profiles/` (see its README). Maps are in `docs/`, not `.claude/`, because Claude Code
+asks for approval on every agent write under `.claude/`.
+
+Module layout (all parts optional):
+```
+module.json      {"description": ..., "requires": [...], "skills": {"<skill>": "use it when ..."}}
+                 (skills → the routing table in CLAUDE.md; every skill needs an entry, a test checks it)
+claude.md        fragment appended to the generated CLAUDE.md ({{var}} placeholders rendered)
+skills/<name>/   -> .claude/skills/<name>/   (.md rendered)
+agents/*.md      -> .claude/agents/           (rendered)
+rules/*.md       -> .claude/rules/            (rendered)
+bin/, hooks/     -> .claude/angon/bin|hooks/  (copied)
+root/            -> <project_dir>/            (copied; user-facing helpers such as angon-get-fresh-main.sh)
+templates/       -> .claude/angon/templates/  (copied)
+seed/<path>      -> <project_dir>/<path>      (rendered once if missing, then project-owned; never overwritten)
+settings.json    deep-merged into .claude/settings.json
+```
+A `__repo__` in a file path renders that file once per repo, named by the repo alias, with extra variables:
+`repo_name`, `repo_alias`, `repo_path`, `repo_description`, `repo_stack`, `repo_test_command`,
+`repo_profiles`, `repo_profiles_rules`, `repo_profiles_knowledge`, `repo_extra_rules`, `repo_workflow`, `repo_spec`,
+`repo_spec_line`, `repo_feature_line` (and `specialist_model` with the repo's own `model`).
+Template variables: `project_name`, `project_description`, `language`, `base_branch`, `task_types`,
+`commit_format`, `modules`, `repos_table`, `layout_section`, `system_env_list`, `docs_hub`, `repos_layout`, `specialists_list`, `repo_maps_list`,
+`specialist_model`, `helper_model`, `openspec_command`, `openspec_repos`, `handoff_warn_at`, `rendered_at`, `skills_routing`; with `db` enabled also `db_names`, `db_list`,
+`db_mcp_servers`.
+An unknown variable is an error.
+
+## Development
+Stdlib-only Python (>= 3.9). Tests: `uv run --no-project --with pytest pytest -q tests`. CI runs them on
+3.9 and 3.13. The live-Postgres test of `dbmap.py` runs only with `ANGON_TEST_PG_URI` set to a throwaway
+database (it drops and recreates the `public` schema).
+
+The structure maps onto a Claude Code plugin; packaging as a (private) plugin is planned.
+
+Ideas and planned future work live in `BACKLOG.md`.
+
+Not done yet, by design:
+- **Task archive.** Done task dirs stay, because dependencies and the status page resolve them. `cleanup`
+  prunes their `tmp/` instead.
+- **Several people writing tasks.** Sequential `NNNN` ids and the generated map would conflict in git once
+  several people create tasks in a shared `tasks/`. Before that, ids need a per-author or date-based form.

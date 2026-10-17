@@ -1,0 +1,164 @@
+---
+name: angon-new-task
+description: Start a task in this project — a planned one (`<id>`, `next`, or several ids that run in parallel) or a new ad-hoc one — set up its task dir and memo, create the branch in affected repos, then work through plan → tests first → implement → test → commit/push/PR per the repo git level → close. Use when the user asks to start/begin/open a task, ticket, feature or fix, says "ok, do it / do the next task" after angon-next, or wants to continue with the next planned task.
+argument-hint: "<id> [<id> ...] | next | <type> <short-slug> <repo(s)> [— description]"
+---
+
+# angon-new-task
+
+Start and drive a task. Arguments: `$ARGUMENTS`
+
+## 1. Parse
+**Planned task** — `$ARGUMENTS` is a task id (`7`, `0007`, `0007_slug`), several ids, or `next`:
+- `next`: run `python3 .claude/angon/bin/tasks.py next` and use the returned task. If `next` is null, show
+  what the planned tasks are waiting on (`waiting`). If `needs_planning` lists a milestone, say so and run
+  `/angon-plan-tasks --milestone <id>` yourself (it asks for approval before creating anything). Then stop.
+- **Several ids (a parallel set):** they must not share a repo, and none may depend on another (check them
+  against `tasks.py next` → `parallel`). If two collide, say which and start them one after another instead.
+  - Run steps 1–4 for each task. Show the plans together and get one approval.
+  - Implement them in parallel, one specialist per repo (step 5).
+  - Test, close and report each task on its own.
+- A `roadmap` or `milestone` is a plan container, not work: never start one. Offer to plan it instead.
+- Read its `task.json` and `memo.md`, plus the parent's `plan.md` if it has a `parent` (for a task under a
+  milestone also the roadmap's `roadmap.md`).
+- It must be `planned` (otherwise say so and stop) and every id in `depends_on` must be `done`. If a
+  dependency is not done, tell the user which one and ask whether to start anyway.
+- Type, slug, repos and branch come from `task.json`. Skip the rest of this step, and in step 3 use the
+  "start a planned task" path.
+
+**Ad-hoc task** — extract the following from `$ARGUMENTS`. Do not split naively by spaces.
+- **type**: one of {{task_types}}.
+- **slug**: short kebab-case, 2–4 words.
+- **repos**: one or more repo names from the Repos table in CLAUDE.md. Accept casual names and map them to
+  the table.
+- **description**: optional free text after the repos (or after `—`).
+
+If type, slug or repos are missing or ambiguous, ask for all of them in ONE message.
+An `analysis` task may have no repos. It then gets no branch, and findings go into the memo only.
+
+## 2. Pre-flight — start from a fresh base branch
+Run `./angon-get-fresh-main.sh <repo> [<repo> ...]` for the affected repos, except **trunk** repos: they stay on their
+base branch, and uncommitted work there is normal (don't stop for it). For each one it checks out the base
+branch, fetches with `--prune` and fast-forwards; it never stashes or discards anything.
+- **Exit 1 with "uncommitted changes":** nothing was changed in any repo. **Stop** and show the user the
+  listed changes; never stash, reset or commit them yourself.
+- **"ERROR not fast-forwardable" / fetch errors:** surface the message exactly — never retry blindly.
+- **"empty repo"**: see below. **"no remote"** is fine (checkout only).
+
+**Empty repo** (no commits yet): the
+base branch doesn't exist yet, so a feature branch would have no PR target. Tell the user, and propose
+bootstrapping the base branch first:
+1. make a minimal first commit (e.g. a README with the repo's one-line purpose) directly on `{{base_branch}}`;
+2. push it.
+
+Do this only with their explicit ok. Then continue with a normal task branch.
+
+## 3. Allocate the task
+**Start a planned task:** `python3 .claude/angon/bin/tasks.py update <id> --status in_progress`. If it has a
+parent (or grandparent: milestone → roadmap) whose status is `planned`, set it to `in_progress` too. Then create the branch (below) and
+continue with step 4 — the memo already holds the goal and acceptance criteria; extend it, do not overwrite it.
+
+**New ad-hoc task:**
+```
+python3 .claude/angon/bin/tasks.py new --type <type> --slug <slug> --repos <r1,r2> --title "<Title>" --description "<one line>"
+```
+The script prints the task dir and the branch name. It creates `task.json`, `memo.md`, `scripts/`, `logs/`
+and `tmp/`, and rebuilds `tasks/tasks_map.json`.
+
+Then, for each affected repo: `git -C <repo> checkout -b <branch>`. A repo marked **trunk** in the Repos table
+gets no branch: work on its base branch. A task whose repos are all trunk has `branch: null`.
+
+**Session name:** once the task dir exists, propose the session name (rule in CLAUDE.md), e.g.
+"Session name: `/name 0007_login_form`". A parallel set gets one name for all its tasks. Do not wait for it.
+
+## 4. Memo and plan
+1. Fill in the Goal and Context sections of `memo.md`. Use **angon-code-searcher** to locate the relevant code.
+2. **Before planning, read `.claude/rules/angon-repo-<alias>.md` for every affected repo** (if they exist). They only load
+   automatically once you touch that repo's files, so without this step the plan can contradict the stack rules.
+   If the plan deliberately deviates from a rule, say so in the plan, and propose updating the rule or profile.
+3. For anything bigger than a small fix, write `implementation_plan.md`: steps, files, risks, test strategy.
+   Show the plan to the user and wait for approval before implementing.
+   Plan code changes **test-first**, in this order:
+   1. the data contract (types, schemas, API shapes; `docs/api-contracts.md` when it crosses a service);
+   2. function and class declarations (signatures, docstrings, no bodies);
+   3. unit tests against them, which fail first;
+   4. the implementation, until the tests pass.
+   Tools come from the repo's profiles (e.g. pytest + pytest-mock, vitest; Playwright for e2e/UI). Docs-only
+   and analysis tasks skip this.
+4. Record non-obvious choices in `decisions.md` as they are made — user decisions with the user's words quoted
+   (the decision rule in CLAUDE.md).
+5. **ADR candidates** (only if CLAUDE.md has a "Project docs" section): check the plan and the decisions
+   against "When a decision needs an ADR" there. Name each candidate in the plan
+   (`ADR: <title> → <repo> | hub`) and draft it as `proposed` before asking for approval. A decision that
+   comes up later in the task gets the same treatment when it is made. No candidates → say so in one line of
+   the plan.
+6. **Features / specs** — only if the task changes behavior. Read what the repo says it does now: its
+   `docs/features/` (with a "Project docs" section in CLAUDE.md), or its own specs (`· specs:` in the
+   Specialists list). The plan includes the delta (per requirement: ADDED / MODIFIED / REMOVED, with
+   scenarios); a planned task takes its part from the parent's `features_delta.md`. Then:
+   - OpenSpec repo with an "OpenSpec" section in CLAUDE.md: the delta is an OpenSpec change: run
+     `/angon-openspec start <id>`;
+   - another repo with its own specs: the delta stays in the plan, and the team updates its specs;
+   - otherwise the task itself writes the delta into `docs/features/` (the specialist, with the code).
+
+## 5. Implement
+- Delegate repo work to the right specialist subagent if one exists; otherwise do it directly.
+  Different repos can be worked on in parallel. Briefs repeat the test-first order from step 4.
+- Keep all scratch work in the task dir (`scripts/`, `logs/`, `tmp/`).
+- Log progress briefly in `memo.md`. As you go, record what you touch:
+  `python3 .claude/angon/bin/tasks.py update <id> --touch <repo/path> ...`
+
+## 6. Test
+Run each affected repo's test command and lint command (Repos table in CLAUDE.md) and record the results in
+the memo's Tests section. A repo whose test command is "none" (e.g. a docs repo) has nothing to run. If tests
+or lint fail, fix them or report to the user — never commit with failing tests or lint.
+
+## 7. Commit, push, PR (per the repo's `git` level)
+Each repo's `git` column in the Repos table says what you do without asking: `ask` → only on the user's
+explicit ask; `commit` → commit each green step, push on ask; `push` → commit, push the task branch, open the
+PR. A user's "ask me first" wins.
+- Before each commit: the test and lint commands pass (step 6). Message format: `{{commit_format}}`.
+- Stage only files belonging to this task. Never commit task dirs, notes or tooling.
+- **PR:** `gh pr create --base {{base_branch}}` from the task branch, body = the memo's goal, what changed,
+  tests. Base it on another task's branch (a stacked PR) only after telling the user that merging the child
+  merges it into the parent branch, not into {{base_branch}}; prefer merging the parent first, then retarget.
+- **CI:** wait for the checks with `.claude/angon/bin/prchecks <repo_path> <pr>` (polls; `gh pr checks
+  --watch` is not reliable). Failed checks are part of the task: read the log (`gh run view --log-failed`),
+  fix, push again.
+- Always put the PR URL(s) in your reply to the user, with the check result.
+- `gh pr edit --body-file` can fail on the "Projects (classic)" deprecation; use
+  `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -F body=@<file>` instead.
+- Never merge, at any level.
+
+## 8. Close
+1. Check the memo's Acceptance criteria one by one and record the evidence. Unmet criteria → not done.
+   If the task added or changed a migration and the project has databases (`docs/db/README.md`), apply it
+   locally and run `/angon-update-db-map <db>`.
+   With a "Project docs" section in CLAUDE.md: every decision in `decisions.md` that meets the ADR criteria
+   has an ADR (status `accepted`, listed in its `decisions/README.md`, linked from `architecture.md`), and
+   `architecture.md` matches what changed (modules, data flow). Missing → write it now, in this task.
+   If a decision in this task changed a repo's role or the project's scope, check the repo descriptions in
+   `.claude/angon.config.json` and the project map. Propose the config update (draft → apply-config →
+   render) before closing.
+   A behavior change is done only with its features: the delivered requirements and scenarios are in
+   `docs/features/` (and its README index), or the OpenSpec change of this task (see the memo) is closed with
+   `/angon-openspec close <id>` first.
+2. Run `python3 .claude/angon/bin/tasks.py update <id> --status done --description "<final one-line summary of what changed>"`.
+   Use `abandoned` or `blocked` instead of `done` where that fits. The output ends with `after_close`.
+3. **Cleanup:** run `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once and
+   delete after the user's ok. Record the removals in the memo's Progress log. A large `logs/` the user keeps on
+   purpose (evidence the memo cites) gets a one-line `logs/KEEP` with the reason, so cleanup stops listing it.
+4. **Parent complete** (`after_close.parent_complete` is set):
+   - For a milestone: check its exit criteria (memo) and record the evidence. Then set it `done` with
+     `tasks.py update <id> --status done`.
+   - If the roadmap's `roadmap.md` has a status column, update that milestone's row.
+   - Repeat one level up: the roadmap is done when all its milestones are.
+5. **What's next.** Don't wait to be asked:
+   - **A milestone was just closed** and the new `after_close.needs_planning` lists the next one: say
+     "milestone <name> is done — planning the next one: <name>", then invoke
+     `/angon-plan-tasks --milestone <id>` right away. The planning skill shows its plan and waits for
+     approval.
+   - **Otherwise:** name the `after_close.parallel` set (one line each, as `/angon-next` does) and ask
+     whether to start it.
+6. Report to the user: what changed (per repo), the test results, the branch(es), the PR link(s) with their
+   check status, and what is left.

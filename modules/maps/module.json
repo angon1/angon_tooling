@@ -1,0 +1,8 @@
+{
+  "description": "Project map (always loaded), per-repo maps and api-contracts (loaded lazily), plus the angon-update-repo-map / angon-update-project-map skills.",
+  "requires": [],
+  "skills": {
+    "angon-update-repo-map": "a repo's structure changed (modules, endpoints, models, env vars, commands), or its map is stale",
+    "angon-update-project-map": "service interactions or contracts between repos changed"
+  }
+}

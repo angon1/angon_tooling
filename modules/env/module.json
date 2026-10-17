@@ -1,0 +1,4 @@
+{
+  "description": "Env model: local values only in each repo's gitignored .env (from .env.example), remote resources (QA/staging, external API keys) as config key -> system env var NAME; `envrun` runs commands with a repo's .env, `--system` checks the system names; a guard hook stops agents from reading or printing values.",
+  "requires": []
+}
