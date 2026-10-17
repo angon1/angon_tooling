@@ -38,6 +38,9 @@ Task metadata only through the script `python3 .claude/angon/bin/tasks.py`:
   - `update <id> --status done` also prints `after_close`: a parent whose tasks are now all finished, and
     the queue.
   - `task.json` also holds `source` and `external_ref` (a tracker key).
+- **Ideas:** a suggestion that is not decided, or needs planning before anyone can start it ("later we could
+  …", a follow-up from a report): `new --status idea`. `next` lists it under `ideas` and never as ready;
+  `update <id> --status planned` turns it into work once it is decided and clear enough.
 - **Plans are tasks too.**
   - A big story is a parent task with `plan.md`.
   - A blueprint becomes a `roadmap` task (`roadmap.md`) with `milestone` children, each decomposed when it

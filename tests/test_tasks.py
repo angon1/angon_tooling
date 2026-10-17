@@ -487,3 +487,14 @@ def test_new_batch_rewrites_plan_local_refs(cfg_proj):
     memo = cfg_proj.read("tasks/0003_impl/memo.md")
     assert "Implement what #0002 agreed; see also #0001 and issue #99." in memo
     assert json.loads(cfg_proj.read("tasks/0003_impl/task.json"))["description"] == "after #0002"
+
+
+def test_idea_is_listed_but_never_next_until_planned(proj):
+    proj.tasks("new", "--slug", "maybe", "--title", "Maybe later", "--type", "feature", "--status", "idea")
+    out = json.loads(proj.tasks("next").stdout)
+    assert out["next"] is None and out["ideas"] == [{"id": "0001", "title": "Maybe later"}]
+    proj.tasks("build-map")
+    assert "💡 **0001** Maybe later" in proj.read("tasks/STATUS.md")
+    proj.tasks("update", "1", "--status", "planned")
+    out = json.loads(proj.tasks("next").stdout)
+    assert out["next"]["id"] == "0001" and out["ideas"] == []

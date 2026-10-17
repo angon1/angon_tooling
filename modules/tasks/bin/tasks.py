@@ -5,7 +5,7 @@ Each task lives in tasks/NNNN_slug/ and owns a task.json. tasks/tasks_map.json i
 task.json files (build-map) — never edit it by hand. Stdlib only.
 
   tasks.py new --slug add-login --title "Add login" --type feature --repos api,web [--description ...]
-               [--status planned] [--parent 0001] [--depends-on 0002,0003] [--source materials]
+               [--status planned|idea] [--parent 0001] [--depends-on 0002,0003] [--source materials]
                [--external-ref PROJ-12] [--insert-before 0012]
            (--insert-before: the new task takes 0012's place in the chain — it inherits 0012's depends_on
             unless given, and 0012 then depends on the new task; e.g. a milestone inserted into a roadmap)
@@ -33,7 +33,9 @@ story/feature parent -> tasks (one big story). roadmap/milestone are plan contai
 Repos are validated against .claude/angon.config.json (an alias is stored as the repo name). A repo with
 "workflow": "trunk" gets no task branch.
 
-Planned tasks (from angon-plan-tasks) are started by setting --status in_progress.
+Planned tasks (from angon-plan-tasks) are started by setting --status in_progress. An idea (--status idea) is
+a suggestion that is not decided or needs planning first: listed in `next` (ideas), never started from there;
+`update --status planned` turns it into work.
 """
 import argparse
 import datetime as dt
@@ -43,14 +45,15 @@ import re
 import sys
 from pathlib import Path
 
-STATUSES = ("planned", "in_progress", "blocked", "done", "abandoned")
-NEW_STATUSES = ("planned", "in_progress")
+# idea: suggested, not decided or not planned enough to start (never "next"; `update --status planned` makes it work)
+STATUSES = ("idea", "planned", "in_progress", "blocked", "done", "abandoned")
+NEW_STATUSES = ("idea", "planned", "in_progress")
 PLANNING_TYPES = ("roadmap", "milestone")  # plan containers: never worked on directly, no repos, no branch
 SOURCES = ("chat", "materials", "tracker")  # where the task came from; "tracker" pairs with external_ref
 TASK_DIR_RE = re.compile(r"^(\d{4})_([a-z0-9][a-z0-9_]*)$")
 SUBDIRS = ("scripts", "logs", "tmp")
 FINISHED = ("done", "abandoned")
-ICON = {"done": "✅", "in_progress": "🔄", "planned": "⬜", "blocked": "⛔", "abandoned": "✖"}
+ICON = {"done": "✅", "in_progress": "🔄", "planned": "⬜", "idea": "💡", "blocked": "⛔", "abandoned": "✖"}
 CONFIG_REL = Path(".claude/angon.config.json")
 DEFAULT_STATUS_PAGE = "tasks/STATUS.md"
 
@@ -542,13 +545,16 @@ def pending_deps(metas, tid):
 def queue(metas, scope=None, cfg=None):
     """The planning queue (same rules as `next`): first ready task id, every ready task with a one-line reason,
     a parallel set (ready tasks with pairwise disjoint repos; tasks without repos share the coordinator's
-    slot), what the rest wait on, and ready milestones without tasks."""
+    slot), what the rest wait on, ready milestones without tasks, and ideas (not plannable work yet)."""
     parents = {m.get("parent") for m in metas.values()}
-    first, waiting, needs_planning, ready = None, {}, [], []
+    first, waiting, needs_planning, ready, ideas = None, {}, [], [], []
     for tid, meta in sorted(metas.items()):
-        if meta.get("status") != "planned":
-            continue
         if scope and scope not in ancestors(metas, tid):
+            continue
+        if meta.get("status") == "idea":
+            ideas.append({"id": tid, "title": meta.get("title")})
+            continue
+        if meta.get("status") != "planned":
             continue
         pending = pending_deps(metas, tid)
         if meta.get("type") in PLANNING_TYPES or tid in parents:
@@ -572,7 +578,7 @@ def queue(metas, scope=None, cfg=None):
             parallel.append(t["id"])
             used |= lanes
     return {"first": first, "ready": ready, "parallel": parallel, "waiting": waiting,
-            "needs_planning": needs_planning}
+            "needs_planning": needs_planning, "ideas": ideas}
 
 
 def cmd_next(args, tasks_root, project_dir):
@@ -587,7 +593,7 @@ def cmd_next(args, tasks_root, project_dir):
         nxt = {"task_dir": str(d.relative_to(project_dir)), **metas[q["first"]]}
     # ready: everything startable now; parallel: the subset that can run at the same time (no shared repo)
     print(json.dumps({"next": nxt, "ready": q["ready"], "parallel": q["parallel"], "waiting": q["waiting"],
-                      "needs_planning": q["needs_planning"]}, indent=2, ensure_ascii=False))
+                      "needs_planning": q["needs_planning"], "ideas": q["ideas"]}, indent=2, ensure_ascii=False))
 
 
 LARGE_LOGS = 1024 * 1024  # logs/ of a finished task above this size is a cleanup candidate

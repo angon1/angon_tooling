@@ -16,7 +16,8 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
    - `ready`: every ready task with a `why`;
    - `parallel`: the ready tasks that share no repo;
    - `waiting`: what the rest wait on;
-   - `needs_planning`: milestones without tasks.
+   - `needs_planning`: milestones without tasks;
+   - `ideas`: suggested tasks that are not planned yet (status `idea`).
 3. Work in progress: for each `in_progress` or `blocked` task, read its `memo.md` (Goal, Progress log) and its
    newest `handoff_*.md`, if there is one. Also the newest `handoff_*.md` in the dir of each milestone in
    `needs_planning` (planning work handed off before the milestone had tasks). Read nothing else of those dirs.
@@ -36,6 +37,8 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
   - a milestone needs planning → say so, and offer to plan it (`/angon-plan-tasks --milestone <id>`);
   - otherwise say what the planned tasks wait on (`waiting`), or that the plan is empty → offer
     `/angon-plan-tasks`.
+- **Ideas** (if any): one line, "N ideas: NNNN title, …". Never start one from here: it becomes work with
+  `tasks.py update <id> --status planned` (after a plan-only pass or `/angon-plan-tasks`, when it needs one).
 - **Open problems** (if any has no task): one line, "N open problems without a task: OP-x, OP-y", and offer
   to plan them (as tasks in the active milestone, or at the next milestone planning). Don't solve them here.
 - Anything from the status block that needs attention: a dirty repo, a branch that doesn't match its task, a

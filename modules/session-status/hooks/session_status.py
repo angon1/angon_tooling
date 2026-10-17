@@ -77,6 +77,8 @@ def queue_summary(project_dir):
             return f"{m['id']} {m['title']}" + (f" (handoff {handoff})" if handoff else "")
         lines.append("Milestones ready to plan: " + ", ".join(planned(m) for m in q["needs_planning"])
                      + " — /angon-plan-tasks --milestone <id>")
+    if q["ideas"]:
+        lines.append(f"Ideas (not planned yet): {len(q['ideas'])}")
     if lines:
         lines.append("When the user asks what is next (or where we are), use /angon-next; \"ok, do it\" starts "
                      "the proposed task(s) with /angon-new-task.")
