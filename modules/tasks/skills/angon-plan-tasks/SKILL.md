@@ -34,6 +34,9 @@ Steps 1–6 below are story mode; the roadmap and milestone modes reuse them as 
 - Project context: `docs/project-map.md` and `docs/api-contracts.md` if they exist, plus the repo map
   (`docs/repos/<alias>.md`) and rules (`.claude/rules/angon-repo-<alias>.md`) of every repo the feature may touch.
   Use **angon-code-searcher** when you need to know where something lives. Do not read whole repos.
+- What the touched repos do now: `<repo>/docs/features/README.md` and the capability files it points to (the
+  hub's `docs/project/features/` for cross-repo ones); for a repo with its own specs (`· specs:` in the
+  Specialists list), its specs instead (`openspec/specs/`, or Spec Kit's `specs/`). Skip what does not exist.
 - Existing tasks: `tasks/tasks_map.json` — reuse or depend on planned/in-progress work instead of duplicating it.
 - Open problems: `docs/project/open-problems.md` (`docs/open-problems.md` without a hub), if it exists. Each
   problem without a task that fits the feature or milestone is a candidate task: propose it in the plan, or
@@ -59,6 +62,10 @@ Sizing rules (each task must satisfy all of them):
 - **Architectural decisions made while planning** (clarifying answers that meet the ADR criteria in CLAUDE.md,
   if it has a "Project docs" section) are not written here: planning creates no repo files. Give each one to
   the first task that depends on it, with the acceptance criterion `ADR "<title>" accepted in <repo> | hub`.
+- **Feature delta** (with a "Project docs" section in CLAUDE.md, or a repo with its own specs): the behavior
+  the plan adds or changes, per capability: ADDED / MODIFIED / REMOVED requirements, each with its scenarios
+  (GIVEN / WHEN / THEN). The acceptance criteria of each task name the scenarios it delivers ("Scenario
+  <capability>/<name> passes"). Planning writes no repo files: the task that delivers a scenario writes it.
 - Order by dependencies; avoid chains longer than needed — independent tasks can run in parallel.
 - Size: S (≤ 2h), M (≤ half a day), L (≤ 1 day). Anything bigger is split.
 
@@ -69,8 +76,8 @@ schema from #2"): `new-batch` rewrites those to the real ids in the memos.
 | # | title | type | repos | depends on | size | acceptance |
 |---|---|---|---|---|---|---|
 
-`#` is a local number (1, 2, …) — the real task ids are allocated in step 5. Below the table: 2–5 lines of
-rationale (why this cut, what is deliberately left out) and the assumptions. Change the plan until the user
+`#` is a local number (1, 2, …) — the real task ids are allocated in step 5. Below the table: the feature
+delta (if any, short: capability → requirement names, + / ~ / −), then 2–5 lines of rationale (why this cut, what is deliberately left out) and the assumptions. Change the plan until the user
 approves it. Do not create anything before that.
 
 ## 5. Create — one `tasks.py new-batch` call
@@ -96,6 +103,9 @@ approves it. Do not create anything before that.
 3. Write `<parent dir>/plan.md`: the approved table with the real ids, the rationale, the assumptions,
    the answers to the clarifying questions (user decisions with the user's words quoted), and links to
    the materials (paths/URLs; copy pasted text into `<parent dir>/materials.md`).
+4. With a feature delta: write it in full to `<parent dir>/features_delta.md` (per repo or hub → capability →
+   ADDED / MODIFIED / REMOVED requirements with scenarios, each tagged with the `#id` of the task that delivers
+   it) and add that path to the `context` of the tasks that deliver part of it.
 
 Do not create tasks one by one with shell loops or helper scripts. `new-batch` exists so that one approved
 command does it all.

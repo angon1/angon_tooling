@@ -47,7 +47,7 @@ For code changes, in this order (skip it for docs-only work):
   - **Map impact:** whether `docs/repos/{{repo_alias}}.md` needs an update (new modules, routes,
     env vars, commands)
   - **Decision impact:** none, or each choice you made that is hard to reverse (technology, structure,
-    data model, contract, security). The coordinator decides whether it needs an ADR
+    data model, contract, security). The coordinator decides whether it needs an ADR{{repo_feature_line}}
   - **Open issues / follow-ups**
 
 ## Repo rules

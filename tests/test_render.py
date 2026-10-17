@@ -415,12 +415,20 @@ def test_docs_module(project):
     project.angon("render")
     claude = project.read("CLAUDE.md")
     assert "## Project docs (versioned)" in claude and "`docs/project/` in **svc-docs** (tracked" in claude
-    for rel in ("adr.md", "decisions-README.md", "repo-README.md", "architecture.md", "how-we-work.md"):
+    for rel in ("adr.md", "decisions-README.md", "repo-README.md", "architecture.md", "how-we-work.md",
+                "feature.md", "features-README.md"):
         assert project.exists(f".claude/angon/templates/docs/{rel}"), rel
+    assert "### Requirement:" in project.read(".claude/angon/templates/docs/feature.md")
+    assert "docs/features/<capability>.md" in claude
     assert '  - "**/docs/**"' in project.read(".claude/rules/angon-docs.md")
     agent = project.read(".claude/agents/angon-docs-specialist.md")
     assert "trunk: work directly on the base branch" in agent and "test-first" in agent
+    assert "**Feature impact:**" in agent  # docs on, no specs of its own
     assert "Test: `none (no tests in this repo)`" in project.read(".claude/rules/angon-repo-docs.md")
+    project.config(modules=["core", "docs", "specialists"], repos=[
+        {"name": "svc-docs", "alias": "docs", "path": "svc-docs", "test_command": None, "spec": "openspec"}])
+    project.angon("render")
+    assert "**Feature impact:**" not in project.read(".claude/agents/angon-docs-specialist.md")  # its specs instead
     project.config(modules=["core", "docs"], repos=[])
     project.angon("render")
     assert "no hub repo is configured" in project.read("CLAUDE.md")
@@ -629,6 +637,7 @@ def test_spec_repos_are_detected_respected_and_the_openspec_flow_is_opt_in(proje
     project.angon("render")
     api = project.read(".claude/agents/angon-api-specialist.md")
     assert "## Specs (OpenSpec)" in api and "report the spec delta instead" in api and "**Spec impact:**" in api
+    assert "**Feature impact:**" not in api  # no docs module
     assert "## Specs (Spec Kit)" in project.read(".claude/agents/angon-web-specialist.md")
     assert "- Specs: OpenSpec." in project.read(".claude/rules/angon-repo-api.md")
     assert "· specs: OpenSpec" in project.read("CLAUDE.md") and "## OpenSpec" not in project.read("CLAUDE.md")

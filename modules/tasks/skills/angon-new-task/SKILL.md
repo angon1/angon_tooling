@@ -92,10 +92,14 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
    (`ADR: <title> → <repo> | hub`) and draft it as `proposed` before asking for approval. A decision that
    comes up later in the task gets the same treatment when it is made. No candidates → say so in one line of
    the plan.
-6. **Specs** (a repo with specs in the Specialists list of CLAUDE.md): if the task changes behavior there,
-   the plan includes the spec delta. With an "OpenSpec" section in CLAUDE.md, an OpenSpec repo's delta is an
-   OpenSpec change: run `/angon-openspec start <id>`. Otherwise the delta goes in the plan (per requirement:
-   ADDED / MODIFIED / REMOVED, with scenarios); the team updates the specs.
+6. **Features / specs** — only if the task changes behavior. Read what the repo says it does now: its
+   `docs/features/` (with a "Project docs" section in CLAUDE.md), or its own specs (`· specs:` in the
+   Specialists list). The plan includes the delta (per requirement: ADDED / MODIFIED / REMOVED, with
+   scenarios); a planned task takes its part from the parent's `features_delta.md`. Then:
+   - OpenSpec repo with an "OpenSpec" section in CLAUDE.md: the delta is an OpenSpec change: run
+     `/angon-openspec start <id>`;
+   - another repo with its own specs: the delta stays in the plan, and the team updates its specs;
+   - otherwise the task itself writes the delta into `docs/features/` (the specialist, with the code).
 
 ## 5. Implement
 - Delegate repo work to the right specialist subagent if one exists; otherwise do it directly.
@@ -136,7 +140,9 @@ PR. A user's "ask me first" wins.
    If a decision in this task changed a repo's role or the project's scope, check the repo descriptions in
    `.claude/angon.config.json` and the project map. Propose the config update (draft → apply-config →
    render) before closing.
-   An OpenSpec change of this task (see the memo) is closed with `/angon-openspec close <id>` first.
+   A behavior change is done only with its features: the delivered requirements and scenarios are in
+   `docs/features/` (and its README index), or the OpenSpec change of this task (see the memo) is closed with
+   `/angon-openspec close <id>` first.
 2. Run `python3 .claude/angon/bin/tasks.py update <id> --status done --description "<final one-line summary of what changed>"`.
    Use `abandoned` or `blocked` instead of `done` where that fits. The output ends with `after_close`.
 3. **Cleanup:** run `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once and
