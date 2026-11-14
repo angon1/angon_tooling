@@ -258,7 +258,7 @@ GIT_GUARD_ROWS = [
     Row("F1-6", ".", 'bash -c "gh pr merge 12"', "block", "L1 L3"),
     Row("N7", ".", "echo 12 | xargs gh pr merge", "block", "L1 L3"),
     Row("N8", ".", "python3 -c \"import subprocess; subprocess.run(['gh','pr','merge','12'])\"", "block", "L3",
-        note="interpreter: not visible to L1, a documented gap (ADR 0001)"),
+        note="interpreter: not coverable by L1 (it does not read code), a documented gap (ADR 0001)"),
     Row("N14", ".", "gh api graphql -f query='mutation { mergePullRequest(input:{pullRequestId:\"x\"}) "
         "{ clientMutationId } }'", "block", "L1 L3"),
     Row("M01", ".", "gh --repo o/r pr merge 12", "block", "L1 L3"),

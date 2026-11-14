@@ -5,4 +5,4 @@ as the behavior it describes.
 
 | capability | file | one line |
 |---|---|---|
-| git-guard | [git-guard.md](git-guard.md) | hook that enforces the git rules on the agent's Bash commands (no PR merges, no pushes that move the base branch) |
+| git-guard | [git-guard.md](git-guard.md) | hook that enforces the git rules on the agent's Bash commands (no PR merges in any form, no moves or pushes of the base branch, no switching off the pre-push hook) |

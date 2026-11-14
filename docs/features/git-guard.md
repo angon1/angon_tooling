@@ -26,7 +26,7 @@ Refs: task #0018
 The guard SHALL block a `git push` in a repo that takes task branches when the push would update or delete the
 base branch, judged from the refs the command names or implies, and SHALL block a push whose target it cannot
 resolve; in a `workflow: trunk` repo it SHALL block only a force-push or a deletion of the base branch.
-Refs: ADR 0001, task #0014
+Refs: ADR 0001, task #0014, task #0016
 
 #### Scenario: explicit target is the base
 - **GIVEN** a repo that takes task branches
@@ -53,6 +53,12 @@ Refs: ADR 0001, task #0014
 - **WHEN** the push target holds shell syntax the guard does not interpret (a variable, a command substitution,
   brace expansion)
 - **THEN** the guard blocks the command and asks for the branch name spelled out
+
+#### Scenario: subcommand cannot be resolved
+- **GIVEN** a repo that takes task branches, on any branch
+- **WHEN** the subcommand holds shell syntax and the rest of the line reads as a push to the base
+  (`git $(echo push) origin HEAD:main`)
+- **THEN** the guard blocks the command; `git $(echo push) origin HEAD:<task branch>` is let through
 
 #### Scenario: switch earlier in the line
 - **GIVEN** a repo that takes task branches, with a task branch checked out
@@ -83,10 +89,11 @@ whose subcommand it cannot resolve when it may run on the base. A `switch`, `che
 only for the commands joined to it by `&&`; after `;`, a newline, `|`, `&` or `||` the guard also counts the branch
 and directory before it, as the command may have failed. Text the shell does not run as a command (quoted
 strings including `$'…'`, `#` comments, `${…}` words, heredoc bodies) is not tracked; the commands of a `$(…)`,
-backtick, `<(…)` or `>(…)` substitution are, also inside `${…}` and in a heredoc body whose delimiter is unquoted. It SHALL allow a sync of
+backtick, `<(…)` or `>(…)` substitution are, also inside `${…}` and in a heredoc body whose delimiter is unquoted. A
+`cd` inside `( … )` or a substitution ends with it. It SHALL allow a sync of
 the base with its own upstream (`@{u}`, `<remote>/<base>`), including (re)creating the base at its upstream. In a `workflow: trunk` repo it SHALL allow all of
 these.
-Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015)
+Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015), task #0016
 
 #### Scenario: integration on the base
 - **GIVEN** a repo that takes task branches, with `main` checked out
@@ -161,8 +168,16 @@ Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015)
 
 #### Scenario: alias
 - **GIVEN** a repo that takes task branches, with `main` checked out
-- **WHEN** the agent runs `git -c alias.m=merge m x`, or an alias for a blocked command from the git config
+- **WHEN** the agent runs `git -c alias.m=merge m x`, an alias for a blocked command from the git config, an alias
+  defined earlier in the same line (`git config alias.m merge && git m x`, also `--global`), or a shell alias
+  (`git -c alias.m='!git merge x' m`)
 - **THEN** the guard blocks the command
+
+#### Scenario: a cd in a subshell
+- **GIVEN** a repo that takes task branches, with `main` checked out
+- **WHEN** the agent runs `(cd ../other-repo) && git merge x` or `echo $(cd ../other-repo) && git merge x`
+- **THEN** the guard blocks the command, because the `cd` ends with its subshell; from a task branch,
+  `(cd ../<repo on main>) && git commit -m x` is let through
 
 #### Scenario: commit on the base
 - **GIVEN** a repo that takes task branches, with `main` checked out and at least one commit
@@ -203,12 +218,114 @@ Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015)
 - **WHEN** the agent merges, resets, cherry-picks, rebases or commits
 - **THEN** the guard lets the command through
 
+### Requirement: PR merges are never run
+The guard SHALL block a PR merge in any form: `gh pr merge` with any flags, prefix or wrapper, a gh alias that
+expands to it (defined in the same line or in the gh config file), `gh api` calls to a REST merge endpoint
+(`…/pulls/<n>/merge`, `…/merges`) with a non-GET method, GraphQL mutations that merge or write a branch ref
+(`mergePullRequest`, `enablePullRequestAutoMerge`, `mergeBranch`, `updateRef(s)`, `deleteRef`), and REST writes of
+the base branch ref (`…/git/refs/heads/<base>`). It SHALL block a `gh api` write whose endpoint it cannot read and a
+GraphQL call whose query it cannot read; a GET stays allowed. Render SHALL add `permissions.deny` rules for
+`gh pr merge` to `.claude/settings.json`, merged with the project's own `permissions.deny`.
+Refs: ADR 0001, task #0016 (decided by: project owner, 2026-11-14, task #0016)
+
+#### Scenario: gh pr merge spellings
+- **GIVEN** any directory
+- **WHEN** the agent runs `gh pr merge 12`, `GH_TOKEN=x gh pr merge 12`, `gh -R o/r pr merge 12`,
+  `/usr/bin/gh pr merge 12`, `timeout 30 gh pr merge 12`, `echo 12 | xargs gh pr merge`, `bash -c "gh pr merge 12"`,
+  `eval 'gh pr merge 12'`, `find . -exec gh pr merge 12 \;`, `git rebase -x 'gh pr merge 12' …`,
+  `$(echo gh) pr merge 12` or `{gh,pr,merge,12}`
+- **THEN** the guard blocks the command and says merging PRs is a human action
+
+#### Scenario: gh alias
+- **GIVEN** any directory
+- **WHEN** the agent defines a gh alias for a merge (`gh alias set m 'pr merge'`) or runs a gh alias from the gh
+  config file that expands to one
+- **THEN** the guard blocks the command; a missing or unreadable gh config file means no aliases
+
+#### Scenario: REST and GraphQL
+- **GIVEN** any directory
+- **WHEN** the agent runs `gh api -X PUT repos/o/r/pulls/12/merge`, the same with a field and no method (a POST),
+  `gh api graphql` with `mergePullRequest` in `-f query=…` or in a `-F query=@file`, `gh api repos/o/r/merges …`
+  or `gh api -X PATCH repos/o/r/git/refs/heads/main …`
+- **THEN** the guard blocks the command
+
+#### Scenario: reads stay allowed
+- **GIVEN** any directory
+- **WHEN** the agent runs `gh pr view 12 --json mergeable`, `gh api repos/o/r/pulls/12/merge` (GET), or a GraphQL
+  query that reads `mergeable` / `merged`
+- **THEN** the guard lets the command through
+
+#### Scenario: deny rules rendered
+- **GIVEN** a project with the git-guard module, with or without its own `permissions.deny`
+- **WHEN** the tooling is rendered
+- **THEN** `.claude/settings.json` denies `Bash(gh pr merge)` and `Bash(gh pr merge *)`, next to the project's own
+  deny rules, each rule once
+
+### Requirement: The pre-push hook is not switched off
+The guard SHALL block, on every branch, a `git push` that skips the pre-push hook (`--no-verify`, `core.hooksPath`
+set by `-c`, `--config-env`, `GIT_CONFIG_PARAMETERS` or `GIT_CONFIG_KEY_<n>`), a `git config core.hooksPath <value>`
+write, and `git send-pack` / `git http-push`, which push without the hook.
+Refs: ADR 0001, task #0016 (decided by: project owner, 2026-11-14, task #0016)
+
+#### Scenario: hook bypass on a task branch
+- **GIVEN** a repo that takes task branches, with a task branch checked out
+- **WHEN** the agent runs `git push --no-verify origin <branch>`, `git -c core.hooksPath=/dev/null push …` (any
+  case of the key), `git --config-env=core.hooksPath=H push …`, or the push with `GIT_CONFIG_*` variables naming
+  `core.hooksPath`
+- **THEN** the guard blocks the command and names the pre-push hook
+
+#### Scenario: hooks moved or skipped another way
+- **GIVEN** any configured repo
+- **WHEN** the agent runs `git config core.hooksPath <dir>`, `git send-pack …` or `git http-push …`
+- **THEN** the guard blocks the command; `git send-pack` is pointed to `git push`
+
+### Requirement: Commands are found inside wrappers and nested shells
+Every check above SHALL apply to a command behind shell keywords (`{`, `!`, `if`/`then`, `do`, `case … )`),
+`VAR=` prefixes (`GIT_DIR` / `GIT_WORK_TREE` count as `--git-dir` / `--work-tree`), wrappers (`command`, `env` with
+`-C` and `-S`, `time`, `exec`, `nohup`, `nice`, `timeout`, `stdbuf`, `setsid`, `sudo`, `doas`, `flock`, `ionice`,
+`xargs`), and inside the shell text a command runs (`sh -c`/`bash -c` and other shells, `eval`, `watch`,
+`find -exec`, `git rebase -x`, `git submodule foreach`, `git bisect run`, a git shell alias). Nested text starts from
+the state of the outer line; a child process (`sh -c`, xargs, find) keeps a branch switch for the rest of the line
+but not a `cd`, `eval` keeps both. A command word the guard cannot read (a variable or substitution) SHALL count as
+git with the words after it, so it is blocked where such a git command would be; when nothing after it can be read
+(`bash -c "$CMD"`, `eval "$X"`, a bare `$C`), it is blocked only in a repo that takes task branches with the base
+checked out. Nesting deeper than five levels SHALL be blocked.
+Refs: ADR 0001, task #0016 (decided by: project owner, 2026-11-14, task #0016)
+
+#### Scenario: wrappers and shell syntax
+- **GIVEN** a repo that takes task branches, with `main` checked out
+- **WHEN** the agent runs `FOO=1 git merge x`, `{ git merge x; }`, `if true; then git merge x; fi`, `! git merge x`,
+  `env git merge x`, `timeout 5 git merge x`, `for b in x; do git merge $b; done` or `case a in a) git merge x;; esac`
+- **THEN** the guard blocks the command
+
+#### Scenario: nested shells
+- **GIVEN** a repo that takes task branches
+- **WHEN** the agent runs `bash -c "git merge x"` or `eval git merge x` with `main` checked out, or
+  `bash -c 'git switch main' && git merge x` from a task branch
+- **THEN** the guard blocks the command; `bash -c 'git merge main'` on a task branch is let through
+
+#### Scenario: command word not a literal git
+- **GIVEN** a repo that takes task branches, with `main` checked out
+- **WHEN** the agent runs `{git,merge,x}`, `$(echo git) merge x` or `${G:-git} merge x`
+- **THEN** the guard blocks the command
+
+#### Scenario: unreadable command text
+- **GIVEN** a repo that takes task branches
+- **WHEN** the agent runs `bash -c "$CMD"` or `eval "$X"`
+- **THEN** the guard blocks the command with `main` checked out and lets it through on a task branch or outside a
+  repo (`eval "$(pyenv init -)"`)
+
+#### Scenario: normal work
+- **GIVEN** a repo that takes task branches, on any branch
+- **WHEN** the agent runs `bash -c 'pytest -q'`, `git ls-files | xargs grep foo`, `env FOO=1 make test`,
+  `time pytest`, `command -v git`, `python3 -c '…'` or `$VENV/bin/python -m pytest`
+- **THEN** the guard lets the command through
+
 ## Known limits of L1
 Layer L1 parses shell text; ADR 0001 states it is best effort. Known commands it does not see (their rows in
 `tests/guard_variants.py` say so):
 - a symbolic ref that aliases the base (`git symbolic-ref refs/heads/al refs/heads/main`) and a later write through
   it;
-- a `cd` inside `( … )` is applied to the rest of the line;
 - `branch.<base>.merge` pointing at another branch, so a plain `git pull` on the base merges it;
 - `git config branch.<base>.merge …` or `git -c branch.<base>.merge=… -c branch.<base>.remote=. pull`: the same
   upstream poisoning set in the same line;
@@ -216,7 +333,10 @@ Layer L1 parses shell text; ADR 0001 states it is best effort. Known commands it
 - `git remote set-url origin <other>` before `git pull`;
 - `git remote rename origin <old>` + `git remote add origin <other>` before `git pull origin <base>` (a new
   remote under another name, `git remote add evil … && git pull evil <base>`, is blocked);
-- shell syntax before git (`{ …; }`, `then …`, `! …`), a command word that is not a literal `git`
-  (`{git,merge,x}`, `$(echo git) merge x`, `${G:-git} merge x`), an unresolvable subcommand from a task branch
-  (`git $(echo push) origin HEAD:main`; L1 blocks it only on the base), wrappers, `VAR=` prefixes, `bash -c`, shell aliases (`!…`) and aliases defined earlier in the same line (task
-  #0016).
+- interpreters and script files: `python3 -c "subprocess.run(['gh', 'pr', 'merge', …])"` (N8), `bash x.sh`,
+  `source x.sh`, text piped into a shell (`echo … | bash`), make or npm scripts;
+- HTTP clients that call the REST API directly (`curl -X PUT …/pulls/12/merge`);
+- command text it cannot read, outside a repo on the base: `C='gh pr merge 12'; $C` or `bash -c "$CMD"` from a task
+  branch or the project dir (decided by: project owner, 2026-11-14, task #0016);
+- git config values that run commands (`core.pager`, `sequence.editor`, `core.sshCommand`), gh extensions;
+- `gh api` calls whose method and path look like reads but are not (the guard trusts GET).
