@@ -29,6 +29,8 @@ PUSH_LONG_OPTS = ["verbose", "quiet", "repo", "all", "branches", "mirror", "dele
                   "push-option", "ipv4", "ipv6"]
 PUSH_VALUE_OPTS = {"repo", "recurse-submodules", "receive-pack", "exec", "push-option"}
 PUSH_SHORT_OPTS = {"f": "force", "d": "delete", "u": "set-upstream"}
+REDIRECT_RE = re.compile(r"(^\d+)?[<>&].*$")
+SHELL_META = set("$`{}[]?<>&|;()\\'\"")
 ALL = "<all branches>"
 UNKNOWN = "<unresolved>"
 
@@ -89,6 +91,8 @@ def long_option(name):
 def parse_push(args):
     """Return (option names, refspecs) of `git push` args; the first positional is the repository."""
     opts, positional, i = set(), [], 0
+    # shell redirections and a trailing `&` are not arguments: `x>/dev/null` -> `x`, `2>&1` and `&` -> dropped
+    args = [a for a in (REDIRECT_RE.sub("", a) for a in args) if a]
     while i < len(args):
         arg = args[i]
         i += 1
@@ -117,7 +121,7 @@ def short_ref(ref, branch):
     """The remote branch a refspec destination names: HEAD/@ -> current branch, refs/heads/x and heads/x -> x."""
     if ref in ("HEAD", "@"):
         return branch
-    if "$" in ref or "`" in ref:
+    if SHELL_META & set(ref):  # variables, substitutions, brace expansion: the guard does not interpret them
         return UNKNOWN
     if not ref or "*" in ref:
         return ALL

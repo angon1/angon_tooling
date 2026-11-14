@@ -50,7 +50,8 @@ Refs: ADR 0001, task #0014
 
 #### Scenario: target cannot be resolved
 - **GIVEN** a repo that takes task branches
-- **WHEN** the push target is a shell variable or a command substitution
+- **WHEN** the push target holds shell syntax the guard does not interpret (a variable, a command substitution,
+  brace expansion)
 - **THEN** the guard blocks the command and asks for the branch name spelled out
 
 #### Scenario: task branch and tags
