@@ -28,7 +28,7 @@ import sys
 
 COAUTHOR_RE = re.compile(r"co-authored-by:[^\n]*(claude|anthropic)", re.IGNORECASE)
 
-GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace")
+GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env")
 # `git push` long options (git accepts any unique prefix of them); those in PUSH_VALUE_OPTS take a value
 PUSH_LONG_OPTS = ["verbose", "quiet", "repo", "all", "branches", "mirror", "delete", "tags", "dry-run", "porcelain",
                   "force", "force-with-lease", "force-if-includes", "recurse-submodules", "receive-pack", "exec",
@@ -56,7 +56,25 @@ VALUE_OPTS = {
     "worktree": {"-b", "-B", "--reason"},
 }
 HANDLED = {"push", "merge", "pull", "fetch", "rebase", "cherry-pick", "revert", "am", "commit", "reset", "branch",
-           "checkout", "switch", "worktree", "update-ref", "symbolic-ref", "subtree", "filter-branch", "stash"}
+           "checkout", "switch", "worktree", "update-ref", "symbolic-ref", "subtree", "filter-branch", "stash", "config",
+           "submodule", "bisect", "send-pack", "http-push"}
+ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
+# shell words in front of a command that do not run anything themselves
+KEYWORDS = {"!", "{", "}", "if", "then", "else", "elif", "do", "while", "until", "fi", "done", "esac"}
+# commands that run the command after them, with their options that take a value
+WRAPPERS = {
+    "command": set(), "nohup": set(), "setsid": set(), "exec": {"-a"}, "time": {"-f", "--format", "-o", "--output"},
+    "env": {"-u", "--unset", "-C", "--chdir", "-S", "--split-string"}, "nice": {"-n", "--adjustment"},
+    "timeout": {"-s", "--signal", "-k", "--kill-after"}, "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},
+    "sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "--user", "--group"}, "doas": {"-u", "-C"},
+    "flock": {"-w", "--timeout", "-E", "--conflict-exit-code"}, "ionice": {"-c", "-n", "-p"},
+    "xargs": {"-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "-L", "-n", "--max-args", "-P", "--max-procs",
+              "-s", "--max-chars", "--process-slot-var"},
+}
+WRAPPER_ARGS = {"timeout": 1, "flock": 1}  # positionals before the command (duration, lock file)
+SHELLS = {"sh", "bash", "dash", "zsh", "ksh"}
+XARGS = "$XARGS"  # stands for the arguments xargs / find -exec add: shell syntax, so it never resolves
+MAX_DEPTH = 5
 # `git branch` options that make positionals patterns or other branches' names, not a branch to create
 BRANCH_NOT_CREATE = {"-l", "--list", "-a", "--all", "-r", "--remotes", "-v", "--verbose", "-d", "-D", "--delete",
                      "--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--show-current",
@@ -201,17 +219,121 @@ def segments(command):
 
 
 def tokens(segment):
+    """The words of a simple command; a `$(...)`, backtick or `${...}` word split by spaces is joined again."""
     try:
-        return shlex.split(segment)
+        toks = shlex.split(segment)
     except ValueError:
-        return segment.split()
+        toks = segment.split()
+    out = []
+    for tok in toks:
+        if out and open_word(out[-1]):
+            out[-1] += " " + tok
+        else:
+            out.append(tok)
+    return out
+
+
+def open_word(word):
+    return ("$(" in word and word.count("(") > word.count(")") or "${" in word and word.count("{") > word.count("}")
+            or word.count("`") % 2 == 1)
+
+
+def expand_braces(word):
+    """`{a,b,c}` (a comma list with no other shell syntax) -> [a, b, c]; else [word]."""
+    m = re.fullmatch(r"\{([^{}$`'\"\s]*,[^{}$`'\"\s]*)\}", word)
+    return m.group(1).split(",") if m else [word]
+
+
+def unwrap(toks):
+    """Peel shell keywords, `case` patterns, VAR= assignments and wrappers (env, xargs, timeout, ...) off a simple
+    command. Returns (assignments, command words, directory of `env -C` or None); after xargs one unresolvable
+    argument is added, `env -S` words are split."""
+    assigns, chdir = {}, None
+    while toks:
+        head = toks[0]
+        if head in KEYWORDS:
+            toks = toks[1:]
+        elif head in ("for", "select"):
+            toks = []
+        elif head == "case":  # `case x in pattern) cmd`
+            pattern = [i for i, t in enumerate(toks) if t.endswith(")")]
+            toks = toks[pattern[0] + 1:] if pattern else []
+        elif head == "function":
+            toks = toks[2:]
+        elif head.endswith("()") or head.endswith(")") and "(" not in head:  # `f() {`, a case pattern `x) cmd`
+            toks = toks[1:]
+        elif ASSIGN_RE.match(head):
+            name, _, value = head.partition("=")
+            assigns[name] = value
+            toks = toks[1:]
+        elif head in WRAPPERS:
+            takes, i, replace = WRAPPERS[head], 1, None
+            if head == "command" and toks[1:2] in (["-v"], ["-V"]):
+                return assigns, [], chdir  # a lookup, nothing runs
+            while i < len(toks) and toks[i].startswith("-") and toks[i] != "-":
+                opt, i = toks[i], i + 1
+                if opt == "--":
+                    break
+                if opt in takes:
+                    value, i = (toks[i] if i < len(toks) else ""), i + 1
+                    if head == "env" and opt in ("-C", "--chdir"):
+                        chdir = value
+                    elif head == "env" and opt in ("-S", "--split-string"):
+                        toks = toks[:i] + tokens(value) + toks[i:]
+                    elif head == "xargs" and opt == "-I":
+                        replace = value
+                elif head == "xargs" and opt.startswith("-I"):
+                    replace = opt[2:]
+            i += WRAPPER_ARGS.get(head, 0)
+            rest = toks[i:]
+            if head == "env":
+                while rest and ASSIGN_RE.match(rest[0]):
+                    name, _, value = rest[0].partition("=")
+                    assigns[name] = value
+                    rest = rest[1:]
+            if head == "xargs":
+                rest = [t.replace(replace, XARGS) for t in rest] if replace else (rest or ["echo"]) + [XARGS]
+            toks = rest
+        else:
+            break
+    return assigns, toks, chdir
+
+
+def nested(toks):
+    """Shell texts a command runs: `sh -c T` (also -lc, -ec), `eval ARGS`, `watch T`, `find ... -exec CMD ;`.
+    Returns (texts, whether they run in a child process)."""
+    prog = os.path.basename(toks[0])
+    if prog in SHELLS:
+        args, i = toks[1:], 0
+        command = False
+        while i < len(args) and args[i][:1] in "-+" and args[i] not in ("-", "--"):
+            command = command or args[i][:1] == "-" and not args[i].startswith("--") and "c" in args[i]
+            i += 2 if args[i] in ("-o", "+o", "-O", "+O") else 1
+        return ([args[i]] if command and i < len(args) else []), True
+    if prog == "eval":
+        return [" ".join(toks[1:])], False
+    if prog == "watch":
+        i = 1
+        while i < len(toks) and toks[i].startswith("-"):
+            i += 2 if toks[i] in ("-n", "--interval") else 1
+        return [" ".join(toks[i:])], True
+    if prog == "find":
+        texts, cmd = [], None
+        for tok in toks[1:]:
+            if cmd is not None and tok in (";", "+"):
+                texts.append(shlex.join(cmd))
+                cmd = None
+            elif cmd is not None:
+                cmd.append(tok.replace("{}", XARGS))
+            elif tok in ("-exec", "-execdir", "-ok", "-okdir"):
+                cmd = []
+        return texts + ([shlex.join(cmd)] if cmd else []), True
+    return [], True
 
 
 def git_invocation(toks):
     """Return (global options, subcommand, args) for a git command, else None. The subcommand is UNKNOWN when shell
-    syntax hides it (`git $(echo merge)`, `git${IFS}merge`)."""
-    if toks and re.match(r"(.*/)?git[$`{]", toks[0]):
-        return [], UNKNOWN, []
+    syntax hides it (`git $(echo merge)`)."""
     if not toks or os.path.basename(toks[0]) != "git":
         return None
     i = 1
@@ -519,18 +641,20 @@ def git_dir_of(cwd, global_opts):
     return os.path.normpath(where)
 
 
-def resolve_alias(sub, args, git):
-    """Expand git aliases (from `-c alias.x=...` or the config files) until a command the guard handles.
-    Shell aliases (`!...`) are left as they are."""
+def resolve_alias(sub, args, git, defined):
+    """Expand git aliases (`defined` earlier in the line, `-c alias.x=...`, the config files) until a command the
+    guard handles. Returns (sub, args, shell text of a `!...` alias or None)."""
     seen = set()
     while sub not in HANDLED and sub not in seen:
         seen.add(sub)
-        value = git("config", "--get", f"alias.{sub}")
-        if not value or value.startswith("!"):
+        value = defined.get(sub) or git("config", "--get", f"alias.{sub}")
+        if value.startswith("!"):
+            return sub, args, " ".join([value[1:]] + [shlex.quote(a) for a in args])
+        if not value:
             break
         expanded = tokens(value)
         sub, args = expanded[0], expanded[1:] + args
-    return sub, args
+    return sub, args, None
 
 
 def default_refspecs(git, branch):
@@ -603,7 +727,10 @@ def block(reason, then=ASK_USER):
     raise Blocked(f"git-guard: blocked — {reason} {then}")
 
 
-def block_moves(sub, seg, base, moved):
+def block_moves(sub, seg, base, moved, word=False):
+    if word:
+        block(f"the guard cannot tell which command this is (shell syntax in the command word or the whole command "
+              f"text) and it may run git on the base branch `{base}`. Spell the command out.")
     if sub == UNKNOWN:
         block(f"the guard cannot tell which git command this is (shell syntax in the subcommand) and it may run on the "
               f"base branch `{base}`. Spell the subcommand out.")
@@ -625,63 +752,147 @@ def fork(state):
     return {k: v.copy() if isinstance(v, (dict, list)) else v for k, v in state.items()}
 
 
-def run_segment(state, seg, toks, base, cfg, project_dir):
-    """Check one simple command in one possible state of the line (raises Blocked). Returns the state after it when
-    the command changes the directory or a checked-out branch, else None."""
-    if toks[:1] in (["cd"], ["pushd"], ["popd"]):
+def as_child(states, outer):
+    """The states after a child process: it cannot change the directory of the line, only repos and aliases."""
+    kept = {k: outer[k] for k in ("cwd", "oldpwd", "dirs")}
+    return [s for s in (dict(fork(s), **fork(kept)) for s in states) if s != outer]
+
+
+def run_nested(state, texts, child, base, cfg, project_dir, depth):
+    """Run the shell texts a command runs, from the state of the outer line; returns the states they leave."""
+    worlds = [(fork(state), None)]
+    for text in texts:
+        worlds = run_line(worlds, text, base, cfg, project_dir, depth + 1)
+    states = [w for w, _ in worlds]
+    return as_child(states, state) if child else [s for s in states if s != state]
+
+
+def run_segment(state, seg, toks, base, cfg, project_dir, depth=0):
+    """Check one simple command in one possible state of the line (raises Blocked). Returns the states after it when
+    the command changes the directory, a checked-out branch or an alias ([] when it changes nothing)."""
+    assigns, toks, chdir = unwrap(toks)
+    if not toks:
+        return []
+    if chdir is None:
+        return run_command(state, seg, assigns, toks, base, cfg, project_dir, depth)
+    inner = fork(state)
+    change_dir(inner, ["cd", chdir])
+    return as_child(run_command(inner, seg, assigns, toks, base, cfg, project_dir, depth), state)
+
+
+def run_command(state, seg, assigns, toks, base, cfg, project_dir, depth):
+    if toks[0] in ("cd", "pushd", "popd"):
         new = fork(state)
         change_dir(new, toks)
-        return new if new != state else None
-    if toks[:3] == ["gh", "pr", "merge"]:
+        return [new] if new != state else []
+    toks = expand_braces(toks[0]) + toks[1:]
+    word = bool(set("$`") & set(toks[0]))  # the command word is a variable or substitution: read it every way
+    texts, child = nested(["sh"] + toks[1:] if word else toks)
+    after = run_nested(state, texts, child, base, cfg, project_dir, depth) if texts else []
+    prog = "gh" if word else os.path.basename(toks[0])
+    if prog == "gh" and toks[1:3] == ["pr", "merge"]:
         block("merging PRs is a human action.")
-    inv = git_invocation(toks)
+    if word:
+        inv = git_invocation(["git"] + toks[1:]) if toks[1:] else ([], UNKNOWN, [])
+    else:
+        inv = git_invocation(toks)
     if not inv:
-        return None
+        return after
     global_opts, sub, args = inv
+    env_opts = {"GIT_DIR": "--git-dir", "GIT_WORK_TREE": "--work-tree"}
+    global_opts = [f"{opt}={assigns[name]}" for name, opt in env_opts.items() if name in assigns] + global_opts
     here = state["cwd"]
     git = lambda *a: git_out(here, global_opts, *a) if here != UNKNOWN else ""
-    if sub != UNKNOWN:
-        sub, args = resolve_alias(sub, args, git)
-        if sub not in HANDLED:
-            return None
     where = git_dir_of(here, global_opts)
     if where == UNKNOWN:
         key, branch = UNKNOWN, UNKNOWN
     else:
         key = git("rev-parse", "--absolute-git-dir") or where
         branch = state["heads"][key] if key in state["heads"] else current_branch(here, global_opts) or ""
-    if sub == "push":
+    if sub != UNKNOWN:
+        defined = {**state["aliases"].get("*", {}), **state["aliases"].get(key, {})}
+        sub, args, shell = resolve_alias(sub, args, git, defined)
+        if shell:  # git runs a shell alias at the top of the work tree
+            top = fork(state)
+            top["cwd"] = git("rev-parse", "--show-toplevel") or here
+            return after + as_child(run_nested(top, [shell], False, base, cfg, project_dir, depth), state)
+        if sub not in HANDLED:
+            return after
+    if sub == "config":
+        return after + define_alias(state, key, args)
+    if sub == "rebase" or sub == "bisect" or sub == "submodule":
+        texts = git_texts(sub, args)
+        if texts:
+            inner = fork(state)
+            inner["cwd"] = UNKNOWN if sub == "submodule" else here
+            after += as_child(run_nested(inner, texts, True, base, cfg, project_dir, depth), state)
+    trunk = lambda: where != UNKNOWN and is_trunk_repo(cfg, project_dir, here, global_opts)
+    hits = {base, ALL, UNKNOWN}
+    if sub == "push" or sub == UNKNOWN and where != UNKNOWN:  # an unresolvable subcommand may be a push
         if where == UNKNOWN:
             block_moves(sub, seg, base, {UNKNOWN})
         targets, rewrites = push_targets(args, branch or None, git)
-        hits = {base, ALL, UNKNOWN}
         if targets & hits:
-            if not is_trunk_repo(cfg, project_dir, here, global_opts):
+            if not trunk():
+                if sub == UNKNOWN:
+                    block_moves(sub, seg, base, set(), word)
                 if targets & {base, ALL}:
                     block(f"`git push` that updates or deletes the base branch `{base}` — changes reach `{base}` "
                           f"only through a reviewed PR.")
                 block("the guard cannot tell which branch this `git push` updates. Name the target branch "
                       "literally (`git push -u origin <branch>`).")
-            if rewrites & hits:
+            if rewrites & hits and sub == "push":
                 block(f"force-push or deletion of the base branch `{base}` (trunk repo: plain pushes only).")
-        return None
+        if sub == "push":
+            return after
     # an unresolvable subcommand may be anything: it is blocked where a move would be, on the base
     moved = {branch} if sub == UNKNOWN else moved_branches(sub, args, branch, base, git, where)
-    if moved & {base, UNKNOWN} and (where == UNKNOWN or not is_trunk_repo(cfg, project_dir, here, global_opts)):
-        block_moves(sub, seg, base, moved)
+    if moved & {base, UNKNOWN} and not trunk():
+        block_moves(sub, seg, base, moved, word)
     new = fork(state)
     track_branch(new, key, where, sub, args, branch, git)
-    return new if new != state else None
+    return after + ([new] if new != state else [])
 
 
-def check(command, cwd, cfg, project_dir):
-    base = cfg.get("conventions", {}).get("base_branch", "main")
-    # The possible states of the line: directory (`cd repo && ...`, pushd/popd) and branches checked out by an earlier
-    # segment (`git switch main && git merge x`), per repo (its git dir, or the path of a worktree not made yet). A
-    # command that changes them may fail, so it leaves two states: changed (status True) and unchanged (False, "doubt").
-    # The status of the last command (None = either) decides whether the next one runs after `&&` and `||`; after
-    # `;`, newline, `|` and `&` it always runs. A command is blocked when it moves the base in any state it runs in.
-    worlds = [({"cwd": cwd, "oldpwd": None, "dirs": [], "heads": {}, "prev": {}, "doubt": False}, None)]
+def define_alias(state, key, args):
+    """`git config [--global|--system] [set] alias.<name> <value>` earlier in the line: later commands use it."""
+    opts, pos, _ = parse_args("config", args)
+    pos = pos[1:] if pos[:1] == ["set"] else pos
+    if len(pos) < 2 or not pos[0].lower().startswith("alias."):
+        return []
+    scope = "*" if opts.keys() & {"--global", "--system"} else key
+    new = fork(state)
+    new["aliases"][scope] = {**new["aliases"].get(scope, {}), pos[0][len("alias."):]: pos[1]}
+    return [new]
+
+
+def git_texts(sub, args):
+    """Shell texts a git command runs: `rebase -x/--exec T`, `submodule foreach T`, `bisect run CMD`."""
+    if sub == "rebase":
+        opts, _, _ = parse_args(sub, args)
+        return [v for k, v in opts.items() if k in ("-x", "--exec")]
+    pos = [a for a in args if not a.startswith("-")]
+    if sub == "submodule" and pos[:1] == ["foreach"]:
+        rest = args[args.index("foreach") + 1:]
+        while rest and rest[0].startswith("-"):
+            rest = rest[1:]
+        return [" ".join(rest)]
+    if sub == "bisect" and pos[:1] == ["run"]:
+        return [shlex.join(args[args.index("run") + 1:])]
+    return []
+
+
+def run_line(worlds, command, base, cfg, project_dir, depth=0):
+    """Run a command line over its possible states (raises Blocked); returns the states after it.
+    The possible states of the line: directory (`cd repo && ...`, pushd/popd) and branches checked out by an earlier
+    segment (`git switch main && git merge x`), per repo (its git dir, or the path of a worktree not made yet). A
+    command that changes them may fail, so it leaves two states: changed (status True) and unchanged (False, "doubt").
+    The status of the last command (None = either) decides whether the next one runs after `&&` and `||`; after
+    `;`, newline, `|` and `&` it always runs. A command is blocked when it moves the base in any state it runs in.
+    Nested text (`bash -c`, `eval`, xargs, a shell alias) runs as a line of its own from the state it is in."""
+    if depth > MAX_DEPTH:
+        block(f"the command is nested more than {MAX_DEPTH} levels deep (shells, eval, aliases); the guard does not "
+              f"follow it. Run the inner command directly.")
     for op, seg in segments(command):
         toks = tokens(seg)
         after, blocked = [], []
@@ -691,15 +902,22 @@ def check(command, cwd, cfg, project_dir):
             if op in ("&&", "||") and status is not None and status != (op == "&&"):
                 continue
             try:
-                new = run_segment(state, seg, toks, base, cfg, project_dir)
+                new = run_segment(state, seg, toks, base, cfg, project_dir, depth)
             except Blocked as b:
                 blocked.append((state, str(b)))
                 continue
-            after += [(state, None)] if new is None else [(new, True), (dict(fork(state), doubt=True), False)]
+            after += [(n, True) for n in new] + [(dict(fork(state), doubt=True) if new else state, False if new else None)]
         if blocked:
             sure = [msg for state, msg in blocked if not state["doubt"]]
             raise Blocked(sure[0] if sure else f"{blocked[0][1]} {MAY_HAVE_FAILED}")
         worlds = list({json.dumps(w, sort_keys=True): w for w in after}.values())
+    return worlds
+
+
+def check(command, cwd, cfg, project_dir):
+    base = cfg.get("conventions", {}).get("base_branch", "main")
+    start = {"cwd": cwd, "oldpwd": None, "dirs": [], "heads": {}, "prev": {}, "aliases": {}, "doubt": False}
+    worlds = run_line([(start, None)], command, base, cfg, project_dir)
     effective_cwd = worlds[0][0]["cwd"]
     if cfg.get("git_guard", {}).get("hide_attribution", True) and re.search(r"\bgit\b[^\n]*\bcommit\b", command):
         message = command
