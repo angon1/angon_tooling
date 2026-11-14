@@ -69,6 +69,8 @@ def test_git_guard_push_follows_repo_push_config(tmp_path, config, blocked):
      ["Do not run it", "`! git reset --soft HEAD~1`", "`! git reset --hard origin/main`", "`! git switch -c <branch>`"]),
     ("svc-web", "git commit -m x", ["task branch", "`git switch -c <branch>`"]),
     ("svc-api", 'git switch "$B" && git merge feature', ["cannot tell which branch or repo", "Spell it out"]),
+    ("svc-web", "git switch -c feature/new; git commit -m x", ["may have failed", "`&&`"]),
+    ("svc-web", "git ${X:-merge} feature", ["cannot tell which git command"]),
 ])
 def test_git_guard_block_message_tells_what_to_do(guard_proj, cwd, command, expected):
     proc = run_git_guard(guard_proj, cwd, command)

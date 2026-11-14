@@ -7,8 +7,9 @@ Blocks (exit 2, reason on stderr):
     (also when an earlier `switch`/`checkout`/`cd`/`pushd` in the same line got there) merge, pull of another
     branch, rebase, cherry-pick, revert, am, commit, reset to another commit; from any branch `branch -f/-m/-c`,
     `checkout -B`, `switch -C`, `worktree add -B`, `update-ref` and `fetch src:base` naming it; and such a command
-    when the branch or repo cannot be resolved. Syncing the base with its own upstream (`@{u}`,
-    `<remote>/<base>`) is allowed; a `workflow: trunk` repo is exempt
+    when the branch, repo or git subcommand cannot be resolved. A `switch`/`cd` that may have failed (before `;`,
+    `||`, `|`, `&`) leaves both branches possible; quotes, comments and heredoc bodies are not commands. Syncing
+    the base with its own upstream (`@{u}`, `<remote>/<base>`) is allowed; a `workflow: trunk` repo is exempt
   - `git push` that updates or deletes the base branch (explicit refspec, HEAD, a push without refspec,
     --all, --mirror, --delete, :base), or whose target cannot be resolved; in a `workflow: trunk` repo only
     a force-push or deletion of the base branch
@@ -50,12 +51,12 @@ VALUE_OPTS = {
     "branch": {"-u", "--set-upstream-to", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at",
                "--sort", "--format"},
     "update-ref": {"-m"},
-    "checkout": {"-b", "-B", "--orphan"},
+    "checkout": {"-b", "-B", "--orphan", "--pathspec-from-file"},
     "switch": {"-c", "-C", "--create", "--force-create", "--orphan"},
     "worktree": {"-b", "-B", "--reason"},
 }
 HANDLED = {"push", "merge", "pull", "fetch", "rebase", "cherry-pick", "revert", "am", "commit", "reset", "branch",
-           "checkout", "switch", "worktree", "update-ref", "symbolic-ref", "subtree", "filter-branch"}
+           "checkout", "switch", "worktree", "update-ref", "symbolic-ref", "subtree", "filter-branch", "stash"}
 # `git branch` options that make positionals patterns or other branches' names, not a branch to create
 BRANCH_NOT_CREATE = {"-l", "--list", "-a", "--all", "-r", "--remotes", "-v", "--verbose", "-d", "-D", "--delete",
                      "--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--show-current",
@@ -71,12 +72,92 @@ def load_config(project_dir):
         return {}
 
 
+def split_line(s, i=0, close=None):
+    """Split shell text into [(operator before, simple command)] on && || ; | & and newlines, the way the shell
+    reads it: quotes and backslashes keep separators, `#` at a word start comments out the rest of the line,
+    heredoc bodies are skipped, line continuations are joined, the & of a redirection (2>&1, &>, >&) does not split.
+    The commands of a `$(...)` or backtick substitution come before the command that holds it. Returns (parts,
+    index after `close`)."""
+    parts, cur, inner, op, quote, depth, heredocs = [], [], [], ";", None, 0, []
+
+    def flush(next_op):
+        nonlocal cur, inner, op
+        text = "".join(cur).strip()
+        if text:
+            parts.extend([(op, inner[0][1])] + inner[1:] if inner else [])  # a substitution runs when its command does
+            parts.append((op, text))
+            op = next_op
+        elif next_op != "\n":  # `a &&` + newline + `b`: the newline does not end the and-or list
+            op = next_op
+        cur, inner = [], []
+
+    while i < len(s):
+        c, nxt, prev = s[i], s[i + 1:i + 2], (cur[-1][-1:] if cur else "")
+        if quote == "'":
+            quote = None if c == "'" else quote
+            cur.append(c)
+            i += 1
+        elif c == "\\":
+            if nxt != "\n":
+                cur.append(s[i:i + 2])
+            i += 2
+        elif c == "$" and nxt == "(" or c == "`" and close != "`":
+            start = i + (2 if c == "$" else 1)
+            sub, i = split_line(s, start, ")" if c == "$" else "`")
+            inner += sub
+            cur.append(s[start - (2 if c == "$" else 1):i])
+        elif quote == '"':
+            quote = None if c == '"' else quote
+            cur.append(c)
+            i += 1
+        elif c in "'\"":
+            quote = c
+            cur.append(c)
+            i += 1
+        elif c == close and (c == "`" or depth == 0):
+            flush(";")
+            return parts, i + 1
+        elif c == "#" and (not prev or prev.isspace()):
+            while i < len(s) and s[i] != "\n":
+                i += 1
+        elif c == "<" and s[i:i + 3] == "<<<":
+            cur.append("<<<")
+            i += 3
+        elif c == "<" and nxt == "<":
+            m = re.match(r"<<(-?)[ \t]*([^\s;|&<>()]+)", s[i:])
+            if m:
+                heredocs.append((re.sub(r"['\"\\]", "", m.group(2)), bool(m.group(1))))
+            word = m.group(0) if m else "<<"
+            cur.append(word)
+            i += len(word)
+        elif c == "\n":
+            flush("\n")
+            i += 1
+            for delim, tabs in heredocs:  # skip the bodies, line by line, up to each delimiter
+                while i < len(s):
+                    end = s.find("\n", i)
+                    end = len(s) if end < 0 else end
+                    line, i = s[i:end], end + 1
+                    if (line.lstrip("\t") if tabs else line) == delim:
+                        break
+            heredocs = []
+        elif c == "&" and nxt == "&" or c == "|" and nxt == "|":
+            flush(c + nxt)
+            i += 2
+        elif c == ";" or c == "|" and prev != ">" or c == "&" and prev not in ("<", ">") and nxt != ">":
+            flush("|" if c == "|" else c)
+            i += 2 if c == "|" and nxt == "&" else 1
+        else:
+            depth += (c == "(") - (c == ")")
+            cur.append(c)
+            i += 1
+    flush(";")
+    return parts, i
+
+
 def segments(command):
-    """Split a shell command line into simple commands on && || ; | & and newlines (good enough for policy).
-    Line continuations are joined first; the & of a redirection (2>&1, &>, >&) does not split."""
-    command = command.replace("\\\n", " ")
-    return [s.strip().strip("()").strip()
-            for s in re.split(r"&&|\|\||;|\||\n|(?<![<>&])&(?![&>])", command) if s.strip()]
+    """[(operator before, simple command)] of a shell command line; subshell parentheses are dropped."""
+    return [(op, s.strip("()").strip()) for op, s in split_line(command)[0] if s.strip("()").strip()]
 
 
 def tokens(segment):
@@ -87,7 +168,10 @@ def tokens(segment):
 
 
 def git_invocation(toks):
-    """Return (global options, subcommand, args) for a git command, else None."""
+    """Return (global options, subcommand, args) for a git command, else None. The subcommand is UNKNOWN when shell
+    syntax hides it (`git $(echo merge)`, `git${IFS}merge`)."""
+    if toks and re.match(r"(.*/)?git[$`{]", toks[0]):
+        return [], UNKNOWN, []
     if not toks or os.path.basename(toks[0]) != "git":
         return None
     i = 1
@@ -95,7 +179,7 @@ def git_invocation(toks):
         i += 2 if toks[i] in GIT_VALUE_OPTS else 1
     if i >= len(toks):
         return None
-    return toks[1:i], toks[i], toks[i + 1:]
+    return toks[1:i], UNKNOWN if SHELL_META & set(toks[i]) else toks[i], toks[i + 1:]
 
 
 def git_out(cwd, global_opts, *args):
@@ -283,6 +367,8 @@ def moved_branches(sub, args, branch, base, git, where):
             return {written(opts["--orphan"])}
         new = [opts[o] for o in ("-b", "-B", "-c", "-C", "--create", "--force-create") if o in opts]
         return created(new[0], pos[0] if pos else None) if new else set()
+    if sub == "stash":  # `stash branch <name>` creates name at the stash's parent
+        return {written(pos[1])} if pos[:1] == ["branch"] and len(pos) > 1 else set()
     if sub == "subtree":
         return {branch} if pos[:1] in (["add"], ["merge"], ["pull"]) else set()
     if sub == "filter-branch":
@@ -301,10 +387,19 @@ def moved_branches(sub, args, branch, base, git, where):
 
 
 def track_branch(state, key, where, sub, args, branch, git):
-    """Record in state["heads"] the branch a switch / checkout / symbolic-ref / worktree add leaves checked out."""
+    """Record in state["heads"] the branch a switch / checkout / symbolic-ref / worktree add / stash branch leaves
+    checked out; an unresolvable subcommand leaves it UNKNOWN."""
     opts, pos, rest = parse_args(sub, args)
-    if sub in ("switch", "checkout"):
+    if sub == UNKNOWN:
+        new = UNKNOWN
+    elif sub == "stash":
+        if pos[:1] != ["branch"] or len(pos) < 2:
+            return
+        new = pos[1]
+    elif sub in ("switch", "checkout"):
         created = [opts[o] for o in ("-c", "-C", "-b", "-B", "--create", "--force-create", "--orphan") if o in opts]
+        if opts.keys() & {"-p", "--patch", "--pathspec-from-file"}:
+            return  # files only
         if created:
             new = created[0]
         elif opts.keys() & {"--detach", "-d"}:
@@ -456,12 +551,22 @@ def is_trunk_repo(cfg, project_dir, cwd, global_opts):
 ASK_USER = "If the user explicitly wants this, ask them to run it themselves (`! <command>`). Do not work around the guard."
 
 
+MAY_HAVE_FAILED = ("An earlier `switch`, `checkout` or `cd` in this line may have failed (it is followed by `;`, `||`, "
+                   "`|` or `&`), so the guard counts the branch before it too: join the commands with `&&`.")
+
+
+class Blocked(Exception):
+    pass
+
+
 def block(reason, then=ASK_USER):
-    print(f"git-guard: blocked — {reason} {then}", file=sys.stderr)
-    sys.exit(2)
+    raise Blocked(f"git-guard: blocked — {reason} {then}")
 
 
 def block_moves(sub, seg, base, moved):
+    if sub == UNKNOWN:
+        block(f"the guard cannot tell which git command this is (shell syntax in the subcommand) and it may run on the "
+              f"base branch `{base}`. Spell the subcommand out.")
     if UNKNOWN in moved:
         block(f"the guard cannot tell which branch or repo this `git {sub}` works on (a variable or substitution in "
               f"a branch name or path). Spell it out.")
@@ -476,53 +581,86 @@ def block_moves(sub, seg, base, moved):
     block(f"`git {sub}` moves the base branch `{base}` — changes reach `{base}` only through a reviewed PR.")
 
 
-def check(command, cwd, cfg, project_dir):
-    base = cfg.get("conventions", {}).get("base_branch", "main")
-    # state along the line: directory changes (`cd repo && ...`, pushd/popd) and branches checked out by an earlier
-    # segment (`git switch main && git merge x`), per repo (its git dir, or the path of a worktree not made yet)
-    state = {"cwd": cwd, "oldpwd": None, "dirs": [], "heads": {}, "prev": {}}
-    for seg in segments(command):
-        toks = tokens(seg)
-        if toks[:1] in (["cd"], ["pushd"], ["popd"]):
-            change_dir(state, toks)
-            continue
-        if toks[:3] == ["gh", "pr", "merge"]:
-            block("merging PRs is a human action.")
-        inv = git_invocation(toks)
-        if not inv:
-            continue
-        global_opts, sub, args = inv
-        here = state["cwd"]
-        git = lambda *a: git_out(here, global_opts, *a) if here != UNKNOWN else ""
+def fork(state):
+    return {k: v.copy() if isinstance(v, (dict, list)) else v for k, v in state.items()}
+
+
+def run_segment(state, seg, toks, base, cfg, project_dir):
+    """Check one simple command in one possible state of the line (raises Blocked). Returns the state after it when
+    the command changes the directory or a checked-out branch, else None."""
+    if toks[:1] in (["cd"], ["pushd"], ["popd"]):
+        new = fork(state)
+        change_dir(new, toks)
+        return new if new != state else None
+    if toks[:3] == ["gh", "pr", "merge"]:
+        block("merging PRs is a human action.")
+    inv = git_invocation(toks)
+    if not inv:
+        return None
+    global_opts, sub, args = inv
+    here = state["cwd"]
+    git = lambda *a: git_out(here, global_opts, *a) if here != UNKNOWN else ""
+    if sub != UNKNOWN:
         sub, args = resolve_alias(sub, args, git)
         if sub not in HANDLED:
-            continue
-        where = git_dir_of(here, global_opts)
+            return None
+    where = git_dir_of(here, global_opts)
+    if where == UNKNOWN:
+        key, branch = UNKNOWN, UNKNOWN
+    else:
+        key = git("rev-parse", "--absolute-git-dir") or where
+        branch = state["heads"][key] if key in state["heads"] else current_branch(here, global_opts) or ""
+    if sub == "push":
         if where == UNKNOWN:
-            key, branch = UNKNOWN, UNKNOWN
-        else:
-            key = git("rev-parse", "--absolute-git-dir") or where
-            branch = state["heads"][key] if key in state["heads"] else current_branch(here, global_opts) or ""
-        if sub == "push":
-            if where == UNKNOWN:
-                block_moves(sub, seg, base, {UNKNOWN})
-            targets, rewrites = push_targets(args, branch or None, git)
-            hits = {base, ALL, UNKNOWN}
-            if targets & hits:
-                if not is_trunk_repo(cfg, project_dir, here, global_opts):
-                    if targets & {base, ALL}:
-                        block(f"`git push` that updates or deletes the base branch `{base}` — changes reach `{base}` "
-                              f"only through a reviewed PR.")
-                    block("the guard cannot tell which branch this `git push` updates. Name the target branch "
-                          "literally (`git push -u origin <branch>`).")
-                if rewrites & hits:
-                    block(f"force-push or deletion of the base branch `{base}` (trunk repo: plain pushes only).")
-            continue
-        moved = moved_branches(sub, args, branch, base, git, where)
-        if moved & {base, UNKNOWN} and (where == UNKNOWN or not is_trunk_repo(cfg, project_dir, here, global_opts)):
-            block_moves(sub, seg, base, moved)
-        track_branch(state, key, where, sub, args, branch, git)
-    effective_cwd = state["cwd"]
+            block_moves(sub, seg, base, {UNKNOWN})
+        targets, rewrites = push_targets(args, branch or None, git)
+        hits = {base, ALL, UNKNOWN}
+        if targets & hits:
+            if not is_trunk_repo(cfg, project_dir, here, global_opts):
+                if targets & {base, ALL}:
+                    block(f"`git push` that updates or deletes the base branch `{base}` — changes reach `{base}` "
+                          f"only through a reviewed PR.")
+                block("the guard cannot tell which branch this `git push` updates. Name the target branch "
+                      "literally (`git push -u origin <branch>`).")
+            if rewrites & hits:
+                block(f"force-push or deletion of the base branch `{base}` (trunk repo: plain pushes only).")
+        return None
+    # an unresolvable subcommand may be anything: it is blocked where a move would be, on the base
+    moved = {branch} if sub == UNKNOWN else moved_branches(sub, args, branch, base, git, where)
+    if moved & {base, UNKNOWN} and (where == UNKNOWN or not is_trunk_repo(cfg, project_dir, here, global_opts)):
+        block_moves(sub, seg, base, moved)
+    new = fork(state)
+    track_branch(new, key, where, sub, args, branch, git)
+    return new if new != state else None
+
+
+def check(command, cwd, cfg, project_dir):
+    base = cfg.get("conventions", {}).get("base_branch", "main")
+    # The possible states of the line: directory (`cd repo && ...`, pushd/popd) and branches checked out by an earlier
+    # segment (`git switch main && git merge x`), per repo (its git dir, or the path of a worktree not made yet). A
+    # command that changes them may fail, so it leaves two states: changed (status True) and unchanged (False, "doubt").
+    # The status of the last command (None = either) decides whether the next one runs after `&&` and `||`; after
+    # `;`, newline, `|` and `&` it always runs. A command is blocked when it moves the base in any state it runs in.
+    worlds = [({"cwd": cwd, "oldpwd": None, "dirs": [], "heads": {}, "prev": {}, "doubt": False}, None)]
+    for op, seg in segments(command):
+        toks = tokens(seg)
+        after, blocked = [], []
+        for state, status in worlds:
+            if op == "&&" and status is not True or op == "||" and status is not False:
+                after.append((state, op == "||"))  # the command does not run: the status stays
+            if op in ("&&", "||") and status is not None and status != (op == "&&"):
+                continue
+            try:
+                new = run_segment(state, seg, toks, base, cfg, project_dir)
+            except Blocked as b:
+                blocked.append((state, str(b)))
+                continue
+            after += [(state, None)] if new is None else [(new, True), (dict(fork(state), doubt=True), False)]
+        if blocked:
+            sure = [msg for state, msg in blocked if not state["doubt"]]
+            raise Blocked(sure[0] if sure else f"{blocked[0][1]} {MAY_HAVE_FAILED}")
+        worlds = list({json.dumps(w, sort_keys=True): w for w in after}.values())
+    effective_cwd = worlds[0][0]["cwd"]
     if cfg.get("git_guard", {}).get("hide_attribution", True) and re.search(r"\bgit\b[^\n]*\bcommit\b", command):
         message = command
         m = re.search(r"(?:-F|--file)[ =](\S+)", command)
@@ -546,8 +684,12 @@ def main():
     if event.get("tool_name") != "Bash":
         return
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
-    check((event.get("tool_input") or {}).get("command") or "", event.get("cwd") or project_dir,
-          load_config(project_dir), project_dir)
+    try:
+        check((event.get("tool_input") or {}).get("command") or "", event.get("cwd") or project_dir,
+              load_config(project_dir), project_dir)
+    except Blocked as b:
+        print(b, file=sys.stderr)
+        sys.exit(2)
 
 
 if __name__ == "__main__":

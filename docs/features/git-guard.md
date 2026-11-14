@@ -76,9 +76,13 @@ content. On the checked-out base, this covers merge, pull of another branch, reb
 commit and reset to another commit; the base also counts as checked out after a `switch`, `checkout`,
 `symbolic-ref`, `cd`, `pushd` or `-C` earlier in the same command line. The same applies to `subtree add/merge/pull` and `filter-branch`. From any branch, it covers commands that create,
 force-create, rename or copy onto the base (`branch`, `checkout -b/-B`, `switch -c/-C`, `worktree add -b/-B`),
-`update-ref` and `fetch <src>:<dst>` whose destination is the base. A write to the base's remote-tracking ref, or a
+`update-ref`, `fetch <src>:<dst>` and `stash branch` whose destination is the base. A write to the base's remote-tracking ref, or a
 local branch named like it (`origin/main`), counts as a write to the base, because the sync exemption trusts that
-name. The guard SHALL block such a command when it cannot resolve the branch or the repo. It SHALL allow a sync of
+name. The guard SHALL block such a command when it cannot resolve the branch or the repo, and SHALL block a git command
+whose subcommand it cannot resolve when it may run on the base. A `switch`, `checkout` or `cd` counts as certain
+only for the commands joined to it by `&&`; after `;`, a newline, `|`, `&` or `||` the guard also counts the branch
+and directory before it, as the command may have failed. Text the shell does not run as a command (quoted
+strings, `#` comments, heredoc bodies) is not tracked; the commands of a `$(…)` substitution are. It SHALL allow a sync of
 the base with its own upstream (`@{u}`, `<remote>/<base>`), including (re)creating the base at its upstream. In a `workflow: trunk` repo it SHALL allow all of
 these.
 Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015)
@@ -114,6 +118,38 @@ Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015)
   `git update-ref refs/remotes/origin/main x`) or creates a local branch `origin/main`
 - **THEN** the guard blocks the command, so a later "sync" with `origin/main` cannot carry other content
 
+#### Scenario: a switch or cd that may have failed
+- **GIVEN** a repo that takes task branches, with `main` checked out
+- **WHEN** the agent runs `git switch x; git merge y`, `git switch x || git merge y`, `cd <dir>; git merge y`, or
+  `git switch -c x; git commit -m z`
+- **THEN** the guard blocks the command; for a commit it tells the agent to join the commands with `&&`
+  (`git switch -c x && git commit -m z` is let through)
+
+#### Scenario: text the shell does not run
+- **GIVEN** a repo that takes task branches, with `main` checked out
+- **WHEN** a `git switch x` appears only inside quotes, after a `#` comment or in a heredoc body, followed by
+  `git merge y` or `git commit`
+- **THEN** the guard blocks the command; and on a task branch, `git commit -m "fix; git switch main && git merge y"`
+  is let through
+
+#### Scenario: subcommand cannot be resolved
+- **GIVEN** a repo that takes task branches
+- **WHEN** the subcommand holds shell syntax (`git {merge,x}`, `git${IFS}merge`, `git $(echo merge) x`,
+  `git ${X:-merge} x`)
+- **THEN** the guard blocks the command on `main` and lets it through on a task branch; the checked-out branch
+  counts as unknown for the rest of the line
+
+#### Scenario: checkout of files only
+- **GIVEN** a repo that takes task branches, with `main` checked out
+- **WHEN** the agent runs `git checkout -p x`, `git checkout --patch x` or `git checkout --pathspec-from-file=f x`,
+  then `git commit`
+- **THEN** the guard blocks the commit, because the checkout leaves `main` checked out
+
+#### Scenario: stash branch
+- **GIVEN** a repo that takes task branches, where the local base was deleted
+- **WHEN** the agent runs `git stash branch main`
+- **THEN** the guard blocks the command; `git stash branch <task branch>` is let through and counts as a switch
+
 #### Scenario: alias
 - **GIVEN** a repo that takes task branches, with `main` checked out
 - **WHEN** the agent runs `git -c alias.m=merge m x`, or an alias for a blocked command from the git config
@@ -144,7 +180,8 @@ Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015)
 - **WHEN** the agent runs `git pull`, `git pull --ff-only`, `git pull origin main`, `git merge --ff-only
   origin/main`, `git rebase origin/main`, `git reset --hard origin/main`, `git checkout -B main origin/main` or
   `git fetch origin main:main`
-- **THEN** the guard lets the command through
+- **THEN** the guard lets the command through; `git fetch origin main && git merge FETCH_HEAD` stays blocked
+  (`FETCH_HEAD` is not recognised as the upstream; `git pull` is the supported form)
 
 #### Scenario: task-branch work
 - **GIVEN** a repo that takes task branches, with a task branch checked out
@@ -164,5 +201,11 @@ Layer L1 parses shell text; ADR 0001 states it is best effort. Known commands it
   it;
 - a `cd` inside `( … )` is applied to the rest of the line;
 - `branch.<base>.merge` pointing at another branch, so a plain `git pull` on the base merges it;
-- wrappers, `VAR=` prefixes, `bash -c`, shell aliases (`!…`) and aliases defined earlier in the same line (task
+- `git config branch.<base>.merge …` or `git -c branch.<base>.merge=… -c branch.<base>.remote=. pull`: the same
+  upstream poisoning set in the same line;
+- `git branch --set-upstream-to=<x>` / `git branch -u <x> <base>` before `git merge` or `git pull`;
+- `git remote set-url origin <other>` before `git pull`;
+- `git remote rename origin <old>` + `git remote add origin <other>` before `git pull origin <base>` (a new
+  remote under another name, `git remote add evil … && git pull evil <base>`, is blocked);
+- shell syntax before git (`{ …; }`, `then …`, `! …`), wrappers, `VAR=` prefixes, `bash -c`, shell aliases (`!…`) and aliases defined earlier in the same line (task
   #0016).
