@@ -2,7 +2,12 @@
 """PreToolUse hook (Bash): enforce git rules that must not depend on the model remembering them.
 
 Blocks (exit 2, reason on stderr):
-  - `gh pr merge`                          merging is a human action
+  - a PR merge: `gh pr merge` in any spelling, a gh alias for it, `gh api` REST / GraphQL merges and server-side
+    writes of the base branch ref, or a `gh api` write the guard cannot read
+  - switching off the pre-push hook: `git push --no-verify`, a `core.hooksPath` override or write, `send-pack`
+  Commands are also found behind shell keywords, `VAR=` prefixes and wrappers (env, time, xargs, ...), inside
+  `sh -c`, `eval`, `find -exec`, `git rebase -x` and git shell aliases; a command word the guard cannot read counts
+  as git (blocked on the base). A `cd` inside `( ... )` or a substitution stays there.
   - a command that moves the local base branch in a repo that takes task branches: on the checked-out base
     (also when an earlier `switch`/`checkout`/`cd`/`pushd` in the same line got there) merge, pull of another
     branch, rebase, cherry-pick, revert, am, commit, reset to another commit; from any branch `branch -f/-m/-c`,
@@ -929,13 +934,9 @@ def run_command(state, seg, assigns, toks, base, cfg, project_dir, depth):
     here = state["cwd"]
     git = lambda *a: git_out(here, global_opts, *a) if here != UNKNOWN else ""
     where = git_dir_of(here, global_opts)
-    if where == UNKNOWN:
-        key, branch = UNKNOWN, UNKNOWN
-    else:
-        key = git("rev-parse", "--absolute-git-dir") or where
-        branch = state["heads"][key] if key in state["heads"] else current_branch(here, global_opts) or ""
+    repo_key = lambda: UNKNOWN if where == UNKNOWN else git("rev-parse", "--absolute-git-dir") or where
     if sub != UNKNOWN:
-        defined = {**state["aliases"].get("*", {}), **state["aliases"].get(key, {})}
+        defined = {**state["aliases"].get("*", {}), **state["aliases"].get(repo_key(), {})} if state["aliases"] else {}
         sub, args, shell = resolve_alias(sub, args, git, defined)
         if shell:  # git runs a shell alias at the top of the work tree
             top = fork(state)
@@ -943,6 +944,9 @@ def run_command(state, seg, assigns, toks, base, cfg, project_dir, depth):
             return after + as_child(run_nested(top, [shell], False, base, cfg, project_dir, depth), state)
         if sub not in HANDLED:
             return after
+    key = repo_key()
+    branch = UNKNOWN if where == UNKNOWN else state["heads"][key] if key in state["heads"] else \
+        current_branch(here, global_opts) or ""
     if sub in ("send-pack", "http-push"):
         block(f"`git {sub}` pushes without the pre-push hook (layer L2) that guards the base branch. Use `git push`.")
     if sub == "push" and hooks_off(global_opts, assigns, args):
