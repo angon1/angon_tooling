@@ -4,10 +4,13 @@
 Blocks (exit 2, reason on stderr):
   - `gh pr merge`                          merging is a human action
   - `git merge` with the base branch checked out in the target repo
-  - `git push` with --force/-f/+refspec that targets the base branch (or has no explicit refspec)
+  - `git push` that updates or deletes the base branch (explicit refspec, HEAD, a push without refspec,
+    --all, --mirror, --delete, :base), or whose target cannot be resolved; in a `workflow: trunk` repo only
+    a force-push or deletion of the base branch
   - `git commit` whose message carries a Co-Authored-By trailer naming Claude/Anthropic
     (unless git_guard.hide_attribution is false)
 Base branch: conventions.base_branch in .claude/angon.config.json (default main).
+This is layer L1 (best effort, ADR 0001); its known variants live in tests/guard_variants.py.
 """
 import json
 import os
@@ -17,6 +20,17 @@ import subprocess
 import sys
 
 COAUTHOR_RE = re.compile(r"co-authored-by:[^\n]*(claude|anthropic)", re.IGNORECASE)
+
+GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace")
+# `git push` long options (git accepts any unique prefix of them); those in PUSH_VALUE_OPTS take a value
+PUSH_LONG_OPTS = ["verbose", "quiet", "repo", "all", "branches", "mirror", "delete", "tags", "dry-run", "porcelain",
+                  "force", "force-with-lease", "force-if-includes", "recurse-submodules", "receive-pack", "exec",
+                  "set-upstream", "progress", "prune", "no-verify", "verify", "follow-tags", "signed", "atomic",
+                  "push-option", "ipv4", "ipv6"]
+PUSH_VALUE_OPTS = {"repo", "recurse-submodules", "receive-pack", "exec", "push-option"}
+PUSH_SHORT_OPTS = {"f": "force", "d": "delete", "u": "set-upstream"}
+ALL = "<all branches>"
+UNKNOWN = "<unresolved>"
 
 
 def load_config(project_dir):
@@ -29,7 +43,7 @@ def load_config(project_dir):
 
 def segments(command):
     """Split a shell command line into simple commands on && || ; | and newlines (good enough for policy)."""
-    return [s.strip() for s in re.split(r"&&|\|\||;|\||\n", command) if s.strip()]
+    return [s.strip().strip("()").strip() for s in re.split(r"&&|\|\||;|\||\n", command) if s.strip()]
 
 
 def tokens(segment):
@@ -40,30 +54,132 @@ def tokens(segment):
 
 
 def git_invocation(toks):
-    """Return (repo_dir or None, subcommand, args) for a git command, else None."""
+    """Return (global options, subcommand, args) for a git command, else None."""
     if not toks or os.path.basename(toks[0]) != "git":
         return None
-    repo, i = None, 1
+    i = 1
     while i < len(toks) and toks[i].startswith("-"):
-        if toks[i] == "-C" and i + 1 < len(toks):
-            repo = toks[i + 1]
-            i += 2
-        elif toks[i] == "-c" and i + 1 < len(toks):
-            i += 2
-        else:
-            i += 1
+        i += 2 if toks[i] in GIT_VALUE_OPTS else 1
     if i >= len(toks):
         return None
-    return repo, toks[i], toks[i + 1:]
+    return toks[1:i], toks[i], toks[i + 1:]
 
 
-def current_branch(repo_dir):
+def git_out(cwd, global_opts, *args):
+    """stdout of `git <global_opts> <args>` run in cwd, "" when it fails."""
     try:
-        out = subprocess.run(["git", "-C", repo_dir, "branch", "--show-current"],
-                             capture_output=True, text=True, timeout=5)
-        return out.stdout.strip() or None
+        out = subprocess.run(["git", *global_opts, *args], cwd=cwd, capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
-        return None
+        return ""
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def current_branch(cwd, global_opts):
+    return git_out(cwd, global_opts, "branch", "--show-current") or None
+
+
+def long_option(name):
+    """Resolve a `git push` long option the way git does: exact name, else a unique prefix."""
+    if name in PUSH_LONG_OPTS:
+        return name
+    matches = [o for o in PUSH_LONG_OPTS if o.startswith(name)]
+    return matches[0] if len(matches) == 1 else name
+
+
+def parse_push(args):
+    """Return (option names, refspecs) of `git push` args; the first positional is the repository."""
+    opts, positional, i = set(), [], 0
+    while i < len(args):
+        arg = args[i]
+        i += 1
+        if arg == "--":
+            positional += args[i:]
+            break
+        if arg.startswith("--"):
+            name, eq, _ = arg[2:].partition("=")
+            name = long_option(name)
+            opts.add(name)
+            if name in PUSH_VALUE_OPTS and not eq:
+                i += 1
+        elif arg.startswith("-") and len(arg) > 1:
+            for j, ch in enumerate(arg[1:], start=1):
+                if ch == "o":  # push option: the rest of the token, or the next arg
+                    if j == len(arg) - 1:
+                        i += 1
+                    break
+                opts.add(PUSH_SHORT_OPTS.get(ch, ch))
+        else:
+            positional.append(arg)
+    return opts, positional[1:]
+
+
+def short_ref(ref, branch):
+    """The remote branch a refspec destination names: HEAD/@ -> current branch, refs/heads/x and heads/x -> x."""
+    if ref in ("HEAD", "@"):
+        return branch
+    if "$" in ref or "`" in ref:
+        return UNKNOWN
+    if not ref or "*" in ref:
+        return ALL
+    for prefix in ("refs/heads/", "heads/"):
+        if ref.startswith(prefix):
+            return ref[len(prefix):]
+    return ref
+
+
+def default_refspecs(git, branch):
+    """What a `git push` without refspecs pushes: remote.*.push from the config, else per push.default."""
+    configured = git("config", "--get-regexp", r"^remote\..*\.push$")
+    if configured:
+        return [line.split(None, 1)[1] for line in configured.splitlines() if " " in line]
+    mode = git("config", "push.default") or "simple"
+    if mode == "nothing" or not branch:
+        return []
+    if mode == "matching":
+        return [":"]
+    if mode in ("upstream", "tracking"):
+        merge = git("config", f"branch.{branch}.merge")
+        return [f"HEAD:{merge}"] if merge else []
+    return ["HEAD"]
+
+
+def push_targets(args, branch, git):
+    """Return (targets, rewrites) of a `git push`: the remote branches it updates or deletes, and the subset it
+    force-updates or deletes. ALL stands for any branch, UNKNOWN for a target the guard cannot resolve."""
+    opts, refspecs = parse_push(args)
+    force = bool(opts & {"force", "force-with-lease", "mirror"})
+    delete = "delete" in opts
+    if opts & {"all", "branches", "mirror"}:
+        return {ALL}, {ALL} if force else set()
+    if not refspecs and "tags" not in opts:
+        refspecs = default_refspecs(git, branch)
+    targets, rewrites = set(), set()
+    for spec in refspecs:
+        forced = force or spec.startswith("+")
+        spec = spec[1:] if spec.startswith("+") else spec
+        src, colon, dst = spec.partition(":")
+        if delete:
+            dst, deleted = spec, True
+        elif colon:
+            deleted = not src and bool(dst)
+        else:
+            dst, deleted = src, False
+        name = short_ref(dst, branch)
+        if name:
+            targets.add(name)
+            if forced or deleted:
+                rewrites.add(name)
+    return targets, rewrites
+
+
+def is_trunk_repo(cfg, project_dir, cwd, global_opts):
+    top = git_out(cwd, global_opts, "rev-parse", "--show-toplevel")
+    if not top:
+        return False
+    top = os.path.realpath(top)
+    return any(r.get("workflow") == "trunk"
+               and os.path.realpath(os.path.join(project_dir, r.get("path", r["name"]))) == top
+               for r in cfg.get("repos", []))
 
 
 def block(reason):
@@ -72,7 +188,8 @@ def block(reason):
     sys.exit(2)
 
 
-def check(command, cwd, base, hide_attribution=True):
+def check(command, cwd, cfg, project_dir):
+    base = cfg.get("conventions", {}).get("base_branch", "main")
     # directory changes earlier in the same line (`cd repo && git merge ...`) shift the effective cwd
     effective_cwd = cwd
     for seg in segments(command):
@@ -85,19 +202,24 @@ def check(command, cwd, base, hide_attribution=True):
         inv = git_invocation(toks)
         if not inv:
             continue
-        repo, sub, args = inv
-        repo_dir = os.path.join(effective_cwd, repo) if repo else effective_cwd
-        if sub == "merge" and "--abort" not in args and current_branch(repo_dir) == base:
+        global_opts, sub, args = inv
+        if sub == "merge" and "--abort" not in args and current_branch(effective_cwd, global_opts) == base:
             block(f"`git merge` into the base branch `{base}` — changes reach `{base}` only through a reviewed PR.")
         if sub == "push":
-            force = any(a in ("-f", "--force", "--force-with-lease") or a.startswith("--force-with-lease=")
-                        or a.startswith("+") for a in args)
-            refspecs = [a for a in args if not a.startswith("-")][1:]  # first non-flag arg is the remote
-            touches_base = (not refspecs and current_branch(repo_dir) == base) or any(
-                r.lstrip("+").split(":")[-1] in (base, f"refs/heads/{base}") for r in refspecs)
-            if force and touches_base:
-                block(f"force-push to the base branch `{base}`.")
-    if hide_attribution and re.search(r"\bgit\b[^\n]*\bcommit\b", command):
+            targets, rewrites = push_targets(args, current_branch(effective_cwd, global_opts),
+                                             lambda *a: git_out(effective_cwd, global_opts, *a))
+            hits = {base, ALL, UNKNOWN}
+            if not targets & hits:
+                continue
+            if not is_trunk_repo(cfg, project_dir, effective_cwd, global_opts):
+                if targets & {base, ALL}:
+                    block(f"`git push` that updates or deletes the base branch `{base}` — changes reach `{base}` "
+                          f"only through a reviewed PR.")
+                block("the guard cannot tell which branch this `git push` updates. Name the target branch "
+                      "literally (`git push -u origin <branch>`).")
+            if rewrites & hits:
+                block(f"force-push or deletion of the base branch `{base}` (trunk repo: plain pushes only).")
+    if cfg.get("git_guard", {}).get("hide_attribution", True) and re.search(r"\bgit\b[^\n]*\bcommit\b", command):
         message = command
         m = re.search(r"(?:-F|--file)[ =](\S+)", command)
         if m:
@@ -120,10 +242,8 @@ def main():
     if event.get("tool_name") != "Bash":
         return
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
-    cfg = load_config(project_dir)
-    base = cfg.get("conventions", {}).get("base_branch", "main")
-    check((event.get("tool_input") or {}).get("command") or "", event.get("cwd") or project_dir, base,
-          cfg.get("git_guard", {}).get("hide_attribution", True))
+    check((event.get("tool_input") or {}).get("command") or "", event.get("cwd") or project_dir,
+          load_config(project_dir), project_dir)
 
 
 if __name__ == "__main__":
