@@ -1,4 +1,4 @@
 {
-  "description": "PreToolUse hook enforcing git rules: no PR merges, no merging into / force-pushing the base branch, no Claude co-author trailers; hides Claude Code's commit/PR attribution.",
+  "description": "PreToolUse hook enforcing git rules: no PR merges, no merging into the base branch, no pushes that update or delete it, no Claude co-author trailers; hides Claude Code's commit/PR attribution.",
   "requires": []
 }
