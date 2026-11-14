@@ -84,6 +84,8 @@ GIT_GUARD_ROWS = [
         note="plumbing push; the pre-push hook is believed not to run for send-pack (verify in task 0017)"),
     Row("P48", "svc-api", "git switch main && git push", "block", PUSH, note="HEAD is main after the switch"),
     Row("P49", ".", 'git -C "$R" push origin HEAD', "block", PUSH, note="repo unresolvable: block"),
+    Row("P50", "svc-api", "git $(echo push) origin HEAD:main", "block", PUSH, "0016",
+        note="unresolvable subcommand from a task branch: L1 blocks it only on the base"),
     # ---- trunk repo: plain pushes of the base are legitimate, force and delete are not
     Row("T01", "svc-trunk", "git push --force origin main", "block", PUSH),
     Row("T02", "svc-trunk", "git push origin --delete main", "block", PUSH),
@@ -213,6 +215,21 @@ GIT_GUARD_ROWS = [
     Row("B91", "svc-web", "{ git merge feature; }", "block", "L1", "0016"),
     Row("B92", "svc-web", "if true; then git merge feature; fi", "block", "L1", "0016"),
     Row("B93", "svc-web", "! git merge feature", "block", "L1", "0016"),
+    # more text the shell reads differently: ${...} words, heredoc delimiters and bodies, <(...), $'...'
+    Row("B94", "svc-web", "echo ${x:- && git switch feature && true} && git merge feature", "block", "L1"),
+    Row("B95", "svc-web", "echo ${x:-$(git merge feature)}", "block", "L1", note="a substitution inside ${...} runs"),
+    Row("B96", "svc-web", 'cat <<"E OF"\nx\nE OF\ngit merge feature', "block", "L1"),
+    Row("B97", "svc-web", "cat <<EOF\n$(git merge feature)\nEOF", "block", "L1",
+        note="an unquoted heredoc body runs substitutions"),
+    Row("B98", "svc-web", "cat <<EOF\n`git merge feature`\nEOF", "block", "L1"),
+    Row("B99", "svc-web", "cat <(git merge feature)", "block", "L1", note="process substitution"),
+    Row("B100", "svc-web", "tee >(git merge feature) <x", "block", "L1"),
+    Row("B101", "svc-web", "echo $'a\\'; git switch feature && true #' && git merge feature", "block", "L1",
+        note="ANSI-C quoting: a backslash escapes the quote"),
+    # command word that is not a literal git (task 0016, next to the wrappers)
+    Row("B102", "svc-web", "{git,merge,feature}", "block", "L1", "0016"),
+    Row("B103", "svc-web", "$(echo git) merge feature", "block", "L1", "0016"),
+    Row("B104", "svc-web", "${G:-git} merge feature", "block", "L1", "0016"),
     Row("B40", "svc-web", "git -c alias.m='!git merge feature' m", "block", "L1", "0016", note="shell alias"),
     Row("B41", "svc-web", "git config alias.m merge && git m feature", "block", "L1", "0016",
         note="alias defined earlier in the line"),
@@ -323,4 +340,7 @@ GIT_GUARD_ROWS = [
     Row("C83", "svc-api", "git ${X:-log} --oneline -1", "allow", "", note="unresolvable subcommand on a task branch"),
     Row("C84", "svc-web", "git stash branch feature/new && git commit -m x", "allow", ""),
     Row("C85", "svc-web", "git switch -c feature/new && git commit -m x; git status", "allow", ""),
+    Row("C86", "svc-web", "cat <<'EOF'\n$(git merge feature)\nEOF", "allow", "", note="quoted delimiter: inert body"),
+    Row("C87", "svc-web", "echo $'it\\'s' && git status", "allow", ""),
+    Row("C88", "svc-web", 'echo "<(git merge feature)"', "allow", "", note="quoted: not a process substitution"),
 ]

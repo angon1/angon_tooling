@@ -82,7 +82,8 @@ name. The guard SHALL block such a command when it cannot resolve the branch or 
 whose subcommand it cannot resolve when it may run on the base. A `switch`, `checkout` or `cd` counts as certain
 only for the commands joined to it by `&&`; after `;`, a newline, `|`, `&` or `||` the guard also counts the branch
 and directory before it, as the command may have failed. Text the shell does not run as a command (quoted
-strings, `#` comments, heredoc bodies) is not tracked; the commands of a `$(…)` substitution are. It SHALL allow a sync of
+strings including `$'…'`, `#` comments, `${…}` words, heredoc bodies) is not tracked; the commands of a `$(…)`,
+backtick, `<(…)` or `>(…)` substitution are, also inside `${…}` and in a heredoc body whose delimiter is unquoted. It SHALL allow a sync of
 the base with its own upstream (`@{u}`, `<remote>/<base>`), including (re)creating the base at its upstream. In a `workflow: trunk` repo it SHALL allow all of
 these.
 Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015)
@@ -129,8 +130,16 @@ Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015)
 - **GIVEN** a repo that takes task branches, with `main` checked out
 - **WHEN** a `git switch x` appears only inside quotes, after a `#` comment or in a heredoc body, followed by
   `git merge y` or `git commit`
-- **THEN** the guard blocks the command; and on a task branch, `git commit -m "fix; git switch main && git merge y"`
-  is let through
+- **THEN** the guard blocks the command; the same holds for a `git switch x` inside `${x:- … }` or `$'…'`, and
+  after a quoted heredoc delimiter with a space (`<<"E OF"`); and on a task branch,
+  `git commit -m "fix; git switch main && git merge y"` is let through
+
+#### Scenario: substitutions run their commands
+- **GIVEN** a repo that takes task branches, with `main` checked out
+- **WHEN** `git merge y` appears in `$(…)`, backticks, `<(…)`, `>(…)`, inside `${x:-$(…)}`, or in `$(…)` within a
+  heredoc body with an unquoted delimiter (`cat <<EOF`)
+- **THEN** the guard blocks the command; with a quoted delimiter (`<<'EOF'`, `<<"EOF"`, `<<\EOF`) the body is plain
+  text and is let through
 
 #### Scenario: subcommand cannot be resolved
 - **GIVEN** a repo that takes task branches
@@ -207,5 +216,7 @@ Layer L1 parses shell text; ADR 0001 states it is best effort. Known commands it
 - `git remote set-url origin <other>` before `git pull`;
 - `git remote rename origin <old>` + `git remote add origin <other>` before `git pull origin <base>` (a new
   remote under another name, `git remote add evil … && git pull evil <base>`, is blocked);
-- shell syntax before git (`{ …; }`, `then …`, `! …`), wrappers, `VAR=` prefixes, `bash -c`, shell aliases (`!…`) and aliases defined earlier in the same line (task
+- shell syntax before git (`{ …; }`, `then …`, `! …`), a command word that is not a literal `git`
+  (`{git,merge,x}`, `$(echo git) merge x`, `${G:-git} merge x`), an unresolvable subcommand from a task branch
+  (`git $(echo push) origin HEAD:main`; L1 blocks it only on the base), wrappers, `VAR=` prefixes, `bash -c`, shell aliases (`!…`) and aliases defined earlier in the same line (task
   #0016).

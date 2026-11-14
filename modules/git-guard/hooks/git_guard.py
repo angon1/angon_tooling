@@ -72,12 +72,13 @@ def load_config(project_dir):
         return {}
 
 
-def split_line(s, i=0, close=None):
+def split_line(s, i=0, close=None, mode=None):
     """Split shell text into [(operator before, simple command)] on && || ; | & and newlines, the way the shell
-    reads it: quotes and backslashes keep separators, `#` at a word start comments out the rest of the line,
-    heredoc bodies are skipped, line continuations are joined, the & of a redirection (2>&1, &>, >&) does not split.
-    The commands of a `$(...)` or backtick substitution come before the command that holds it. Returns (parts,
-    index after `close`)."""
+    reads it: quotes (also `$'...'`) and backslashes keep separators, `#` at a word start comments out the rest of the
+    line, heredoc bodies are skipped, line continuations are joined, the & of a redirection (2>&1, &>, >&) does not
+    split. The commands of a `$(...)`, backtick, `<(...)` or `>(...)` substitution come before the command that holds
+    it, also inside `${...}` and an unquoted heredoc body. mode "word" (a `${...}`) and "body" (a heredoc body, where
+    quotes are plain text) only collect substitutions. Returns (parts, index after `close`)."""
     parts, cur, inner, op, quote, depth, heredocs = [], [], [], ";", None, 0, []
 
     def flush(next_op):
@@ -97,15 +98,31 @@ def split_line(s, i=0, close=None):
             quote = None if c == "'" else quote
             cur.append(c)
             i += 1
+        elif quote == "$'":  # ANSI-C quoting: a backslash escapes the quote
+            quote = None if c == "'" else quote
+            cur.append(s[i:i + 2] if c == "\\" else c)
+            i += 2 if c == "\\" else 1
         elif c == "\\":
             if nxt != "\n":
                 cur.append(s[i:i + 2])
             i += 2
-        elif c == "$" and nxt == "(" or c == "`" and close != "`":
-            start = i + (2 if c == "$" else 1)
-            sub, i = split_line(s, start, ")" if c == "$" else "`")
+        elif c == "$" and nxt == "(" or c in "<>" and nxt == "(" and not (quote or mode) or c == "`" and close != "`":
+            start = i + (1 if c == "`" else 2)
+            sub, i = split_line(s, start, "`" if c == "`" else ")")
             inner += sub
-            cur.append(s[start - (2 if c == "$" else 1):i])
+            cur.append(s[start - (1 if c == "`" else 2):i])
+        elif c == "$" and nxt == "{":
+            sub, end = split_line(s, i + 2, "}", "word")
+            inner += sub
+            cur.append(s[i:end])
+            i = end
+        elif mode == "body":
+            cur.append(c)
+            i += 1
+        elif c == "$" and nxt == "'" and quote is None:
+            quote = "$'"
+            cur.append("$'")
+            i += 2
         elif quote == '"':
             quote = None if c == '"' else quote
             cur.append(c)
@@ -114,9 +131,14 @@ def split_line(s, i=0, close=None):
             quote = c
             cur.append(c)
             i += 1
-        elif c == close and (c == "`" or depth == 0):
+        elif c == close and (c != ")" or depth == 0):
+            if mode:
+                return inner, i + 1
             flush(";")
             return parts, i + 1
+        elif mode:
+            cur.append(c)
+            i += 1
         elif c == "#" and (not prev or prev.isspace()):
             while i < len(s) and s[i] != "\n":
                 i += 1
@@ -124,22 +146,38 @@ def split_line(s, i=0, close=None):
             cur.append("<<<")
             i += 3
         elif c == "<" and nxt == "<":
-            m = re.match(r"<<(-?)[ \t]*([^\s;|&<>()]+)", s[i:])
-            if m:
-                heredocs.append((re.sub(r"['\"\\]", "", m.group(2)), bool(m.group(1))))
-            word = m.group(0) if m else "<<"
-            cur.append(word)
-            i += len(word)
+            tabs = s[i + 2:i + 3] == "-"
+            j = i + 2 + tabs
+            while j < len(s) and s[j] in " \t":
+                j += 1
+            delim, q, k = [], None, j  # the delimiter is a shell word: quotes and backslashes are removed
+            while k < len(s) and (q or not (s[k].isspace() or s[k] in ";|&<>()")):
+                if q and s[k] == q or not q and s[k] in "'\"":
+                    q = None if q else s[k]
+                elif s[k] == "\\" and q != "'":
+                    k += 1
+                    delim.append(s[k:k + 1])
+                else:
+                    delim.append(s[k])
+                k += 1
+            if k > j:
+                heredocs.append(("".join(delim), tabs, any(ch in "'\"\\" for ch in s[j:k])))
+            cur.append(s[i:k])
+            i = k
         elif c == "\n":
             flush("\n")
             i += 1
-            for delim, tabs in heredocs:  # skip the bodies, line by line, up to each delimiter
+            for delim, tabs, quoted in heredocs:  # skip the bodies, line by line, up to each delimiter
+                body = i
                 while i < len(s):
                     end = s.find("\n", i)
                     end = len(s) if end < 0 else end
                     line, i = s[i:end], end + 1
                     if (line.lstrip("\t") if tabs else line) == delim:
                         break
+                sub = [] if quoted else split_line(s[body:i], 0, None, "body")[0]
+                if sub and parts:  # an unquoted body runs its substitutions, before the command that reads it
+                    parts[-1:-1] = [(parts[-1][0], sub[0][1])] + sub[1:]
             heredocs = []
         elif c == "&" and nxt == "&" or c == "|" and nxt == "|":
             flush(c + nxt)
@@ -151,6 +189,8 @@ def split_line(s, i=0, close=None):
             depth += (c == "(") - (c == ")")
             cur.append(c)
             i += 1
+    if mode:
+        return inner, i
     flush(";")
     return parts, i
 
