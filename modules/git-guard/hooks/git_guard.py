@@ -69,7 +69,7 @@ ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 KEYWORDS = {"!", "{", "}", "if", "then", "else", "elif", "do", "while", "until", "fi", "done", "esac"}
 # commands that run the command after them, with their options that take a value
 WRAPPERS = {
-    "command": set(), "nohup": set(), "setsid": set(), "exec": {"-a"}, "time": {"-f", "--format", "-o", "--output"},
+    "command": set(), "builtin": set(), "coproc": set(), "busybox": set(), "nohup": set(), "setsid": set(), "exec": {"-a"}, "time": {"-f", "--format", "-o", "--output"},
     "env": {"-u", "--unset", "-C", "--chdir", "-S", "--split-string"}, "nice": {"-n", "--adjustment"},
     "timeout": {"-s", "--signal", "-k", "--kill-after"}, "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},
     "sudo": {"-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-U", "--user", "--group"}, "doas": {"-u", "-C"},
@@ -89,6 +89,10 @@ GH_COMMANDS = {"alias", "api", "attestation", "auth", "browse", "cache", "codesp
 # REST endpoints that merge on the server; GraphQL mutations that merge or write a branch ref
 MERGE_PATH_RE = re.compile(r"(^|/)repos/[^/]+/[^/]+/(pulls/[^/]+/merge|merges)/?$")
 REF_PATH_RE = re.compile(r"(^|/)repos/[^/]+/[^/]+/git/refs/heads/(.+?)/?$")
+CONTENTS_PATH_RE = re.compile(r"(^|/)repos/[^/]+/[^/]+/contents(/|$)")
+PROTECTION_PATH_RE = re.compile(r"(^|/)repos/[^/]+/[^/]+/branches/([^/]+)/protection(/|$)")
+EXPORTS = {"export", "declare", "typeset", "readonly", "local"}
+STDIN = "$STDIN"  # stands for stdin the guard cannot read (a pipe from a program): shell syntax, never resolves
 MUTATION_RE = re.compile(r"\b(mergePullRequest|enablePullRequestAutoMerge|mergeBranch|updateRefs?|deleteRef)\b")
 EXPANSION_RE = re.compile(r"^(\$\w+|\$\{.*\}|\$\(.*\)|`.*`)$")  # a value that is only a variable or substitution
 # `git branch` options that make positionals patterns or other branches' names, not a branch to create
@@ -195,20 +199,25 @@ def split_line(s, i=0, close=None, mode=None):
                     delim.append(s[k])
                 k += 1
             if k > j:
-                heredocs.append(("".join(delim), tabs, any(ch in "'\"\\" for ch in s[j:k])))
+                heredocs.append(("".join(delim), tabs, any(ch in "'\"\\" for ch in s[j:k]), s[i:k]))
             cur.append(s[i:k])
             i = k
         elif c == "\n":
             flush("\n")
             i += 1
-            for delim, tabs, quoted in heredocs:  # skip the bodies, line by line, up to each delimiter
-                body = i
+            for delim, tabs, quoted, op_text in heredocs:  # skip the bodies, line by line, up to each delimiter
+                body = last = i
                 while i < len(s):
                     end = s.find("\n", i)
                     end = len(s) if end < 0 else end
-                    line, i = s[i:end], end + 1
+                    last, (line, i) = i, (s[i:end], end + 1)
                     if (line.lstrip("\t") if tabs else line) == delim:
                         break
+                    last = i
+                # the command gets the body as a here-string, so a shell reading its stdin can run it
+                at = next((n for n, (_, text) in enumerate(parts) if op_text in text), None)
+                if at is not None:
+                    parts[at] = (parts[at][0], parts[at][1].replace(op_text, "<<< " + shlex.quote(s[body:last]), 1))
                 sub = [] if quoted else split_line(s[body:i], 0, None, "body")[0]
                 if sub and parts:  # an unquoted body runs its substitutions, before the command that reads it
                     parts[-1:-1] = [(parts[-1][0], sub[0][1])] + sub[1:]
@@ -332,17 +341,34 @@ def unwrap(toks):
     return assigns, toks, chdir
 
 
-def nested(toks):
-    """Shell texts a command runs: `sh -c T` (also -lc, -ec), `eval ARGS`, `watch T`, `find ... -exec CMD ;`.
-    Returns (texts, whether they run in a child process)."""
+def nested(toks, stdin=None):
+    """Shell texts a command runs: `sh -c T` (also -lc, -ec), a shell's stdin (`stdin`: a heredoc, a here-string or
+    piped text) when it has no -c text and no script file, `eval ARGS`, `trap T`, `su -c T`, `script -c T`,
+    `watch T`, `find ... -exec CMD ;`. Returns (texts, whether they run in a child process)."""
     prog = os.path.basename(toks[0])
     if prog in SHELLS:
         args, i = toks[1:], 0
-        command = False
+        command = from_stdin = False
         while i < len(args) and args[i][:1] in "-+" and args[i] not in ("-", "--"):
-            command = command or args[i][:1] == "-" and not args[i].startswith("--") and "c" in args[i]
+            short = args[i][:1] == "-" and not args[i].startswith("--")
+            command = command or short and "c" in args[i]
+            from_stdin = from_stdin or short and "s" in args[i]
             i += 2 if args[i] in ("-o", "+o", "-O", "+O") else 1
-        return ([args[i]] if command and i < len(args) else []), True
+        if command:
+            return ([args[i]] if i < len(args) else []), True
+        if i < len(args) and not from_stdin:
+            return [], True  # a script file: not read
+        return ([stdin] if stdin is not None else []), True
+    if prog in ("su", "script"):  # `su [user] -c T`, `script -qc T [file]`
+        for n, tok in enumerate(toks[1:-1], start=1):
+            if tok == "--command" or tok[:1] == "-" and not tok.startswith("--") and tok.endswith("c"):
+                return [toks[n + 1]], True
+            if tok.startswith("--command="):
+                return [tok.partition("=")[2]], True
+        return [], True
+    if prog == "trap":
+        args = [t for t in toks[1:] if t not in ("-p", "-l", "--")]
+        return ([args[0]] if len(args) > 1 and args[0] != "-" else []), False
     if prog == "eval":
         return [" ".join(toks[1:])], False
     if prog == "watch":
@@ -383,20 +409,21 @@ def gh_aliases():
     return aliases
 
 
-def gh_merge(args, here, base):
+def gh_merge(args, here, base, defined=None, stdin=None):
     """Why a gh command (args after `gh`) merges a PR or writes a branch on the server, else None: `pr merge`, an alias
     for it, `api` with a REST merge endpoint or a ref write (non-GET), a GraphQL merge / ref mutation, or a `gh api`
     call it cannot read (a variable endpoint with a non-GET method, a GraphQL query from a variable, stdin or a
-    missing file)."""
+    missing file). `defined` holds gh aliases set earlier in the line, `stdin` the text a heredoc gives it."""
     opts, pos, i = [], [], 0
     while i < len(args):
         arg, i = args[i], i + 1
         if arg.startswith("-") and len(arg) > 1:
-            name, eq, value = arg.partition("=")
-            if name in GH_VALUE_OPTS and not eq:
-                value, i = (args[i] if i < len(args) else ""), i + 1
-            elif not eq and not name.startswith("--") and name[:2] in GH_VALUE_OPTS:
-                name, value = name[:2], name[2:]  # -XPUT
+            if not arg.startswith("--") and len(arg) > 2 and arg[:2] in GH_VALUE_OPTS:
+                name, value = arg[:2], arg[2:]  # -XPUT, -fkey=value
+            else:
+                name, eq, value = arg.partition("=")
+                if name in GH_VALUE_OPTS and not eq:
+                    value, i = (args[i] if i < len(args) else ""), i + 1
             opts.append((name, value))
         else:
             pos.append(arg)
@@ -405,9 +432,9 @@ def gh_merge(args, here, base):
     if pos[:2] == ["alias", "set"] and re.search(r"\bmerge|mergePullRequest", " ".join(pos[2:])):
         return "a gh alias for a PR merge: merging PRs is a human action."
     if pos and pos[0] not in GH_COMMANDS:
-        expansion = gh_aliases().get(pos[0], "")
+        expansion = (defined or {}).get(pos[0]) or gh_aliases().get(pos[0], "")
         if expansion and not expansion.startswith("!"):
-            return gh_merge(tokens(expansion) + args[args.index(pos[0]) + 1:], here, base)
+            return gh_merge(tokens(expansion) + args[args.index(pos[0]) + 1:], here, base, defined, stdin)
         if re.search(r"\bmerge|mergePullRequest", expansion):
             return "a gh alias for a PR merge: merging PRs is a human action."
         return None
@@ -422,7 +449,9 @@ def gh_merge(args, here, base):
         sources = [v.partition("=")[2] for v in fields if v.startswith("query=")]
         sources += ["@" + v for n, v in opts if n == "--input"]
         for value in sources:
-            if value.startswith("@"):
+            if value == "@-" and stdin is not None:
+                texts.append(stdin)
+            elif value.startswith("@"):
                 try:
                     with open(os.path.join(here, value[1:])) as f:
                         texts.append(f.read())
@@ -440,7 +469,7 @@ def gh_merge(args, here, base):
         return None
     if method == "GET":
         return None
-    path = re.sub(r"\{(owner|repo|branch)\}", "x", endpoint)
+    path = re.sub(r"\{(owner|repo|branch)\}", "x", endpoint.split("?")[0])
     if set("$`") & set(path):
         return f"the guard cannot tell which endpoint this `gh api` call ({method}) writes. Spell it out."
     if MERGE_PATH_RE.search(path):
@@ -449,6 +478,15 @@ def gh_merge(args, here, base):
     if ref and (ref.group(2) == base or SHELL_META & set(ref.group(2))):
         return f"a REST call that writes the base branch `{base}` on the server — changes reach `{base}` only through " \
                f"a reviewed PR."
+    if CONTENTS_PATH_RE.search(path):  # without a branch field, the contents API writes the default branch
+        branches = [v.partition("=")[2] for v in fields if v.startswith("branch=")]
+        if not branches or branches[-1] == base or set("$`") & set(branches[-1]):
+            return f"a REST call that writes a file on the base branch `{base}` on the server (no `branch` field means " \
+                   f"the default branch) — changes reach `{base}` only through a reviewed PR. Name a task branch."
+    protection = PROTECTION_PATH_RE.search(path)
+    if protection and (protection.group(2) == base or set("$`") & set(protection.group(2))):
+        return f"a REST call that changes the protection of the base branch `{base}` on the server (layer L3); only " \
+               f"the user changes it."
     return None
 
 
@@ -779,11 +817,19 @@ def resolve_alias(sub, args, git, defined):
 
 
 def hooks_off(global_opts, assigns, args):
-    """True when a `git push` skips the pre-push hook: --no-verify (or a prefix git accepts), core.hooksPath set by
-    -c / --config-env, or by GIT_CONFIG_PARAMETERS / GIT_CONFIG_KEY_<n> in the environment of the command."""
+    """True when a `git push` may skip the pre-push hook: --no-verify (or a prefix git accepts), core.hooksPath set by
+    -c / --config-env or by GIT_CONFIG_PARAMETERS / GIT_CONFIG_KEY_<n>, or a config file the guard does not read
+    (`-c include.path=`, GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM)."""
     opts, _ = parse_push(args)
-    keys = [o.lower() for o in global_opts] + [v.lower() for k, v in assigns.items() if k.startswith("GIT_CONFIG")]
-    return "no-verify" in opts or any("core.hookspath" in k for k in keys)
+    keys = [o.lower() for o in global_opts]
+    return ("no-verify" in opts or hooks_env(assigns) or any("core.hookspath" in k for k in keys)
+            or any(re.match(r"(--config-env=)?include(if)?\.", k) for k in keys)
+            or bool(assigns.keys() & {"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"}))
+
+
+def hooks_env(assigns):
+    """True when GIT_CONFIG_PARAMETERS or GIT_CONFIG_KEY_<n> names core.hooksPath."""
+    return any(k.startswith("GIT_CONFIG") and "core.hookspath" in v.lower() for k, v in assigns.items())
 
 
 def default_refspecs(git, branch):
@@ -896,32 +942,53 @@ def run_nested(state, texts, child, base, cfg, project_dir, depth):
     return as_child(states, state) if child else [s for s in states if s != state]
 
 
-def run_segment(state, seg, toks, base, cfg, project_dir, depth=0):
-    """Check one simple command in one possible state of the line (raises Blocked). Returns the states after it when
-    the command changes the directory, a checked-out branch or an alias ([] when it changes nothing)."""
+def run_segment(state, seg, toks, base, cfg, project_dir, depth=0, stdin=None):
+    """Check one simple command in one possible state of the line (raises Blocked). `stdin` is the text piped into it
+    (STDIN when unreadable). Returns the states after it when the command changes the directory, a checked-out
+    branch or an alias ([] when it changes nothing)."""
+    here_string = [n for n, t in enumerate(toks) if t.startswith("<<<")]
+    if here_string:  # `<<< text` (a heredoc arrives in this form from split_line) is the command's stdin
+        n = here_string[-1]
+        stdin = toks[n][3:] or (toks[n + 1] if n + 1 < len(toks) else "")
+        toks = toks[:n] + toks[n + 1 + (toks[n] == "<<<"):]
     assigns, toks, chdir = unwrap(toks)
+    if toks[:1] and toks[0] in EXPORTS:
+        assigns = {**assigns, **dict(t.partition("=")[::2] for t in toks[1:] if ASSIGN_RE.match(t))}
+    if (not toks or toks[0] in EXPORTS) and hooks_env(assigns):
+        block("setting `core.hooksPath` through GIT_CONFIG_* switches off the pre-push hook (layer L2) that guards the "
+              "base branch.")
     if not toks:
         return []
     if chdir is None:
-        return run_command(state, seg, assigns, toks, base, cfg, project_dir, depth)
+        return run_command(state, seg, assigns, toks, base, cfg, project_dir, depth, stdin)
     inner = fork(state)
     change_dir(inner, ["cd", chdir])
-    return as_child(run_command(inner, seg, assigns, toks, base, cfg, project_dir, depth), state)
+    return as_child(run_command(inner, seg, assigns, toks, base, cfg, project_dir, depth, stdin), state)
 
 
-def run_command(state, seg, assigns, toks, base, cfg, project_dir, depth):
+def run_command(state, seg, assigns, toks, base, cfg, project_dir, depth, stdin=None):
     if toks[0] in ("cd", "pushd", "popd"):
         new = fork(state)
         change_dir(new, toks)
         return [new] if new != state else []
     toks = expand_braces(toks[0]) + toks[1:]
     word = bool(set("$`") & set(toks[0]))  # the command word is a variable or substitution: read it every way
-    texts, child = nested(["sh"] + toks[1:] if word else toks)
+    texts, child = nested(["sh"] + toks[1:], None) if word else nested(toks, stdin)
     after = run_nested(state, texts, child, base, cfg, project_dir, depth) if texts else []
+    if word and toks[1:]:  # `$SUDO git push ...`: the words after it may be a command of their own
+        more, rest, _ = unwrap(toks[1:])
+        if rest:
+            after += run_command(state, seg, {**assigns, **more}, rest, base, cfg, project_dir, depth, stdin)
     if word or os.path.basename(toks[0]) == "gh":
-        reason = gh_merge(toks[1:], state["cwd"] if state["cwd"] != UNKNOWN else None, base)
+        defined = state["aliases"].get("gh", {})
+        reason = gh_merge(toks[1:], state["cwd"] if state["cwd"] != UNKNOWN else None, base, defined, stdin)
         if reason:
             block(reason)
+        words = [t for t in toks[3:] if not t.startswith("-")]
+        if toks[1:3] == ["alias", "set"] and len(words) > 1:  # later commands in the line use it
+            new = fork(state)
+            new["aliases"]["gh"] = {**defined, words[0]: words[1]}
+            after.append(new)
     if word:
         inv = git_invocation(["git"] + toks[1:]) if toks[1:] else ([], UNKNOWN, [])
     else:
@@ -950,12 +1017,16 @@ def run_command(state, seg, assigns, toks, base, cfg, project_dir, depth):
     if sub in ("send-pack", "http-push"):
         block(f"`git {sub}` pushes without the pre-push hook (layer L2) that guards the base branch. Use `git push`.")
     if sub == "push" and hooks_off(global_opts, assigns, args):
-        block("`git push --no-verify` or a `core.hooksPath` override switches off the pre-push hook (layer L2) that "
+        block("`git push --no-verify`, a `core.hooksPath` override or a config file the guard does not read "
+              "(`include.path`, GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM) may switch off the pre-push hook (layer L2) that "
               "guards the base branch. Push without it.")
     if sub == "config":
-        _, pos, _ = parse_args(sub, args)
-        pos = pos[1:] if pos[:1] == ["set"] else pos
-        if len(pos) > 1 and pos[0].lower() == "core.hookspath":
+        opts, pos, _ = parse_args(sub, args)
+        action = pos[0] if pos[:1] in (["set"], ["unset"], ["get"]) else None
+        pos = pos[1:] if action else pos
+        written = action in ("set", "unset") or opts.keys() & {"--unset", "--unset-all", "--add", "--replace-all"} \
+            or not action and len(pos) > 1 and not opts.keys() & {"--get", "--get-all", "--get-regexp"}
+        if written and pos[:1] and pos[0].lower() == "core.hookspath":
             block("`git config core.hooksPath` moves the git hooks away, and with them the pre-push hook (layer L2) "
                   "that guards the base branch.")
         return after + define_alias(state, key, args)
@@ -1032,8 +1103,11 @@ def run_line(worlds, command, base, cfg, project_dir, depth=0):
     if depth > MAX_DEPTH:
         block(f"the command is nested more than {MAX_DEPTH} levels deep (shells, eval, aliases); the guard does not "
               f"follow it. Run the inner command directly.")
+    piped = None  # what the previous command writes into a pipe: its text when it is a literal echo / printf
     for op, seg, opens, closes in segments(command):
         toks = tokens(seg)
+        stdin = (piped or STDIN) if op == "|" else None
+        piped = literal_output(toks)
         # a subshell `( ... )` or substitution keeps its own directory: saved when it opens, restored when it closes
         worlds = [(dict(fork(w), scopes=w["scopes"] + [[w["cwd"], w["oldpwd"], w["dirs"]]] * opens), status)
                   for w, status in worlds]
@@ -1047,7 +1121,7 @@ def run_line(worlds, command, base, cfg, project_dir, depth=0):
             if op in ("&&", "||") and status is not None and status != (op == "&&"):
                 continue
             try:
-                new = run_segment(state, seg, toks, base, cfg, project_dir, depth)
+                new = run_segment(state, seg, toks, base, cfg, project_dir, depth, stdin)
             except Blocked as b:
                 blocked.append((state, str(b)))
                 continue
@@ -1058,6 +1132,17 @@ def run_line(worlds, command, base, cfg, project_dir, depth=0):
         after = [(close_scopes(w, closes), status) for w, status in after]
         worlds = list({json.dumps(w, sort_keys=True): w for w in after}.values())
     return worlds
+
+
+def literal_output(toks):
+    """The text `echo` / `printf` with literal words writes, else None."""
+    _, toks, _ = unwrap(toks)
+    if toks[:1] not in (["echo"], ["printf"]) or any(set("$`") & set(t) for t in toks):
+        return None
+    words = toks[1:]
+    while toks[0] == "echo" and words[:1] and re.fullmatch(r"-[neE]+", words[0]):
+        words = words[1:]
+    return " ".join(words).replace("\\n", "\n")
 
 
 def close_scopes(state, closes):

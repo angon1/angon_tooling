@@ -77,6 +77,9 @@ def test_git_guard_push_follows_repo_push_config(tmp_path, config, blocked):
     ("svc-api", "git send-pack ../remote.git feature/x", ["`git push`"]),
     ("svc-web", 'bash -c "$CMD"', ["cannot tell which command"]),
     (".", "eval " * 7 + "gh pr view 1", ["nested"]),
+    (".", "gh api repos/o/r/contents/a.txt -X PUT -f content=eA==", ["base branch `main` on the server"]),
+    (".", "gh api repos/o/r/branches/main/protection -X DELETE", ["protection", "`main`"]),
+    ("svc-api", "export GIT_CONFIG_PARAMETERS=\"'core.hooksPath=/dev/null'\"", ["pre-push"]),
 ])
 def test_git_guard_block_message_tells_what_to_do(guard_proj, cwd, command, expected):
     proc = run_git_guard(guard_proj, cwd, command)
