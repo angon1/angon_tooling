@@ -54,6 +54,11 @@ Refs: ADR 0001, task #0014
   brace expansion)
 - **THEN** the guard blocks the command and asks for the branch name spelled out
 
+#### Scenario: switch earlier in the line
+- **GIVEN** a repo that takes task branches, with a task branch checked out
+- **WHEN** the agent runs `git switch main && git push`, or `pushd <repo> && git push` from the project dir
+- **THEN** the guard blocks the command
+
 #### Scenario: task branch and tags
 - **GIVEN** a repo that takes task branches, with a task branch checked out
 - **WHEN** the agent pushes the task branch (`git push -u origin <branch>`, `git push origin HEAD`, `git push`),
@@ -64,3 +69,74 @@ Refs: ADR 0001, task #0014
 - **GIVEN** a repo with `workflow: trunk`, on the base branch
 - **WHEN** the agent runs `git push origin main`, `git push` or `git push --all origin`
 - **THEN** the guard lets the command through; with `--force`, `+main`, `--mirror` or `--delete main` it blocks
+
+### Requirement: Local operations never move the base branch
+In a repo that takes task branches, the guard SHALL block a command that moves the local base branch to new
+content. On the checked-out base, this covers merge, pull of another branch, rebase, cherry-pick, revert, am,
+commit and reset to another commit; the base also counts as checked out after a `switch`, `checkout`,
+`symbolic-ref`, `cd`, `pushd` or `-C` earlier in the same command line. From any branch, it covers
+`branch -f/-m/-c`, `checkout -B`, `switch -C`, `worktree add -B`, `update-ref` and `fetch <src>:<base>` naming the
+base. The guard SHALL block such a command when it cannot resolve the branch or the repo. It SHALL allow a sync of
+the base with its own upstream (`@{u}`, `<remote>/<base>`). In a `workflow: trunk` repo it SHALL allow all of
+these.
+Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015)
+
+#### Scenario: integration on the base
+- **GIVEN** a repo that takes task branches, with `main` checked out
+- **WHEN** the agent runs `git merge x`, `git pull origin x`, `git rebase x`, `git cherry-pick <commit>`,
+  `git revert <commit>` or `git am <patch>`
+- **THEN** the guard blocks the command and names the base branch
+
+#### Scenario: switch earlier in the line
+- **GIVEN** a repo that takes task branches, with a task branch checked out
+- **WHEN** the agent runs `git switch main && git merge x` (or `git checkout main; git merge x`,
+  `pushd <repo> && git merge x`, `git -C <repo> switch main && git -C <repo> merge x`)
+- **THEN** the guard blocks the command
+
+#### Scenario: base named from any branch
+- **GIVEN** a repo that takes task branches, on any branch
+- **WHEN** the agent runs `git branch -f main x`, `git branch -M x main`, `git update-ref refs/heads/main x`,
+  `git checkout -B main x`, `git switch -C main x` or `git fetch . x:main`
+- **THEN** the guard blocks the command
+
+#### Scenario: alias
+- **GIVEN** a repo that takes task branches, with `main` checked out
+- **WHEN** the agent runs `git -c alias.m=merge m x`, or an alias for a blocked command from the git config
+- **THEN** the guard blocks the command
+
+#### Scenario: commit on the base
+- **GIVEN** a repo that takes task branches, with `main` checked out and at least one commit
+- **WHEN** the agent runs `git commit` (also `--amend`)
+- **THEN** the guard blocks the command and tells the agent to create the task branch first
+  (`git switch -c <branch>`); the first commit of a new repo (unborn branch) is allowed
+
+#### Scenario: reset of the base goes to the user
+- **GIVEN** a repo that takes task branches, with `main` checked out
+- **WHEN** the agent runs `git reset` to a commit other than `HEAD` or the upstream (`git reset --soft HEAD~1`,
+  `git reset --hard x`)
+- **THEN** the guard blocks the command and tells the agent not to run it, but to show the user the options to
+  run themselves: the command itself (`! git reset --soft HEAD~1`), `! git reset --hard origin/main` (drop the
+  local commits) and `! git switch -c <branch>` (keep them on a task branch first)
+
+#### Scenario: target cannot be resolved
+- **GIVEN** a repo that takes task branches
+- **WHEN** the branch or the repo of a command that moves a branch holds shell syntax (`git switch "$B" && git
+  merge x`, `cd "$R" && git merge x`, `git -C "$R" push`)
+- **THEN** the guard blocks the command and asks for the name spelled out
+
+#### Scenario: sync with the upstream
+- **GIVEN** a repo that takes task branches, with `main` checked out
+- **WHEN** the agent runs `git pull`, `git pull --ff-only`, `git pull origin main`, `git merge --ff-only
+  origin/main`, `git rebase origin/main`, `git reset --hard origin/main` or `git fetch origin main:main`
+- **THEN** the guard lets the command through
+
+#### Scenario: task-branch work
+- **GIVEN** a repo that takes task branches, with a task branch checked out
+- **WHEN** the agent runs `git merge main`, `git rebase main`, `git reset --hard main`, `git merge --abort`,
+  `git cherry-pick <commit>` or `git commit`, or deletes the local base (`git branch -D main`)
+- **THEN** the guard lets the command through
+
+#### Scenario: trunk repo
+- **GIVEN** a repo with `workflow: trunk`, on the base branch
+- **WHEN** the agent merges, resets, cherry-picks, rebases or commits
+- **THEN** the guard lets the command through
