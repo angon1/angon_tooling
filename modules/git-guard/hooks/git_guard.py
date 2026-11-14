@@ -17,6 +17,7 @@ Blocks (exit 2, reason on stderr):
 Base branch: conventions.base_branch in .claude/angon.config.json (default main).
 This is layer L1 (best effort, ADR 0001); its known variants live in tests/guard_variants.py.
 """
+import fnmatch
 import json
 import os
 import re
@@ -54,7 +55,11 @@ VALUE_OPTS = {
     "worktree": {"-b", "-B", "--reason"},
 }
 HANDLED = {"push", "merge", "pull", "fetch", "rebase", "cherry-pick", "revert", "am", "commit", "reset", "branch",
-           "checkout", "switch", "worktree", "update-ref", "symbolic-ref"}
+           "checkout", "switch", "worktree", "update-ref", "symbolic-ref", "subtree", "filter-branch"}
+# `git branch` options that make positionals patterns or other branches' names, not a branch to create
+BRANCH_NOT_CREATE = {"-l", "--list", "-a", "--all", "-r", "--remotes", "-v", "--verbose", "-d", "-D", "--delete",
+                     "--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--show-current",
+                     "-u", "--set-upstream-to", "--unset-upstream", "--edit-description", "--format", "--sort"}
 COMMIT_SUBS = {"commit", "revert", "am"}
 
 
@@ -67,8 +72,11 @@ def load_config(project_dir):
 
 
 def segments(command):
-    """Split a shell command line into simple commands on && || ; | and newlines (good enough for policy)."""
-    return [s.strip().strip("()").strip() for s in re.split(r"&&|\|\||;|\||\n", command) if s.strip()]
+    """Split a shell command line into simple commands on && || ; | & and newlines (good enough for policy).
+    Line continuations are joined first; the & of a redirection (2>&1, &>, >&) does not split."""
+    command = command.replace("\\\n", " ")
+    return [s.strip().strip("()").strip()
+            for s in re.split(r"&&|\|\||;|\||\n|(?<![<>&])&(?![&>])", command) if s.strip()]
 
 
 def tokens(segment):
@@ -213,6 +221,21 @@ def moved_branches(sub, args, branch, base, git, where):
     cache = []
     remotes = lambda: cache or cache.extend(git("remote").split()) or cache
     upstream = lambda ref: is_base_upstream(ref, base, remotes)
+    unborn = lambda: not git("rev-parse", "-q", "--verify", "HEAD")
+
+    def written(ref):
+        """The branch a ref write stands for: the base's remote-tracking ref (or a local branch shadowing its name)
+        counts as the base, because the sync exemption trusts it."""
+        name = head_name(ref)
+        return base if name != UNKNOWN and not name.startswith("@") and upstream(name) else name
+
+    def created(name, start):
+        """A branch created or force-created at start (None = HEAD) moves it, unless start is the base's upstream
+        or the repo has no commit yet."""
+        if start is None and unborn() or start is not None and upstream(start):
+            return set()
+        return {written(name)}
+
     if sub in ("merge", "cherry-pick", "revert", "am"):
         if opts.keys() & {"--abort", "--quit"}:
             return set()
@@ -220,7 +243,7 @@ def moved_branches(sub, args, branch, base, git, where):
             return set()  # without a source, git merges the upstream
         return {branch}
     if sub == "commit":
-        return {branch} if git("rev-parse", "-q", "--verify", "HEAD") else set()  # first commit: unborn branch
+        return set() if unborn() else {branch}  # the first commit of a new repo
     if sub == "rebase":
         if opts.keys() & {"--abort", "--quit", "--continue", "--skip", "--edit-todo", "--show-current-patch"}:
             return set()
@@ -242,19 +265,29 @@ def moved_branches(sub, args, branch, base, git, where):
             if pos[0] in remotes() and head_name(src) == base:
                 continue  # the base's own upstream: a sync
             if dst:
-                moved.add(head_name(dst))
+                name = written(dst)
+                moved.add(base if "*" in name and fnmatch.fnmatchcase(base, name) else name)
             if sub == "pull":
                 moved.add(branch)
         return moved
     if sub == "branch":
         if opts.keys() & {"-m", "-M", "-c", "-C", "--move", "--copy"}:
-            return {head_name(pos[-1])} if pos else set()
-        if opts.keys() & {"-f", "--force"} and not opts.keys() & {"-d", "-D", "--delete"}:
-            return {head_name(pos[0])} if pos else set()
-        return set()
+            return {written(pos[-1])} if pos else set()
+        if not pos or opts.keys() & BRANCH_NOT_CREATE:
+            return set()
+        return created(pos[0], pos[1] if len(pos) > 1 else None)
     if sub in ("checkout", "switch", "worktree"):
-        forced = opts.get("-B") if sub != "switch" else opts.get("-C") or opts.get("--force-create")
-        return {head_name(forced)} if forced else set()
+        if sub == "worktree":
+            pos = pos[2:] if pos[:1] == ["add"] else []
+        if "--orphan" in opts:
+            return {written(opts["--orphan"])}
+        new = [opts[o] for o in ("-b", "-B", "-c", "-C", "--create", "--force-create") if o in opts]
+        return created(new[0], pos[0] if pos else None) if new else set()
+    if sub == "subtree":
+        return {branch} if pos[:1] in (["add"], ["merge"], ["pull"]) else set()
+    if sub == "filter-branch":
+        named = {base} if "--all" in opts or any(head_name(p) == base for p in pos) else set()
+        return {branch} | named
     if sub == "update-ref":
         if "--stdin" in opts:
             return {UNKNOWN}
@@ -262,8 +295,8 @@ def moved_branches(sub, args, branch, base, git, where):
             return set()
         if pos[0] in ("HEAD", "@"):
             return set() if "--no-deref" in opts else {branch}
-        name = head_name(pos[0])
-        return {name} if name == UNKNOWN or pos[0].startswith("refs/heads/") else set()
+        name = written(pos[0])
+        return {name} if name in (UNKNOWN, base) or pos[0].startswith("refs/heads/") else set()
     return set()
 
 
@@ -276,8 +309,13 @@ def track_branch(state, key, where, sub, args, branch, git):
             new = created[0]
         elif opts.keys() & {"--detach", "-d"}:
             new = ""
+        elif any(SHELL_META & set(p) for p in pos):
+            new = UNKNOWN
         elif rest or len(pos) != 1:
             return  # `checkout <ref> -- <paths>`, `checkout <ref> <path>`: files only
+        elif sub == "checkout" and os.path.exists(os.path.join(where, pos[0])) \
+                and not git("rev-parse", "-q", "--verify", f"refs/heads/{pos[0]}"):
+            return  # `checkout <path>`: an existing path that is not a branch, as git decides
         else:
             new = pos[0]
         if new == "-":

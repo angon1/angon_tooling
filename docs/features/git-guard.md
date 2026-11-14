@@ -74,10 +74,12 @@ Refs: ADR 0001, task #0014
 In a repo that takes task branches, the guard SHALL block a command that moves the local base branch to new
 content. On the checked-out base, this covers merge, pull of another branch, rebase, cherry-pick, revert, am,
 commit and reset to another commit; the base also counts as checked out after a `switch`, `checkout`,
-`symbolic-ref`, `cd`, `pushd` or `-C` earlier in the same command line. From any branch, it covers
-`branch -f/-m/-c`, `checkout -B`, `switch -C`, `worktree add -B`, `update-ref` and `fetch <src>:<base>` naming the
-base. The guard SHALL block such a command when it cannot resolve the branch or the repo. It SHALL allow a sync of
-the base with its own upstream (`@{u}`, `<remote>/<base>`). In a `workflow: trunk` repo it SHALL allow all of
+`symbolic-ref`, `cd`, `pushd` or `-C` earlier in the same command line. The same applies to `subtree add/merge/pull` and `filter-branch`. From any branch, it covers commands that create,
+force-create, rename or copy onto the base (`branch`, `checkout -b/-B`, `switch -c/-C`, `worktree add -b/-B`),
+`update-ref` and `fetch <src>:<dst>` whose destination is the base. A write to the base's remote-tracking ref, or a
+local branch named like it (`origin/main`), counts as a write to the base, because the sync exemption trusts that
+name. The guard SHALL block such a command when it cannot resolve the branch or the repo. It SHALL allow a sync of
+the base with its own upstream (`@{u}`, `<remote>/<base>`), including (re)creating the base at its upstream. In a `workflow: trunk` repo it SHALL allow all of
 these.
 Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015)
 
@@ -96,8 +98,21 @@ Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015)
 #### Scenario: base named from any branch
 - **GIVEN** a repo that takes task branches, on any branch
 - **WHEN** the agent runs `git branch -f main x`, `git branch -M x main`, `git update-ref refs/heads/main x`,
-  `git checkout -B main x`, `git switch -C main x` or `git fetch . x:main`
+  `git checkout -B main x`, `git switch -C main x`, `git fetch . x:main` or `git fetch <repo> 'refs/heads/*:refs/heads/*'`
 - **THEN** the guard blocks the command
+
+#### Scenario: re-creating the base elsewhere
+- **GIVEN** a repo that takes task branches, where the local base was deleted or renamed away
+- **WHEN** the agent runs `git branch main x`, `git switch -c main x`, `git checkout -b main x`,
+  `git worktree add -b main <path> x`, or one of them without a start point (HEAD)
+- **THEN** the guard blocks the command; at the base's upstream (`git checkout -B main origin/main`,
+  `git switch -c main origin/main`) or in a repo with no commit yet it lets the command through
+
+#### Scenario: poisoning the upstream name
+- **GIVEN** a repo that takes task branches, with `main` checked out
+- **WHEN** the agent writes the remote-tracking ref (`git fetch . x:refs/remotes/origin/main`,
+  `git update-ref refs/remotes/origin/main x`) or creates a local branch `origin/main`
+- **THEN** the guard blocks the command, so a later "sync" with `origin/main` cannot carry other content
 
 #### Scenario: alias
 - **GIVEN** a repo that takes task branches, with `main` checked out
@@ -127,7 +142,8 @@ Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015)
 #### Scenario: sync with the upstream
 - **GIVEN** a repo that takes task branches, with `main` checked out
 - **WHEN** the agent runs `git pull`, `git pull --ff-only`, `git pull origin main`, `git merge --ff-only
-  origin/main`, `git rebase origin/main`, `git reset --hard origin/main` or `git fetch origin main:main`
+  origin/main`, `git rebase origin/main`, `git reset --hard origin/main`, `git checkout -B main origin/main` or
+  `git fetch origin main:main`
 - **THEN** the guard lets the command through
 
 #### Scenario: task-branch work
@@ -140,3 +156,13 @@ Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015)
 - **GIVEN** a repo with `workflow: trunk`, on the base branch
 - **WHEN** the agent merges, resets, cherry-picks, rebases or commits
 - **THEN** the guard lets the command through
+
+## Known limits of L1
+Layer L1 parses shell text; ADR 0001 states it is best effort. Known commands it does not see (their rows in
+`tests/guard_variants.py` say so):
+- a symbolic ref that aliases the base (`git symbolic-ref refs/heads/al refs/heads/main`) and a later write through
+  it;
+- a `cd` inside `( … )` is applied to the rest of the line;
+- `branch.<base>.merge` pointing at another branch, so a plain `git pull` on the base merges it;
+- wrappers, `VAR=` prefixes, `bash -c`, shell aliases (`!…`) and aliases defined earlier in the same line (task
+  #0016).
