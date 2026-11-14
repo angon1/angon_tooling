@@ -54,6 +54,7 @@ VALUE_OPTS = {
     "checkout": {"-b", "-B", "--orphan", "--pathspec-from-file"},
     "switch": {"-c", "-C", "--create", "--force-create", "--orphan"},
     "worktree": {"-b", "-B", "--reason"},
+    "config": {"-f", "--file", "--blob", "--type", "--default", "--comment"},
 }
 HANDLED = {"push", "merge", "pull", "fetch", "rebase", "cherry-pick", "revert", "am", "commit", "reset", "branch",
            "checkout", "switch", "worktree", "update-ref", "symbolic-ref", "subtree", "filter-branch", "stash", "config",
@@ -755,6 +756,14 @@ def resolve_alias(sub, args, git, defined):
     return sub, args, None
 
 
+def hooks_off(global_opts, assigns, args):
+    """True when a `git push` skips the pre-push hook: --no-verify (or a prefix git accepts), core.hooksPath set by
+    -c / --config-env, or by GIT_CONFIG_PARAMETERS / GIT_CONFIG_KEY_<n> in the environment of the command."""
+    opts, _ = parse_push(args)
+    keys = [o.lower() for o in global_opts] + [v.lower() for k, v in assigns.items() if k.startswith("GIT_CONFIG")]
+    return "no-verify" in opts or any("core.hookspath" in k for k in keys)
+
+
 def default_refspecs(git, branch):
     """What a `git push` without refspecs pushes: remote.*.push from the config, else per push.default."""
     configured = git("config", "--get-regexp", r"^remote\..*\.push$")
@@ -917,7 +926,17 @@ def run_command(state, seg, assigns, toks, base, cfg, project_dir, depth):
             return after + as_child(run_nested(top, [shell], False, base, cfg, project_dir, depth), state)
         if sub not in HANDLED:
             return after
+    if sub in ("send-pack", "http-push"):
+        block(f"`git {sub}` pushes without the pre-push hook (layer L2) that guards the base branch. Use `git push`.")
+    if sub == "push" and hooks_off(global_opts, assigns, args):
+        block("`git push --no-verify` or a `core.hooksPath` override switches off the pre-push hook (layer L2) that "
+              "guards the base branch. Push without it.")
     if sub == "config":
+        _, pos, _ = parse_args(sub, args)
+        pos = pos[1:] if pos[:1] == ["set"] else pos
+        if len(pos) > 1 and pos[0].lower() == "core.hookspath":
+            block("`git config core.hooksPath` moves the git hooks away, and with them the pre-push hook (layer L2) "
+                  "that guards the base branch.")
         return after + define_alias(state, key, args)
     if sub == "rebase" or sub == "bisect" or sub == "submodule":
         texts = git_texts(sub, args)

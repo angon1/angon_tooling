@@ -73,6 +73,8 @@ def test_git_guard_push_follows_repo_push_config(tmp_path, config, blocked):
     ("svc-web", "git switch -c feature/new; git commit -m x", ["may have failed", "`&&`"]),
     ("svc-web", "git ${X:-merge} feature", ["cannot tell which git command"]),
     (".", "gh api -X PUT repos/o/r/pulls/12/merge", ["merging PRs is a human action"]),
+    ("svc-api", "git push --no-verify origin feature/x", ["--no-verify", "pre-push"]),
+    ("svc-api", "git send-pack ../remote.git feature/x", ["`git push`"]),
     ("svc-web", 'bash -c "$CMD"', ["cannot tell which command"]),
     (".", "eval " * 7 + "gh pr view 1", ["nested"]),
 ])
