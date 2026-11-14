@@ -72,6 +72,7 @@ def test_git_guard_push_follows_repo_push_config(tmp_path, config, blocked):
     ("svc-api", 'git switch "$B" && git merge feature', ["cannot tell which branch or repo", "Spell it out"]),
     ("svc-web", "git switch -c feature/new; git commit -m x", ["may have failed", "`&&`"]),
     ("svc-web", "git ${X:-merge} feature", ["cannot tell which git command"]),
+    (".", "gh api -X PUT repos/o/r/pulls/12/merge", ["merging PRs is a human action"]),
     ("svc-web", 'bash -c "$CMD"', ["cannot tell which command"]),
     (".", "eval " * 7 + "gh pr view 1", ["nested"]),
 ])
@@ -80,3 +81,17 @@ def test_git_guard_block_message_tells_what_to_do(guard_proj, cwd, command, expe
     assert proc.returncode == 2
     for text in expected:
         assert text in proc.stderr
+
+
+@pytest.mark.parametrize("config,command,blocked", [
+    ("aliases:\n    mm: pr merge\n    co: pr checkout\n", "gh mm 12", True),
+    ("aliases:\n    mm: pr merge\n    co: pr checkout\n", "gh co 12", False),
+    ("aliases:\n    mm: '!gh pr merge \"$1\"'\n", "gh mm 12", True),
+    (None, "gh mm 12", False),
+])
+def test_git_guard_reads_gh_aliases(guard_proj, tmp_path, monkeypatch, config, command, blocked):
+    if config is not None:
+        (tmp_path / "config.yml").write_text(config)
+    monkeypatch.setenv("GH_CONFIG_DIR", str(tmp_path))
+    proc = run_git_guard(guard_proj, ".", command)
+    assert proc.returncode == (2 if blocked else 0), proc.stderr

@@ -75,6 +75,16 @@ WRAPPER_ARGS = {"timeout": 1, "flock": 1}  # positionals before the command (dur
 SHELLS = {"sh", "bash", "dash", "zsh", "ksh"}
 XARGS = "$XARGS"  # stands for the arguments xargs / find -exec add: shell syntax, so it never resolves
 MAX_DEPTH = 5
+GH_VALUE_OPTS = {"-R", "--repo", "--hostname", "-X", "--method", "-f", "--raw-field", "-F", "--field", "-H", "--header",
+                 "--input", "-q", "--jq", "-t", "--template", "--cache", "-p", "--preview"}
+GH_COMMANDS = {"alias", "api", "attestation", "auth", "browse", "cache", "codespace", "completion", "config", "copilot",
+               "extension", "gist", "gpg-key", "help", "issue", "label", "org", "pr", "project", "release", "repo",
+               "ruleset", "run", "search", "secret", "ssh-key", "status", "variable", "workflow"}
+# REST endpoints that merge on the server; GraphQL mutations that merge or write a branch ref
+MERGE_PATH_RE = re.compile(r"(^|/)repos/[^/]+/[^/]+/(pulls/[^/]+/merge|merges)/?$")
+REF_PATH_RE = re.compile(r"(^|/)repos/[^/]+/[^/]+/git/refs/heads/(.+?)/?$")
+MUTATION_RE = re.compile(r"\b(mergePullRequest|enablePullRequestAutoMerge|mergeBranch|updateRefs?|deleteRef)\b")
+EXPANSION_RE = re.compile(r"^(\$\w+|\$\{.*\}|\$\(.*\)|`.*`)$")  # a value that is only a variable or substitution
 # `git branch` options that make positionals patterns or other branches' names, not a branch to create
 BRANCH_NOT_CREATE = {"-l", "--list", "-a", "--all", "-r", "--remotes", "-v", "--verbose", "-d", "-D", "--delete",
                      "--contains", "--no-contains", "--merged", "--no-merged", "--points-at", "--show-current",
@@ -329,6 +339,94 @@ def nested(toks):
                 cmd = []
         return texts + ([shlex.join(cmd)] if cmd else []), True
     return [], True
+
+
+def gh_aliases():
+    """name -> expansion of the gh aliases in the gh config file; {} when there is none."""
+    home = os.environ.get("GH_CONFIG_DIR") or os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gh")
+    try:
+        with open(os.path.join(home, "config.yml")) as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return {}
+    aliases, inside = {}, False
+    for line in lines:
+        if not line[:1].isspace():
+            inside = line.strip() == "aliases:"
+        elif inside and ":" in line:
+            name, _, value = line.strip().partition(":")
+            aliases[name.strip()] = value.strip().strip("'\"")
+    return aliases
+
+
+def gh_merge(args, here, base):
+    """Why a gh command (args after `gh`) merges a PR or writes a branch on the server, else None: `pr merge`, an alias
+    for it, `api` with a REST merge endpoint or a ref write (non-GET), a GraphQL merge / ref mutation, or a `gh api`
+    call it cannot read (a variable endpoint with a non-GET method, a GraphQL query from a variable, stdin or a
+    missing file)."""
+    opts, pos, i = [], [], 0
+    while i < len(args):
+        arg, i = args[i], i + 1
+        if arg.startswith("-") and len(arg) > 1:
+            name, eq, value = arg.partition("=")
+            if name in GH_VALUE_OPTS and not eq:
+                value, i = (args[i] if i < len(args) else ""), i + 1
+            elif not eq and not name.startswith("--") and name[:2] in GH_VALUE_OPTS:
+                name, value = name[:2], name[2:]  # -XPUT
+            opts.append((name, value))
+        else:
+            pos.append(arg)
+    if pos[:2] == ["pr", "merge"]:
+        return "merging PRs is a human action."
+    if pos[:2] == ["alias", "set"] and re.search(r"\bmerge|mergePullRequest", " ".join(pos[2:])):
+        return "a gh alias for a PR merge: merging PRs is a human action."
+    if pos and pos[0] not in GH_COMMANDS:
+        expansion = gh_aliases().get(pos[0], "")
+        if expansion and not expansion.startswith("!"):
+            return gh_merge(tokens(expansion) + args[args.index(pos[0]) + 1:], here, base)
+        if re.search(r"\bmerge|mergePullRequest", expansion):
+            return "a gh alias for a PR merge: merging PRs is a human action."
+        return None
+    if pos[:1] != ["api"] or len(pos) < 2:
+        return None
+    endpoint = pos[1]
+    fields = [v for n, v in opts if n in ("-f", "--raw-field", "-F", "--field")]
+    methods = [v.upper() for n, v in opts if n in ("-X", "--method")]
+    method = methods[-1] if methods else "POST" if fields or any(n == "--input" for n, _ in opts) else "GET"
+    if endpoint == "graphql":
+        texts, unreadable = [], False
+        sources = [v.partition("=")[2] for v in fields if v.startswith("query=")]
+        sources += ["@" + v for n, v in opts if n == "--input"]
+        for value in sources:
+            if value.startswith("@"):
+                try:
+                    with open(os.path.join(here, value[1:])) as f:
+                        texts.append(f.read())
+                except (OSError, TypeError):
+                    unreadable = True  # stdin (`@-`), a missing file, or no directory
+            elif EXPANSION_RE.match(value):
+                unreadable = True
+            else:
+                texts.append(value)
+        if any(MUTATION_RE.search(t) for t in texts):
+            return "a GraphQL mutation that merges a PR or writes a branch: merging PRs is a human action."
+        if unreadable:
+            return "the guard cannot read this GraphQL query (a variable, stdin or a missing file). Put the query in " \
+                   "the command."
+        return None
+    if method == "GET":
+        return None
+    path = re.sub(r"\{(owner|repo|branch)\}", "x", endpoint)
+    if set("$`") & set(path):
+        return f"the guard cannot tell which endpoint this `gh api` call ({method}) writes. Spell it out."
+    if MERGE_PATH_RE.search(path):
+        return "a REST call that merges on the server: merging PRs is a human action."
+    ref = REF_PATH_RE.search(path)
+    if ref and (ref.group(2) == base or SHELL_META & set(ref.group(2))):
+        return f"a REST call that writes the base branch `{base}` on the server — changes reach `{base}` only through " \
+               f"a reviewed PR."
+    return None
 
 
 def git_invocation(toks):
@@ -789,9 +887,10 @@ def run_command(state, seg, assigns, toks, base, cfg, project_dir, depth):
     word = bool(set("$`") & set(toks[0]))  # the command word is a variable or substitution: read it every way
     texts, child = nested(["sh"] + toks[1:] if word else toks)
     after = run_nested(state, texts, child, base, cfg, project_dir, depth) if texts else []
-    prog = "gh" if word else os.path.basename(toks[0])
-    if prog == "gh" and toks[1:3] == ["pr", "merge"]:
-        block("merging PRs is a human action.")
+    if word or os.path.basename(toks[0]) == "gh":
+        reason = gh_merge(toks[1:], state["cwd"] if state["cwd"] != UNKNOWN else None, base)
+        if reason:
+            block(reason)
     if word:
         inv = git_invocation(["git"] + toks[1:]) if toks[1:] else ([], UNKNOWN, [])
     else:
