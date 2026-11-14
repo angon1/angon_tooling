@@ -6,8 +6,9 @@ Blocks (exit 2, reason on stderr):
     writes of the base branch ref, or a `gh api` write the guard cannot read
   - switching off the pre-push hook: `git push --no-verify`, a `core.hooksPath` override or write, `send-pack`
   Commands are also found behind shell keywords, `VAR=` prefixes and wrappers (env, time, xargs, ...), inside
-  `sh -c`, `eval`, `find -exec`, `git rebase -x` and git shell aliases; a command word the guard cannot read counts
-  as git (blocked on the base). A `cd` inside `( ... )` or a substitution stays there.
+  `sh -c`, a shell's heredoc / here-string / echo pipe, `eval`, `trap`, `find -exec`, `git rebase -x` and git
+  shell aliases; a command word the guard cannot read counts as git (blocked on the base). A `cd` inside
+  `( ... )` or a substitution stays there.
   - a command that moves the local base branch in a repo that takes task branches: on the checked-out base
     (also when an earlier `switch`/`checkout`/`cd`/`pushd` in the same line got there) merge, pull of another
     branch, rebase, cherry-pick, revert, am, commit, reset to another commit; from any branch `branch -f/-m/-c`,

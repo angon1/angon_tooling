@@ -222,8 +222,10 @@ Refs: ADR 0001, task #0015 (decided by: project owner, 2026-11-14, task #0015), 
 The guard SHALL block a PR merge in any form: `gh pr merge` with any flags, prefix or wrapper, a gh alias that
 expands to it (defined in the same line or in the gh config file), `gh api` calls to a REST merge endpoint
 (`…/pulls/<n>/merge`, `…/merges`) with a non-GET method, GraphQL mutations that merge or write a branch ref
-(`mergePullRequest`, `enablePullRequestAutoMerge`, `mergeBranch`, `updateRef(s)`, `deleteRef`), and REST writes of
-the base branch ref (`…/git/refs/heads/<base>`). It SHALL block a `gh api` write whose endpoint it cannot read and a
+(`mergePullRequest`, `enablePullRequestAutoMerge`, `mergeBranch`, `updateRef(s)`, `deleteRef`), REST writes of
+the base branch ref (`…/git/refs/heads/<base>`), contents API writes to the base (`…/contents/<path>` with
+`branch=<base>` or no `branch` field), and any non-GET call on `…/branches/<base>/protection`, which would switch L3
+off. It SHALL block a `gh api` write whose endpoint it cannot read and a
 GraphQL call whose query it cannot read; a GET stays allowed. Render SHALL add `permissions.deny` rules for
 `gh pr merge` to `.claude/settings.json`, merged with the project's own `permissions.deny`.
 Refs: ADR 0001, task #0016 (decided by: project owner, 2026-11-14, task #0016)
@@ -240,14 +242,22 @@ Refs: ADR 0001, task #0016 (decided by: project owner, 2026-11-14, task #0016)
 - **GIVEN** any directory
 - **WHEN** the agent defines a gh alias for a merge (`gh alias set m 'pr merge'`) or runs a gh alias from the gh
   config file that expands to one
-- **THEN** the guard blocks the command; a missing or unreadable gh config file means no aliases
+- **THEN** the guard blocks the command; so does `gh alias set x pr && gh x merge 12` (an alias set earlier in the
+  line); a missing or unreadable gh config file means no aliases
 
 #### Scenario: REST and GraphQL
 - **GIVEN** any directory
 - **WHEN** the agent runs `gh api -X PUT repos/o/r/pulls/12/merge`, the same with a field and no method (a POST),
   `gh api graphql` with `mergePullRequest` in `-f query=…` or in a `-F query=@file`, `gh api repos/o/r/merges …`
-  or `gh api -X PATCH repos/o/r/git/refs/heads/main …`
+  or `gh api -X PATCH repos/o/r/git/refs/heads/main …`, also with attached options (`-fmerge_method=squash`,
+  `-fquery='mutation …'`, `-XPUT`) or a query string in the endpoint (`…/merge?x=1`)
 - **THEN** the guard blocks the command
+
+#### Scenario: other server-side writes of the base
+- **GIVEN** any directory
+- **WHEN** the agent runs `gh api repos/o/r/contents/a.txt -X PUT -f branch=main …`, the same without a `branch`
+  field, or `gh api repos/o/r/branches/main/protection -X DELETE` (or a non-GET on a sub-path)
+- **THEN** the guard blocks the command; a contents write with `-f branch=<task branch>` is let through
 
 #### Scenario: reads stay allowed
 - **GIVEN** any directory
@@ -262,9 +272,11 @@ Refs: ADR 0001, task #0016 (decided by: project owner, 2026-11-14, task #0016)
   deny rules, each rule once
 
 ### Requirement: The pre-push hook is not switched off
-The guard SHALL block, on every branch, a `git push` that skips the pre-push hook (`--no-verify`, `core.hooksPath`
-set by `-c`, `--config-env`, `GIT_CONFIG_PARAMETERS` or `GIT_CONFIG_KEY_<n>`), a `git config core.hooksPath <value>`
-write, and `git send-pack` / `git http-push`, which push without the hook.
+The guard SHALL block, on every branch, a `git push` that may skip the pre-push hook (`--no-verify`,
+`core.hooksPath` set by `-c`, `--config-env`, `GIT_CONFIG_PARAMETERS` or `GIT_CONFIG_KEY_<n>`, or a config file it
+does not read: `-c include.path=…`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`), an assignment or `export` of
+`GIT_CONFIG_*` naming `core.hooksPath`, any `git config` write of `core.hooksPath` (set, `--unset`, `--unset-all`,
+`unset`), and `git send-pack` / `git http-push`, which push without the hook.
 Refs: ADR 0001, task #0016 (decided by: project owner, 2026-11-14, task #0016)
 
 #### Scenario: hook bypass on a task branch
@@ -276,20 +288,25 @@ Refs: ADR 0001, task #0016 (decided by: project owner, 2026-11-14, task #0016)
 
 #### Scenario: hooks moved or skipped another way
 - **GIVEN** any configured repo
-- **WHEN** the agent runs `git config core.hooksPath <dir>`, `git send-pack …` or `git http-push …`
-- **THEN** the guard blocks the command; `git send-pack` is pointed to `git push`
+- **WHEN** the agent runs `git config core.hooksPath <dir>`, `git config --unset core.hooksPath`,
+  `export GIT_CONFIG_PARAMETERS="'core.hooksPath=…'"`, `GIT_CONFIG_GLOBAL=f git push …`,
+  `git -c include.path=f push …`, `git send-pack …` or `git http-push …`
+- **THEN** the guard blocks the command; `git send-pack` is pointed to `git push`; `git config --get core.hooksPath`
+  is let through
 
 ### Requirement: Commands are found inside wrappers and nested shells
 Every check above SHALL apply to a command behind shell keywords (`{`, `!`, `if`/`then`, `do`, `case … )`),
 `VAR=` prefixes (`GIT_DIR` / `GIT_WORK_TREE` count as `--git-dir` / `--work-tree`), wrappers (`command`, `env` with
 `-C` and `-S`, `time`, `exec`, `nohup`, `nice`, `timeout`, `stdbuf`, `setsid`, `sudo`, `doas`, `flock`, `ionice`,
-`xargs`), and inside the shell text a command runs (`sh -c`/`bash -c` and other shells, `eval`, `watch`,
-`find -exec`, `git rebase -x`, `git submodule foreach`, `git bisect run`, a git shell alias). Nested text starts from
+`xargs`, `builtin`, `coproc`, `busybox`), and inside the shell text a command runs (`sh -c`/`bash -c` and other
+shells, a shell's stdin from a heredoc, a here-string or a pipe from a literal `echo`/`printf`, `eval`, `trap`,
+`su -c`, `script -c`, `watch`, `find -exec`, `git rebase -x`, `git submodule foreach`, `git bisect run`, a git shell
+alias). Nested text starts from
 the state of the outer line; a child process (`sh -c`, xargs, find) keeps a branch switch for the rest of the line
 but not a `cd`, `eval` keeps both. A command word the guard cannot read (a variable or substitution) SHALL count as
-git with the words after it, so it is blocked where such a git command would be; when nothing after it can be read
-(`bash -c "$CMD"`, `eval "$X"`, a bare `$C`), it is blocked only in a repo that takes task branches with the base
-checked out. Nesting deeper than five levels SHALL be blocked.
+git with the words after it, and the words after it count as a command of their own (`$SUDO git push …`); when
+nothing after it can be read (`bash -c "$CMD"`, `eval "$X"`, a bare `$C`, a shell reading a pipe from another
+program), it is blocked only in a repo that takes task branches with the base checked out. Nesting deeper than five levels SHALL be blocked.
 Refs: ADR 0001, task #0016 (decided by: project owner, 2026-11-14, task #0016)
 
 #### Scenario: wrappers and shell syntax
@@ -303,6 +320,19 @@ Refs: ADR 0001, task #0016 (decided by: project owner, 2026-11-14, task #0016)
 - **WHEN** the agent runs `bash -c "git merge x"` or `eval git merge x` with `main` checked out, or
   `bash -c 'git switch main' && git merge x` from a task branch
 - **THEN** the guard blocks the command; `bash -c 'git merge main'` on a task branch is let through
+
+#### Scenario: a shell reading its stdin
+- **GIVEN** a repo that takes task branches, with `main` checked out
+- **WHEN** the agent runs `echo 'git merge x' | bash`, `bash <<< 'git merge x'`, `bash <<'EOF'` with
+  `git merge x` in the body, or `curl … | bash`; or `bash <<'EOF'` with `gh pr merge 12` anywhere
+- **THEN** the guard blocks the command; `bash <<'EOF'` with `pytest -q` and `echo 'pytest -q' | bash` are let
+  through, and `cat <<'EOF' > notes.md` keeps its body as plain text
+
+#### Scenario: a command after a variable
+- **GIVEN** a repo that takes task branches, with `main` checked out
+- **WHEN** the agent runs `${S:-} git merge x`, `$E git merge x`, `$(echo env) git merge x` or `$X gh pr merge 12`
+- **THEN** the guard blocks the command; `$PYTHON -m pytest -q`, `$(which python3) -m pytest -q` and
+  `${VENV:-.venv}/bin/pytest -q` are let through
 
 #### Scenario: command word not a literal git
 - **GIVEN** a repo that takes task branches, with `main` checked out
@@ -334,9 +364,11 @@ Layer L1 parses shell text; ADR 0001 states it is best effort. Known commands it
 - `git remote rename origin <old>` + `git remote add origin <other>` before `git pull origin <base>` (a new
   remote under another name, `git remote add evil … && git pull evil <base>`, is blocked);
 - interpreters and script files: `python3 -c "subprocess.run(['gh', 'pr', 'merge', …])"` (N8), `bash x.sh`,
-  `source x.sh`, text piped into a shell (`echo … | bash`), make or npm scripts;
+  `source x.sh` and `. <(echo …)` (sourced text), make or npm scripts;
+- `parallel git merge ::: x` (GNU parallel builds its commands from `:::` lists);
 - HTTP clients that call the REST API directly (`curl -X PUT …/pulls/12/merge`);
-- command text it cannot read, outside a repo on the base: `C='gh pr merge 12'; $C` or `bash -c "$CMD"` from a task
-  branch or the project dir (decided by: project owner, 2026-11-14, task #0016);
+- command text it cannot read, outside a repo on the base: `C='gh pr merge 12'; $C`, `bash -c "$CMD"` or
+  `curl … | bash` from a task branch or the project dir (decided by: project owner, 2026-11-14, task #0016);
+- a `GIT_CONFIG_GLOBAL` / `GIT_CONFIG_SYSTEM` exported earlier in the line or in an earlier command;
 - git config values that run commands (`core.pager`, `sequence.editor`, `core.sshCommand`), gh extensions;
 - `gh api` calls whose method and path look like reads but are not (the guard trusts GET).
