@@ -16,6 +16,9 @@ def guard_project(root):
     project.config(modules=["core", "git-guard"], repos=TWO_REPOS + [TRUNK_REPO])
     project.angon("render")
     subprocess.run(["git", "-C", str(root / "svc-api"), "checkout", "-qb", "feature/x"], check=True)
+    for name in ("svc-api", "svc-web", "svc-trunk"):
+        subprocess.run(["git", "-C", str(root / name), "remote", "add", "origin", "../remote.git"], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root / "svc-empty")], check=True)
     return project
 
 
@@ -59,3 +62,16 @@ def test_git_guard_push_follows_repo_push_config(tmp_path, config, blocked):
         subprocess.run(["git", "-C", str(proj.root / "svc-api"), "config", key, value], check=True)
     proc = run_git_guard(proj, "svc-api", "git push origin")
     assert proc.returncode == (2 if blocked else 0), proc.stderr
+
+
+@pytest.mark.parametrize("cwd,command,expected", [
+    ("svc-web", "git reset --soft HEAD~1",
+     ["Do not run it", "`! git reset --soft HEAD~1`", "`! git reset --hard origin/main`", "`! git switch -c <branch>`"]),
+    ("svc-web", "git commit -m x", ["task branch", "`git switch -c <branch>`"]),
+    ("svc-api", 'git switch "$B" && git merge feature', ["cannot tell which branch or repo", "Spell it out"]),
+])
+def test_git_guard_block_message_tells_what_to_do(guard_proj, cwd, command, expected):
+    proc = run_git_guard(guard_proj, cwd, command)
+    assert proc.returncode == 2
+    for text in expected:
+        assert text in proc.stderr

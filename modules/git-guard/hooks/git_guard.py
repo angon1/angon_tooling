@@ -3,7 +3,12 @@
 
 Blocks (exit 2, reason on stderr):
   - `gh pr merge`                          merging is a human action
-  - `git merge` with the base branch checked out in the target repo
+  - a command that moves the local base branch in a repo that takes task branches: on the checked-out base
+    (also when an earlier `switch`/`checkout`/`cd`/`pushd` in the same line got there) merge, pull of another
+    branch, rebase, cherry-pick, revert, am, commit, reset to another commit; from any branch `branch -f/-m/-c`,
+    `checkout -B`, `switch -C`, `worktree add -B`, `update-ref` and `fetch src:base` naming it; and such a command
+    when the branch or repo cannot be resolved. Syncing the base with its own upstream (`@{u}`,
+    `<remote>/<base>`) is allowed; a `workflow: trunk` repo is exempt
   - `git push` that updates or deletes the base branch (explicit refspec, HEAD, a push without refspec,
     --all, --mirror, --delete, :base), or whose target cannot be resolved; in a `workflow: trunk` repo only
     a force-push or deletion of the base branch
@@ -33,6 +38,24 @@ REDIRECT_RE = re.compile(r"(^\d+)?[<>&].*$")
 SHELL_META = set("$`{}[]?<>&|;()\\'\"")
 ALL = "<all branches>"
 UNKNOWN = "<unresolved>"
+# options that take a separate value, per subcommand, so the value is not read as a positional
+VALUE_OPTS = {
+    "merge": {"-m", "-F", "-s", "-X", "--file", "--strategy", "--strategy-option"},
+    "rebase": {"--onto", "-s", "-X", "-x", "--exec", "--strategy", "--strategy-option"},
+    "pull": {"-s", "-X", "-o", "--depth", "--strategy", "--strategy-option", "--server-option"},
+    "fetch": {"-o", "-j", "--depth", "--jobs", "--server-option"},
+    "cherry-pick": {"-m", "-X", "--mainline", "--strategy", "--strategy-option"},
+    "revert": {"-m", "-X", "--mainline", "--strategy", "--strategy-option"},
+    "branch": {"-u", "--set-upstream-to", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at",
+               "--sort", "--format"},
+    "update-ref": {"-m"},
+    "checkout": {"-b", "-B", "--orphan"},
+    "switch": {"-c", "-C", "--create", "--force-create", "--orphan"},
+    "worktree": {"-b", "-B", "--reason"},
+}
+HANDLED = {"push", "merge", "pull", "fetch", "rebase", "cherry-pick", "revert", "am", "commit", "reset", "branch",
+           "checkout", "switch", "worktree", "update-ref", "symbolic-ref"}
+COMMIT_SUBS = {"commit", "revert", "am"}
 
 
 def load_config(project_dir):
@@ -131,6 +154,212 @@ def short_ref(ref, branch):
     return ref
 
 
+def parse_args(sub, args):
+    """Return (options {name: value, True for a flag}, positionals, args after `--`) of a git subcommand.
+    Short clusters are split (`-qb x` = `-q -b x`); shell redirections are dropped."""
+    takes = VALUE_OPTS.get(sub, set())
+    args = [a for a in (REDIRECT_RE.sub("", a) for a in args) if a]
+    opts, pos, i = {}, [], 0
+    while i < len(args):
+        arg = args[i]
+        i += 1
+        if arg == "--":
+            return opts, pos, args[i:]
+        if arg.startswith("--"):
+            name, eq, value = arg.partition("=")
+            if name in takes and not eq:
+                value, i = (args[i] if i < len(args) else ""), i + 1
+            opts[name] = value if (eq or name in takes) else True
+        elif arg.startswith("-") and len(arg) > 1:
+            for j, ch in enumerate(arg[1:], start=2):
+                name = "-" + ch
+                if name in takes:
+                    if j < len(arg):
+                        opts[name] = arg[j:]
+                    else:
+                        opts[name], i = (args[i] if i < len(args) else ""), i + 1
+                    break
+                opts[name] = True
+        else:
+            pos.append(arg)
+    return opts, pos, []
+
+
+def head_name(ref):
+    """The local branch a ref names: refs/heads/x and heads/x -> x; UNKNOWN for shell syntax."""
+    if SHELL_META & set(ref):
+        return UNKNOWN
+    for prefix in ("refs/heads/", "heads/"):
+        if ref.startswith(prefix):
+            return ref[len(prefix):]
+    return ref
+
+
+def is_base_upstream(ref, base, remotes):
+    """True when ref names the base branch's own upstream: @{u}, <base>@{upstream}, <remote>/<base>."""
+    if ref in ("@{u}", "@{upstream}", f"{base}@{{u}}", f"{base}@{{upstream}}"):
+        return True
+    for prefix in ("refs/remotes/", "remotes/", ""):
+        if ref.startswith(prefix):
+            remote, _, name = ref[len(prefix):].partition("/")
+            return name == base and remote in remotes()
+    return False
+
+
+def moved_branches(sub, args, branch, base, git, where):
+    """The local branches a git command moves to new content; UNKNOWN when the guard cannot tell. `branch` is
+    the checked-out branch ("" when detached or no repo), `where` the directory git runs in."""
+    opts, pos, rest = parse_args(sub, args)
+    cache = []
+    remotes = lambda: cache or cache.extend(git("remote").split()) or cache
+    upstream = lambda ref: is_base_upstream(ref, base, remotes)
+    if sub in ("merge", "cherry-pick", "revert", "am"):
+        if opts.keys() & {"--abort", "--quit"}:
+            return set()
+        if sub == "merge" and "--continue" not in opts and all(upstream(r) for r in pos):
+            return set()  # without a source, git merges the upstream
+        return {branch}
+    if sub == "commit":
+        return {branch} if git("rev-parse", "-q", "--verify", "HEAD") else set()  # first commit: unborn branch
+    if sub == "rebase":
+        if opts.keys() & {"--abort", "--quit", "--continue", "--skip", "--edit-todo", "--show-current-patch"}:
+            return set()
+        sources = pos[:1] + ([opts["--onto"]] if "--onto" in opts else [])
+        if "--root" not in opts and all(upstream(s) for s in sources):
+            return set()
+        return {head_name(pos[1]) if len(pos) > 1 else branch}
+    if sub == "reset":
+        if rest or len(pos) != 1 or opts.keys() & {"-p", "--patch"}:
+            return set()
+        modes = {"--hard", "--soft", "--mixed", "--keep", "--merge"}
+        if not opts.keys() & modes and os.path.exists(os.path.join(where, pos[0])):
+            return set()  # `git reset <path>` unstages
+        return set() if pos[0] in ("HEAD", "@") or upstream(pos[0]) else {branch}
+    if sub in ("pull", "fetch"):
+        moved = set()
+        for spec in pos[1:]:
+            src, _, dst = spec.lstrip("+").partition(":")
+            if pos[0] in remotes() and head_name(src) == base:
+                continue  # the base's own upstream: a sync
+            if dst:
+                moved.add(head_name(dst))
+            if sub == "pull":
+                moved.add(branch)
+        return moved
+    if sub == "branch":
+        if opts.keys() & {"-m", "-M", "-c", "-C", "--move", "--copy"}:
+            return {head_name(pos[-1])} if pos else set()
+        if opts.keys() & {"-f", "--force"} and not opts.keys() & {"-d", "-D", "--delete"}:
+            return {head_name(pos[0])} if pos else set()
+        return set()
+    if sub in ("checkout", "switch", "worktree"):
+        forced = opts.get("-B") if sub != "switch" else opts.get("-C") or opts.get("--force-create")
+        return {head_name(forced)} if forced else set()
+    if sub == "update-ref":
+        if "--stdin" in opts:
+            return {UNKNOWN}
+        if not pos:
+            return set()
+        if pos[0] in ("HEAD", "@"):
+            return set() if "--no-deref" in opts else {branch}
+        name = head_name(pos[0])
+        return {name} if name == UNKNOWN or pos[0].startswith("refs/heads/") else set()
+    return set()
+
+
+def track_branch(state, key, where, sub, args, branch, git):
+    """Record in state["heads"] the branch a switch / checkout / symbolic-ref / worktree add leaves checked out."""
+    opts, pos, rest = parse_args(sub, args)
+    if sub in ("switch", "checkout"):
+        created = [opts[o] for o in ("-c", "-C", "-b", "-B", "--create", "--force-create", "--orphan") if o in opts]
+        if created:
+            new = created[0]
+        elif opts.keys() & {"--detach", "-d"}:
+            new = ""
+        elif rest or len(pos) != 1:
+            return  # `checkout <ref> -- <paths>`, `checkout <ref> <path>`: files only
+        else:
+            new = pos[0]
+        if new == "-":
+            new = state["prev"].get(key) or git("rev-parse", "--abbrev-ref", "@{-1}")
+    elif sub == "symbolic-ref":
+        if len(pos) != 2 or pos[0] != "HEAD":
+            return
+        new = head_name(pos[1])
+    elif sub == "worktree":
+        if pos[:1] != ["add"] or len(pos) < 2:
+            return
+        key = os.path.abspath(os.path.join(where, pos[1]))
+        new = opts.get("-b") or opts.get("-B") or (
+            "" if "--detach" in opts else pos[2] if len(pos) > 2 else os.path.basename(pos[1]))
+    else:
+        return
+    state["prev"][key] = branch
+    state["heads"][key] = UNKNOWN if SHELL_META & set(new) else new
+
+
+def change_dir(state, toks):
+    """Apply a `cd` / `pushd` / `popd` segment to the line state; a path with shell syntax makes cwd UNKNOWN."""
+    cmd, args = toks[0], [t for t in toks[1:] if not t.startswith("-") or t == "-"]
+    if cmd == "popd":
+        if state["dirs"]:
+            state["oldpwd"], state["cwd"] = state["cwd"], state["dirs"].pop()
+        return
+    if not args:
+        if cmd == "pushd":
+            return
+        target = os.path.expanduser("~")
+    elif args[0] == "-":
+        if not state["oldpwd"]:
+            return
+        target = state["oldpwd"]
+    else:
+        target = os.path.expanduser(args[0])
+    if cmd == "pushd":
+        state["dirs"].append(state["cwd"])
+    if SHELL_META & set(target) or (state["cwd"] == UNKNOWN and not os.path.isabs(target)):
+        new = UNKNOWN
+    else:
+        new = os.path.normpath(os.path.join(state["cwd"], target))
+    state["oldpwd"], state["cwd"] = state["cwd"], new
+
+
+def git_dir_of(cwd, global_opts):
+    """The directory git works in after -C / --git-dir / --work-tree; UNKNOWN when shell syntax hides it."""
+    if cwd == UNKNOWN:
+        return UNKNOWN
+    where, i = cwd, 0
+    while i < len(global_opts):
+        opt, value = global_opts[i], None
+        if opt in ("-C", "--git-dir", "--work-tree"):
+            value, i = (global_opts[i + 1] if i + 1 < len(global_opts) else ""), i + 1
+        elif opt.startswith(("--git-dir=", "--work-tree=")):
+            value = opt.partition("=")[2]
+        elif opt == "-c":
+            i += 1
+        if value is not None:
+            if SHELL_META & set(value):
+                return UNKNOWN
+            if opt == "-C":
+                where = os.path.join(where, os.path.expanduser(value))
+        i += 1
+    return os.path.normpath(where)
+
+
+def resolve_alias(sub, args, git):
+    """Expand git aliases (from `-c alias.x=...` or the config files) until a command the guard handles.
+    Shell aliases (`!...`) are left as they are."""
+    seen = set()
+    while sub not in HANDLED and sub not in seen:
+        seen.add(sub)
+        value = git("config", "--get", f"alias.{sub}")
+        if not value or value.startswith("!"):
+            break
+        expanded = tokens(value)
+        sub, args = expanded[0], expanded[1:] + args
+    return sub, args
+
+
 def default_refspecs(git, branch):
     """What a `git push` without refspecs pushes: remote.*.push from the config, else per push.default."""
     configured = git("config", "--get-regexp", r"^remote\..*\.push$")
@@ -186,20 +415,38 @@ def is_trunk_repo(cfg, project_dir, cwd, global_opts):
                for r in cfg.get("repos", []))
 
 
-def block(reason):
-    print(f"git-guard: blocked — {reason} If the user explicitly wants this, ask them to run it themselves "
-          f"(`! <command>`). Do not work around the guard.", file=sys.stderr)
+ASK_USER = "If the user explicitly wants this, ask them to run it themselves (`! <command>`). Do not work around the guard."
+
+
+def block(reason, then=ASK_USER):
+    print(f"git-guard: blocked — {reason} {then}", file=sys.stderr)
     sys.exit(2)
+
+
+def block_moves(sub, seg, base, moved):
+    if UNKNOWN in moved:
+        block(f"the guard cannot tell which branch or repo this `git {sub}` works on (a variable or substitution in "
+              f"a branch name or path). Spell it out.")
+    if sub == "reset":
+        block(f"`git reset` moves the base branch `{base}` to another commit.",
+              f"Do not run it yourself and do not work around the guard. Show the user these options and let them "
+              f"choose and run one: `! {seg}` (this command), `! git reset --hard origin/{base}` (drop the local "
+              f"commits on `{base}`), `! git switch -c <branch>` (keep them on a task branch first).")
+    if sub in COMMIT_SUBS:
+        block(f"`git {sub}` on the base branch `{base}` — work happens on a task branch. Create it first: "
+              f"`git switch -c <branch>` keeps your changes.")
+    block(f"`git {sub}` moves the base branch `{base}` — changes reach `{base}` only through a reviewed PR.")
 
 
 def check(command, cwd, cfg, project_dir):
     base = cfg.get("conventions", {}).get("base_branch", "main")
-    # directory changes earlier in the same line (`cd repo && git merge ...`) shift the effective cwd
-    effective_cwd = cwd
+    # state along the line: directory changes (`cd repo && ...`, pushd/popd) and branches checked out by an earlier
+    # segment (`git switch main && git merge x`), per repo (its git dir, or the path of a worktree not made yet)
+    state = {"cwd": cwd, "oldpwd": None, "dirs": [], "heads": {}, "prev": {}}
     for seg in segments(command):
         toks = tokens(seg)
-        if toks[:1] == ["cd"] and len(toks) > 1:
-            effective_cwd = os.path.join(effective_cwd, os.path.expanduser(toks[1]))
+        if toks[:1] in (["cd"], ["pushd"], ["popd"]):
+            change_dir(state, toks)
             continue
         if toks[:3] == ["gh", "pr", "merge"]:
             block("merging PRs is a human action.")
@@ -207,22 +454,37 @@ def check(command, cwd, cfg, project_dir):
         if not inv:
             continue
         global_opts, sub, args = inv
-        if sub == "merge" and "--abort" not in args and current_branch(effective_cwd, global_opts) == base:
-            block(f"`git merge` into the base branch `{base}` — changes reach `{base}` only through a reviewed PR.")
+        here = state["cwd"]
+        git = lambda *a: git_out(here, global_opts, *a) if here != UNKNOWN else ""
+        sub, args = resolve_alias(sub, args, git)
+        if sub not in HANDLED:
+            continue
+        where = git_dir_of(here, global_opts)
+        if where == UNKNOWN:
+            key, branch = UNKNOWN, UNKNOWN
+        else:
+            key = git("rev-parse", "--absolute-git-dir") or where
+            branch = state["heads"][key] if key in state["heads"] else current_branch(here, global_opts) or ""
         if sub == "push":
-            targets, rewrites = push_targets(args, current_branch(effective_cwd, global_opts),
-                                             lambda *a: git_out(effective_cwd, global_opts, *a))
+            if where == UNKNOWN:
+                block_moves(sub, seg, base, {UNKNOWN})
+            targets, rewrites = push_targets(args, branch or None, git)
             hits = {base, ALL, UNKNOWN}
-            if not targets & hits:
-                continue
-            if not is_trunk_repo(cfg, project_dir, effective_cwd, global_opts):
-                if targets & {base, ALL}:
-                    block(f"`git push` that updates or deletes the base branch `{base}` — changes reach `{base}` "
-                          f"only through a reviewed PR.")
-                block("the guard cannot tell which branch this `git push` updates. Name the target branch "
-                      "literally (`git push -u origin <branch>`).")
-            if rewrites & hits:
-                block(f"force-push or deletion of the base branch `{base}` (trunk repo: plain pushes only).")
+            if targets & hits:
+                if not is_trunk_repo(cfg, project_dir, here, global_opts):
+                    if targets & {base, ALL}:
+                        block(f"`git push` that updates or deletes the base branch `{base}` — changes reach `{base}` "
+                              f"only through a reviewed PR.")
+                    block("the guard cannot tell which branch this `git push` updates. Name the target branch "
+                          "literally (`git push -u origin <branch>`).")
+                if rewrites & hits:
+                    block(f"force-push or deletion of the base branch `{base}` (trunk repo: plain pushes only).")
+            continue
+        moved = moved_branches(sub, args, branch, base, git, where)
+        if moved & {base, UNKNOWN} and (where == UNKNOWN or not is_trunk_repo(cfg, project_dir, here, global_opts)):
+            block_moves(sub, seg, base, moved)
+        track_branch(state, key, where, sub, args, branch, git)
+    effective_cwd = state["cwd"]
     if cfg.get("git_guard", {}).get("hide_attribution", True) and re.search(r"\bgit\b[^\n]*\bcommit\b", command):
         message = command
         m = re.search(r"(?:-F|--file)[ =](\S+)", command)
