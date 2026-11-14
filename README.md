@@ -133,7 +133,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md`, `docs/change-recipes.md` + `angon-update-repo-map` / `angon-update-project-map` skills; `check_maps.py` lint (structure only, no history, `file` + `symbol` pointers, size budgets) |
 | `specialists` | `angon-<alias>-specialist` agent per repo + path-scoped `.claude/rules/angon-repo-<alias>.md`, built from stack profiles |
-| `git-guard` | PreToolUse hook: no PR merges, no merging into / force-pushing the base branch, no Claude co-author trailers; hides Claude Code attribution |
+| `git-guard` | PreToolUse hook: no PR merges, no merging into / force-pushing the base branch, no Claude co-author trailers and hides Claude Code attribution (both off with `git_guard.hide_attribution: false`) |
 | `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command, plus `permissions` from the config |
 | `session-status` | SessionStart hook: in-progress tasks (+ newest handoff), the queue, repo branches (trunk repos may be dirty), stale maps, stale instance |
 | `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |

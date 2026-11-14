@@ -85,6 +85,21 @@ def test_git_guard_reads_message_file(proj):
     assert proc.returncode == 2
 
 
+@pytest.mark.parametrize("hide,blocked", [(None, True), (True, True), (False, False)])
+def test_git_guard_attribution_follows_config(proj, hide, blocked):
+    cfg = json.loads(proj.read(".claude/angon.config.json"))
+    if hide is not None:
+        cfg["git_guard"] = {"hide_attribution": hide}
+    proj.config(**cfg)
+    (proj.root / "notes").mkdir(exist_ok=True)
+    (proj.root / "notes/msg").write_text("m\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n")
+    for command in ("git commit -m \"x\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>\"",
+                    "git -C svc-api commit -F notes/msg"):
+        proc = proj.hook("git_guard.py", {"tool_name": "Bash", "cwd": str(proj.root),
+                                          "tool_input": {"command": command}})
+        assert proc.returncode == (2 if blocked else 0), (command, proc.stderr)
+
+
 # ---------------------------------------------------------------- context monitor
 
 def transcript(proj, tokens):
