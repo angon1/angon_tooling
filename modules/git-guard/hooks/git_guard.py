@@ -6,6 +6,7 @@ Blocks (exit 2, reason on stderr):
   - `git merge` with the base branch checked out in the target repo
   - `git push` with --force/-f/+refspec that targets the base branch (or has no explicit refspec)
   - `git commit` whose message carries a Co-Authored-By trailer naming Claude/Anthropic
+    (unless git_guard.hide_attribution is false)
 Base branch: conventions.base_branch in .claude/angon.config.json (default main).
 """
 import json
@@ -71,7 +72,7 @@ def block(reason):
     sys.exit(2)
 
 
-def check(command, cwd, base):
+def check(command, cwd, base, hide_attribution=True):
     # directory changes earlier in the same line (`cd repo && git merge ...`) shift the effective cwd
     effective_cwd = cwd
     for seg in segments(command):
@@ -96,7 +97,7 @@ def check(command, cwd, base):
                 r.lstrip("+").split(":")[-1] in (base, f"refs/heads/{base}") for r in refspecs)
             if force and touches_base:
                 block(f"force-push to the base branch `{base}`.")
-    if re.search(r"\bgit\b[^\n]*\bcommit\b", command):
+    if hide_attribution and re.search(r"\bgit\b[^\n]*\bcommit\b", command):
         message = command
         m = re.search(r"(?:-F|--file)[ =](\S+)", command)
         if m:
@@ -119,8 +120,10 @@ def main():
     if event.get("tool_name") != "Bash":
         return
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
-    base = load_config(project_dir).get("conventions", {}).get("base_branch", "main")
-    check((event.get("tool_input") or {}).get("command") or "", event.get("cwd") or project_dir, base)
+    cfg = load_config(project_dir)
+    base = cfg.get("conventions", {}).get("base_branch", "main")
+    check((event.get("tool_input") or {}).get("command") or "", event.get("cwd") or project_dir, base,
+          cfg.get("git_guard", {}).get("hide_attribution", True))
 
 
 if __name__ == "__main__":
