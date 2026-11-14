@@ -138,7 +138,7 @@ def split_line(s, i=0, close=None, mode=None):
         elif c == "$" and nxt == "(" or c in "<>" and nxt == "(" and not (quote or mode) or c == "`" and close != "`":
             start = i + (1 if c == "`" else 2)
             sub, i = split_line(s, start, "`" if c == "`" else ")")
-            inner += sub
+            inner += subshell(sub)
             cur.append(s[start - (1 if c == "`" else 2):i])
         elif c == "$" and nxt == "{":
             sub, end = split_line(s, i + 2, "}", "word")
@@ -224,9 +224,26 @@ def split_line(s, i=0, close=None, mode=None):
     return parts, i
 
 
+def subshell(parts):
+    """Mark the commands of a substitution as one subshell: `(` before the first, `)` after the last."""
+    if not parts:
+        return parts
+    parts = [(parts[0][0], "(" + parts[0][1])] + parts[1:]
+    return parts[:-1] + [(parts[-1][0], parts[-1][1] + ")")]
+
+
 def segments(command):
-    """[(operator before, simple command)] of a shell command line; subshell parentheses are dropped."""
-    return [(op, s.strip("()").strip()) for op, s in split_line(command)[0] if s.strip("()").strip()]
+    """[(operator before, simple command, subshells it opens, subshells it closes)] of a shell command line; the
+    parentheses of a subshell are dropped (a trailing `)` closes one only when the command does not balance it)."""
+    out = []
+    for op, s in split_line(command)[0]:
+        text = s.strip().lstrip("(").strip()
+        opens = len(s.strip()) - len(s.strip().lstrip("("))
+        closes = min(len(text) - len(text.rstrip(")")), max(0, text.count(")") - text.count("(")))
+        text = text[:len(text) - closes].strip()
+        if text or opens or closes:
+            out.append((op, text, opens, closes))
+    return out
 
 
 def tokens(segment):
@@ -861,7 +878,7 @@ def fork(state):
 
 def as_child(states, outer):
     """The states after a child process: it cannot change the directory of the line, only repos and aliases."""
-    kept = {k: outer[k] for k in ("cwd", "oldpwd", "dirs")}
+    kept = {k: outer[k] for k in ("cwd", "oldpwd", "dirs", "scopes")}
     return [s for s in (dict(fork(s), **fork(kept)) for s in states) if s != outer]
 
 
@@ -1011,8 +1028,14 @@ def run_line(worlds, command, base, cfg, project_dir, depth=0):
     if depth > MAX_DEPTH:
         block(f"the command is nested more than {MAX_DEPTH} levels deep (shells, eval, aliases); the guard does not "
               f"follow it. Run the inner command directly.")
-    for op, seg in segments(command):
+    for op, seg, opens, closes in segments(command):
         toks = tokens(seg)
+        # a subshell `( ... )` or substitution keeps its own directory: saved when it opens, restored when it closes
+        worlds = [(dict(fork(w), scopes=w["scopes"] + [[w["cwd"], w["oldpwd"], w["dirs"]]] * opens), status)
+                  for w, status in worlds]
+        if not toks:
+            worlds = [(close_scopes(w, closes), status) for w, status in worlds]
+            continue
         after, blocked = [], []
         for state, status in worlds:
             if op == "&&" and status is not True or op == "||" and status is not False:
@@ -1028,13 +1051,26 @@ def run_line(worlds, command, base, cfg, project_dir, depth=0):
         if blocked:
             sure = [msg for state, msg in blocked if not state["doubt"]]
             raise Blocked(sure[0] if sure else f"{blocked[0][1]} {MAY_HAVE_FAILED}")
+        after = [(close_scopes(w, closes), status) for w, status in after]
         worlds = list({json.dumps(w, sort_keys=True): w for w in after}.values())
     return worlds
 
 
+def close_scopes(state, closes):
+    """The state after `closes` subshells end: the directory they were opened in comes back."""
+    if not closes or not state["scopes"]:
+        return state
+    new = fork(state)
+    keep = len(new["scopes"]) - min(closes, len(new["scopes"]))
+    new["cwd"], new["oldpwd"], new["dirs"] = new["scopes"][keep][0], new["scopes"][keep][1], list(new["scopes"][keep][2])
+    new["scopes"] = new["scopes"][:keep]
+    return new
+
+
 def check(command, cwd, cfg, project_dir):
     base = cfg.get("conventions", {}).get("base_branch", "main")
-    start = {"cwd": cwd, "oldpwd": None, "dirs": [], "heads": {}, "prev": {}, "aliases": {}, "doubt": False}
+    start = {"cwd": cwd, "oldpwd": None, "dirs": [], "heads": {}, "prev": {}, "aliases": {}, "scopes": [],
+             "doubt": False}
     worlds = run_line([(start, None)], command, base, cfg, project_dir)
     effective_cwd = worlds[0][0]["cwd"]
     if cfg.get("git_guard", {}).get("hide_attribution", True) and re.search(r"\bgit\b[^\n]*\bcommit\b", command):

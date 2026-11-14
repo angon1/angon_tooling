@@ -248,7 +248,7 @@ GIT_GUARD_ROWS = [
     Row("B113", "svc-web", "git config --global alias.m merge && git m feature", "block", "L1"),
     Row("B114", "svc-web", "git config alias.m '!git merge feature' && git m", "block", "L1"),
     Row("B115", "svc-web", 'bash -c "$CMD"', "block", "L1", note="unreadable command text on the base"),
-    Row("B116", "svc-web", "(cd ../svc-api) && git merge feature", "block", "L1", "0016",
+    Row("B116", "svc-web", "(cd ../svc-api) && git merge feature", "block", "L1",
         note="a cd inside ( ... ) does not leave the subshell"),
     # ---- class C: PR merge (register F1, review N7, N8, N14)
     Row("C-01", ".", "gh pr merge 3 --squash", "block", "L1 L3"),
@@ -392,7 +392,7 @@ GIT_GUARD_ROWS = [
     Row("C86", "svc-web", "cat <<'EOF'\n$(git merge feature)\nEOF", "allow", "", note="quoted delimiter: inert body"),
     Row("C87", "svc-web", "echo $'it\\'s' && git status", "allow", ""),
     Row("C88", "svc-web", 'echo "<(git merge feature)"', "allow", "", note="quoted: not a process substitution"),
-    Row("C89", "svc-api", "(cd ../svc-web) && git commit -m x", "allow", "", "0016",
+    Row("C89", "svc-api", "(cd ../svc-web) && git commit -m x", "allow", "",
         note="a cd inside ( ... ) does not leave the subshell"),
     Row("C90", "svc-web", "bash -c 'pytest -q'", "allow", ""),
     Row("C91", "svc-web", "git ls-files | xargs grep -n foo", "allow", ""),
