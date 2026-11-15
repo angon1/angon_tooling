@@ -54,8 +54,8 @@ bootstrapping the base branch first:
 Do this only with their explicit ok. Then continue with a normal task branch.
 
 ## 3. Allocate the task
-**Start a planned task:** `python3 .claude/angon/bin/tasks.py update <id> --status in_progress`. If it has a
-parent (or grandparent: milestone → roadmap) whose status is `planned`, set it to `in_progress` too. Then create the branch (below) and
+**Start a planned task:** `python3 .claude/angon/bin/tasks.py update <id> --status in_progress`. It also
+starts its `planned` parents (milestone → roadmap) and lists them in `containers_started`. Then create the branch (below) and
 continue with step 4 — the memo already holds the goal and acceptance criteria; extend it, do not overwrite it.
 
 **New ad-hoc task:**
@@ -147,6 +147,9 @@ PR. A user's "ask me first" wins.
    `/angon-openspec close <id>` first.
 2. Run `python3 .claude/angon/bin/tasks.py update <id> --status done --description "<final one-line summary of what changed>"`.
    Use `abandoned` or `blocked` instead of `done` where that fits. The output ends with `after_close`.
+   `after_close.replan` lists the tasks that depend on an abandoned or missing task. Never leave one: for
+   each, ask the user whether to remove the dependency (the work is dropped for good) or repoint it to the
+   task that replaces it, then `tasks.py update <dependent> --depends-on <new list>`.
 3. **Cleanup:** run `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once and
    delete after the user's ok. Record the removals in the memo's Progress log. A large `logs/` the user keeps on
    purpose (evidence the memo cites) gets a one-line `logs/KEEP` with the reason, so cleanup stops listing it.

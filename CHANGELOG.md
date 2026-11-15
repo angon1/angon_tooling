@@ -14,6 +14,12 @@ version.
   without an approver deny it). Re-render to get the rules.
 
 ### Changed
+- tasks: `update --status in_progress` (and `new` under a parent) also starts the task's `planned` ancestors
+  (milestone, roadmap) and lists them in a new key `containers_started`; angon-new-task no longer does it by
+  hand (task 0025).
+- tasks: `next` and `after_close` have a new key `replan`: unfinished tasks with an abandoned or missing
+  dependency. angon-next and the angon-new-task close step ask the user to remove or repoint each one;
+  session-status counts them (`N need replan`) (task 0025).
 - `COMMIT_PATTERNS` (discover and the commit-msg hook) are POSIX ERE: `[0-9]` instead of `\d` (task 0024).
 - git-guard L1 blocks `git commit --no-verify` / `-n`, which skips the commit-msg hook (task 0024).
 - Default git level is `commit` (was `ask`); angon-init, README and the core git rules say so (task 0023).
@@ -30,6 +36,14 @@ version.
 - `docs/features/permissions.md`.
 
 ### Fixed
+- tasks: a task with an abandoned or missing dependency is reported in `replan` instead of waiting forever
+  (X5, task 0025).
+- tasks: `new --insert-before` keeps the other dependencies of the task it goes before, and rejects a
+  dependency cycle before creating anything (X4, task 0025).
+- tasks: `update --parent` rejects a parent cycle (F4, task 0025).
+- tasks: an `idea` child no longer keeps its parent from `parent_complete` (Y8, task 0025).
+- tasks: the status page marks a missing parent or dependency and lists parent-cycle members under
+  "Broken links" instead of hiding them (X8, task 0025).
 - With the db and permissions modules both on, the db `ask` rules no longer replace other `ask` rules.
 
 ## [0.1.1] - 2026-11-15
