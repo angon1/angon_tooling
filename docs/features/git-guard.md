@@ -263,6 +263,30 @@ Refs: ADR 0001, ADR 0003, ADR 0004, task #0016 (decided by: project owner, 2026-
 - **THEN** the guard blocks the command; `git send-pack` is pointed to `git push`; `git config --get core.hooksPath`
   is let through
 
+### Requirement: No git from the work dirs tasks/ and notes/
+The guard SHALL block every git command whose directory (the cwd after the line's `cd`, or its `-C` path) resolves
+with `realpath` inside `<project_dir>/tasks` or `<project_dir>/notes`, or inside their targets when they are
+symlinks into a hub repo, whatever the subcommand; git on a repo runs from project_dir as `git -C <repo>`. A
+directory L1 cannot resolve passes (ADR 0004).
+Refs: ADR 0004, task #0019
+
+#### Scenario: git in a task dir
+- **GIVEN** a project whose `tasks/` is a symlink into a hub repo
+- **WHEN** the agent runs `git add -A`, `git commit` or `git push` with cwd in `tasks/<task>` (or in the hub's
+  real `tasks/<task>`), or `git -C tasks/<task> status` from project_dir
+- **THEN** the guard blocks the command and points to `git -C <repo>` from project_dir
+
+#### Scenario: git in notes
+- **GIVEN** a project with a plain `notes/` dir
+- **WHEN** the agent runs `cd notes && git commit -m x`, or `git log` with cwd in `notes/`
+- **THEN** the guard blocks the command
+
+#### Scenario: git on a repo
+- **GIVEN** a project with a repo that has its own `tasks/` dir
+- **WHEN** the agent runs `git -C <repo> commit` from project_dir, `git add -A` inside the repo, `git status` in
+  `<repo>/tasks/` or in the hub repo outside its `tasks/`, or `gh` from a task dir
+- **THEN** the guard lets the command through
+
 ### Requirement: Commands are found inside wrappers and nested shells
 Every check above SHALL apply to a literal `git` / `gh` command behind shell keywords (`{`, `!`, `if`/`then`,
 `do`), `VAR=` prefixes, the wrappers `command`, `env`, `exec`, `nice`, `nohup`, `sudo`, `time`, `timeout` and

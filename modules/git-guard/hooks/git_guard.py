@@ -14,6 +14,8 @@ Blocks (exit 2, reason on stderr):
     push that may touch the base, any `git config` write of `core.hooksPath`
   - `git commit` whose message carries a Co-Authored-By trailer naming Claude/Anthropic
     (unless git_guard.hide_attribution is false)
+  - any git command whose directory (cwd after `cd`, or `-C`) resolves into project_dir/tasks or notes, also
+    through a symlink into a hub repo
 Commands are found behind shell keywords, `VAR=` prefixes, a fixed wrapper list and one level of literal
 `sh -c` / `bash -c` / `eval`. What the guard cannot read (a variable, a substitution) passes: this is layer L1, for
 plausible mistakes only (ADR 0001, 0004); its known variants and limits live in tests/guard_variants.py.
@@ -563,6 +565,16 @@ def repo_dir(cwd, global_opts):
     return where and os.path.normpath(where)
 
 
+def in_work_dir(where, project_dir):
+    """True when where is inside project_dir/tasks or notes, or inside their realpath targets (symlinks)."""
+    real = os.path.realpath(where)
+    for d in ("tasks", "notes"):
+        root = os.path.realpath(os.path.join(project_dir, d))
+        if real == root or real.startswith(root + os.sep):
+            return True
+    return False
+
+
 def resolve_alias(sub, args, git):
     """Expand git aliases from the config (also `-c alias.x=...`) until a command the guard handles; a shell alias
     (`!...`) is not followed."""
@@ -633,6 +645,10 @@ def check_git(state, seg, toks, base, cfg, project_dir):
         return
     global_opts, sub, args = inv
     cwd = state["cwd"]
+    where = repo_dir(cwd, global_opts)
+    if where and in_work_dir(where, project_dir):
+        block("git run from tasks/ or notes/ — these are not repos you work in (with a hub layout they are inside "
+              "the hub repo). Run git from project_dir as `git -C <repo> ...`.", "Do not work around the guard.")
     git = lambda *a: git_out(cwd, global_opts, *a) if cwd else ""
     sub, args = resolve_alias(sub, args, git)
     if sub in ("send-pack", "http-push"):
@@ -642,7 +658,6 @@ def check_git(state, seg, toks, base, cfg, project_dir):
             block("`git config core.hooksPath` moves the git hooks away, and with them the pre-push hook (layer L2) "
                   "that guards the base branch.")
         return
-    where = repo_dir(cwd, global_opts)
     if where is None or sub not in HANDLED:
         return  # a repo the guard cannot resolve passes (L2 still checks a push)
     key = git("rev-parse", "--absolute-git-dir") or where
