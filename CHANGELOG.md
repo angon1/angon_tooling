@@ -6,6 +6,23 @@ version.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-15
+M0 part A: base branch protection (X1, F1, X2, F15) in three layers: L1 git-guard (Claude Code hook), L2 git
+pre-push hook installed by render, L3 server branch protection (ADR 0001, 0003, 0004).
+
+### Migration from 0.1.0
+1. Python 3.12 or newer is required (`install.sh` checks it).
+2. Move the pinned instance to the tag `v0.1.1`, then re-render (`/angon-init --regenerate`, or
+   `python3 angon_tooling/scripts/angon.py render`). The config format is unchanged (schema 2); no `apply-config`
+   step is needed.
+3. Render now installs a git `pre-push` hook in every repo with task branches. An existing hook is kept and
+   chained; a repo with `core.hooksPath` set is skipped with a warning (install the hook there yourself). After
+   this, a direct push to the base branch is rejected for everyone, including the owner; push with
+   `--no-verify` when you mean it.
+4. Git commands run from `tasks/` or `notes/` of project_dir are blocked: run `git -C <repo> ...` from
+   project_dir.
+5. Commits that carry a `Co-Authored-By` trailer pass when `git_guard.hide_attribution` is `false` (F15).
+
 ### Changed
 - Python minimum raised to 3.12 (3.9 is end of life): `install.sh`, the generated setup script, README and the
   CI matrix. Tests run on 3.12 and 3.13 (ADR 0002).
@@ -29,14 +46,14 @@ version.
 
 ### Security
 - git-guard: three layers of base branch protection, documented in ADR 0001 (task 0013).
-- git-guard: push targets resolved from refspecs, pushes that update or delete the base branch blocked; variant
+- git-guard: push targets resolved from refspecs, pushes that update or delete the base branch blocked (X1); variant
   table test (task 0014).
 - git-guard: local moves of the base branch (merge, pull, rebase, reset, `update-ref`, `branch -f` and others)
-  blocked along the command line (task 0015).
+  blocked along the command line (F1, X2; task 0015).
 - git-guard: PR merges blocked in any form (`gh pr merge`, aliases, REST and GraphQL), plus wrappers, nested
   shells, `eval`, `xargs`, `--no-verify` and `core.hooksPath` overrides; `permissions.deny` rules for
   `gh pr merge` (task 0016).
-- git-guard: the `Co-Authored-By` attribution check follows `git_guard.hide_attribution` (task 0018).
+- git-guard: the `Co-Authored-By` attribution check follows `git_guard.hide_attribution` (F15; task 0018).
 - git-guard: render installs a git pre-push hook (L2) that rejects updates and deletions of the base branch in
   every repo with task branches; an existing hook is chained, `core.hooksPath` skips it with a warning, and the
   hook is removed (original restored) when a repo becomes trunk, leaves the config or git-guard is disabled. ADR
@@ -46,5 +63,6 @@ version.
 ## [0.1.0] - 2026-10-17
 Initial release (early beta), commit `9fb3982`.
 
-[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/angon1/angon_tooling/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/angon1/angon_tooling/releases/tag/v0.1.0
