@@ -1,0 +1,43 @@
+# versioning
+
+## Purpose
+Which version of angon_tooling is installed and rendered, and the evidence that a release was tested. The
+release gate is the local test matrix (ADR 0002).
+
+## Requirements
+
+### Requirement: Version flag
+`angon.py --version` SHALL print the content of the `VERSION` file and exit 0.
+Refs: task #0020
+
+#### Scenario: version printed
+- **GIVEN** `VERSION` holds `0.1.0`
+- **WHEN** the user runs `angon.py --version`
+- **THEN** stdout is `0.1.0` and the exit code is 0
+
+### Requirement: Instance records the tooling version
+Render SHALL write `tooling_version` (the content of `VERSION`) next to `tooling_commit` in
+`.claude/angon/manifest.json`.
+Refs: task #0020
+
+#### Scenario: manifest after render
+- **GIVEN** a project with a config
+- **WHEN** `angon.py render` runs
+- **THEN** the manifest has both `tooling_version` and `tooling_commit`
+
+### Requirement: Test matrix result
+`scripts/test_matrix.py` SHALL run the test suite on every supported Python (3.12, 3.13), write one JSON result
+(version, commit, dirty flag, date, per-Python exit code, summary and counts) and exit non-zero if any run
+fails.
+Refs: ADR 0002, task #0020
+
+#### Scenario: all Pythons pass
+- **GIVEN** the tests pass on 3.12 and 3.13
+- **WHEN** the user runs `python3 scripts/test_matrix.py`
+- **THEN** it writes `dist/test-matrix-v<version>.json` with `ok: true` and a run per Python, and exits 0
+
+#### Scenario: one Python fails
+- **GIVEN** the tests fail on 3.12
+- **WHEN** the user runs `python3 scripts/test_matrix.py`
+- **THEN** the result has `ok: false`, the 3.12 run records its exit code and failed count, and the script
+  exits 1

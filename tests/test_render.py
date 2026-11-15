@@ -1,7 +1,7 @@
 import json
 import re
 
-from conftest import ALL_MODULES, TWO_REPOS, git_repo
+from conftest import ALL_MODULES, TOOLING, TWO_REPOS, git_repo
 
 
 def full(project):
@@ -97,6 +97,26 @@ def test_errors(project):
     assert "aliases must be unique" in project.angon("render", check=False).stderr
 
 
+GH_MERGE_DENY = ["Bash(gh pr merge)", "Bash(gh pr merge *)"]
+
+
+def test_git_guard_renders_pr_merge_deny_rules(project):
+    git_repo(project.root / "svc-api")
+    git_repo(project.root / "svc-web")
+    project.config(modules=["core", "git-guard"], repos=TWO_REPOS)
+    project.angon("render")
+    assert json.loads(project.read(".claude/settings.json"))["permissions"]["deny"] == GH_MERGE_DENY
+
+
+def test_git_guard_deny_rules_merge_with_project_deny(project):
+    cfg = full(project)
+    cfg["permissions"] = {"deny": ["Bash(rm -rf *)", "Bash(gh pr merge *)"]}
+    project.config(**cfg)
+    project.angon("render")
+    deny = json.loads(project.read(".claude/settings.json"))["permissions"]["deny"]
+    assert set(GH_MERGE_DENY + ["Bash(rm -rf *)"]) <= set(deny) and len(deny) == len(set(deny))
+
+
 def test_settings_merge(project):
     cfg = full(project)
     cfg["permissions"] = {"allow": ["Bash(make lint)"], "deny": ["Bash(rm -rf *)"]}
@@ -131,6 +151,13 @@ def test_manifest_records_state(project):
     project.angon("render")
     m = json.loads(project.read(".claude/angon/manifest.json"))
     assert m["modules"][0] == "core" and len(m["config_sha256"]) == 64 and "CLAUDE.md" in m["files"]
+    assert m["tooling_version"] == (TOOLING / "VERSION").read_text().strip()
+
+
+def test_version_flag_prints_version_file(project):
+    out = project.angon("--version").stdout.strip()
+    assert out == (TOOLING / "VERSION").read_text().strip()
+    assert re.fullmatch(r"\d+\.\d+\.\d+", out)
 
 
 def test_discover(project):

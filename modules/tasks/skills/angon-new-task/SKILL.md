@@ -49,7 +49,7 @@ branch, fetches with `--prune` and fast-forwards; it never stashes or discards a
 base branch doesn't exist yet, so a feature branch would have no PR target. Tell the user, and propose
 bootstrapping the base branch first:
 1. make a minimal first commit (e.g. a README with the repo's one-line purpose) directly on `{{base_branch}}`;
-2. push it.
+2. ask the user to push it themselves (`! git push -u origin {{base_branch}}`): the git guard blocks pushes of the base branch.
 
 Do this only with their explicit ok. Then continue with a normal task branch.
 

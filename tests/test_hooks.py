@@ -56,26 +56,7 @@ def test_tmp_guard_allowlist(proj):
 
 
 # ---------------------------------------------------------------- git-guard
-
-@pytest.mark.parametrize("command,blocked", [
-    ("gh pr merge 3 --squash", True),
-    ("git -C svc-web merge feature/x", True),          # svc-web is on main
-    ("cd svc-web && git merge feature/x", True),
-    ("git -C svc-api merge main", False),              # svc-api is on feature/x
-    ("git -C svc-web merge --abort", False),
-    ("git -C svc-api push --force origin main", True),
-    ("git -C svc-api push origin +main", True),
-    ("git -C svc-web push -f origin", True),           # no refspec, on main
-    ("git -C svc-api push --force-with-lease origin feature/x", False),
-    ("git -C svc-web push origin main", False),
-    ("git commit -m \"x\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>\"", True),
-    ("git commit -m \"x\n\nCo-Authored-By: Jan <jan@example.com>\"", False),
-    ("git status", False),
-])
-def test_git_guard(proj, command, blocked):
-    proc = proj.hook("git_guard.py", {"tool_name": "Bash", "cwd": str(proj.root), "tool_input": {"command": command}})
-    assert proc.returncode == (2 if blocked else 0), proc.stderr
-
+# command variants: tests/guard_variants.py, run by tests/test_guard_variants.py
 
 def test_git_guard_reads_message_file(proj):
     (proj.root / "notes").mkdir(exist_ok=True)
@@ -83,6 +64,21 @@ def test_git_guard_reads_message_file(proj):
     proc = proj.hook("git_guard.py", {"tool_name": "Bash", "cwd": str(proj.root),
                                       "tool_input": {"command": "git -C svc-api commit -F notes/msg"}})
     assert proc.returncode == 2
+
+
+@pytest.mark.parametrize("hide,blocked", [(None, True), (True, True), (False, False)])
+def test_git_guard_attribution_follows_config(proj, hide, blocked):
+    cfg = json.loads(proj.read(".claude/angon.config.json"))
+    if hide is not None:
+        cfg["git_guard"] = {"hide_attribution": hide}
+    proj.config(**cfg)
+    (proj.root / "notes").mkdir(exist_ok=True)
+    (proj.root / "notes/msg").write_text("m\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n")
+    for command in ("git commit -m \"x\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>\"",
+                    "git -C svc-api commit -F notes/msg"):
+        proc = proj.hook("git_guard.py", {"tool_name": "Bash", "cwd": str(proj.root),
+                                          "tool_input": {"command": command}})
+        assert proc.returncode == (2 if blocked else 0), (command, proc.stderr)
 
 
 # ---------------------------------------------------------------- context monitor

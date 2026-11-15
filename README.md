@@ -19,7 +19,7 @@ they live inside a repo (e.g. a docs hub, `docs/` tracked and `tasks/` + `notes/
 links them from project_dir, so every path in the tooling stays the same.
 
 ## Installation
-Requires Python >= 3.9 and the `claude` CLI.
+Requires Python >= 3.12 and the `claude` CLI.
 ```bash
 mkdir my_project && cd my_project
 git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
@@ -133,7 +133,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md`, `docs/change-recipes.md` + `angon-update-repo-map` / `angon-update-project-map` skills; `check_maps.py` lint (structure only, no history, `file` + `symbol` pointers, size budgets) |
 | `specialists` | `angon-<alias>-specialist` agent per repo + path-scoped `.claude/rules/angon-repo-<alias>.md`, built from stack profiles |
-| `git-guard` | PreToolUse hook: no PR merges, no merging into / force-pushing the base branch, no Claude co-author trailers; hides Claude Code attribution |
+| `git-guard` | Git `pre-push` hook installed by render in every repo with task branches (L2: rejects pushes that update or delete the base branch; an existing hook is chained, `core.hooksPath` skips it with a warning, a blocked human push of the base runs with `--no-verify`) and a PreToolUse hook: no PR merges (`gh pr merge`, `gh api` REST/GraphQL; plus `permissions.deny` rules for `gh pr merge`), no switching off the pre-push hook (`--no-verify` / `core.hooksPath` on a push that may reach the base, `core.hooksPath` writes, `send-pack`, `http-push`), no local moves of the base branch (merge, rebase, cherry-pick, commit, reset, `branch -f`; trunk repos exempt), no pushes that update or delete it (trunk repos: no force-push or deletion of it), no Claude co-author trailers and hides Claude Code attribution (both off with `git_guard.hide_attribution: false`); it also looks behind wrappers, `VAR=` prefixes, one level of `sh -c` / `eval` and xargs; plausible mistakes only, what it cannot read passes (ADR 0004) |
 | `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command, plus `permissions` from the config |
 | `session-status` | SessionStart hook: in-progress tasks (+ newest handoff), the queue, repo branches (trunk repos may be dirty), stale maps, stale instance |
 | `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |
@@ -171,9 +171,18 @@ Template variables: `project_name`, `project_description`, `language`, `base_bra
 An unknown variable is an error.
 
 ## Development
-Stdlib-only Python (>= 3.9). Tests: `uv run --no-project --with pytest pytest -q tests`. CI runs them on
-3.9 and 3.13. The live-Postgres test of `dbmap.py` runs only with `ANGON_TEST_PG_URI` set to a throwaway
+Stdlib-only Python (>= 3.12). Tests: `uv run --no-project --python 3.13 --with pytest pytest -q tests`.
+`python3 scripts/test_matrix.py` runs them on every supported Python (3.12 and 3.13) and is the release gate;
+CI runs the same matrix as an extra, not as the gate. The live-Postgres test of `dbmap.py` runs only with `ANGON_TEST_PG_URI` set to a throwaway
 database (it drops and recreates the `public` schema).
+
+### Versions and releases
+- `VERSION` holds the bare version (`0.1.0`); `angon.py --version` prints it, and the manifest of a rendered
+  instance records it as `tooling_version` next to `tooling_commit`.
+- `CHANGELOG.md` lists the changes per release; tags are `vX.Y.Z` on `main`.
+- Before a release, `python3 scripts/test_matrix.py` on a clean tree writes `dist/test-matrix-v<version>.json`
+  (version, commit, counts per Python). The release is made only when it says `ok: true`, and the file is
+  attached to the GitHub release (ADR 0002).
 
 The structure maps onto a Claude Code plugin; packaging as a (private) plugin is planned.
 

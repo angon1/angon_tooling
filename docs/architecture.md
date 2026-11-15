@@ -1,0 +1,31 @@
+# angon_tooling architecture
+
+## Purpose
+A layer over a project's repositories for Claude Code: a coordinator, one specialist agent per repo, tasks,
+maps and guards. It is rendered into a project directory from a config and never writes tracked files into the repos.
+
+## Structure
+- `install.sh` — puts the tooling next to a project and prepares the first run.
+- `scripts/angon.py` — the CLI: config validation and migration (`apply-config`), `discover`, and `render`,
+  which generates `CLAUDE.md` and `.claude/` of a project from the enabled modules and records what it wrote
+  in a manifest (with the tooling commit and the `VERSION`). With git-guard enabled it also installs a git
+  `pre-push` hook into `.git/hooks` of every repo that takes task branches (L2, ADR 0001 / 0003); `.git/hooks`
+  is local and untracked.
+- `scripts/test_matrix.py` — runs the tests on every supported Python and writes the result attached to a
+  release (the release gate, ADR 0002).
+- `modules/<module>/` — one directory per module: its `CLAUDE.md` fragment, skills, agents, rules, hooks,
+  helper scripts and files to copy.
+- `profiles/` — per-stack knowledge given to repo specialists.
+- `tests/` — pytest suite; it renders throwaway projects and runs hooks and scripts against them.
+
+## Data flow
+`.claude/angon.config.json` of a project → `render` → generated instance files in that project. At run time
+Claude Code calls the instance's hooks (guards, session status, context monitor) and skills, and the skills
+call the instance's scripts (`tasks.py` and others). Project-specific changes live in `angon_local/` and
+replace upstream files at render.
+
+## Key decisions
+- [0001 Three layers of base branch protection](decisions/0001-three-layers-of-base-branch-protection.md)
+- [0002 Python 3.12 minimum and the local test matrix as the release gate](decisions/0002-python-3-12-minimum-and-local-test-matrix-as-release-gate.md)
+- [0003 The pre-push hook (L2) covers `git push` only; plumbing pushes and hook switches stay in L1](decisions/0003-pre-push-hook-covers-git-push-only.md)
+- [0004 L1 (Bash guard) covers plausible mistakes only](decisions/0004-l1-covers-plausible-mistakes-only.md)

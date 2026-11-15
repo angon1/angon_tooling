@@ -9,6 +9,7 @@ Subcommands:
   render      (re)generate the instance from <project_dir>/.claude/angon.config.json
   export-setup  write setup_<project>.sh: a shareable script that recreates this project_dir elsewhere
               (clones angon_tooling + all repos, installs the config and angon_local/, install.sh)
+  --version   print the tooling version (the VERSION file)
 
 Stdlib only. The instance is fully owned by this script: every generated file is recorded in
 .claude/angon/manifest.json, and files that are no longer produced (e.g. a disabled module) are removed.
@@ -744,6 +745,12 @@ def dynamic_settings(cfg, enabled):
     return out
 
 
+def tooling_version():
+    """Content of the VERSION file of angon_tooling, or None if it is missing."""
+    path = TOOLING_ROOT / "VERSION"
+    return path.read_text().strip() if path.exists() else None
+
+
 def tooling_state():
     """(commit, dirty) of the angon_tooling checkout, or (None, None) if it is not a git repo."""
     try:
@@ -886,6 +893,114 @@ def layout_links(cfg, project_dir, dry_run):
     return actions, warnings
 
 
+GIT_HOOKS = ("pre-push",)  # git-guard's githooks/<name>: installed into .git/hooks of every repo with task branches
+GIT_HOOK_ORIG = ".angon-orig"  # a project's own hook, kept and chained by ours
+
+
+def git_hook_marker(name):
+    return f"# angon-{name}:"
+
+
+def git_hook_text(name, cfg):
+    """The hook file for this config: modules/git-guard/githooks/<name> with @BASE_REF@ filled in."""
+    base = cfg.get("conventions", {}).get("base_branch", "main")
+    return module_file("git-guard", f"githooks/{name}").read_text().replace("@BASE_REF@", f"refs/heads/{base}")
+
+
+def hooks_dir(repo_dir):
+    """(the repo's own hooks dir, core.hooksPath value or ""), or (None, "") if repo_dir is not a repo's top level."""
+    proc = subprocess.run(["git", "-C", str(repo_dir), "rev-parse", "--show-toplevel", "--git-common-dir"],
+                          capture_output=True, text=True)
+    lines = proc.stdout.splitlines()
+    if proc.returncode != 0 or len(lines) != 2 or Path(lines[0]).resolve() != Path(repo_dir).resolve():
+        return None, ""
+    hooks_path = subprocess.run(["git", "-C", str(repo_dir), "config", "--get", "core.hooksPath"],
+                                capture_output=True, text=True).stdout.strip()
+    return (Path(repo_dir) / lines[1]).resolve() / "hooks", hooks_path
+
+
+def install_git_hook(hooks, name, text, dry_run):
+    """Write our hook, chaining a foreign one. Returns ("changed" | "chained" | None, warning or None)."""
+    target, orig = hooks / name, hooks / (name + GIT_HOOK_ORIG)
+    action = "changed"
+    if target.exists():
+        current = target.read_text(errors="replace")
+        if git_hook_marker(name) not in current:
+            if orig.exists():
+                return None, f"{orig.name} already exists next to a foreign {name} hook: not installed; resolve by hand"
+            action = "chained"
+        elif current == text and os.access(target, os.X_OK):
+            return None, None
+    if not dry_run:
+        hooks.mkdir(parents=True, exist_ok=True)
+        if action == "chained":
+            target.rename(orig)
+        target.write_text(text)
+        target.chmod(0o755)
+    return action, None
+
+
+def uninstall_git_hook(hooks, name, dry_run):
+    """Remove our hook (by its marker) and restore a chained original. Returns "removed" | "restored" | None."""
+    target, orig = hooks / name, hooks / (name + GIT_HOOK_ORIG)
+    if not target.exists() or git_hook_marker(name) not in target.read_text(errors="replace"):
+        return None
+    restored = orig.exists()
+    if not dry_run:
+        target.unlink()
+        if restored:
+            orig.rename(target)
+    return "restored" if restored else "removed"
+
+
+def git_hooks(cfg, enabled, project_dir, previous, dry_run):
+    """Install the git hooks in every configured repo that takes task branches (git-guard enabled), and remove them
+    where they are no longer wanted: a trunk repo, a repo that left the config (`previous`, from the manifest), or
+    git-guard disabled. A missing or not-cloned repo dir is skipped quietly.
+    Returns (repo paths that hold our hooks, action lines, warnings)."""
+    wanted, unwanted = [], set(previous)
+    for repo in cfg["repos"]:
+        path = repo.get("path", repo["name"])
+        if "git-guard" in enabled and repo.get("workflow") != "trunk":
+            wanted.append(path)
+        else:
+            unwanted.add(path)
+    unwanted -= set(wanted)
+    installed, actions, warnings = [], [], []
+    for path in wanted:
+        hooks, hooks_path = hooks_dir(project_dir / path)
+        if hooks is None:
+            continue
+        if hooks_path:
+            warnings.append(f"{path}: core.hooksPath is set ({hooks_path}), so the angon pre-push hook (L2) is not "
+                            f"installed: base-branch pushes there are guarded by the Bash guard only. Add the check "
+                            f"to your hook manager's pre-push yourself.")
+            if any(git_hook_marker(n) in ((hooks / n).read_text(errors="replace") if (hooks / n).exists() else "")
+                   for n in GIT_HOOKS):
+                installed.append(path)  # inert while core.hooksPath is set; still ours to remove later
+            continue
+        rel = os.path.relpath(hooks, project_dir)
+        for name in GIT_HOOKS:
+            action, warning = install_git_hook(hooks, name, git_hook_text(name, cfg), dry_run)
+            if warning:
+                warnings.append(f"{path}: {os.path.relpath(hooks, project_dir / path)}/{warning}")
+                continue
+            installed.append(path)
+            if action:
+                note = f"; chained: {name}{GIT_HOOK_ORIG}" if action == "chained" else ""
+                actions.append(f"+ {rel}/{name} (git {name} hook{note})")
+    for path in sorted(unwanted):
+        hooks, _ = hooks_dir(project_dir / path)
+        if hooks is None:
+            continue
+        for name in GIT_HOOKS:
+            done = uninstall_git_hook(hooks, name, dry_run)
+            if done:
+                note = "; original restored" if done == "restored" else ""
+                actions.append(f"- {os.path.relpath(hooks, project_dir)}/{name} (git {name} hook{note})")
+    return sorted(set(installed)), actions, warnings
+
+
 def cmd_render(args):
     project_dir = Path(args.project_dir).resolve()
     use_local_overlay(project_dir)
@@ -894,9 +1009,11 @@ def cmd_render(args):
     links, link_warnings = layout_links(cfg, project_dir, args.dry_run)
 
     manifest_path = project_dir / MANIFEST_REL
-    old = set()
+    old, old_hooks = set(), []
     if manifest_path.exists():
-        old = {Path(p) for p in json.loads(manifest_path.read_text()).get("files", [])}
+        old_manifest = json.loads(manifest_path.read_text())
+        old = {Path(p) for p in old_manifest.get("files", [])}
+        old_hooks = old_manifest.get("git_hooks", [])
 
     conflicts = [rel for rel in outputs if (project_dir / rel).exists() and rel not in old]
     if conflicts and not args.adopt:
@@ -932,6 +1049,8 @@ def cmd_render(args):
                 parent.rmdir()
                 parent = parent.parent
 
+    hook_repos, hook_actions, hook_warnings = git_hooks(cfg, enabled, project_dir, old_hooks, args.dry_run)
+
     seeded = [rel for rel in sorted(seeds) if not (project_dir / rel).exists()]
     renames = {}
     for name in enabled:
@@ -961,6 +1080,7 @@ def cmd_render(args):
             "rendered_at": dt.datetime.now().isoformat(timespec="seconds"),
             "tooling_root": str(TOOLING_ROOT),
             "modules": enabled,
+            "tooling_version": tooling_version(),
             "tooling_commit": commit,
             "tooling_dirty": dirty,
             "config_sha256": hashlib.sha256((project_dir / CONFIG_REL).read_bytes()).hexdigest(),
@@ -969,6 +1089,7 @@ def cmd_render(args):
             "files": sorted(str(p) for p in outputs),
             # top-level names the instance owns in project_dir (generated or seeded); `tasks.py cleanup` keeps them
             "root_entries": sorted({Path(p).parts[0] for p in list(outputs) + list(seeds)}),
+            "git_hooks": hook_repos,  # repo paths holding our git hooks (removed when the repo leaves the config)
         }, indent=2) + "\n")
         tasks_bin = project_dir / ".claude/angon/bin/tasks.py"
         if tasks_bin.exists():
@@ -986,7 +1107,9 @@ def cmd_render(args):
         print(f"  * {rel} (seeded — project-owned from now on)")
     for link in links:
         print(f"  @ {link} (layout symlink)")
-    for w in link_warnings + warnings:
+    for action in hook_actions:
+        print(f"  {action}")
+    for w in link_warnings + hook_warnings + warnings:
         print(f"warning: {w}")
     if (project_dir / "envs").is_dir():
         print("warning: envs/ is left over from the old env model: move its values into each repo's gitignored "
@@ -1457,6 +1580,7 @@ def main():
     ap = argparse.ArgumentParser(prog="angon", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--project-dir", default=str(default_project_dir()),
                     help="project_dir to operate on (default: parent of angon_tooling)")
+    ap.add_argument("--version", action="version", version=tooling_version())
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("bootstrap", help="install the init-phase skills only")
     b.add_argument("--force", action="store_true")
