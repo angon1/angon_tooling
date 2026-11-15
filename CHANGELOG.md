@@ -14,12 +14,18 @@ version.
   without an approver deny it). Re-render to get the rules.
 
 ### Changed
+- `COMMIT_PATTERNS` (discover and the commit-msg hook) are POSIX ERE: `[0-9]` instead of `\d` (task 0024).
+- git-guard L1 blocks `git commit --no-verify` / `-n`, which skips the commit-msg hook (task 0024).
 - Default git level is `commit` (was `ask`); angon-init, README and the core git rules say so (task 0023).
 - The git level is rendered as `ask`/`allow` rules for `git -C <repo> commit|add|push` and the cwd forms
   `git commit|add|push`, `gh pr create` (strictest level of all repos), ADR 0005 (task 0023).
 - angon-new-task step 7 runs commits and pushes as `git -C <repo> ...` so each repo's level applies.
 
 ### Added
+- git-guard: render installs a git `commit-msg` hook next to pre-push in every repo with task branches; it rejects
+  a commit subject that does not match `conventions.commit_format` (merge, revert, fixup/squash/amend subjects
+  pass; a format with no known pattern is not checked; human commits too, `--no-verify` is the way out),
+  ADR 0006 (task 0024). Re-render to install it.
 - `permissions.ask` in the config is passed through to `.claude/settings.json`, like `allow` and `deny`.
 - `docs/features/permissions.md`.
 
