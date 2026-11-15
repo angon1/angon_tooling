@@ -27,6 +27,11 @@ version.
   shells, `eval`, `xargs`, `--no-verify` and `core.hooksPath` overrides; `permissions.deny` rules for
   `gh pr merge` (task 0016).
 - git-guard: the `Co-Authored-By` attribution check follows `git_guard.hide_attribution` (task 0018).
+- git-guard: render installs a git pre-push hook (L2) that rejects updates and deletions of the base branch in
+  every repo with task branches; an existing hook is chained, `core.hooksPath` skips it with a warning, and the
+  hook is removed (original restored) when a repo becomes trunk, leaves the config or git-guard is disabled. ADR
+  0003 narrows ADR 0001: L2 covers `git push` only, plumbing pushes and hook switches stay with L1; no per-repo
+  opt-out key (task 0017).
 
 ## [0.1.0] - 2026-10-17
 Initial release (early beta), commit `9fb3982`.

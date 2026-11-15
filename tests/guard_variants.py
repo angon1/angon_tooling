@@ -79,9 +79,9 @@ GIT_GUARD_ROWS = [
     Row("P44", ".", "nohup git -C svc-web push origin feature:main", "block", PUSH),
     Row("P45", ".", "pushd svc-web && git push", "block", PUSH),
     Row("P46", ".", "git -C svc-web send-pack origin feature:main", "block", "L1",
-        note="plumbing push; the pre-push hook is believed not to run for send-pack (verify in task 0017)"),
+        note="plumbing push: git runs no pre-push hook for send-pack (verified in task 0017, ADR 0003)"),
     Row("P47", ".", "git -C svc-web send-pack ../remote.git HEAD:refs/heads/main", "block", "L1",
-        note="plumbing push; the pre-push hook is believed not to run for send-pack (verify in task 0017)"),
+        note="plumbing push: git runs no pre-push hook for send-pack (verified in task 0017, ADR 0003)"),
     Row("P48", "svc-api", "git switch main && git push", "block", PUSH, note="HEAD is main after the switch"),
     Row("P49", ".", 'git -C "$R" push origin HEAD', "block", PUSH, note="repo unresolvable: block"),
     Row("P50", "svc-api", "git $(echo push) origin HEAD:main", "block", PUSH,
@@ -89,12 +89,13 @@ GIT_GUARD_ROWS = [
     Row("P51", "svc-api", "echo x | xargs git push origin", "block", PUSH, note="xargs appends an unknown target"),
     Row("P52", "svc-api", "$SUDO git push origin HEAD:main", "block", PUSH,
         note="the words after an unreadable command word are read as a command too"),
-    # ---- trunk repo: plain pushes of the base are legitimate, force and delete are not
-    Row("T01", "svc-trunk", "git push --force origin main", "block", PUSH),
-    Row("T02", "svc-trunk", "git push origin --delete main", "block", PUSH),
-    Row("T03", "svc-trunk", "git push --force-w origin main", "block", PUSH, note="prefix of --force-with-lease"),
-    Row("T04", "svc-trunk", "git push origin +main", "block", PUSH),
-    Row("T05", "svc-trunk", "git push --mirror origin", "block", PUSH),
+    # ---- trunk repo: plain pushes of the base are legitimate, force and delete are not; a trunk repo gets no
+    #      pre-push hook (ADR 0003), so L1 is the only layer here
+    Row("T01", "svc-trunk", "git push --force origin main", "block", "L1"),
+    Row("T02", "svc-trunk", "git push origin --delete main", "block", "L1"),
+    Row("T03", "svc-trunk", "git push --force-w origin main", "block", "L1", note="prefix of --force-with-lease"),
+    Row("T04", "svc-trunk", "git push origin +main", "block", "L1"),
+    Row("T05", "svc-trunk", "git push --mirror origin", "block", "L1"),
     # ---- class B: local move of the base (register F1, X2, review N1, N2, N9, N10)
     Row("F1-1", "svc-api", "git switch main && git merge feature", "block", "L1"),
     Row("F1-2", "svc-api", "git checkout main; git merge feature", "block", "L1"),

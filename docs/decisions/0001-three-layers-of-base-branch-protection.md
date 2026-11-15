@@ -1,6 +1,7 @@
 # 0001 — Three layers of base branch protection
 
-- **Status:** accepted
+- **Status:** accepted; narrowed by [0003](0003-pre-push-hook-covers-git-push-only.md) (L2 covers `git push`
+  only; no per-repo opt-out key)
 - **Date:** 2026-11-14
 - **Decided by:** project owner, 2026-11-14, task #0013
 
