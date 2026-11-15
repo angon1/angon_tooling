@@ -19,7 +19,7 @@ they live inside a repo (e.g. a docs hub, `docs/` tracked and `tasks/` + `notes/
 links them from project_dir, so every path in the tooling stays the same.
 
 ## Installation
-Requires Python >= 3.9 and the `claude` CLI.
+Requires Python >= 3.12 and the `claude` CLI.
 ```bash
 mkdir my_project && cd my_project
 git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
@@ -171,8 +171,9 @@ Template variables: `project_name`, `project_description`, `language`, `base_bra
 An unknown variable is an error.
 
 ## Development
-Stdlib-only Python (>= 3.9). Tests: `uv run --no-project --with pytest pytest -q tests`. CI runs them on
-3.9 and 3.13. The live-Postgres test of `dbmap.py` runs only with `ANGON_TEST_PG_URI` set to a throwaway
+Stdlib-only Python (>= 3.12). Tests: `uv run --no-project --python 3.13 --with pytest pytest -q tests`.
+`python3 scripts/test_matrix.py` runs them on every supported Python (3.12 and 3.13) and is the release gate;
+CI runs the same matrix as an extra, not as the gate. The live-Postgres test of `dbmap.py` runs only with `ANGON_TEST_PG_URI` set to a throwaway
 database (it drops and recreates the `public` schema).
 
 The structure maps onto a Claude Code plugin; packaging as a (private) plugin is planned.
