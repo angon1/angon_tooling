@@ -16,6 +16,10 @@ version.
   push, `git switch -c x; git commit` and `git merge FETCH_HEAD` are now allowed. `git_guard.py` 1198 -> ~730
   lines; the variant table keeps the dropped forms as documented limits (task 0045).
 
+### Fixed
+- git-guard blocks every git command whose directory (cwd or `-C`) resolves into `tasks/` or `notes/`, also through
+  a layout symlink into a hub repo: a commit and push from a task dir once reached the hub's main (task 0019).
+
 ### Added
 - `VERSION` file and `angon.py --version`.
 - The instance manifest records `tooling_version` next to `tooling_commit`.

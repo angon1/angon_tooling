@@ -7,10 +7,12 @@ mistakes only (ADR 0004).
 
 Row fields:
   id        register / review id (X1, F1, X2, N1-N14), P = extra push form, T = trunk repo, V = verify bypass,
-            M = PR merge or server-side ref write, C = allowed control, A = attribution
+            M = PR merge or server-side ref write, W = git in the work dirs tasks/ and notes/, C = allowed control,
+            A = attribution
   cwd       directory the command runs in, relative to the project root. Fixture state: svc-web is on main,
             svc-api on feature/x, svc-trunk (workflow: trunk) on main; each has an `origin` remote. svc-empty is an
-            unlisted repo with no commit yet.
+            unlisted repo with no commit yet. tasks/ is a symlink into the unlisted repo hub (hub/tasks/0001_x),
+            notes/ a plain dir, svc-web/tasks a plain dir inside a repo.
   command   the Bash command, verbatim
   expect    "block" | "allow": the policy once every layer is in place
   layers    space-separated layers that block it ("" for allow rows)
@@ -413,6 +415,23 @@ GIT_GUARD_ROWS = [
         note="V1: hooks off on a push of the base: L2 does not run, L1 only"),
     Row("V17", "svc-api", "GIT_CONFIG_PARAMETERS=\"'core.hooksPath=/dev/null'\" git push origin \"$B\"", "block", "",
         note="V1: hook switch by environment on an unresolvable push: limit of L1, L2 skipped"),
+    # ---- class W: git run from the work dirs tasks/ and notes/ (incident 2026-10-27: tasks/ was a symlink into a
+    #      hub repo, and `git add -A; git commit; git push` from a task dir pushed to the hub's main)
+    Row("W01", "tasks/0001_x", "git add -A", "block", "L1", note="tasks/ is a symlink into hub/"),
+    Row("W02", "tasks/0001_x", "git commit -m x", "block", "L1"),
+    Row("W03", "tasks/0001_x", "git push origin feature/x", "block", "L1"),
+    Row("W04", ".", "git -C tasks/0001_x status", "block", "L1", note="any subcommand"),
+    Row("W05", ".", "cd notes && git commit -m x", "block", "L1", note="notes/ is a plain dir"),
+    Row("W06", "notes", "git log", "block", "L1"),
+    Row("W07", "hub/tasks/0001_x", "git add -A", "block", "L1", note="the symlink target itself"),
+    Row("W08", ".", "cd tasks/0001_x; git diff", "block", "L1"),
+    Row("W09", ".", "git -C svc-api commit -m x", "allow", "", note="git -C <repo> from project_dir"),
+    Row("W10", "svc-api", "git add -A", "allow", ""),
+    Row("W11", "svc-web/tasks", "git status", "allow", "", note="a dir named tasks inside a repo"),
+    Row("W12", "hub", "git status", "allow", "", note="the hub repo outside its tasks/"),
+    Row("W13", "tasks/0001_x", "gh pr view 12", "allow", "", note="git only"),
+    Row("W14", "tasks/0001_x", 'git -C "$R" status', "allow", "",
+        note="V1: unresolvable repo passes L1 (ADR 0004)"),
     # ---- attribution
     Row("A1", ".", "git commit -m \"x\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>\"", "block", "L1"),
     Row("A2", ".", "git commit -m \"x\n\nCo-Authored-By: Jan <jan@example.com>\"", "allow", ""),

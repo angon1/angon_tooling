@@ -19,6 +19,11 @@ def guard_project(root):
     for name in ("svc-api", "svc-web", "svc-trunk"):
         subprocess.run(["git", "-C", str(root / name), "remote", "add", "origin", "../remote.git"], check=True)
     subprocess.run(["git", "init", "-q", "-b", "main", str(root / "svc-empty")], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root / "hub")], check=True)
+    (root / "hub/tasks/0001_x").mkdir(parents=True)
+    (root / "tasks").rmdir()  # render made it a plain dir: a hub layout links it into the hub repo instead
+    (root / "tasks").symlink_to("hub/tasks")
+    (root / "svc-web/tasks").mkdir()
     (root / "q.graphql").write_text('mutation { mergePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }\n')
     return project
 
@@ -72,6 +77,7 @@ def test_git_guard_push_follows_repo_push_config(tmp_path, config, blocked):
     (".", "gh api -X PUT repos/o/r/pulls/12/merge", ["merging PRs is a human action"]),
     ("svc-api", 'git push --no-verify origin "$B"', ["--no-verify", "pre-push"]),
     ("svc-api", "git send-pack ../remote.git feature/x", ["`git push`"]),
+    ("tasks/0001_x", "git add -A", ["tasks/ or notes/", "`git -C <repo> ...`"]),
 ])
 def test_git_guard_block_message_tells_what_to_do(guard_proj, cwd, command, expected):
     proc = run_git_guard(guard_proj, cwd, command)
