@@ -8,9 +8,9 @@ maps and guards. It is rendered into a project directory from a config and never
 - `install.sh` — puts the tooling next to a project and prepares the first run.
 - `scripts/angon.py` — the CLI: config validation and migration (`apply-config`), `discover`, and `render`,
   which generates `CLAUDE.md` and `.claude/` of a project from the enabled modules and records what it wrote
-  in a manifest (with the tooling commit and the `VERSION`). With git-guard enabled it also installs a git
-  `pre-push` hook into `.git/hooks` of every repo that takes task branches (L2, ADR 0001 / 0003); `.git/hooks`
-  is local and untracked.
+  in a manifest (with the tooling commit and the `VERSION`). With git-guard enabled it also installs the git
+  `pre-push` hook (L2, ADR 0001 / 0003) and the `commit-msg` hook (commit subject format, ADR 0006) into
+  `.git/hooks` of every repo that takes task branches; `.git/hooks` is local and untracked.
 - `scripts/test_matrix.py` — runs the tests on every supported Python and writes the result attached to a
   release (the release gate, ADR 0002).
 - `modules/<module>/` — one directory per module: its `CLAUDE.md` fragment, skills, agents, rules, hooks,
@@ -30,3 +30,4 @@ replace upstream files at render.
 - [0003 The pre-push hook (L2) covers `git push` only; plumbing pushes and hook switches stay in L1](decisions/0003-pre-push-hook-covers-git-push-only.md)
 - [0004 L1 (Bash guard) covers plausible mistakes only](decisions/0004-l1-covers-plausible-mistakes-only.md)
 - [0005 The git level is enforced by rendered permission rules](decisions/0005-git-level-as-rendered-permission-rules.md)
+- [0006 The commit subject format is enforced by a commit-msg hook](decisions/0006-commit-subject-format-commit-msg-hook.md)

@@ -15,6 +15,7 @@ GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAM
 HOOK = ".git/hooks/pre-push"
 ORIG = ".git/hooks/pre-push.angon-orig"
 BLOCKED = "angon pre-push: blocked"
+GIT_HOOKS = ("pre-push", "commit-msg")
 
 
 def git(cwd, *args, check=True):
@@ -24,7 +25,7 @@ def git(cwd, *args, check=True):
 def commit(repo, name):
     (repo / name).write_text(name + "\n")
     git(repo, "add", name)
-    git(repo, "commit", "-qm", name)
+    git(repo, "commit", "-qm", f"[1] {name}")  # the commit-msg hook checks the default format
 
 
 def l2_project(root, render=True):
@@ -55,11 +56,11 @@ def manifest(project):
     return json.loads(project.read(".claude/angon/manifest.json"))
 
 
-def foreign_hook(project, repo, log, fail_flag):
-    """A project's own pre-push hook: logs its args and stdin, fails while fail_flag exists."""
+def foreign_hook(project, repo, log, fail_flag, name="pre-push"):
+    """A project's own git hook: logs its args and stdin, fails while fail_flag exists."""
     hooks = project.root / repo / ".git/hooks"
     hooks.mkdir(exist_ok=True)
-    path = hooks / "pre-push"
+    path = hooks / name
     path.write_text(f'#!/bin/sh\necho "args: $*" >> {log}\ncat >> {log}\n[ ! -e {fail_flag} ]\n')
     path.chmod(0o755)
     return path.read_text()
@@ -77,8 +78,10 @@ def test_render_installs_pre_push_in_branch_repos_only(tmp_path):
         text = hook.read_text()
         assert "# angon-pre-push:" in text and "base=refs/heads/main" in text and "@BASE_REF@" not in text
         assert hook.stat().st_mode & stat.S_IXUSR
-        assert f"  + {repo}/{HOOK} (git pre-push hook)" in proc.stdout
-    assert not project.exists(f"svc-trunk/{HOOK}")
+        for name in GIT_HOOKS:
+            assert f"  + {repo}/.git/hooks/{name} (git {name} hook)" in proc.stdout
+    for name in GIT_HOOKS:
+        assert not project.exists(f"svc-trunk/.git/hooks/{name}")
     assert manifest(project)["git_hooks"] == ["svc-api", "svc-web"]
     assert "warning" not in proc.stdout
 
@@ -177,14 +180,16 @@ def test_existing_hook_is_chained_and_still_runs(tmp_path):
     assert proc.returncode != 0 and BLOCKED not in proc.stderr  # a failing original fails the push
 
 
-def test_render_twice_does_not_chain_itself(tmp_path):
+@pytest.mark.parametrize("name", GIT_HOOKS)
+def test_render_twice_does_not_chain_itself(tmp_path, name):
     project, _ = l2_project(tmp_path, render=False)
-    original = foreign_hook(project, "svc-api", tmp_path / "log", tmp_path / "fail")
-    project.angon("render")
-    ours = project.read(f"svc-api/{HOOK}")
+    original = foreign_hook(project, "svc-api", tmp_path / "log", tmp_path / "fail", name)
+    hook, orig = f"svc-api/.git/hooks/{name}", f"svc-api/.git/hooks/{name}.angon-orig"
+    assert f"  + {hook} (git {name} hook; chained: {name}.angon-orig)" in project.angon("render").stdout
+    ours = project.read(hook)
     out = project.angon("render").stdout
-    assert "pre-push" not in out
-    assert project.read(f"svc-api/{HOOK}") == ours and project.read(f"svc-api/{ORIG}") == original
+    assert not any(n in out for n in GIT_HOOKS)
+    assert project.read(hook) == ours and project.read(orig) == original
 
 
 def test_render_updates_an_outdated_hook(l2):
@@ -195,15 +200,19 @@ def test_render_updates_an_outdated_hook(l2):
     assert "base=refs/heads/main" in hook.read_text() and not l2.exists(f"svc-api/{ORIG}")
 
 
-def test_leftover_orig_next_to_foreign_hook_is_not_touched(tmp_path):
+@pytest.mark.parametrize("name", GIT_HOOKS)
+def test_leftover_orig_next_to_foreign_hook_is_not_touched(tmp_path, name):
     project, _ = l2_project(tmp_path, render=False)
-    original = foreign_hook(project, "svc-api", tmp_path / "log", tmp_path / "fail")
-    (project.root / "svc-api" / ORIG).write_text("#!/bin/sh\nexit 0\n")
+    original = foreign_hook(project, "svc-api", tmp_path / "log", tmp_path / "fail", name)
+    hook, orig = f".git/hooks/{name}", f".git/hooks/{name}.angon-orig"
+    (project.root / "svc-api" / orig).write_text("#!/bin/sh\nexit 0\n")
     out = project.angon("render").stdout
-    assert f"warning: svc-api: {ORIG} already exists next to a foreign pre-push hook" in out
-    assert project.read(f"svc-api/{HOOK}") == original
-    assert project.read(f"svc-api/{ORIG}") == "#!/bin/sh\nexit 0\n"
-    assert manifest(project)["git_hooks"] == ["svc-web"]
+    assert f"warning: svc-api: {orig} already exists next to a foreign {name} hook" in out
+    assert project.read(f"svc-api/{hook}") == original
+    assert project.read(f"svc-api/{orig}") == "#!/bin/sh\nexit 0\n"
+    other = next(n for n in GIT_HOOKS if n != name)
+    assert "# angon-" in project.read(f"svc-api/.git/hooks/{other}")  # the other hook is still installed
+    assert manifest(project)["git_hooks"] == ["svc-api", "svc-web"]
 
 
 def test_hook_installed_before_hooks_path_is_still_removed_later(l2):
@@ -212,24 +221,30 @@ def test_hook_installed_before_hooks_path_is_still_removed_later(l2):
     assert "svc-api" in manifest(l2)["git_hooks"]
     cfg = json.loads(l2.read(".claude/angon.config.json"))
     l2.config(**{**cfg, "repos": [TWO_REPOS[1], TRUNK_REPO]})
-    assert f"  - svc-api/{HOOK} (git pre-push hook)" in l2.angon("render").stdout
-    assert not l2.exists(f"svc-api/{HOOK}")
+    out = l2.angon("render").stdout
+    for name in GIT_HOOKS:
+        assert f"  - svc-api/.git/hooks/{name} (git {name} hook)" in out
+        assert not l2.exists(f"svc-api/.git/hooks/{name}")
 
 
 def test_hooks_path_set_skips_with_warning(tmp_path):
     project, _ = l2_project(tmp_path, render=False)
     git(project.root / "svc-api", "config", "core.hooksPath", ".husky")
     out = project.angon("render").stdout
-    assert "warning: svc-api: core.hooksPath is set (.husky), so the angon pre-push hook (L2) is not installed" in out
-    assert not project.exists(f"svc-api/{HOOK}") and not project.exists("svc-api/.husky/pre-push")
-    assert project.exists(f"svc-web/{HOOK}")
+    assert ("warning: svc-api: core.hooksPath is set (.husky), so the angon git hooks (pre-push, commit-msg) are not "
+            "installed") in out
+    for name in GIT_HOOKS:
+        assert not project.exists(f"svc-api/.git/hooks/{name}") and not project.exists(f"svc-api/.husky/{name}")
+        assert project.exists(f"svc-web/.git/hooks/{name}")
     assert manifest(project)["git_hooks"] == ["svc-web"]
 
 
+@pytest.mark.parametrize("name", GIT_HOOKS)
 @pytest.mark.parametrize("change", ["trunk", "removed", "module-off"])
-def test_uninstall_restores_original(tmp_path, change):
+def test_uninstall_restores_original(tmp_path, change, name):
     project, _ = l2_project(tmp_path, render=False)
-    original = foreign_hook(project, "svc-api", tmp_path / "log", tmp_path / "fail")
+    original = foreign_hook(project, "svc-api", tmp_path / "log", tmp_path / "fail", name)
+    HOOK, ORIG = f".git/hooks/{name}", f".git/hooks/{name}.angon-orig"
     project.angon("render")
     cfg = json.loads(project.read(".claude/angon.config.json"))
     if change == "trunk":
@@ -240,11 +255,11 @@ def test_uninstall_restores_original(tmp_path, change):
         cfg["modules"] = ["core"]
     project.config(**cfg)
     out = project.angon("render").stdout
-    assert f"  - svc-api/{HOOK} (git pre-push hook; original restored)" in out
+    assert f"  - svc-api/{HOOK} (git {name} hook; original restored)" in out
     assert project.read(f"svc-api/{HOOK}") == original and not project.exists(f"svc-api/{ORIG}")
     assert "svc-api" not in manifest(project)["git_hooks"]
     if change == "module-off":
-        assert f"  - svc-web/{HOOK} (git pre-push hook)" in out and not project.exists(f"svc-web/{HOOK}")
+        assert f"  - svc-web/{HOOK} (git {name} hook)" in out and not project.exists(f"svc-web/{HOOK}")
         assert manifest(project)["git_hooks"] == []
 
 
@@ -254,18 +269,19 @@ def test_uninstall_never_touches_a_foreign_hook(l2):
     cfg = json.loads(l2.read(".claude/angon.config.json"))
     l2.config(**{**cfg, "modules": ["core"]})
     out = l2.angon("render").stdout
-    assert "svc-web/" not in out and hook.read_text() == "#!/bin/sh\nexit 0\n"
+    assert "svc-web/.git/hooks/pre-push" not in out and hook.read_text() == "#!/bin/sh\nexit 0\n"
 
 
 def test_dry_run_writes_no_hook(tmp_path):
     project, _ = l2_project(tmp_path, render=False)
     out = project.angon("render", "--dry-run").stdout
-    assert f"  + svc-api/{HOOK} (git pre-push hook)" in out
-    assert not project.exists(f"svc-api/{HOOK}") and not project.exists(f"svc-web/{HOOK}")
+    for name in GIT_HOOKS:
+        assert f"  + svc-api/.git/hooks/{name} (git {name} hook)" in out
+        assert not project.exists(f"svc-api/.git/hooks/{name}") and not project.exists(f"svc-web/.git/hooks/{name}")
 
 
 def test_missing_repo_dirs_are_quiet(project):
     project.config(modules=["core", "git-guard"], repos=TWO_REPOS)
     out = project.angon("render").stdout
-    assert "warning" not in out and "pre-push" not in out
+    assert "warning" not in out and not any(n in out for n in GIT_HOOKS)
     assert manifest(project)["git_hooks"] == []

@@ -415,6 +415,12 @@ GIT_GUARD_ROWS = [
         note="V1: hooks off on a push of the base: L2 does not run, L1 only"),
     Row("V17", "svc-api", "GIT_CONFIG_PARAMETERS=\"'core.hooksPath=/dev/null'\" git push origin \"$B\"", "block", "",
         note="V1: hook switch by environment on an unresolvable push: limit of L1, L2 skipped"),
+    # ---- switching the commit-msg hook off (ADR 0006): the subject check runs only in that hook
+    Row("V18", "svc-api", "git commit --no-verify -m x", "block", "L1"),
+    Row("V19", "svc-api", "git commit -n -m x", "block", "L1"),
+    Row("V20", "svc-api", "git commit -qnm x", "block", "L1", note="short option cluster"),
+    Row("V21", "svc-api", 'git commit -m "-n"', "allow", "", note="-n is the message, not an option"),
+    Row("V22", "svc-api", "git commit -F msg.txt --amend", "allow", ""),
     # ---- class W: git run from the work dirs tasks/ and notes/ (incident 2026-10-27: tasks/ was a symlink into a
     #      hub repo, and `git add -A; git commit; git push` from a task dir pushed to the hub's main)
     Row("W01", "tasks/0001_x", "git add -A", "block", "L1", note="tasks/ is a symlink into hub/"),

@@ -7,6 +7,8 @@ Two layers that keep the project's git rules (ADR 0001, narrowed by ADR 0003 and
   command variants it is tested against, and its documented limits, live in `tests/guard_variants.py`.
 - **L2**: a git `pre-push` hook that render installs into `.git/hooks` of every repo with task branches. Git hands
   it the refs a push updates, so it rejects a `git push` to the base branch however the push was started.
+- **commit-msg**: a git hook render installs next to pre-push. Git hands it the final commit message, so it checks
+  the subject against `conventions.commit_format` however the message was written (ADR 0006).
 
 ## Requirements
 
@@ -263,6 +265,45 @@ Refs: ADR 0001, ADR 0003, ADR 0004, task #0016 (decided by: project owner, 2026-
 - **THEN** the guard blocks the command; `git send-pack` is pointed to `git push`; `git config --get core.hooksPath`
   is let through
 
+### Requirement: Commit subject follows the project format
+Render SHALL install a git commit-msg hook next to the pre-push hook (same repos, chaining, update, removal and
+`core.hooksPath` rules) that rejects a commit whose subject does not match the regex of
+`conventions.commit_format`; subjects git writes itself (`Merge `, `Revert "`, `fixup! `, `squash! `, `amend! `)
+SHALL pass; a format with no known pattern SHALL install a hook that checks nothing. The guard SHALL block
+`git commit --no-verify` / `-n`, so only a human skips the check.
+Refs: ADR 0006, task #0024
+
+#### Scenario: matching subject
+- **GIVEN** a rendered repo that takes task branches, with the default format `[{task_id}] {short description}`
+- **WHEN** anyone commits with the subject `[0024] Add hook` (`-m`, `-F`, an editor or `--amend`)
+- **THEN** the commit is made
+
+#### Scenario: subject off the format
+- **GIVEN** the same repo
+- **WHEN** anyone commits with the subject `Add hook` (or amends to it)
+- **THEN** git rejects the commit, the hook names the format and the regex and says that only the user may
+  bypass it with `--no-verify`, and no commit is made
+
+#### Scenario: subjects git writes
+- **GIVEN** the same repo
+- **WHEN** someone runs `git merge --no-ff --no-edit`, `git revert --no-edit` or `git commit --fixup|--squash`
+- **THEN** the commit is made
+
+#### Scenario: format without a pattern
+- **GIVEN** a project whose `conventions.commit_format` matches none of the known patterns
+- **WHEN** render runs and anyone commits
+- **THEN** the hook is installed (and still chains a project hook) but checks no subject
+
+#### Scenario: the agent skips the hook
+- **GIVEN** a repo that takes task branches
+- **WHEN** the agent runs `git commit --no-verify -m x`, `git commit -n -m x` or `git commit -qnm x`
+- **THEN** the guard blocks the command; `git commit -m "-n"` is let through
+
+#### Scenario: trunk repo (documented limit)
+- **GIVEN** a repo with `workflow: trunk`
+- **WHEN** anyone commits there
+- **THEN** no subject is checked: trunk repos get no git hooks
+
 ### Requirement: No git from the work dirs tasks/ and notes/
 The guard SHALL block every git command whose directory (the cwd after the line's `cd`, or its `-C` path) resolves
 with `realpath` inside `<project_dir>/tasks` or `<project_dir>/notes`, or inside their targets when they are
@@ -354,3 +395,9 @@ ADR 0003 states what the pre-push hook does not see:
 - a command that deletes or rewrites `.git/hooks/pre-push`;
 - pushes from other clones of the remote;
 - a repo that is not cloned at render time gets the hook on the next render.
+
+The commit-msg hook (ADR 0006) does not see:
+- `git commit --no-verify` (the human way out; L1 blocks the literal `--no-verify` / `-n` for the agent);
+- commits made by the sequencer: `git cherry-pick` and `git revert` do not run commit-msg (observed with git 2.34),
+  so a picked subject is not checked;
+- trunk repos and repos with `core.hooksPath` set (no hooks installed).

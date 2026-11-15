@@ -12,6 +12,7 @@ Blocks (exit 2, reason on stderr):
     `FETCH_HEAD`) is allowed
   - switching off the pre-push hook: `send-pack`, `http-push`, `--no-verify` or a `core.hooksPath` override on a
     push that may touch the base, any `git config` write of `core.hooksPath`
+  - switching off the commit-msg hook (commit subject format, ADR 0006): `git commit --no-verify` / `-n`
   - `git commit` whose message carries a Co-Authored-By trailer naming Claude/Anthropic
     (unless git_guard.hide_attribution is false)
   - any git command whose directory (cwd after `cd`, or `-C`) resolves into project_dir/tasks or notes, also
@@ -55,6 +56,8 @@ VALUE_OPTS = {
     "checkout": {"-b", "-B", "--orphan", "--pathspec-from-file"},
     "switch": {"-c", "-C", "--create", "--force-create", "--orphan"},
     "config": {"-f", "--file", "--blob", "--type", "--default", "--comment"},
+    "commit": {"-m", "-F", "-c", "-C", "-t", "--message", "--file", "--reuse-message", "--reedit-message",
+               "--template", "--author", "--date", "--fixup", "--squash", "--cleanup", "--trailer"},
 }
 HANDLED = {"push", "merge", "pull", "rebase", "cherry-pick", "revert", "am", "commit", "reset", "branch", "checkout",
            "switch", "stash", "config", "send-pack", "http-push"}
@@ -658,6 +661,9 @@ def check_git(state, seg, toks, base, cfg, project_dir):
             block("`git config core.hooksPath` moves the git hooks away, and with them the pre-push hook (layer L2) "
                   "that guards the base branch.")
         return
+    if sub == "commit" and parse_args("commit", args)[0].keys() & {"--no-verify", "-n"}:
+        block("`git commit --no-verify` switches off the commit-msg hook that checks the commit subject format. "
+              "Commit without it and fix the subject if the hook rejects it.")
     if where is None or sub not in HANDLED:
         return  # a repo the guard cannot resolve passes (L2 still checks a push)
     key = git("rev-parse", "--absolute-git-dir") or where

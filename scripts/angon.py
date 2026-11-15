@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -76,13 +77,15 @@ ENV_EXAMPLES = (".env.example", ".env.sample", ".env.template")
 # needed before the first render, so bootstrap installs them (all live in modules/core/skills/)
 INIT_SKILLS = ("angon-init", "angon-start", "angon-adopt")
 DESCRIPTION_HINTS = ("description", "blueprint", "brief", "spec", "readme")
-COMMIT_PATTERNS = {  # name -> (regex on the subject, the commit_format to propose)
+# name -> (regex on the subject, the commit_format to propose). The regexes are POSIX ERE as well as Python re:
+# the commit-msg hook checks subjects with `grep -E`.
+COMMIT_PATTERNS = {
     "conventional": (r"^(feat|fix|chore|docs|refactor|test|tests|build|ci|perf|style|revert)(\([^)]*\))?!?: ",
                      "{type}: {short description}"),
-    "ticket-prefix": (r"^[A-Z][A-Z0-9]+-\d+[: ]", "{ticket}: {short description}"),
-    "bracket-ticket": (r"^\[[A-Z][A-Z0-9]+-\d+\]", "[{ticket}] {short description}"),
-    "hash-id": (r"^#\d+[: ]", "#{task_id}: {short description}"),
-    "bracket-id": (r"^\[\d+\] ", DEFAULT_COMMIT_FORMAT),
+    "ticket-prefix": (r"^[A-Z][A-Z0-9]+-[0-9]+[: ]", "{ticket}: {short description}"),
+    "bracket-ticket": (r"^\[[A-Z][A-Z0-9]+-[0-9]+\]", "[{ticket}] {short description}"),
+    "hash-id": (r"^#[0-9]+[: ]", "#{task_id}: {short description}"),
+    "bracket-id": (r"^\[[0-9]+\] ", DEFAULT_COMMIT_FORMAT),
 }
 # role -> default model. Aliases make Claude Code use the newest model of that family, so no ID goes stale.
 MODEL_ROLES = {
@@ -926,7 +929,7 @@ def layout_links(cfg, project_dir, dry_run):
     return actions, warnings
 
 
-GIT_HOOKS = ("pre-push",)  # git-guard's githooks/<name>: installed into .git/hooks of every repo with task branches
+GIT_HOOKS = ("pre-push", "commit-msg")  # git-guard's githooks/<name>: installed into .git/hooks of every repo with task branches
 GIT_HOOK_ORIG = ".angon-orig"  # a project's own hook, kept and chained by ours
 
 
@@ -934,10 +937,21 @@ def git_hook_marker(name):
     return f"# angon-{name}:"
 
 
+def commit_pattern(fmt):
+    """The subject regex (POSIX ERE) of a commit_format from COMMIT_PATTERNS, or "" for a format with no pattern
+    (the commit-msg hook then checks nothing)."""
+    return next((rx for rx, pattern_fmt in COMMIT_PATTERNS.values() if pattern_fmt == fmt), "")
+
+
 def git_hook_text(name, cfg):
-    """The hook file for this config: modules/git-guard/githooks/<name> with @BASE_REF@ filled in."""
-    base = cfg.get("conventions", {}).get("base_branch", "main")
-    return module_file("git-guard", f"githooks/{name}").read_text().replace("@BASE_REF@", f"refs/heads/{base}")
+    """The hook file for this config: modules/git-guard/githooks/<name> with @BASE_REF@, and the shell-quoted
+    @SUBJECT_RE@ and @COMMIT_FORMAT@ filled in."""
+    conv = cfg.get("conventions", {})
+    fmt = conv.get("commit_format", DEFAULT_COMMIT_FORMAT)
+    return (module_file("git-guard", f"githooks/{name}").read_text()
+            .replace("@BASE_REF@", f"refs/heads/{conv.get('base_branch', 'main')}")
+            .replace("@SUBJECT_RE@", shlex.quote(commit_pattern(fmt)))
+            .replace("@COMMIT_FORMAT@", shlex.quote(fmt)))
 
 
 def hooks_dir(repo_dir):
@@ -1005,9 +1019,10 @@ def git_hooks(cfg, enabled, project_dir, previous, dry_run):
         if hooks is None:
             continue
         if hooks_path:
-            warnings.append(f"{path}: core.hooksPath is set ({hooks_path}), so the angon pre-push hook (L2) is not "
-                            f"installed: base-branch pushes there are guarded by the Bash guard only. Add the check "
-                            f"to your hook manager's pre-push yourself.")
+            warnings.append(f"{path}: core.hooksPath is set ({hooks_path}), so the angon git hooks "
+                            f"({', '.join(GIT_HOOKS)}) are not installed: base-branch pushes there are guarded by the "
+                            f"Bash guard only and commit subjects are not checked. Add the checks to your hook "
+                            f"manager yourself.")
             if any(git_hook_marker(n) in ((hooks / n).read_text(errors="replace") if (hooks / n).exists() else "")
                    for n in GIT_HOOKS):
                 installed.append(path)  # inert while core.hooksPath is set; still ours to remove later
