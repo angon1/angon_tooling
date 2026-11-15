@@ -9,6 +9,7 @@ Subcommands:
   render      (re)generate the instance from <project_dir>/.claude/angon.config.json
   export-setup  write setup_<project>.sh: a shareable script that recreates this project_dir elsewhere
               (clones angon_tooling + all repos, installs the config and angon_local/, install.sh)
+  --version   print the tooling version (the VERSION file)
 
 Stdlib only. The instance is fully owned by this script: every generated file is recorded in
 .claude/angon/manifest.json, and files that are no longer produced (e.g. a disabled module) are removed.
@@ -744,6 +745,12 @@ def dynamic_settings(cfg, enabled):
     return out
 
 
+def tooling_version():
+    """Content of the VERSION file of angon_tooling, or None if it is missing."""
+    path = TOOLING_ROOT / "VERSION"
+    return path.read_text().strip() if path.exists() else None
+
+
 def tooling_state():
     """(commit, dirty) of the angon_tooling checkout, or (None, None) if it is not a git repo."""
     try:
@@ -961,6 +968,7 @@ def cmd_render(args):
             "rendered_at": dt.datetime.now().isoformat(timespec="seconds"),
             "tooling_root": str(TOOLING_ROOT),
             "modules": enabled,
+            "tooling_version": tooling_version(),
             "tooling_commit": commit,
             "tooling_dirty": dirty,
             "config_sha256": hashlib.sha256((project_dir / CONFIG_REL).read_bytes()).hexdigest(),
@@ -1457,6 +1465,7 @@ def main():
     ap = argparse.ArgumentParser(prog="angon", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--project-dir", default=str(default_project_dir()),
                     help="project_dir to operate on (default: parent of angon_tooling)")
+    ap.add_argument("--version", action="version", version=tooling_version())
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("bootstrap", help="install the init-phase skills only")
     b.add_argument("--force", action="store_true")

@@ -1,7 +1,7 @@
 import json
 import re
 
-from conftest import ALL_MODULES, TWO_REPOS, git_repo
+from conftest import ALL_MODULES, TOOLING, TWO_REPOS, git_repo
 
 
 def full(project):
@@ -151,6 +151,13 @@ def test_manifest_records_state(project):
     project.angon("render")
     m = json.loads(project.read(".claude/angon/manifest.json"))
     assert m["modules"][0] == "core" and len(m["config_sha256"]) == 64 and "CLAUDE.md" in m["files"]
+    assert m["tooling_version"] == (TOOLING / "VERSION").read_text().strip()
+
+
+def test_version_flag_prints_version_file(project):
+    out = project.angon("--version").stdout.strip()
+    assert out == (TOOLING / "VERSION").read_text().strip()
+    assert re.fullmatch(r"\d+\.\d+\.\d+", out)
 
 
 def test_discover(project):

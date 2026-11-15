@@ -40,8 +40,8 @@ target="${parent%/}/${2:-@DIR_NAME@}"
 
 die() { echo "setup: $*" >&2; exit 1; }
 command -v git >/dev/null || die "git is required"
-command -v python3 >/dev/null || die "python3 (>= 3.9) is required"
-python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' || die "python3 >= 3.9 is required"
+command -v python3 >/dev/null || die "python3 (>= 3.12) is required"
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' || die "python3 >= 3.12 is required"
 command -v claude >/dev/null || echo "setup: warning: the 'claude' CLI is not in PATH (https://claude.com/claude-code)" >&2
 
 echo "Checking access to angon_tooling and ${#REPOS[@]} repo(s)..."
