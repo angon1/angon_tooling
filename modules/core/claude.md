@@ -55,6 +55,8 @@ cannot invoke: reply with the exact command for the user to type, and do nothing
   - `push`: as `commit`, plus push the task branch and open its PR without asking (a trunk repo: push the base
     branch). Put the PR link in your reply.
   A user's "ask me first" in the conversation wins over the level for as long as they say.
+  With the permissions module, Claude Code itself prompts for a commit or push the level does not allow; run
+  them as `git -C <repo> ...` so the repo's own level applies.
 - At every level: **never merge a PR** into the base branch, by any means (merging is a human action), and never
   force-push the base branch.
 - Never comment on or reply to PRs/issues unless explicitly asked.

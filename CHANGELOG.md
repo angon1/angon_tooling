@@ -6,6 +6,26 @@ version.
 
 ## [Unreleased]
 
+### Migration
+- Repos without an explicit `git` key move from level `ask` to `commit`: agents commit green steps on the task
+  branch without asking; push and PR are still asked. Set `"git": "ask"` on a repo to keep the old behavior.
+- With the `permissions` module, the git level is now enforced by rendered permission rules: a commit or push
+  the level does not allow prompts even in auto and bypassPermissions mode (dontAsk mode and `claude -p`
+  without an approver deny it). Re-render to get the rules.
+
+### Changed
+- Default git level is `commit` (was `ask`); angon-init, README and the core git rules say so (task 0023).
+- The git level is rendered as `ask`/`allow` rules for `git -C <repo> commit|add|push` and the cwd forms
+  `git commit|add|push`, `gh pr create` (strictest level of all repos), ADR 0005 (task 0023).
+- angon-new-task step 7 runs commits and pushes as `git -C <repo> ...` so each repo's level applies.
+
+### Added
+- `permissions.ask` in the config is passed through to `.claude/settings.json`, like `allow` and `deny`.
+- `docs/features/permissions.md`.
+
+### Fixed
+- With the db and permissions modules both on, the db `ask` rules no longer replace other `ask` rules.
+
 ## [0.1.1] - 2026-11-15
 M0 part A: base branch protection (X1, F1, X2, F15) in three layers: L1 git-guard (Claude Code hook), L2 git
 pre-push hook installed by render, L3 server branch protection (ADR 0001, 0003, 0004).

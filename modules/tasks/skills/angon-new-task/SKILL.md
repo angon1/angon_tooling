@@ -118,6 +118,8 @@ Each repo's `git` column in the Repos table says what you do without asking: `as
 explicit ask; `commit` → commit each green step, push on ask; `push` → commit, push the task branch, open the
 PR. A user's "ask me first" wins.
 - Before each commit: the test and lint commands pass (step 6). Message format: `{{commit_format}}`.
+- Run them from project_dir as `git -C <repo_path> add|commit|push`: the rendered permission rules match each
+  repo's level on that form (`cd <repo> && git push` follows the strictest level of all repos).
 - Stage only files belonging to this task. Never commit task dirs, notes or tooling.
 - **PR:** `gh pr create --base {{base_branch}}` from the task branch, body = the memo's goal, what changed,
   tests. Base it on another task's branch (a stacked PR) only after telling the user that merging the child

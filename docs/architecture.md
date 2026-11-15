@@ -29,3 +29,4 @@ replace upstream files at render.
 - [0002 Python 3.12 minimum and the local test matrix as the release gate](decisions/0002-python-3-12-minimum-and-local-test-matrix-as-release-gate.md)
 - [0003 The pre-push hook (L2) covers `git push` only; plumbing pushes and hook switches stay in L1](decisions/0003-pre-push-hook-covers-git-push-only.md)
 - [0004 L1 (Bash guard) covers plausible mistakes only](decisions/0004-l1-covers-plausible-mistakes-only.md)
+- [0005 The git level is enforced by rendered permission rules](decisions/0005-git-level-as-rendered-permission-rules.md)

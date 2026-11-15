@@ -6,4 +6,5 @@ as the behavior it describes.
 | capability | file | one line |
 |---|---|---|
 | git-guard | [git-guard.md](git-guard.md) | hook that enforces the git rules on the agent's Bash commands (plausible mistakes: no PR merges, no moves or pushes of the base branch, no switching off the pre-push hook), plus the git pre-push hook render installs (L2) |
+| permissions | [permissions.md](permissions.md) | rendered permission rules: allowlist, each repo's git level as ask/allow rules (ADR 0005), config passthrough |
 | versioning | [versioning.md](versioning.md) | `VERSION`, `angon.py --version`, the version in the instance manifest, the local test matrix result for releases |
