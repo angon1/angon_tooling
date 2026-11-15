@@ -1,9 +1,10 @@
 # Decisions (ADRs)
 
 One file per decision: `NNNN-title.md`, from the ADR template. Accepted ADRs are not rewritten: a new ADR
-supersedes an old one, and both statuses are updated.
+supersedes or narrows an old one, and both statuses are updated.
 
 | # | decision | status | date |
 |---|---|---|---|
-| 0001 | [Three layers of base branch protection](0001-three-layers-of-base-branch-protection.md) | accepted | 2026-11-14 |
+| 0001 | [Three layers of base branch protection](0001-three-layers-of-base-branch-protection.md) | accepted, narrowed by 0003 | 2026-11-14 |
 | 0002 | [Python 3.12 minimum and the local test matrix as the release gate](0002-python-3-12-minimum-and-local-test-matrix-as-release-gate.md) | accepted | 2026-11-15 |
+| 0003 | [The pre-push hook (L2) covers `git push` only; plumbing pushes and hook switches stay in L1](0003-pre-push-hook-covers-git-push-only.md) | accepted | 2026-11-15 |
