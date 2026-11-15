@@ -1,4 +1,4 @@
 {
-  "description": "Permission allowlist in .claude/settings.json: read-only git per repo, task bookkeeping, each repo's test command, plus permissions.allow/deny from the config.",
+  "description": "Permission rules in .claude/settings.json: read-only git per repo, task bookkeeping, each repo's test command, the git level of each repo as ask/allow rules for commit, push and gh pr create, plus permissions.allow/ask/deny from the config.",
   "requires": []
 }

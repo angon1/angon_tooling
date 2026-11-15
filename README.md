@@ -96,9 +96,13 @@ Project knobs (all optional):
   specialist on another model.
 - `repos[].spec: "openspec" | "speckit"` — the repo is spec-driven (discover detects it; session-status flags drift).
   The specialist reads the specs and reports the spec delta; the `openspec` module adds the full change flow.
-- `repos[].git: "ask" | "commit" | "push"` (default `ask`) — how much git the agents do without asking: commit
-  green steps; or also push the task branch and open the PR. Never merge, never force-push the base branch
-  (git-guard). Not time-boxed: change it when the project phase changes.
+- `repos[].git: "ask" | "commit" | "push"` (default `commit`) — how much git the agents do without asking:
+  nothing (`ask`: every commit and push is asked); commit green steps on the task branch, push and PR asked
+  (`commit`); or also push the task branch and open the PR (`push`). Never merge, never force-push the base
+  branch (git-guard). With the `permissions` module the level is enforced by rendered `ask`/`allow` rules for
+  `git -C <repo> commit|add|push` and the cwd forms `git commit|add|push`, `gh pr create` (strictest level of
+  all repos), so Claude Code prompts even in auto or bypass mode (ADR 0005). Not time-boxed: change it when the
+  project phase changes.
 
 ## Project-local tooling (`angon_local/`) and forks
 `angon_tooling/` is the upstream starting point; a project session never edits it (the core `tooling_guard`
@@ -134,7 +138,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md`, `docs/change-recipes.md` + `angon-update-repo-map` / `angon-update-project-map` skills; `check_maps.py` lint (structure only, no history, `file` + `symbol` pointers, size budgets) |
 | `specialists` | `angon-<alias>-specialist` agent per repo + path-scoped `.claude/rules/angon-repo-<alias>.md`, built from stack profiles |
 | `git-guard` | Git `pre-push` hook installed by render in every repo with task branches (L2: rejects pushes that update or delete the base branch; an existing hook is chained, `core.hooksPath` skips it with a warning, a blocked human push of the base runs with `--no-verify`) and a PreToolUse hook: no PR merges (`gh pr merge`, `gh api` REST/GraphQL; plus `permissions.deny` rules for `gh pr merge`), no switching off the pre-push hook (`--no-verify` / `core.hooksPath` on a push that may reach the base, `core.hooksPath` writes, `send-pack`, `http-push`), no local moves of the base branch (merge, rebase, cherry-pick, commit, reset, `branch -f`; trunk repos exempt), no pushes that update or delete it (trunk repos: no force-push or deletion of it), no Claude co-author trailers and hides Claude Code attribution (both off with `git_guard.hide_attribution: false`); it also looks behind wrappers, `VAR=` prefixes, one level of `sh -c` / `eval` and xargs; plausible mistakes only, what it cannot read passes (ADR 0004) |
-| `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command, plus `permissions` from the config |
+| `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command; the git level as `ask`/`allow` rules for commit, push and `gh pr create` (ADR 0005); plus `permissions.allow/ask/deny` from the config |
 | `session-status` | SessionStart hook: in-progress tasks (+ newest handoff), the queue, repo branches (trunk repos may be dirty), stale maps, stale instance |
 | `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |
 | `db` | `angon-db-specialist` with a private Postgres MCP server per database (`angon-<db>_ro` restricted; `angon-<db>_rw` only for a local read_write DB, every write asks the user), `bin/dbmcp` (URI built from env var names, never printed), deterministic schema maps `docs/db/<db>/schema.md|json` + `/angon-update-db-map`, stale-map check at session start. Needs `env` and a `databases` config map |

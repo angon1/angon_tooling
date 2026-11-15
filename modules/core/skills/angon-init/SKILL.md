@@ -79,8 +79,10 @@ file already answers is not asked again; just list it as "taken from <file>".
    - `test_command: null` = the repo has no tests (e.g. a docs repo).
    - `lint_command`: the repo's lint/format check (e.g. `uv run ruff check && uv run ruff format --check`,
      `npm run lint`); it runs before every commit. Take it from the repo's scripts/CI when present.
-   - `git`: how much git the agents do without asking: `ask` (default: commit/push only on request), `commit`
-     (commit green steps, push on request), `push` (commit, push the task branch, open the PR). Never merge.
+   - `git`: how much git the agents do without asking: `ask` (commit/push only on request), `commit`
+     (default: commit green steps on the task branch, push and PR on request), `push` (commit, push the task
+     branch, open the PR). Never merge. With the `permissions` module the level is enforced: render writes
+     `ask`/`allow` rules for commit, push and `gh pr create`, so Claude Code prompts in every mode.
    - `"workflow": "trunk"` = work directly on the base branch, no task branches (typical for a docs repo).
    - `spec`: from discover's `spec` per repo (`openspec` / `speckit`; omit for none). The specialist then
      reads the specs and reports a spec delta. For an OpenSpec repo, also offer the `openspec` module: a
@@ -156,7 +158,7 @@ not missed. Then:
   "repos": [
     {"name": "repo-a", "alias": "a", "path": "repo-a", "description": "one line",
      "stack": ["python", "fastapi"], "profiles": ["python-uv", "fastapi", "docker", "github-actions"],
-     "test_command": "uv run pytest", "lint_command": "uv run ruff check", "git": "ask", "spec": "openspec",
+     "test_command": "uv run pytest", "lint_command": "uv run ruff check", "git": "commit", "spec": "openspec",
      "rules": ["optional repo-specific rule"]},
     {"name": "repo-docs", "alias": "docs", "path": "repo-docs", "description": "project docs hub",
      "stack": ["markdown"], "profiles": [], "test_command": null, "workflow": "trunk", "git": "push"}
@@ -172,7 +174,7 @@ not missed. Then:
   "handoff": {"warn_at_tokens": [200000, 400000]},
   "tmp_guard": {"allow": []},
   "git_guard": {"hide_attribution": true},
-  "permissions": {"allow": [], "deny": []},
+  "permissions": {"allow": [], "ask": [], "deny": []},
   "tooling": {"editable": false},
   "system_env": {"maps_api_key": "MAPS_API_KEY"},
   "databases": {

@@ -87,7 +87,7 @@ def test_render_specialist_servers_permissions_and_index(proj):
 
     perms = json.loads(proj.read(".claude/settings.json"))["permissions"]
     assert {"mcp__angon-local_ro__*", "mcp__angon-prod_ro__*", "Bash(.claude/angon/bin/dbmcp check *)"} <= set(perms["allow"])
-    assert perms["ask"] == ["mcp__angon-local_rw__*"]
+    assert [a for a in perms["ask"] if a.startswith("mcp__")] == ["mcp__angon-local_rw__*"]  # + git level rules
     assert not any("_rw" in a for a in perms["allow"])
 
     index = proj.read("docs/db/README.md")

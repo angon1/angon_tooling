@@ -127,9 +127,9 @@ def load_config(project_dir, path=None):
         if r.get("workflow", "branches") not in ("branches", "trunk"):
             die(f"repo '{r['name']}': workflow must be 'branches' (task branches, default) or 'trunk' (work on "
                 f"the base branch)")
-        if r.get("git", "ask") not in GIT_LEVELS:
+        if git_level(r) not in GIT_LEVELS:
             die(f"repo '{r['name']}': git must be one of {', '.join(GIT_LEVELS)} (how much git the agents do "
-                f"without asking; default ask)")
+                f"without asking; default commit)")
         if r.get("lint_command") is not None and not isinstance(r["lint_command"], str):
             die(f"repo '{r['name']}': lint_command must be a command string (or null)")
         if r.get("model") is not None:
@@ -500,7 +500,36 @@ GIT_LEVELS = {
 
 
 def git_level(repo):
-    return repo.get("git", "ask")
+    return repo.get("git", "commit")
+
+
+def git_level_rules(cfg):
+    """(allow, ask) permission rules that make each repo's git level hold.
+
+    `git -C <path>` forms follow the repo's own level. The cwd forms (`git commit`, `git push`, `gh pr create`)
+    cannot name a repo, so they follow the strictest level among all repos. `git add` is only allowed, never
+    asked: at level ask the commit prompt is the one that counts.
+    """
+    allow, ask = [], []
+    if not cfg["repos"]:
+        return allow, ask
+
+    def rules(cmd):
+        return [f"Bash({cmd})", f"Bash({cmd} *)"]
+
+    def add(level, prefix, pr=False):
+        commit, push = level != "ask", level == "push"
+        (allow if commit else ask).extend(rules(f"{prefix} commit"))
+        if commit:
+            allow.extend(rules(f"{prefix} add"))
+        (allow if push else ask).extend(rules(f"{prefix} push"))
+        if pr:
+            (allow if push else ask).extend(rules("gh pr create"))
+
+    for repo in cfg["repos"]:
+        add(git_level(repo), f"git -C {repo.get('path', repo['name'])}")
+    add(min((git_level(r) for r in cfg["repos"]), key=list(GIT_LEVELS).index), "git", pr=True)
+    return allow, ask
 
 
 def test_label(repo, fmt, unknown):
@@ -725,8 +754,11 @@ def dynamic_settings(cfg, enabled):
             for cmd in (repo.get("test_command"), repo.get("lint_command")):
                 if cmd:
                     allow += [f"Bash({cmd})", f"Bash({cmd} *)"]
+        level_allow, level_ask = git_level_rules(cfg)
         extra = cfg.get("permissions", {})
-        out["permissions"] = {"allow": allow + extra.get("allow", []), "deny": extra.get("deny", [])}
+        out["permissions"] = {"allow": allow + level_allow + extra.get("allow", []), "deny": extra.get("deny", [])}
+        if level_ask or extra.get("ask"):
+            out["permissions"]["ask"] = level_ask + extra.get("ask", [])
     if "db" in enabled:
         # reads through angon-<db>_ro stay prompt-free; every tool of an angon-<db>_rw server asks the user each time
         dbs = databases(cfg)
@@ -735,7 +767,8 @@ def dynamic_settings(cfg, enabled):
         perms["allow"] += [f"mcp__angon-{name}_ro__*" for name, _ in dbs]
         perms["allow"] += [f"Bash(.claude/angon/bin/dbmcp {sub} *)" for sub in ("check", "map")]
         perms["allow"] += ["Bash(.claude/angon/bin/dbmcp list)"]
-        perms["ask"] = [f"mcp__angon-{name}_rw__*" for name, spec in dbs if spec["access"] == "read_write"]
+        perms.setdefault("ask", [])
+        perms["ask"] += [f"mcp__angon-{name}_rw__*" for name, spec in dbs if spec["access"] == "read_write"]
     if "openspec" in enabled and "permissions" in enabled:  # read-only CLI calls; new / archive stay prompted
         cmd = (cfg.get("openspec") or {}).get("command", "openspec")
         out["permissions"]["allow"] += [f"Bash({cmd} {sub} *)" for sub in OPENSPEC_READONLY]
