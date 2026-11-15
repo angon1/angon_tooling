@@ -8,7 +8,9 @@ maps and guards. It is rendered into a project directory from a config and never
 - `install.sh` — puts the tooling next to a project and prepares the first run.
 - `scripts/angon.py` — the CLI: config validation and migration (`apply-config`), `discover`, and `render`,
   which generates `CLAUDE.md` and `.claude/` of a project from the enabled modules and records what it wrote
-  in a manifest.
+  in a manifest (with the tooling commit and the `VERSION`).
+- `scripts/test_matrix.py` — runs the tests on every supported Python and writes the result attached to a
+  release (the release gate, ADR 0002).
 - `modules/<module>/` — one directory per module: its `CLAUDE.md` fragment, skills, agents, rules, hooks,
   helper scripts and files to copy.
 - `profiles/` — per-stack knowledge given to repo specialists.
@@ -22,3 +24,4 @@ replace upstream files at render.
 
 ## Key decisions
 - [0001 Three layers of base branch protection](decisions/0001-three-layers-of-base-branch-protection.md)
+- [0002 Python 3.12 minimum and the local test matrix as the release gate](decisions/0002-python-3-12-minimum-and-local-test-matrix-as-release-gate.md)

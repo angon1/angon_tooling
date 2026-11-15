@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to angon_tooling. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
+versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
+version.
+
+## [Unreleased]
+
+### Changed
+- Python minimum raised to 3.12 (3.9 is end of life): `install.sh`, the generated setup script, README and the
+  CI matrix. Tests run on 3.12 and 3.13 (ADR 0002).
+
+### Added
+- `VERSION` file and `angon.py --version`.
+- The instance manifest records `tooling_version` next to `tooling_commit`.
+- `scripts/test_matrix.py`: runs the tests on every supported Python and writes a JSON result (version,
+  commit, counts per Python) to attach to the GitHub release. It is the release gate (ADR 0002).
+- `docs/`: architecture, ADRs, features (ADR 0001 three layers of base branch protection).
+
+### Security
+- git-guard: three layers of base branch protection, documented in ADR 0001 (task 0013).
+- git-guard: push targets resolved from refspecs, pushes that update or delete the base branch blocked; variant
+  table test (task 0014).
+- git-guard: local moves of the base branch (merge, pull, rebase, reset, `update-ref`, `branch -f` and others)
+  blocked along the command line (task 0015).
+- git-guard: PR merges blocked in any form (`gh pr merge`, aliases, REST and GraphQL), plus wrappers, nested
+  shells, `eval`, `xargs`, `--no-verify` and `core.hooksPath` overrides; `permissions.deny` rules for
+  `gh pr merge` (task 0016).
+- git-guard: the `Co-Authored-By` attribution check follows `git_guard.hide_attribution` (task 0018).
+
+## [0.1.0] - 2026-10-17
+Initial release (early beta), commit `9fb3982`.
+
+[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/angon1/angon_tooling/releases/tag/v0.1.0
