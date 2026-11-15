@@ -594,3 +594,18 @@ def test_status_page_flags_orphans(proj):
     assert "- ⬜ **0002** orph — _task_ · parent 0001 missing" in page
     assert "- ⬜ **0004** waits — _task_ · after 0003 (missing)" in page
     assert "## Broken links (parent cycle)\n- ⬜ **0005** x — _task_\n- ⬜ **0006** y — _task_\n" in page
+
+
+def test_starting_a_task_reports_idea_and_blocked_containers(proj):
+    new(proj, "road", "--type", "roadmap", "--status", "idea")                 # 0001
+    new(proj, "m1", "--type", "milestone", "--status", "planned", "--parent", "1")  # 0002
+    proj.tasks("update", "2", "--status", "blocked")
+    new(proj, "work", "--status", "planned", "--parent", "2")                  # 0003
+    out = json.loads(proj.tasks("update", "3", "--status", "in_progress").stdout)
+    assert out["containers_not_started"] == {"0002": "blocked", "0001": "idea"}
+    assert "containers_started" not in out
+    status = lambda d: json.loads(proj.read(f"tasks/{d}/task.json"))["status"]
+    assert status("0001_road") == "idea" and status("0002_m1") == "blocked"
+    assert new(proj, "adhoc", "--parent", "1")["containers_not_started"] == {"0001": "idea"}
+    new(proj, "plain", "--status", "planned")
+    assert "containers_not_started" not in json.loads(proj.tasks("update", "5", "--status", "in_progress").stdout)
