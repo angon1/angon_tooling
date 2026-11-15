@@ -9,6 +9,12 @@ version.
 ### Changed
 - Python minimum raised to 3.12 (3.9 is end of life): `install.sh`, the generated setup script, README and the
   CI matrix. Tests run on 3.12 and 3.13 (ADR 0002).
+- git-guard L1 trimmed to plausible mistakes only (ADR 0004, narrows ADR 0001): literal `git` / `gh` commands
+  behind a fixed wrapper list and one level of literal `sh -c` / `eval`, one line state; what it cannot read
+  passes (a push is left to L2). Dropped: `update-ref`, `fetch src:dst`, worktree, gh aliases, contents and
+  protection API checks, stdin shells, `GIT_CONFIG_*` env. `--no-verify` / `core.hooksPath` on a task-branch
+  push, `git switch -c x; git commit` and `git merge FETCH_HEAD` are now allowed. `git_guard.py` 1198 -> ~730
+  lines; the variant table keeps the dropped forms as documented limits (task 0045).
 
 ### Added
 - `VERSION` file and `angon.py --version`.

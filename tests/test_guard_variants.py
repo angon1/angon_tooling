@@ -69,34 +69,12 @@ def test_git_guard_push_follows_repo_push_config(tmp_path, config, blocked):
     ("svc-web", "git reset --soft HEAD~1",
      ["Do not run it", "`! git reset --soft HEAD~1`", "`! git reset --hard origin/main`", "`! git switch -c <branch>`"]),
     ("svc-web", "git commit -m x", ["task branch", "`git switch -c <branch>`"]),
-    ("svc-api", 'git switch "$B" && git merge feature', ["cannot tell which branch or repo", "Spell it out"]),
-    ("svc-web", "git switch -c feature/new; git commit -m x", ["may have failed", "`&&`"]),
-    ("svc-web", "git ${X:-merge} feature", ["cannot tell which git command"]),
     (".", "gh api -X PUT repos/o/r/pulls/12/merge", ["merging PRs is a human action"]),
-    ("svc-api", "git push --no-verify origin feature/x", ["--no-verify", "pre-push"]),
+    ("svc-api", 'git push --no-verify origin "$B"', ["--no-verify", "pre-push"]),
     ("svc-api", "git send-pack ../remote.git feature/x", ["`git push`"]),
-    ("svc-web", 'bash -c "$CMD"', ["cannot tell which command"]),
-    (".", "eval " * 7 + "gh pr view 1", ["nested"]),
-    (".", "gh api repos/o/r/contents/a.txt -X PUT -f content=eA==", ["base branch `main` on the server"]),
-    (".", "gh api repos/o/r/branches/main/protection -X DELETE", ["protection", "`main`"]),
-    ("svc-api", "export GIT_CONFIG_PARAMETERS=\"'core.hooksPath=/dev/null'\"", ["pre-push"]),
 ])
 def test_git_guard_block_message_tells_what_to_do(guard_proj, cwd, command, expected):
     proc = run_git_guard(guard_proj, cwd, command)
     assert proc.returncode == 2
     for text in expected:
         assert text in proc.stderr
-
-
-@pytest.mark.parametrize("config,command,blocked", [
-    ("aliases:\n    mm: pr merge\n    co: pr checkout\n", "gh mm 12", True),
-    ("aliases:\n    mm: pr merge\n    co: pr checkout\n", "gh co 12", False),
-    ("aliases:\n    mm: '!gh pr merge \"$1\"'\n", "gh mm 12", True),
-    (None, "gh mm 12", False),
-])
-def test_git_guard_reads_gh_aliases(guard_proj, tmp_path, monkeypatch, config, command, blocked):
-    if config is not None:
-        (tmp_path / "config.yml").write_text(config)
-    monkeypatch.setenv("GH_CONFIG_DIR", str(tmp_path))
-    proc = run_git_guard(guard_proj, ".", command)
-    assert proc.returncode == (2 if blocked else 0), proc.stderr
