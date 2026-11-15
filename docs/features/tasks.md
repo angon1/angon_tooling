@@ -77,3 +77,34 @@ Refs: task #0025
 - **WHEN** `tasks.py build-map` runs
 - **THEN** 0002 shows `· parent 0001 missing`, 0004 shows `· after 0003 (missing)`, and 0005 and 0006 are
   listed under "Broken links (parent cycle)"
+
+### Requirement: A batch is validated whole before anything is created
+`tasks.py new-batch` SHALL check every task of the plan and its parent (slug, `ref`, `depends_on`, `type`,
+repos) before it creates the first task dir; a plan with any error SHALL create nothing. A dependency SHALL be
+an int (an earlier ref) or a 4-digit string (an existing task id).
+Refs: task #0026
+
+#### Scenario: a bad third task
+- **GIVEN** a plan whose third task has the slug `!!!`
+- **WHEN** `tasks.py new-batch plan.json` runs
+- **THEN** it exits 1 with `cannot derive a slug from '!!!'` and no task dir is created
+
+#### Scenario: unknown type
+- **GIVEN** a plan task with `"type": "bogus"` (not in `conventions.task_types` nor roadmap/milestone)
+- **WHEN** `tasks.py new-batch plan.json` (or `tasks.py new --type bogus`) runs
+- **THEN** it exits 1 with `unknown type 'bogus'` and no task dir is created
+
+#### Scenario: ambiguous dependency
+- **GIVEN** task 0001 exists and a plan task has `"depends_on": ["1"]`
+- **WHEN** `tasks.py new-batch plan.json` runs
+- **THEN** it exits 1 with `use 1 for a batch ref or "0001" for an existing task` and creates nothing
+
+### Requirement: Concurrent writers lose no updates
+`tasks.py new`, `new-batch` and `update` SHALL hold an exclusive lock on `tasks/.lock` (POSIX `flock`, freed
+when the process ends) while they read and write task files.
+Refs: task #0026
+
+#### Scenario: parallel touch
+- **GIVEN** task 0001
+- **WHEN** 20 processes run `tasks.py update 0001 --touch f<i>.py` at the same time
+- **THEN** `touched` of 0001 holds all 20 paths

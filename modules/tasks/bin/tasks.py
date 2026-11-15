@@ -25,6 +25,10 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                        "depends_on": [<earlier ref> | "<existing id>"], "description": ...,
                        "goal": ..., "acceptance": [...], "context": [...], "external_ref": ...}]}
            ("parent_id": "0007" instead of "parent" adds children to an existing task)
+           Contract: ref is an int; depends_on is a list of ints (earlier refs) and 4-digit strings (existing
+           ids, "0007"; "7" is rejected); type (optional, no branch without it) is one of conventions.task_types
+           or roadmap/milestone. The whole plan is validated before the first task is created.
+Writers (new, new-batch, update) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
   tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done,
                                   plus every ready task with a one-line reason (ready), the ready tasks that can
                                   run in parallel (parallel: no shared repo), what the rest wait on (waiting),
@@ -43,7 +47,9 @@ An idea (--status idea) is a suggestion that is not decided or needs planning fi
 never started from there; `update --status planned` turns it into work.
 """
 import argparse
+import contextlib
 import datetime as dt
+import fcntl
 import json
 import os
 import re
@@ -59,6 +65,7 @@ TASK_DIR_RE = re.compile(r"^(\d{4})_([a-z0-9][a-z0-9_]*)$")
 SUBDIRS = ("scripts", "logs", "tmp")
 FINISHED = ("done", "abandoned")
 ICON = {"done": "✅", "in_progress": "🔄", "planned": "⬜", "idea": "💡", "blocked": "⛔", "abandoned": "✖"}
+DEFAULT_TASK_TYPES = ("feature", "bugfix", "hotfix", "analysis")  # conventions.task_types overrides it
 CONFIG_REL = Path(".claude/angon.config.json")
 DEFAULT_STATUS_PAGE = "tasks/STATUS.md"
 
@@ -101,6 +108,25 @@ def normalize_repos(cfg, repos):
     if unknown:
         die(f"unknown repo(s) {unknown} (repos: {', '.join(sorted(set(known.values())))}; aliases work too)")
     return list(dict.fromkeys(known[r] for r in repos))
+
+
+def task_types(cfg):
+    """Allowed task types: conventions.task_types (or the defaults) plus the plan containers."""
+    return tuple((cfg.get("conventions") or {}).get("task_types") or DEFAULT_TASK_TYPES) + PLANNING_TYPES
+
+
+def check_type(cfg, typ, where=""):
+    if typ is not None and typ not in task_types(cfg):
+        die(f"{where}unknown type {typ!r} (types: {', '.join(task_types(cfg))})")
+
+
+@contextlib.contextmanager
+def task_lock(tasks_root):
+    """One writer at a time in tasks/: an exclusive flock on tasks/.lock (released when the process dies)."""
+    tasks_root.mkdir(exist_ok=True)
+    with open(tasks_root / ".lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
 
 
 def trunk_repos(cfg):
@@ -293,6 +319,7 @@ def cmd_new(args, tasks_root, project_dir):
         if not args.depends_on:  # take the place of <before> in the chain
             depends_on = read_meta(before).get("depends_on", [])
         check_links(tasks_root, task_id_of(before.name), None, depends_on)  # <before> will depend on the new task
+    check_type(load_config(project_dir), args.type)
     if args.type in PLANNING_TYPES and args.repos:
         die(f"a {args.type} is a plan container: it has no repos (its tasks do)")
     d, meta = create_task(tasks_root, project_dir, {
@@ -351,6 +378,15 @@ def cmd_new_batch(args, tasks_root, project_dir):
         die(f"source must be one of {SOURCES}")
     children = plan.get("tasks") or die("the plan has no 'tasks'")
     cfg = load_config(project_dir)
+    # everything is checked before the first task is created: a bad plan leaves no dirs behind
+    if plan.get("parent"):
+        p = plan["parent"]
+        if set(p) - BATCH_KEYS - {"status"} or not p.get("slug"):
+            die("parent: needs a 'slug'; allowed keys: slug, title, type, description, goal, context, external_ref")
+        slugify(p["slug"])
+        check_type(cfg, p.get("type", "feature"), "parent: ")
+    elif plan.get("parent_id"):
+        find_task(tasks_root, str(plan["parent_id"]))
     refs = set()
     for i, t in enumerate(children):
         where = f"tasks[{i}]"
@@ -359,14 +395,22 @@ def cmd_new_batch(args, tasks_root, project_dir):
             die(f"{where}: unknown keys {sorted(unknown)} (allowed: {sorted(BATCH_KEYS)})")
         if not t.get("slug") or "ref" not in t:
             die(f"{where}: 'ref' (a local number) and 'slug' are required")
+        if not isinstance(t["ref"], int) or isinstance(t["ref"], bool):
+            die(f"{where}: 'ref' must be an integer")
         if t["ref"] in refs:
             die(f"{where}: duplicate ref {t['ref']}")
+        slugify(t["slug"])
+        check_type(cfg, t.get("type"), f"{where}: ")
+        if not isinstance(t.get("depends_on", []), list):
+            die(f"{where}: 'depends_on' must be a list")
         for dep in t.get("depends_on", []):
-            if isinstance(dep, int):
+            if isinstance(dep, int) and not isinstance(dep, bool):
                 if dep not in refs:
                     die(f"{where}: depends_on ref {dep} must be an earlier task in the list")
+            elif isinstance(dep, str) and re.fullmatch(r"\d{4}", dep):
+                find_task(tasks_root, dep)  # an existing task id
             else:
-                find_task(tasks_root, str(dep))  # an existing task id
+                die(f'{where}: depends_on {dep!r}: use 1 for a batch ref or "0001" for an existing task')
         if t.get("type") in PLANNING_TYPES and t.get("repos"):
             die(f"{where}: a {t['type']} is a plan container: it has no repos (its tasks do)")
         if not isinstance(t.get("repos", []), list) or not isinstance(t.get("acceptance", []), list):
@@ -376,8 +420,6 @@ def cmd_new_batch(args, tasks_root, project_dir):
     parent_id = None
     if plan.get("parent"):
         p = plan["parent"]
-        if set(p) - BATCH_KEYS - {"status"} or not p.get("slug"):
-            die("parent: needs a 'slug'; allowed keys: slug, title, type, description, goal, context, external_ref")
         parent_dir, pmeta = create_task(tasks_root, project_dir, {**p, "type": p.get("type", "feature"), "repos": [],
                                                                    "status": "planned", "source": source})
         parent_id = pmeta["id"]
@@ -386,7 +428,7 @@ def cmd_new_batch(args, tasks_root, project_dir):
         parent_id = task_id_of(parent_dir.name)
     ids, rows = {}, []
     for t in children:
-        deps = sorted({ids[d] if isinstance(d, int) else task_id_of(str(d)) for d in t.get("depends_on", [])})
+        deps = sorted({ids[d] if isinstance(d, int) else d for d in t.get("depends_on", [])})
         d, meta = create_task(tasks_root, project_dir, {**t, "status": "planned", "parent": parent_id,
                                                          "depends_on": deps, "source": source})
         ids[t["ref"]] = meta["id"]
@@ -697,6 +739,10 @@ def cmd_cleanup(tasks_root, project_dir):
     print("\n".join(out) if out else "nothing to clean up")
 
 
+# commands that change task.json files hold task_lock: concurrent read-modify-write never loses an update
+WRITERS = {"new": cmd_new, "new-batch": cmd_new_batch, "update": cmd_update}
+
+
 def main():
     ap = argparse.ArgumentParser(prog="tasks", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--project-dir", default=str(default_project_dir()))
@@ -743,10 +789,9 @@ def main():
     project_dir = Path(args.project_dir).resolve()
     tasks_root = project_dir / "tasks"
 
-    if args.cmd == "new":
-        cmd_new(args, tasks_root, project_dir)
-    elif args.cmd == "update":
-        cmd_update(args, tasks_root, project_dir)
+    if args.cmd in WRITERS:
+        with task_lock(tasks_root):
+            WRITERS[args.cmd](args, tasks_root, project_dir)
     elif args.cmd == "show":
         d = find_task(tasks_root, args.task)
         print(json.dumps({"task_dir": str(d.relative_to(project_dir)), **(read_meta(d) or {})}, indent=2))
@@ -758,8 +803,6 @@ def main():
             deps = m.get("depends_on") or []
             print(f"{d.name:40} {m.get('status', '?'):12} {m.get('title', '')}"
                   + (f"  (after {', '.join(deps)})" if deps else ""))
-    elif args.cmd == "new-batch":
-        cmd_new_batch(args, tasks_root, project_dir)
     elif args.cmd == "next":
         cmd_next(args, tasks_root, project_dir)
     elif args.cmd == "cleanup":

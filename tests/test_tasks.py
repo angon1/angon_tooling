@@ -180,11 +180,45 @@ def test_new_batch_creates_parent_children_and_memos(proj):
     ({"tasks": [{"ref": 1, "slug": "a", "depends_on": ["0042"]}]}, "task 0042 not found"),
     ({"source": "jira"}, "source must be one of"),
     ({"tasks": []}, "has no 'tasks'"),
+    ({"tasks": [{"ref": 1, "slug": "a"}, {"ref": 2, "slug": "b"}, {"ref": 3, "slug": "!!!"}]},
+     "cannot derive a slug from '!!!'"),
+    ({"parent": {"slug": "..."}}, "cannot derive a slug from '...'"),
+    ({"tasks": [{"ref": 1, "slug": "a"}, {"ref": 2, "slug": "b", "depends_on": 1}]}, "'depends_on' must be a list"),
+    ({"tasks": [{"ref": "1", "slug": "a"}]}, "'ref' must be an integer"),
+    ({"tasks": [{"ref": 1, "slug": "a"}, {"ref": 2, "slug": "b", "type": "bogus"}]}, "unknown type 'bogus'"),
+    ({"parent": {"slug": "p", "type": "bogus"}}, "unknown type 'bogus'"),
 ])
 def test_new_batch_validates_before_creating(proj, change, error):
     out = proj.tasks("new-batch", plan_file(proj, {**PLAN, **change}), check=False)
     assert out.returncode == 1 and error in out.stderr
     assert not list((proj.root / "tasks").glob("0*"))
+
+
+@pytest.mark.parametrize("dep", ["1", "0001x", 1.0, True])
+def test_new_batch_rejects_ambiguous_string_ref(proj, dep):
+    new(proj, "existing")
+    out = proj.tasks("new-batch", plan_file(proj, {"tasks": [{"ref": 1, "slug": "a", "depends_on": [dep]}]}),
+                     check=False)
+    assert out.returncode == 1 and 'use 1 for a batch ref or "0001" for an existing task' in out.stderr
+    assert [p.name for p in (proj.root / "tasks").glob("0*")] == ["0001_existing"]
+
+
+def test_new_rejects_unknown_type(project):
+    project.config(modules=["core", "tasks"], conventions={"task_types": ["feature", "refactor"]})
+    project.angon("render")
+    out = project.tasks("new", "--slug", "x", "--type", "bugfix", check=False)
+    assert out.returncode == 1 and "unknown type 'bugfix'" in out.stderr
+    assert not list((project.root / "tasks").glob("0*"))
+    assert new(project, "y", "--type", "refactor")["type"] == "refactor"
+    assert new(project, "m", "--type", "milestone")["type"] == "milestone"
+
+
+def test_parallel_update_touch_keeps_every_entry(proj):
+    new(proj, "x")
+    procs = [subprocess.Popen([sys.executable, str(proj.root / ".claude/angon/bin/tasks.py"), "update", "1",
+                               "--touch", f"f{i}.py"], stdout=subprocess.DEVNULL) for i in range(20)]
+    assert all(p.wait() == 0 for p in procs)
+    assert sorted(json.loads(proj.read("tasks/0001_x/task.json"))["touched"]) == sorted(f"f{i}.py" for i in range(20))
 
 
 def test_new_batch_into_existing_parent(proj):

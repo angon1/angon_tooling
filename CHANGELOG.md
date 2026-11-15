@@ -14,6 +14,9 @@ version.
   without an approver deny it). Re-render to get the rules.
 
 ### Changed
+- tasks: `new --type` and `new-batch` accept only `conventions.task_types` (default feature, bugfix, hotfix,
+  analysis) plus roadmap/milestone; a batch dependency on an existing task must be a 4-digit string (`"0007"`),
+  `"7"` is rejected instead of being read as an id (task 0026).
 - tasks: `update --status in_progress` (and `new` under a parent) also starts the task's `planned` ancestors
   (milestone, roadmap) and lists them in a new key `containers_started`; angon-new-task no longer does it by
   hand (task 0025).
@@ -38,6 +41,11 @@ version.
 - `docs/features/permissions.md`.
 
 ### Fixed
+- tasks: `new-batch` validates the whole plan (slugs, parent, `ref`, `depends_on`, `type`) before it creates
+  anything; a bad third task no longer leaves the first two behind, and `"depends_on": 1` is an error, not a
+  traceback (task 0026).
+- tasks: `new`, `new-batch` and `update` hold an exclusive lock on `tasks/.lock`; parallel `update --touch`
+  calls no longer lose entries (task 0026).
 - tasks: a task with an abandoned or missing dependency is reported in `replan` instead of waiting forever
   (X5, task 0025).
 - tasks: `new --insert-before` keeps the other dependencies of the task it goes before, and rejects a
