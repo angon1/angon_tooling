@@ -1,9 +1,11 @@
 # git-guard
 
 ## Purpose
-A PreToolUse hook on Bash that stops an agent from breaking the project's git rules by accident. It is an
-accident guard, not a security boundary (layer L1 of ADR 0001). The command variants it is tested against
-live in `tests/guard_variants.py`.
+Two layers that keep the project's git rules (ADR 0001, narrowed by ADR 0003):
+- **L1**: a PreToolUse hook on Bash that stops an agent from breaking the rules by accident. It is an accident
+  guard, not a security boundary. The command variants it is tested against live in `tests/guard_variants.py`.
+- **L2**: a git `pre-push` hook that render installs into `.git/hooks` of every repo with task branches. Git hands
+  it the refs a push updates, so it rejects a `git push` to the base branch however the push was started.
 
 ## Requirements
 
@@ -75,6 +77,39 @@ Refs: ADR 0001, task #0014, task #0016
 - **GIVEN** a repo with `workflow: trunk`, on the base branch
 - **WHEN** the agent runs `git push origin main`, `git push` or `git push --all origin`
 - **THEN** the guard lets the command through; with `--force`, `+main`, `--mirror` or `--delete main` it blocks
+
+### Requirement: Render installs a pre-push hook that rejects base-branch updates
+Render SHALL install a git pre-push hook in every configured repo that takes task branches, which rejects any
+`git push` that updates or deletes the base branch, whatever started the push; an existing pre-push hook SHALL be
+kept and run after the check; with `core.hooksPath` set render SHALL NOT install and SHALL warn; a trunk repo SHALL
+get no hook, and a repo that becomes trunk, leaves the config or loses the git-guard module SHALL get its original
+hook back.
+Refs: ADR 0001, ADR 0003, task #0017
+
+#### Scenario: pre-push-blocks-base-update
+- **GIVEN** a rendered repo that takes task branches, with a remote whose base branch is behind the local one
+- **WHEN** someone runs `git push origin <task>:main`, `git push origin --delete main`, `git push --mirror`, a
+  plain `git push` on `main`, or the same through `bash -c`, a Python subprocess or a git alias
+- **THEN** git rejects the push, the hook names the base ref, and the remote base is unchanged; a push of the task
+  branch goes through
+
+#### Scenario: existing hook chained
+- **GIVEN** a repo with its own pre-push hook
+- **WHEN** render runs and a task branch is pushed
+- **THEN** the original hook is kept as `pre-push.angon-orig` and runs with the same arguments and input, and its
+  failure fails the push; a base push is rejected before the original runs; a second render changes nothing
+
+#### Scenario: core.hooksPath set
+- **GIVEN** a repo with `core.hooksPath` set (husky and similar)
+- **WHEN** render runs
+- **THEN** no hook is written and render prints a warning naming the repo
+
+#### Scenario: trunk repo and removal
+- **GIVEN** a repo with `workflow: trunk`, or one that had the hook and became trunk, left the config or lost the
+  git-guard module
+- **WHEN** render runs
+- **THEN** the repo has no angon hook, and a chained original is back in place; a hook without the angon marker is
+  never touched
 
 ### Requirement: Local operations never move the base branch
 In a repo that takes task branches, the guard SHALL block a command that moves the local base branch to new
@@ -372,3 +407,12 @@ Layer L1 parses shell text; ADR 0001 states it is best effort. Known commands it
 - a `GIT_CONFIG_GLOBAL` / `GIT_CONFIG_SYSTEM` exported earlier in the line or in an earlier command;
 - git config values that run commands (`core.pager`, `sequence.editor`, `core.sshCommand`), gh extensions;
 - `gh api` calls whose method and path look like reads but are not (the guard trusts GET).
+
+## Known limits of L2
+ADR 0003 states what the pre-push hook does not see:
+- `git push --no-verify` and a `core.hooksPath` override (`-c`, env, config write) skip the hook; L1 blocks the
+  literal forms;
+- plumbing pushes, `git send-pack` and `git http-push`, run no pre-push hook; L1 blocks them by name;
+- a command that deletes or rewrites `.git/hooks/pre-push`;
+- pushes from other clones of the remote;
+- a repo that is not cloned at render time gets the hook on the next render.

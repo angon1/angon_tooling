@@ -11,6 +11,9 @@ A hook enforces the git rules. It blocks:
 - in a repo on the base branch, a command it cannot read (`bash -c "$CMD"`, `eval "$X"`, `$(...) merge x`);
 - commit messages with a Claude/Anthropic `Co-Authored-By` trailer (unless `git_guard.hide_attribution` is false).
 
+Render also installs a git `pre-push` hook in every repo with task branches: git itself rejects a push that
+updates or deletes the base branch (`angon pre-push: blocked`). Do not work around it; tell the user.
+
 It looks behind shell keywords, `VAR=` prefixes, wrappers (`env`, `time`, `timeout`, `xargs`, ...), `sh -c`, `eval`
 and git aliases: spell commands out plainly.
 
