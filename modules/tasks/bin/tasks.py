@@ -8,11 +8,14 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                [--status planned|idea] [--parent 0001] [--depends-on 0002,0003] [--source materials]
                [--external-ref PROJ-12] [--insert-before 0012]
            (--insert-before: the new task takes 0012's place in the chain — it inherits 0012's depends_on
-            unless given, and 0012 then depends on the new task; e.g. a milestone inserted into a roadmap)
+            unless given, and 0012 then depends on the new task instead of the dependencies it carries;
+            e.g. a milestone inserted into a roadmap)
   tasks.py update 0002 [--status done] [--touch api/src/auth.py ...] [--description ...] [--branch ...]
                        [--repos api,web | --repos ""] [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
            (--repos replaces the list; the branch is derived when it needs one, cleared when it does not;
-            closing a task (done/abandoned) also reports a parent whose children are all finished, and the queue)
+            closing a task (done/abandoned) also reports a parent whose children (ideas aside) are all finished,
+            the queue, and `replan`: tasks whose dependency is abandoned or missing;
+            --status in_progress also starts planned ancestors, listed in containers_started)
   tasks.py show 0002
   tasks.py list
   tasks.py new-batch plan.json    a parent feature task + planned children in one call (angon-plan-tasks):
@@ -24,7 +27,8 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
   tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done,
                                   plus every ready task with a one-line reason (ready), the ready tasks that can
                                   run in parallel (parallel: no shared repo), what the rest wait on (waiting),
-                                  and ready milestones that have no tasks yet (needs_planning)
+                                  ready milestones that have no tasks yet (needs_planning), and unfinished tasks
+                                  with an abandoned or missing dependency (replan: remove or repoint it)
 Planning hierarchy (all in tasks/): roadmap -> milestone -> tasks (blueprint, angon-plan-tasks --roadmap), or
 story/feature parent -> tasks (one big story). roadmap/milestone are plan containers, never "next".
   tasks.py build-map             tasks/tasks_map.json + the human-readable status page (layout.status_page,
@@ -33,9 +37,9 @@ story/feature parent -> tasks (one big story). roadmap/milestone are plan contai
 Repos are validated against .claude/angon.config.json (an alias is stored as the repo name). A repo with
 "workflow": "trunk" gets no task branch.
 
-Planned tasks (from angon-plan-tasks) are started by setting --status in_progress. An idea (--status idea) is
-a suggestion that is not decided or needs planning first: listed in `next` (ideas), never started from there;
-`update --status planned` turns it into work.
+Planned tasks (from angon-plan-tasks) are started by setting --status in_progress (planned parents follow).
+An idea (--status idea) is a suggestion that is not decided or needs planning first: listed in `next` (ideas),
+never started from there; `update --status planned` turns it into work.
 """
 import argparse
 import datetime as dt

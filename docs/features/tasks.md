@@ -1,0 +1,73 @@
+# tasks
+
+## Purpose
+Task bookkeeping in `tasks/` (`modules/tasks/bin/tasks.py`): the dependency and parent graph, the queue
+(`next`), what closing a task unlocks (`after_close`) and the status page. This file covers the graph rules
+fixed in task #0025; the rest of the capability is documented when a task changes it.
+
+## Requirements
+
+### Requirement: Dead dependencies are reported, never waited on
+`next` and `after_close` SHALL list in `replan` every unfinished task whose own dependency is abandoned or
+does not exist, and SHALL NOT list it as ready or waiting. Each one is fixed by removing or repointing the
+dependency.
+Refs: task #0025
+
+#### Scenario: dependency abandoned
+- **GIVEN** task 0002 is planned and depends on 0001
+- **WHEN** `tasks.py update 0001 --status abandoned` runs
+- **THEN** its `after_close.replan` is `{"0002": ["0001"]}`, and `next` reports 0002 in `replan`, not in
+  `waiting`
+- **AND** after `tasks.py update 0002 --depends-on ""` task 0002 is ready
+
+### Requirement: Insert-before keeps the chain intact
+`new --insert-before <id>` SHALL make `<id>` depend on the new task while keeping its other dependencies (those
+the new task does not carry), and SHALL reject the call before creating anything when it would build a
+dependency cycle.
+Refs: task #0025
+
+#### Scenario: explicit dependencies
+- **GIVEN** 0003 depends on 0001 and 0002
+- **WHEN** `tasks.py new --slug d --depends-on 1 --insert-before 3` creates 0004
+- **THEN** 0003 depends on 0002 and 0004
+
+### Requirement: No parent cycle
+`update --parent` SHALL fail when the task would become its own (indirect) parent.
+Refs: task #0025
+
+#### Scenario: grandchild as parent
+- **GIVEN** 0003 is a child of 0002, which is a child of 0001
+- **WHEN** `tasks.py update 0001 --parent 3` runs
+- **THEN** it exits 1 with "parent cycle" and 0001 is unchanged
+
+### Requirement: Ideas do not block a parent
+`after_close.parent_complete` SHALL ignore children with status `idea`.
+Refs: task #0025
+
+#### Scenario: idea under a milestone
+- **GIVEN** milestone 0001 has a planned task 0002 and an idea 0003
+- **WHEN** 0002 is set `done`
+- **THEN** `after_close.parent_complete` names 0001
+
+### Requirement: Starting a task starts its containers
+Setting a task `in_progress` (by `update`, or `new` under a parent) SHALL set its `planned` ancestors to
+`in_progress` and list them, nearest first, in `containers_started`. Ancestors in any other status are left
+as they are.
+Refs: task #0025
+
+#### Scenario: task under a milestone under a roadmap
+- **GIVEN** roadmap 0001, milestone 0002 and task 0003, all planned
+- **WHEN** `tasks.py update 0003 --status in_progress` runs
+- **THEN** 0001 and 0002 are `in_progress` and the output has `containers_started: ["0002", "0001"]`
+
+### Requirement: The status page shows broken links
+The status page SHALL mark a missing parent (`parent X missing`) and a missing dependency
+(`after X (missing)`), and SHALL list tasks in a parent cycle under `## Broken links (parent cycle)`.
+Refs: task #0025
+
+#### Scenario: orphans and a cycle
+- **GIVEN** task 0002's parent dir and task 0004's dependency dir were deleted, and 0005 and 0006 are each
+  other's parent
+- **WHEN** `tasks.py build-map` runs
+- **THEN** 0002 shows `· parent 0001 missing`, 0004 shows `· after 0003 (missing)`, and 0005 and 0006 are
+  listed under "Broken links (parent cycle)"

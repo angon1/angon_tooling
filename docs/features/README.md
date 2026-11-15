@@ -7,4 +7,5 @@ as the behavior it describes.
 |---|---|---|
 | git-guard | [git-guard.md](git-guard.md) | hook that enforces the git rules on the agent's Bash commands (plausible mistakes: no PR merges, no moves or pushes of the base branch, no switching off the pre-push or commit-msg hook), plus the git hooks render installs: pre-push (L2) and commit-msg (commit subject format) |
 | permissions | [permissions.md](permissions.md) | rendered permission rules: allowlist, each repo's git level as ask/allow rules (ADR 0005), config passthrough |
+| tasks | [tasks.md](tasks.md) | task graph rules: dead dependencies in `replan`, insert-before, parent cycles, idea children, container start, broken links on the status page |
 | versioning | [versioning.md](versioning.md) | `VERSION`, `angon.py --version`, the version in the instance manifest, the local test matrix result for releases |
