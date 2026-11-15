@@ -17,6 +17,8 @@ version.
 - tasks: `update --status in_progress` (and `new` under a parent) also starts the task's `planned` ancestors
   (milestone, roadmap) and lists them in a new key `containers_started`; angon-new-task no longer does it by
   hand (task 0025).
+- tasks: starting a task under an `idea` or `blocked` ancestor leaves it as is and reports it in
+  `containers_not_started`; angon-new-task asks the user to start it, move the task or leave it (task 0025).
 - tasks: `next` and `after_close` have a new key `replan`: unfinished tasks with an abandoned or missing
   dependency. angon-next and the angon-new-task close step ask the user to remove or repoint each one;
   session-status counts them (`N need replan`) (task 0025).

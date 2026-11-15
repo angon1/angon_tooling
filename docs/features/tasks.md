@@ -52,13 +52,19 @@ Refs: task #0025
 ### Requirement: Starting a task starts its containers
 Setting a task `in_progress` (by `update`, or `new` under a parent) SHALL set its `planned` ancestors to
 `in_progress` and list them, nearest first, in `containers_started`. Ancestors in any other status are left
-as they are.
+as they are; `idea` and `blocked` ones are listed in `containers_not_started` so the user decides about them.
 Refs: task #0025
 
 #### Scenario: task under a milestone under a roadmap
 - **GIVEN** roadmap 0001, milestone 0002 and task 0003, all planned
 - **WHEN** `tasks.py update 0003 --status in_progress` runs
 - **THEN** 0001 and 0002 are `in_progress` and the output has `containers_started: ["0002", "0001"]`
+
+#### Scenario: idea or blocked container
+- **GIVEN** roadmap 0001 is an `idea`, milestone 0002 is `blocked`, task 0003 under it is planned
+- **WHEN** `tasks.py update 0003 --status in_progress` runs
+- **THEN** 0001 and 0002 keep their status and the output has
+  `containers_not_started: {"0002": "blocked", "0001": "idea"}`
 
 ### Requirement: The status page shows broken links
 The status page SHALL mark a missing parent (`parent X missing`) and a missing dependency

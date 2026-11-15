@@ -15,7 +15,8 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
            (--repos replaces the list; the branch is derived when it needs one, cleared when it does not;
             closing a task (done/abandoned) also reports a parent whose children (ideas aside) are all finished,
             the queue, and `replan`: tasks whose dependency is abandoned or missing;
-            --status in_progress also starts planned ancestors, listed in containers_started)
+            --status in_progress also starts planned ancestors, listed in containers_started; idea/blocked
+            ancestors stay as they are and are listed in containers_not_started)
   tasks.py show 0002
   tasks.py list
   tasks.py new-batch plan.json    a parent feature task + planned children in one call (angon-plan-tasks):
@@ -300,9 +301,11 @@ def cmd_new(args, tasks_root, project_dir):
         "description": args.description, "parent": task_id_of(args.parent) if args.parent else None,
         "depends_on": depends_on, "source": args.source, "external_ref": args.external_ref})
     out = {"task_dir": str(d.relative_to(project_dir)), **meta}
-    started = start_ancestors(tasks_root, meta)
+    started, not_started = start_ancestors(tasks_root, meta)
     if started:
         out["containers_started"] = started
+    if not_started:
+        out["containers_not_started"] = not_started
     if before:
         bmeta = read_meta(before)
         old = bmeta.get("depends_on", [])
@@ -432,11 +435,13 @@ def cmd_update(args, tasks_root, project_dir):
             meta["touched"].append(t)
     write_meta(d, meta)
     refresh_memo_header(d, meta)
-    started = start_ancestors(tasks_root, meta)
+    started, not_started = start_ancestors(tasks_root, meta)
     build_map(tasks_root, project_dir)
     out = dict(meta)
     if started:
         out["containers_started"] = started
+    if not_started:
+        out["containers_not_started"] = not_started
     if args.status in FINISHED:
         out["after_close"] = after_close(tasks_root, project_dir, meta)
     print(json.dumps(out, indent=2, ensure_ascii=False))
@@ -444,14 +449,15 @@ def cmd_update(args, tasks_root, project_dir):
 
 def start_ancestors(tasks_root, meta):
     """A task that is in progress starts its planned parent, grandparent, ... (milestone -> roadmap).
-    Returns the ids it started, nearest first."""
+    Returns (ids it started, {id: status} of idea/blocked ancestors it left alone), nearest first."""
     if meta.get("status") != "in_progress":
-        return []
+        return [], {}
     metas = all_meta(tasks_root)
-    started = [a for a in ancestors(metas, meta["id"]) if metas.get(a, {}).get("status") == "planned"]
+    ups = [(a, metas.get(a, {}).get("status")) for a in ancestors(metas, meta["id"])]
+    started = [a for a, st in ups if st == "planned"]
     for a in started:
         write_meta(find_task(tasks_root, a), {**metas[a], "status": "in_progress"})
-    return started
+    return started, {a: st for a, st in ups if st in ("idea", "blocked")}
 
 
 def after_close(tasks_root, project_dir, meta):

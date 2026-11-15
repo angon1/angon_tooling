@@ -57,6 +57,9 @@ Do this only with their explicit ok. Then continue with a normal task branch.
 **Start a planned task:** `python3 .claude/angon/bin/tasks.py update <id> --status in_progress`. It also
 starts its `planned` parents (milestone → roadmap) and lists them in `containers_started`. Then create the branch (below) and
 continue with step 4 — the memo already holds the goal and acceptance criteria; extend it, do not overwrite it.
+- For each `containers_not_started` entry (an `idea` or `blocked` parent), ask the user: start it
+  (`tasks.py update <id> --status in_progress`), move the task to another parent
+  (`tasks.py update <task> --parent <id>`), or leave it as is (it then stays outside the queue).
 
 **New ad-hoc task:**
 ```
