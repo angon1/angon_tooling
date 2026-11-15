@@ -498,3 +498,99 @@ def test_idea_is_listed_but_never_next_until_planned(proj):
     proj.tasks("update", "1", "--status", "planned")
     out = json.loads(proj.tasks("next").stdout)
     assert out["next"]["id"] == "0001" and out["ideas"] == []
+
+
+# ---------------------------------------------------------------- graph fixes (task 0025)
+
+def test_next_reports_abandoned_and_missing_dependencies(proj):
+    new(proj, "a", "--status", "planned")                                    # 0001
+    new(proj, "b", "--status", "planned", "--depends-on", "1")               # 0002
+    new(proj, "c", "--status", "planned")                                    # 0003
+    new(proj, "d", "--depends-on", "1")                                      # 0004, in progress
+    meta_c = proj.root / "tasks/0003_c/task.json"
+    meta_c.write_text(json.dumps({**json.loads(meta_c.read_text()), "depends_on": ["0099"]}))  # a deleted task
+    closed = json.loads(proj.tasks("update", "1", "--status", "abandoned").stdout)["after_close"]
+    assert closed["replan"] == {"0002": ["0001"], "0003": ["0099"], "0004": ["0001"]}
+    out = json.loads(proj.tasks("next").stdout)
+    assert out["next"] is None and out["waiting"] == {}
+    assert out["replan"] == {"0002": ["0001"], "0003": ["0099"], "0004": ["0001"]}
+    proj.tasks("update", "2", "--depends-on", "")
+    out = json.loads(proj.tasks("next").stdout)
+    assert out["next"]["id"] == "0002" and "0002" not in out["replan"]
+
+
+def test_session_status_counts_tasks_that_need_replan(project):
+    project.config(modules=["core", "tasks", "session-status"])
+    project.angon("render")
+    new(project, "a", "--status", "planned")
+    new(project, "b", "--status", "planned", "--depends-on", "1")
+    project.tasks("update", "1", "--status", "abandoned")
+    assert "Queue: 0 ready, 0 waiting on dependencies, 1 need replan" in project.hook("session_status.py", {}).stdout
+
+
+def test_insert_before_keeps_other_edges_and_rejects_cycle(proj):
+    for s in ("a", "b", "c"):
+        new(proj, s, "--status", "planned")
+    proj.tasks("update", "3", "--depends-on", "1,2")
+    out = new(proj, "d", "--status", "planned", "--depends-on", "1", "--insert-before", "3")
+    assert out["inserted_before"]["depends_on_now"] == ["0002", "0004"]
+    assert json.loads(proj.read("tasks/0003_c/task.json"))["depends_on"] == ["0002", "0004"]
+    # 0002 -> 0003 already; a new task depending on 0002's dependent cannot go before 0002
+    proj.tasks("update", "2", "--depends-on", "")
+    proj.tasks("update", "3", "--depends-on", "2")
+    err = proj.tasks("new", "--slug", "x", "--status", "planned", "--depends-on", "3", "--insert-before", "2",
+                     check=False)
+    assert err.returncode == 1 and "cycle" in err.stderr
+    assert not list((proj.root / "tasks").glob("0005_*"))
+    assert json.loads(proj.read("tasks/0002_b/task.json"))["depends_on"] == []
+
+
+def test_update_parent_rejects_parent_cycle(proj):
+    new(proj, "a", "--status", "planned")
+    new(proj, "b", "--status", "planned", "--parent", "1")
+    new(proj, "c", "--status", "planned", "--parent", "2")
+    for task, parent in (("1", "2"), ("1", "3")):
+        err = proj.tasks("update", task, "--parent", parent, check=False)
+        assert err.returncode == 1 and "parent cycle" in err.stderr
+    assert json.loads(proj.read("tasks/0001_a/task.json"))["parent"] is None
+
+
+def test_idea_child_does_not_block_parent_complete(proj):
+    new(proj, "m1", "--type", "milestone", "--status", "planned")
+    new(proj, "work", "--status", "planned", "--parent", "1")
+    new(proj, "maybe", "--status", "idea", "--parent", "1")
+    closed = json.loads(proj.tasks("update", "2", "--status", "done").stdout)["after_close"]
+    assert closed["parent_complete"] == {"id": "0001", "title": "m1", "type": "milestone"}
+
+
+def test_starting_a_task_starts_its_planned_containers(proj):
+    new(proj, "road", "--type", "roadmap", "--status", "planned")
+    new(proj, "m1", "--type", "milestone", "--status", "planned", "--parent", "1")
+    new(proj, "work", "--status", "planned", "--parent", "2")
+    new(proj, "idea-parent", "--status", "idea")
+    out = json.loads(proj.tasks("update", "3", "--status", "in_progress").stdout)
+    assert out["containers_started"] == ["0002", "0001"]
+    status = lambda d: json.loads(proj.read(f"tasks/{d}/task.json"))["status"]
+    assert status("0001_road") == status("0002_m1") == "in_progress"
+    assert "containers_started" not in json.loads(proj.tasks("update", "3", "--status", "in_progress").stdout)
+    out = new(proj, "adhoc", "--parent", "4")  # an idea parent is not started
+    assert "containers_started" not in out and status("0004_idea_parent") == "idea"
+
+
+def test_status_page_flags_orphans(proj):
+    new(proj, "m1", "--type", "milestone", "--status", "planned")             # 0001
+    new(proj, "orph", "--status", "planned", "--parent", "1")                 # 0002
+    new(proj, "dep", "--status", "planned")                                   # 0003
+    new(proj, "waits", "--status", "planned", "--depends-on", "3")            # 0004
+    new(proj, "x", "--status", "planned")                                     # 0005
+    new(proj, "y", "--status", "planned", "--parent", "5")                    # 0006
+    import shutil
+    for d in ("0001_m1", "0003_dep"):
+        shutil.rmtree(proj.root / "tasks" / d)
+    meta_x = proj.root / "tasks/0005_x/task.json"
+    meta_x.write_text(json.dumps({**json.loads(meta_x.read_text()), "parent": "0006"}))  # hand-made cycle
+    proj.tasks("build-map")
+    page = proj.read("tasks/STATUS.md")
+    assert "- ⬜ **0002** orph — _task_ · parent 0001 missing" in page
+    assert "- ⬜ **0004** waits — _task_ · after 0003 (missing)" in page
+    assert "## Broken links (parent cycle)\n- ⬜ **0005** x — _task_\n- ⬜ **0006** y — _task_\n" in page
