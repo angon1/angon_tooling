@@ -83,7 +83,7 @@ def test_system_names_are_checked_without_values(proj):
 @pytest.mark.parametrize("row", ENV_GUARD_ROWS, ids=lambda row: row.id)
 def test_env_guard(proj, row):
     (proj.root / "svc-api/.env").write_text("DATABASE_URL=postgresql://localhost/dev\nexport API_KEY=x\n")
-    check_row(proj, "env_guard.py", guard_event(proj.root, row), row.expect)
+    check_row(proj, "env_guard.py", guard_event(proj.root, row, with_cwd=False), row.expect)
 
 
 def test_settings(proj):

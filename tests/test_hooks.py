@@ -22,7 +22,7 @@ def proj(project):
 
 @pytest.mark.parametrize("row", TMP_GUARD_ROWS, ids=lambda row: row.id)
 def test_tmp_guard(proj, row):
-    check_row(proj, "tmp_guard.py", guard_event(proj.root, row), row.expect, "tmp-guard: blocked")
+    check_row(proj, "tmp_guard.py", guard_event(proj.root, row, with_cwd=False), row.expect, "tmp-guard: blocked")
 
 
 def test_tmp_guard_allowlist(proj):

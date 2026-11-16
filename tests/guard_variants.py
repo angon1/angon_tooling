@@ -820,10 +820,12 @@ ENV_MODE_ROWS = [
 ]
 
 
-def guard_event(root, row):
-    """The hook event of a GuardRow, with PROJECT resolved to the project root."""
-    return {"tool_name": row.tool, "cwd": str(root / row.cwd),
-            "tool_input": {k: v.replace("PROJECT", str(root)) for k, v in row.input.items()}}
+def guard_event(root, row, with_cwd=True):
+    """The hook event of a GuardRow, with PROJECT resolved to the project root; with_cwd=False sends no cwd."""
+    event = {"tool_name": row.tool, "tool_input": {k: v.replace("PROJECT", str(root)) for k, v in row.input.items()}}
+    if with_cwd:
+        event["cwd"] = str(root / row.cwd)
+    return event
 
 
 def check_row(proj, hook, event, expect, marker=None):
