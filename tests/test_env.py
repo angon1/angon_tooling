@@ -140,8 +140,28 @@ def test_system_names_are_checked_without_values(proj):
     ("Bash", {"command": "curl -fsS -H \"X-Api-Key: $MAPS_API_KEY\" https://maps.example.com/q"}, False),
     ("Bash", {"command": ".claude/angon/bin/envrun --system"}, False),
     ("Bash", {"command": "docker compose --env-file=svc-api/.env up"}, True),
+    # F8 (task 0028): compose prints resolved values; repo .env names under envrun; .envrc; /proc/*/environ
+    ("Bash", {"command": ".claude/angon/bin/envrun api -- docker compose config"}, True),
+    ("Bash", {"command": "docker compose config"}, True),
+    ("Bash", {"command": "docker-compose -f a.yml config"}, True),
+    ("Bash", {"command": "docker compose convert"}, True),
+    ("Bash", {"command": "docker compose config --services"}, False),
+    ("Bash", {"command": "docker compose up -d"}, False),
+    ("Bash", {"command": ".claude/angon/bin/envrun api -- sh -c 'echo $API_KEY'"}, True),
+    ("Bash", {"command": ".claude/angon/bin/envrun api -- bash -c 'printf %s \"$DATABASE_URL\"'"}, True),
+    ("Bash", {"command": ".claude/angon/bin/envrun api -- sh -c 'curl -H \"X-Key: $API_KEY\" http://localhost'"},
+     False),
+    ("Bash", {"command": ".claude/angon/bin/envrun web -- sh -c 'echo $API_KEY'"}, False),
+    ("Bash", {"command": "cat .envrc"}, True),
+    ("Read", {"file_path": "PROJECT/svc-api/.envrc"}, True),
+    ("Bash", {"command": "cat /proc/self/environ"}, True),
+    ("Bash", {"command": "tr '\\0' '\\n' < /proc/1234/environ"}, True),
+    ("Read", {"file_path": "/proc/self/environ"}, True),
+    ("Grep", {"pattern": "KEY", "path": "/proc/self/environ"}, True),
+    ("Bash", {"command": "ls /proc/self/"}, False),
 ])
 def test_env_guard(proj, tool, inp, blocked):
+    (proj.root / "svc-api/.env").write_text("DATABASE_URL=postgresql://localhost/dev\nexport API_KEY=x\n")
     inp = {k: v.replace("PROJECT", str(proj.root)) for k, v in inp.items()}
     proc = proj.hook("env_guard.py", {"tool_name": tool, "tool_input": inp})
     assert proc.returncode == (2 if blocked else 0), (inp, proc.stderr)

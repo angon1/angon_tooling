@@ -781,3 +781,24 @@ def test_config_permissions_ask_passthrough(project):
     project.angon("render")
     ask = json.loads(project.read(".claude/settings.json"))["permissions"]["ask"]
     assert "Bash(docker compose down *)" in ask and both("git push") <= set(ask)
+
+
+def test_render_ignores_manifest_entries_outside_project_dir(project, tmp_path):
+    project.config(modules=["core", "tasks"])
+    project.angon("render")
+    outside = tmp_path.parent / f"{tmp_path.name}_outside"
+    outside.mkdir()
+    (outside / "abs.txt").write_text("keep")
+    (outside / "rel.txt").write_text("keep")
+    manifest = project.root / ".claude/angon/manifest.json"
+    m = json.loads(manifest.read_text())
+    m["files"] += [str(outside / "abs.txt"), f"../{outside.name}/rel.txt"]
+    m["git_hooks"] = [f"../{outside.name}"]
+    manifest.write_text(json.dumps(m))
+    out = project.angon("render").stdout
+    assert (outside / "abs.txt").read_text() == "keep"
+    assert (outside / "rel.txt").read_text() == "keep"
+    assert f"warning: manifest entry {outside / 'abs.txt'} is outside project_dir: ignored" in out
+    assert f"warning: manifest entry ../{outside.name}/rel.txt is outside project_dir: ignored" in out
+    m = json.loads(manifest.read_text())
+    assert not [p for p in m["files"] + m["git_hooks"] if p.startswith(("/", ".."))]

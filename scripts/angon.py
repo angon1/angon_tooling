@@ -1049,6 +1049,13 @@ def git_hooks(cfg, enabled, project_dir, previous, dry_run):
     return sorted(set(installed)), actions, warnings
 
 
+def inside_project(rel):
+    """True for a manifest entry that stays inside project_dir. Lexical on purpose: entries under a layout symlink
+    (docs -> hub repo) are ours even though they resolve elsewhere."""
+    p = Path(rel)
+    return bool(p.parts) and not p.is_absolute() and ".." not in p.parts
+
+
 def cmd_render(args):
     project_dir = Path(args.project_dir).resolve()
     use_local_overlay(project_dir)
@@ -1057,11 +1064,13 @@ def cmd_render(args):
     links, link_warnings = layout_links(cfg, project_dir, args.dry_run)
 
     manifest_path = project_dir / MANIFEST_REL
-    old, old_hooks = set(), []
+    old, old_hooks, outside = set(), [], []
     if manifest_path.exists():
         old_manifest = json.loads(manifest_path.read_text())
-        old = {Path(p) for p in old_manifest.get("files", [])}
-        old_hooks = old_manifest.get("git_hooks", [])
+        entries = old_manifest.get("files", []) + old_manifest.get("git_hooks", [])
+        outside = [p for p in entries if not inside_project(p)]
+        old = {Path(p) for p in old_manifest.get("files", []) if inside_project(p)}
+        old_hooks = [p for p in old_manifest.get("git_hooks", []) if inside_project(p)]
 
     conflicts = [rel for rel in outputs if (project_dir / rel).exists() and rel not in old]
     if conflicts and not args.adopt:
@@ -1104,6 +1113,7 @@ def cmd_render(args):
     for name in enabled:
         renames.update(json.loads(module_file(name, "module.json").read_text()).get("renamed", {}))
     warnings = rename_warnings(project_dir, [Path(r) for r in removed], outputs, renames)
+    warnings += [f"manifest entry {p} is outside project_dir: ignored" for p in outside]
     if (cfg.get("specialists") or {}).get("model"):
         warnings.append("specialists.model is the old key: move it to models.specialists (models also sets the "
                         "coordinator and helper models)")

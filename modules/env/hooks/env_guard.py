@@ -2,15 +2,19 @@
 """PreToolUse hook: keep env VALUES out of the agent's context and out of files.
 
 Blocks (exit 2):
-  - Read/Edit/Write/... on env files: `.env`, `*.env`, `.env.*` (except .env.example/.sample/.template)
+  - Read/Edit/Write/... on env files: `.env`, `*.env`, `.env.*` (except .env.example/.sample/.template), `.envrc`,
+    `/proc/<pid>/environ`
   - Grep/Glob aimed at env files
   - Bash: any shell word that IS an env file path (redirections included); dumping the environment (`env`,
     `printenv`, `set`, `export`, `declare -p` without a command to run, also behind envrun); and printing a
     system env variable the project maps (`system_env`, remote databases), e.g. `echo $QA_DB_URL` or
-    `printenv QA_DB_URL`. Using one in a command (`curl -H "X-Key: $API_KEY"`) is fine. Prose inside quotes,
+    `printenv QA_DB_URL`; under `envrun <repo> --` the names in `<repo>/.env` count too. `docker compose
+    config|convert` (also `docker-compose`) prints the resolved values and is blocked unless a names-only flag
+    is given. Using one in a command (`curl -H "X-Key: $API_KEY"`) is fine. Prose inside quotes,
     heredoc bodies and grep/sed patterns that merely mention `.env` are not paths and pass (shlex-based;
     unparseable commands are checked strictly).
-This is a guard against accidents, not a security boundary.
+This is a guard against accidents, not a security boundary. Not covered: application or test output (tracebacks,
+settings reprs), interpreters printing os.environ, container env (`docker inspect`, `docker compose exec <svc> env`).
 """
 import json
 import os
@@ -20,19 +24,23 @@ import sys
 
 EXAMPLE_SUFFIXES = (".example", ".sample", ".template")
 # an env-file token: .env, x.env, .env.local ... but not .env.example etc.
-ENV_FILE_RE = re.compile(r"(?<![\w-])(?:[\w./-]*/)?(?:[\w-]*\.env|\.env(?:\.[\w-]+)?)(?![\w.-])")
+ENV_FILE_RE = re.compile(r"(?<![\w-])(?:[\w./-]*/)?(?:[\w-]*\.env|\.env(?:\.[\w-]+)?|\.envrc)(?![\w.-])")
+PROC_ENVIRON_RE = re.compile(r"/proc/[^/\s]+/environ")
 ENVRUN_RE = re.compile(r"(?:^|[\s;&|(])(?:\S*/)?envrun\b")
 DUMP_CMDS = {"env", "printenv", "set", "export", "declare", "compgen"}
+COMPOSE_NAMES_ONLY = {"--services", "--volumes", "--profiles", "--images", "-q", "--quiet"}
 # commands that only name a path or look at its metadata: an env file path there exposes no value
 NAMING_ONLY = {"ls", "stat", "test", "[", "realpath", "basename", "dirname"}
 GIT_NAMING_ONLY = {"check-ignore", "ls-files", "status"}
 
 
 def is_env_file(path):
+    if PROC_ENVIRON_RE.fullmatch(path):
+        return True
     name = os.path.basename(path.rstrip("/"))
     if name.endswith(EXAMPLE_SUFFIXES):
         return False
-    return name == ".env" or name.endswith(".env") or name.startswith(".env.")
+    return name in (".env", ".envrc") or name.endswith(".env") or name.startswith(".env.")
 
 
 def secret_names(project_dir):
@@ -46,6 +54,30 @@ def secret_names(project_dir):
     for spec in (cfg.get("databases") or {}).values():
         if isinstance(spec, dict) and not spec.get("local"):
             names |= {v for k, v in spec.items() if k.endswith("_env") and isinstance(v, str)}
+    return names
+
+
+def repo_env_names(project_dir, repo_args):
+    """Variable NAMES defined in the .env of the repos envrun is given (aliases or names from the config)."""
+    try:
+        with open(os.path.join(project_dir, ".claude/angon.config.json")) as f:
+            repos = json.load(f).get("repos") or []
+    except (OSError, ValueError):
+        return set()
+    names = set()
+    for r in repos:
+        if not {r.get("alias"), r.get("name")} & set(repo_args):
+            continue
+        try:
+            with open(os.path.join(project_dir, r.get("path", r["name"]), ".env")) as f:
+                lines = f.read().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            line = line.strip()
+            line = line[7:].lstrip() if line.startswith("export ") else line
+            if "=" in line and not line.startswith("#"):
+                names.add(line.split("=", 1)[0].strip())
     return names
 
 
@@ -71,7 +103,7 @@ def env_path_token(token):
     token = token.rsplit(":", 1)[-1]  # git's <rev>:<path> (git show HEAD:.env)
     if token.endswith(EXAMPLE_SUFFIXES):
         return False
-    return bool(ENV_FILE_RE.fullmatch(token))
+    return bool(ENV_FILE_RE.fullmatch(token) or PROC_ENVIRON_RE.fullmatch(token))
 
 
 def dumps_env(prog, args, secrets):
@@ -83,6 +115,10 @@ def dumps_env(prog, args, secrets):
     if (prog == "set" and not args) or (prog in ("export", "declare", "typeset")
                                         and all(a.startswith("-") for a in args)):
         return f"`{prog}` without names prints the environment."
+    compose = args[args.index("compose") + 1:] if prog == "docker" and "compose" in args else \
+        args if prog == "docker-compose" else []
+    if {"config", "convert"} & set(compose) and not COMPOSE_NAMES_ONLY & set(compose):
+        return "`compose config` prints the resolved values (the .env interpolated); `--services` etc. list names."
     if prog in ("echo", "printf") and secrets:
         refs = {m for a in args for m in re.findall(r"\$\{?([A-Za-z_]\w*)", a)}
         if refs & secrets:
@@ -133,7 +169,7 @@ def check_words(words, project_dir, secrets):
             sub = args[args.index("--") + 1:]
             if sub and os.path.basename(sub[0]) in DUMP_CMDS:
                 block(f"`envrun ... -- {sub[0]}` would dump the values.")
-            check_words(sub, project_dir, secrets)
+            check_words(sub, project_dir, secrets | repo_env_names(project_dir, args[:args.index("--")]))
         return
     if prog in SHELLS and "-c" in args and args.index("-c") + 1 < len(args):
         check_bash(args[args.index("-c") + 1], project_dir, secrets)
@@ -165,7 +201,7 @@ def _git_c_dirs(args):
 def check_bash(command, project_dir, secrets):
     commands = simple_commands(command)
     if commands is None:  # unbalanced quotes etc.: fall back to the strict text scan
-        if ENV_FILE_RE.search(command):
+        if ENV_FILE_RE.search(command) or PROC_ENVIRON_RE.search(command):
             block("the command mentions an env file and could not be parsed.")
         return
     for words in commands:
@@ -190,7 +226,7 @@ def main():
             val = inp.get(key) or ""
             if not val:
                 continue
-            if ENV_FILE_RE.search(val) and not val.endswith(EXAMPLE_SUFFIXES):
+            if (ENV_FILE_RE.search(val) and not val.endswith(EXAMPLE_SUFFIXES)) or PROC_ENVIRON_RE.search(val):
                 block(f"`{val}` targets env files.")
     elif tool == "Bash":
         check_bash(inp.get("command") or "", project_dir, secret_names(project_dir))

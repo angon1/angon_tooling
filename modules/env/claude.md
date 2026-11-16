@@ -19,6 +19,8 @@
 - **Never read, print, copy or write env values.** No `cat`/`source`/Read of `.env` files, no `echo $SECRET`, no
   pasting values into code, configs, tests, task files or chat. A guard hook blocks the obvious cases. Code
   reads config from environment variables only.
+- **Never print a container's env** either: no `docker compose exec <svc> env|printenv`, no `docker inspect`
+  without a `--format` that picks non-env fields. The guard does not block these; the rule does.
 - **Names are fine:**
   - `envrun --names <repo>` lists the names in `<repo>/.env` (values masked);
   - `envrun --check <repo>` compares them with the repo's `.env.example`;
