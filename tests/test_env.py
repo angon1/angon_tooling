@@ -173,6 +173,11 @@ def test_system_names_are_checked_without_values(proj):
     ("Bash", {"command": "cat *.md"}, False),
     ("Bash", {"command": "grep -r foo svc-api/*"}, False),
     ("Bash", {"command": "grep -r foo src/*.env.example"}, False),
+    # task 0050: judged by name only, no filesystem expansion
+    ("Bash", {"command": "du -ch /usr/lib/**/*.so"}, False),
+    ("Bash", {"command": "grep -l foo **/*.ts"}, False),
+    ("Bash", {"command": "wc -l src/**/*"}, False),
+    ("Bash", {"command": "cat ~/.e*"}, True),                    # outside the repos: project default
     ("Glob", {"pattern": "**/.env*"}, True),
     ("Bash", {"command": "ls /proc/self/"}, False),
 ])
@@ -246,7 +251,13 @@ def modes(proj):
     ("A", "Grep", {"pattern": "KEY", "glob": "*.env"}, "", True),                  # spans repos: strictest
     ("A", "Bash", {"command": "cat svc-api/.e*"}, "", False),
     ("A", "Bash", {"command": "cat svc-api/.env*"}, "", False),
-    ("A", "Bash", {"command": "cat svc-*/.env"}, "", True),                        # web is local: its .env hit
+    ("A", "Bash", {"command": "cat svc-*/.env"}, "", True),                        # glob in the dir: strictest
+    ("A", "Bash", {"command": "cd ../svc-web && cat .en*"}, "svc-api", True),      # cd + relative glob: strictest
+    ("A", "Bash", {"command": "cd ../svc-web && cat .e[n]v"}, "svc-api", True),
+    ("A", "Bash", {"command": "cat .en*"}, "svc-api", False),                      # no cd: the cwd's repo
+    ("A", "Bash", {"command": "cat svc-web/.env.l*"}, "", True),                   # local: name .env.local literally
+    ("B", "Bash", {"command": "cat */.env"}, "", True),                            # glob in the dir: strictest
+    ("B", "Bash", {"command": "cat .e*"}, "", False),                              # outside repos: default allowed
     ("A", "Bash", {"command": "cat svc-web/.e*"}, "", True),
     ("C", "Bash", {"command": "cat */.env"}, "", False),
     ("C", "Bash", {"command": "cat svc-api/.env.l*"}, "", False),
@@ -290,6 +301,20 @@ def test_env_guard_modes(modes, cfg, tool, inp, cwd, blocked):
     event = {"tool_name": tool, "tool_input": inp, "cwd": str(modes.root / cwd)}
     proc = modes.hook("env_guard.py", event)
     assert proc.returncode == (2 if blocked else 0), (cfg, inp, proc.stderr)
+
+
+def test_glob_words_need_no_filesystem(modes):
+    """S2 (task 0050): a glob word is judged by its name, never expanded: no walk, decisions do not depend on files."""
+    import time
+    hook = modes.root / ".claude/angon/hooks/env_guard.py"
+    assert "import glob" not in hook.read_text()
+    (modes.root / "svc-api/.env").unlink()
+    for command, blocked in (("du -ch /usr/lib/**/*.so", False), ("cat svc-api/.e*", True)):
+        start = time.monotonic()
+        proc = modes.hook("env_guard.py", {"tool_name": "Bash", "tool_input": {"command": command},
+                                           "cwd": str(modes.root)})
+        assert time.monotonic() - start < 2
+        assert proc.returncode == (2 if blocked else 0), (command, proc.stderr)
 
 
 def test_block_message_names_repo_and_mode(modes):

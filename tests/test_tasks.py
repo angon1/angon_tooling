@@ -659,6 +659,22 @@ def test_prchecks_default_limit_below_subagent_bash_timeout(tmp_path):
     assert "110" in helptext
 
 
+def test_prchecks_stops_at_timeout_not_after_next_interval(tmp_path):
+    import stat
+    import time
+    gh = tmp_path / "gh"
+    gh.write_text("#!/bin/sh\necho '{\"url\":\"u\",\"statusCheckRollup\":[{\"name\":\"ci\",\"status\":\"IN_PROGRESS\"}]}'\n")
+    gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+    prchecks = os.path.join(os.path.dirname(__file__), "..", "modules/tasks/bin/prchecks")
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    start = time.monotonic()
+    proc = subprocess.run([sys.executable, prchecks, str(tmp_path), "1", "--timeout", "3", "--interval", "2",
+                           "--grace", "100"], capture_output=True, text=True, env=env)
+    wall = time.monotonic() - start
+    assert proc.returncode == 2, proc.stderr
+    assert 3 <= wall < 3.8, wall  # polls at 0, 2, 3 s; never sleeps a whole interval past the limit
+
+
 def test_update_touch_repeats_and_commas(proj):
     proj.tasks("new", "--slug", "x")
     proj.tasks("update", "1", "--touch", "a", "--touch", "b,c", "d", "--touch", "a,,e")
@@ -697,3 +713,21 @@ def test_cleanup_delete_refuses_non_candidate_and_deletes_nothing(cfg_proj):
     r = cfg_proj.tasks("cleanup", "--delete", "stray.txt", "docs", "CLAUDE.md", check=False)
     assert r.returncode == 1 and "docs" in r.stderr and "CLAUDE.md" in r.stderr
     assert (root / "stray.txt").exists() and (root / "CLAUDE.md").exists()
+
+
+def test_cleanup_delete_refuses_top_level_directories(cfg_proj):
+    """S5 (task 0050): an unknown top-level directory (a fresh clone, pgdata/, envs/) is listed, never deleted."""
+    root = cfg_proj.root
+    (root / "newrepo").mkdir()
+    (root / "newrepo/f.txt").write_text("work")
+    (root / "envs").mkdir()
+    (root / "envs/x").write_text("v")
+    (root / "stray.txt").write_text("x")
+    listing = cfg_proj.tasks("cleanup").stdout
+    for d in ("newrepo/", "envs/"):
+        assert any(line.startswith(d) and "decide by hand" in line for line in listing.splitlines()), listing
+    r = cfg_proj.tasks("cleanup", "--delete", "newrepo/", "stray.txt", check=False)
+    assert r.returncode == 1 and "newrepo" in r.stderr and "decide by hand" in r.stderr
+    assert (root / "newrepo/f.txt").exists() and (root / "stray.txt").exists()
+    assert cfg_proj.tasks("cleanup", "--delete", "envs", check=False).returncode == 1 and (root / "envs/x").exists()
+    assert "removed stray.txt" in cfg_proj.tasks("cleanup", "--delete", "stray.txt").stdout

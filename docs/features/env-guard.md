@@ -108,8 +108,9 @@ Refs: ADR 0007, task #0048
 The guard SHALL apply the strictest configured mode (the default and every repo's) when it cannot place a
 target in one repo: a relative env path in a Bash line that contains `cd`, Grep/Glob based above the repos, an
 unparseable command, `compose config` run outside a repo. Relative paths otherwise resolve against the event cwd
-(`git -C <dir>`: that dir).
-Refs: ADR 0007, task #0048
+(`git -C <dir>`: that dir). Commands that read files elsewhere (`find`, `fd`, `xargs`, `env -C`) are not followed:
+see Known limits.
+Refs: ADR 0007, ADR 0008, task #0048, task #0050
 
 #### Scenario: cd plus a relative path
 - **GIVEN** `env.access` is `allowed` and `svc-api` is `forbidden`
@@ -146,14 +147,16 @@ Refs: ADR 0007, task #0048
 - **THEN** `apply-config` exits 1 and lists the valid values
 
 ### Requirement: Glob words that can match env files are checked
-A Bash shell word with glob characters (`*`, `?`, `[...]`) SHALL be expanded relative to the event cwd, and every env
-file it hits SHALL take its repo's mode; when it hits none, a last path part that has a literal character and could
-match an env file name (`.env`, `.envrc`, `.env.local`, `x.env`) SHALL take the strictest configured mode.
-Example-only matches and globs such as `*.py` or `src/*` SHALL pass.
-Refs: ADR 0007, task #0049
+A Bash shell word with glob characters (`*`, `?`, `[...]`) SHALL be judged by its name only, never expanded on the
+filesystem. When its last path part has a literal character and could match an env file name (`.env`, `.envrc`,
+`.env.local`, `.env.x`, `x.env`), it SHALL take the mode of its literal directory prefix (relative to the event
+cwd, `git -C <dir>`: that dir; outside every repo the project default); a glob in the directory part, or a
+relative glob word in a line with `cd`, SHALL take the strictest configured mode. Only `allowed` opens it.
+Example-only matches and globs such as `*.py`, `src/*` or `**/*.so` SHALL pass without touching the filesystem.
+Refs: ADR 0007, ADR 0008, task #0049, task #0050
 
-#### Scenario: glob hits an env file
-- **GIVEN** `svc-api/.env` exists and `svc-api` is `forbidden`
+#### Scenario: glob in the directory part
+- **GIVEN** `svc-api` is `forbidden`
 - **WHEN** the agent runs `cat svc-*/.env` or `head **/.env*`
 - **THEN** the command is blocked
 
@@ -162,9 +165,14 @@ Refs: ADR 0007, task #0049
 - **WHEN** the agent runs `cat svc-api/.e*`
 - **THEN** the command passes
 
+#### Scenario: cd plus a glob
+- **GIVEN** `svc-api` is `allowed`, `svc-web` is not, and the shell's cwd is `svc-api`
+- **WHEN** the agent runs `cd ../svc-web && cat .en*`
+- **THEN** the command is blocked (strictest mode)
+
 #### Scenario: ordinary glob
-- **WHEN** the agent runs `ls *.py`, `grep -r foo src/*` or `cat .env.exam*`
-- **THEN** the command passes
+- **WHEN** the agent runs `ls *.py`, `grep -r foo src/*`, `cat .env.exam*` or `du -ch /usr/lib/**/*.so`
+- **THEN** the command passes at once
 
 ## Known limits
 - Application or test output (tracebacks, a settings object's repr) and interpreters printing `os.environ`.
@@ -177,5 +185,10 @@ Refs: ADR 0007, task #0049
 - `local` opens no directory search: a Grep/Glob for env files inside a `local` repo is blocked unless its `path`
   is the `.env.local` file itself.
 - `compose config` reads the mode of the cwd's repo; `-f` and `--project-directory` are not read.
-- Globs are expanded by the hook, not the shell: a quoted glob is treated as a glob, bracket and brace forms beyond
-  fnmatch (`.en{v,x}`) are not expanded, and `?` after `.env` (`.env?`) names no env file so it passes.
+- A bare env name is placed at the cwd (or the `git -C` dir); commands that read elsewhere are not followed:
+  `find svc-web -name .env -exec cat {} +`, `find . -name .env | xargs cat`, `fd`, `env -C svc-web cat .env`.
+  With the default `forbidden` they are blocked; with an open project default (`env.access: allowed`) and a
+  closed repo they pass (ADR 0008).
+- Globs are judged by name, not expanded: a last part with no literal character (`cat config/*`) passes even when
+  it would hit `config/prod.env`; a quoted glob is treated as a glob; brace forms (`.en{v,x}`) and `?` after
+  `.env` (`.env?`) name no env file and pass; in a `local` repo a glob is closed: name `.env.local` literally.

@@ -6,14 +6,37 @@ version.
 
 ## [Unreleased]
 
-### Migration
-- Env access modes (task 0048): none needed, the default `forbidden` keeps today's behavior. Re-render to get the
-  env access list in CLAUDE.md.
-- Repos without an explicit `git` key move from level `ask` to `commit`: agents commit green steps on the task
-  branch without asking; push and PR are still asked. Set `"git": "ask"` on a repo to keep the old behavior.
-- With the `permissions` module, the git level is now enforced by rendered permission rules: a commit or push
-  the level does not allow prompts even in auto and bypassPermissions mode (dontAsk mode and `claude -p`
-  without an approver deny it). Re-render to get the rules.
+### Migration from 0.1.1
+1. Move the pinned instance to the tag `v0.2.0`, then re-render (`/angon-init --regenerate`, or
+   `python3 angon_tooling/scripts/angon.py render`). The config format is unchanged (schema 2); no `apply-config`
+   step is needed.
+2. Render now installs a git `commit-msg` hook next to pre-push in every repo with task branches: every commit
+   there, human ones too, must match `conventions.commit_format` (formats that start with `#` work). An existing
+   `commit-msg` hook is kept and chained; a repo with `core.hooksPath` gets a warning only. `git commit
+   --no-verify` is the human way out.
+3. The agent can no longer run `git commit --no-verify` / `-n` (git-guard L1).
+4. Repos without an explicit `git` key move from level `ask` to `commit`: agents commit green steps on the task
+   branch without asking; push and PR are still asked. Set `"git": "ask"` on a repo to keep the old behavior.
+5. With the `permissions` module the git level is enforced by rendered permission rules: a commit or push the
+   level does not allow prompts even in auto and bypassPermissions mode (dontAsk mode and `claude -p` without an
+   approver deny it). `ask` rules win over your own `allow` rules: a `permissions.allow` or `settings.local.json`
+   entry such as `Bash(git push *)` no longer stops the prompt; set the repo's level to `push` instead.
+6. The cwd forms `git commit|add|push` (without `-C`) are never allowed by angon: they prompt in default mode at
+   every level; run `git -C <repo> ...`. `gh pr create` follows the strictest level of all repos (ADR 0008).
+7. The `Read(./**/.env)` deny is now rendered: unchanged unless a repo is `allowed`; then it is written per repo
+   that is not, and env files outside the repos are covered by the env guard only.
+8. `envrun` and `dbmcp` load `<repo>/.env.local` over `.env` when it exists, in every mode: a repo that already
+   has one (Vite, Next.js) gets other values than before. Env access modes need nothing else: the default
+   `forbidden` keeps the old guard behavior.
+9. New env guard blocks, also in `forbidden`: `docker compose config|convert`, `.envrc`, `/proc/*/environ`,
+   `echo $NAME` of a repo `.env` name under `envrun <repo> --`, and glob words whose name can match an env file.
+10. Task types are validated: `tasks.py new --type` and `new-batch` reject a type outside
+    `conventions.task_types`; add custom types (`refactor`, `chore`, ...) to the config first. A batch
+    `depends_on` on an existing task must be a 4-digit string (`"0007"`).
+11. `prchecks` stops after 110 s by default (was 1800 s); exit 2 means "still pending, run again".
+12. POSIX only: `tasks.py` and the session-status hook use an `fcntl` lock (Linux, macOS, WSL).
+13. `tasks.py cleanup`: the logs threshold is 5 MB (was 1 MB). `cleanup --delete` removes listed candidates
+    without a prompt (tasks.py is allowed), but never a top-level directory: those are decided by hand.
 
 ### Changed
 - env: the `Read(./**/.env)` permission deny is rendered from the config: unchanged when no repo is `allowed`,
@@ -33,6 +56,10 @@ version.
 - tasks: `next` and `after_close` have a new key `replan`: unfinished tasks with an abandoned or missing
   dependency. angon-next and the angon-new-task close step ask the user to remove or repoint each one;
   session-status counts them (`N need replan`) (task 0025).
+- permissions: the cwd forms `git commit|add|push` are rendered only as `ask` rules, never `allow`;
+  `allow` only for `git -C <repo> ...` (ADR 0008, task 0050).
+- env guard: glob words are judged by name, never expanded: the literal directory decides the mode, a glob in the
+  directory part (or a relative glob in a line with `cd`) takes the strictest mode (ADR 0008, task 0050).
 - `COMMIT_PATTERNS` (discover and the commit-msg hook) are POSIX ERE: `[0-9]` instead of `\d` (task 0024).
 - git-guard L1 blocks `git commit --no-verify` / `-n`, which skips the commit-msg hook (task 0024).
 - Default git level is `commit` (was `ask`); angon-init, README and the core git rules say so (task 0023).
@@ -57,7 +84,12 @@ version.
 - `docs/features/permissions.md`.
 
 ### Fixed
-- env_guard: Bash words with glob characters (`cat */.env`, `head **/.env*`) are expanded and checked against the env access modes (task 0049).
+- env_guard: Bash words with glob characters (`cat */.env`, `head **/.env*`) are checked against the env access
+  modes (task 0049; judged by name since task 0050).
+- commit-msg: a format that starts with `#` (`#{task_id}: ...`) no longer rejects every commit (task 0050).
+- tasks: `prchecks` never sleeps past `--timeout` (it returned after ~120 s with the 110 s default) (task 0050).
+- tasks: `cleanup --delete` refuses top-level directories (a fresh clone, a data dir, `envs/`): listed, decided by
+  hand (task 0050).
 - env-guard: blocks `docker compose config|convert` (also behind envrun; names-only flags pass), echo/printf of a
   name from the repo's `.env` under `envrun <repo> --`, and reads of `.envrc` and `/proc/*/environ` (task 0028).
 - render: manifest entries outside project_dir (absolute or with `..`) are ignored with a warning; before, render

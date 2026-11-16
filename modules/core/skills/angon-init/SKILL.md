@@ -127,7 +127,9 @@ file already answers is not asked again; just list it as "taken from <file>".
     Then ask the env access (ADR 0007): may the agent read a repo's `.env` fully (`allowed`), only its own
     gitignored `.env.local` (`local`), or never (`forbidden`, the default)? Set the answer for most repos as
     `env.access`, and `repos[].env_access` only for a repo that differs. `allowed` puts real values into the
-    agent's context: suggest it only for repos whose `.env` holds throwaway local values.
+    agent's context: suggest it only for repos whose `.env` holds throwaway local values. Do not choose `local`
+    for a repo whose framework already uses `.env.local` for real local secrets (Vite, Next.js): the agent would
+    read them; use `forbidden` there.
 11. **Databases** (only if the project has one — alembic/migrations, a DB service in compose, or the
     description says so): enable `db` (it requires `env`)? Then, per database (e.g. `local`, `qa`):
     - a name (lowercase, it names the MCP servers `angon-<name>_ro` / `angon-<name>_rw`). The user picks a database by

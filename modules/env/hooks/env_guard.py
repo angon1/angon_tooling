@@ -19,12 +19,12 @@ dumps and names are open). A file takes its repo's mode, a file outside every re
 project default, `envrun <repos> -- <dump>` the strictest of the default and those repos; a target that cannot be
 placed in one repo (a relative env path in a line with `cd`, Grep/Glob above the repos, an unparseable command,
 compose config outside a repo) takes the strictest configured mode. Relative paths resolve against the event cwd
-(`git -C <dir>`: that dir).
+(`git -C <dir>`: that dir); `find`/`fd`/`xargs`/`env -C` targets are not followed. Glob words are judged by name,
+never expanded: the literal directory decides the mode, a glob in the directory part takes the strictest.
 This is a guard against accidents, not a security boundary. Not covered: application or test output (tracebacks,
 settings reprs), interpreters printing os.environ, container env (`docker inspect`, `docker compose exec <svc> env`).
 """
 import fnmatch
-import glob
 import json
 import os
 import re
@@ -245,20 +245,26 @@ def check_env_path(path, base, st):
 
 
 def check_glob_word(token, base, st):
-    """A shell word with glob characters: check the env files it expands to (relative to `base`); when none exist
-    yet, a last part that could match an env file name (and has a literal character: `*` alone skips dotfiles)
-    takes the strictest configured mode, as the repo is unknown."""
+    """A shell word with glob characters, judged by name only (never expanded): when its last part has a literal
+    character and can match an env file name, the files it can hit are open only if the mode of its literal
+    directory prefix is `allowed`; a glob in the directory part, or a relative word in a line with `cd`, takes the
+    strictest configured mode. `local` counts as closed here: it opens only `.env.local` named literally."""
     if token.startswith("-") or not GLOB_RE.search(token) or any(c.isspace() for c in token) \
             or token.endswith(EXAMPLE_SUFFIXES):
         return
-    full = os.path.expanduser(token)
-    hits = [h for h in glob.glob(full if os.path.isabs(full) else os.path.join(base, full), recursive=True)
-            if is_env_file(h)]
-    for hit in hits:
-        check_env_path(hit, base, st)
-    name = os.path.basename(token)
-    if not hits and GLOB_RE.sub("", name) and any(fnmatch.fnmatchcase(n, name) for n in ENV_SAMPLE_NAMES):
-        check_env_path(token, base, dict(st, strict=True))
+    head, name = os.path.split(os.path.expanduser(token))
+    if not GLOB_RE.sub("", name) or not any(fnmatch.fnmatchcase(n, name) for n in ENV_SAMPLE_NAMES):
+        return
+    acc = st["acc"]
+    if GLOB_RE.search(head) or (st["strict"] and not os.path.isabs(head)):
+        mode = strictest(all_modes(acc))
+        hint = strict_hint(mode)
+    else:
+        repo = repo_of(os.path.join(base, head), acc)
+        mode = repo["mode"] if repo else acc["default"]
+        hint = repo_hint(repo) if repo else project_hint(mode)
+    if mode != "allowed":
+        block(f"the glob `{token}` can match env files.", hint)
 
 
 def simple_commands(command):

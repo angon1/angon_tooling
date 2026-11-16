@@ -9,10 +9,11 @@ rules that Claude Code enforces in every permission mode (ADR 0005).
 
 ### Requirement: Git level becomes permission rules
 Render SHALL write, for each repo path `p`, rules for `git -C p commit|add|push` that follow the repo's git level
-(`ask`: commit and push asked; `commit`: commit and add allowed, push asked; `push`: all allowed), and rules for
-the cwd forms `git commit|add|push` and `gh pr create` that follow the strictest level of all repos; a repo
-without a `git` key has level `commit`.
-Refs: ADR 0005, task #0023
+(`ask`: commit and push asked; `commit`: commit and add allowed, push asked; `push`: all allowed). The cwd forms
+`git commit|add|push` run in any directory, so render SHALL write them only as `ask` rules (when the strictest
+level of all repos asks) and never as `allow` rules. `gh pr create` SHALL follow the strictest level, `allow`
+included. A repo without a `git` key has level `commit`.
+Refs: ADR 0005, ADR 0008, task #0023, task #0050
 
 #### Scenario: level ask
 - **GIVEN** a repo `svc` with `"git": "ask"` and the permissions module on
@@ -23,19 +24,20 @@ Refs: ADR 0005, task #0023
 #### Scenario: level commit (default)
 - **GIVEN** a repo `svc` with `"git": "commit"`, or no `git` key
 - **WHEN** the project is rendered
-- **THEN** `git -C svc commit` and `git -C svc add` are `allow` rules, and `git -C svc push` and
-  `gh pr create` are `ask` rules
+- **THEN** `git -C svc commit` and `git -C svc add` are `allow` rules, and `git -C svc push`, `git push` and
+  `gh pr create` are `ask` rules; `git commit` and `git add` get no rule (the mode's normal prompt applies)
 
 #### Scenario: level push
 - **GIVEN** a repo `svc` with `"git": "push"`
 - **WHEN** the project is rendered
-- **THEN** commit, add, push and `gh pr create` are `allow` rules and nothing of them is asked
+- **THEN** `git -C svc commit|add|push` and `gh pr create` are `allow` rules and nothing of them is asked; the
+  cwd forms `git commit|add|push` get no rule
 
 #### Scenario: mixed repos, cwd form
 - **GIVEN** repo `a` with `"git": "push"` and repo `b` with `"git": "commit"`
 - **WHEN** the project is rendered
-- **THEN** `git -C a push` is allowed, `git -C b push` is asked, and the cwd forms `git push` and
-  `gh pr create` are asked (the strictest level wins)
+- **THEN** `git -C a push` is allowed, `git -C b push` is asked, the cwd form `git push` and `gh pr create`
+  are asked (the strictest level wins), and no cwd form is an `allow` rule
 
 #### Scenario: permissions module off
 - **GIVEN** a project without the permissions module

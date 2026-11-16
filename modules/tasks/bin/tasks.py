@@ -695,6 +695,12 @@ LOGS_KEEP = "KEEP"  # logs/KEEP (one line: why) marks a large logs/ as kept on p
 KEEP_IN_PROJECT_DIR = {"CLAUDE.md", "CLAUDE.local.md", "angon_tooling", "angon_local", "tasks", "notes", "docs"}
 
 
+def by_hand(project_dir, path):
+    """A top-level directory (a fresh clone, a data dir, the old envs/) is never deleted by cleanup."""
+    path = path.rstrip("/")
+    return "/" not in path and (path == "envs" or (project_dir / path).is_dir())
+
+
 def cleanup_candidates(tasks_root, project_dir):
     """Cleanup candidates as (path relative to project_dir, reason): unexpected top-level entries, old render
     backups, an applied config draft, notes/scratch files, tmp/ and large logs/ of finished tasks."""
@@ -714,6 +720,8 @@ def cleanup_candidates(tasks_root, project_dir):
         if p.name.startswith(".") or p.name in keep or re.fullmatch(r"setup_\w+\.sh", p.name):
             continue
         note = " (old env model: move the values into each repo's .env yourself first)" if p.name == "envs" else ""
+        if by_hand(project_dir, p.name):
+            note += "; not deleted by cleanup: decide by hand"
         out.append((f"{p.name}{'/' if p.is_dir() else ''}", f"not part of the project layout{note}"))
     backups = project_dir / "notes" / "angon_backup"
     if backups.is_dir() and rendered:
@@ -750,6 +758,9 @@ def cmd_cleanup(args, tasks_root, project_dir):
     refused = [p for p in args.delete if p.rstrip("/") not in cands]
     if refused:
         die(f"not cleanup candidates, nothing deleted: {', '.join(refused)}")
+    refused = [p for p in args.delete if by_hand(project_dir, p)]
+    if refused:
+        die(f"top-level directories are not deleted by cleanup, decide by hand (nothing deleted): {', '.join(refused)}")
     for p in args.delete:
         target = project_dir / p.rstrip("/")
         shutil.rmtree(target) if target.is_dir() and not target.is_symlink() else target.unlink()

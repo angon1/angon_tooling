@@ -122,9 +122,11 @@ Refs: task #0027
 ### Requirement: cleanup deletes only listed candidates
 `tasks.py cleanup --delete <path> ...` SHALL remove exactly the paths that the plain `cleanup` lists, after
 validating all of them first; a path that is not a candidate SHALL make it exit 1 and delete nothing. A task's
-`tmp/` or `logs/` is removed whole, a `notes/scratch/` file alone. `logs/` of a finished task is a candidate
-above 5 MB unless it holds `logs/KEEP`.
-Decided by: project owner, 2026-11-16, task #0027
+`tmp/` or `logs/` is removed whole, a `notes/scratch/` file or a top-level stray file alone. `logs/` of a
+finished task is a candidate above 5 MB unless it holds `logs/KEEP`. A top-level directory candidate (a repo
+cloned but not configured, a data dir, the old `envs/`) is listed with "decide by hand" and SHALL NOT be deleted:
+`--delete` naming one exits 1 and deletes nothing.
+Decided by: project owner, 2026-11-16, task #0027, task #0050
 
 #### Scenario: deletes a listed candidate
 - **GIVEN** a finished task with a non-empty `tmp/` and a file in `notes/scratch/`
@@ -135,3 +137,8 @@ Decided by: project owner, 2026-11-16, task #0027
 - **GIVEN** a listed candidate `stray.txt`
 - **WHEN** `tasks.py cleanup --delete stray.txt docs` runs
 - **THEN** it exits 1 naming `docs` and `stray.txt` is not deleted
+
+#### Scenario: refuses a top-level directory
+- **GIVEN** an unknown top-level directory `newrepo/` and a stray file `stray.txt`, both listed
+- **WHEN** `tasks.py cleanup --delete newrepo/ stray.txt` runs
+- **THEN** it exits 1 saying top-level directories are decided by hand, and neither is deleted

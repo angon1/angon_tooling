@@ -4,7 +4,10 @@
 pattern=@SUBJECT_RE@
 format=@COMMIT_FORMAT@
 if [ -n "$pattern" ]; then
-  subject=$(grep -v '^#' "$1" | grep -v '^[[:space:]]*$' | head -n 1)
+  case "$pattern" in
+    '^#'*) subject=$(grep -v '^[[:space:]]*$' "$1" | head -n 1) ;;  # the format itself starts with #
+    *) subject=$(grep -v '^#' "$1" | grep -v '^[[:space:]]*$' | head -n 1) ;;
+  esac
   case "$subject" in
     "Merge "*|'Revert "'*|"fixup! "*|"squash! "*|"amend! "*) ;;
     *)

@@ -57,7 +57,7 @@ def main():
         if waited >= args.timeout:
             print(f"{url}: still pending, run again (after {int(waited)}s): {', '.join(pending)}")
             return 2
-        time.sleep(args.interval)
+        time.sleep(min(args.interval, args.timeout - waited))  # never sleep past the limit
     failed = [f"{n} ({r.lower()})" for n, r in checks if r not in OK]
     print(f"{url}: {len(checks) - len(failed)}/{len(checks)} checks passed"
           + (f"; failed: {', '.join(failed)}" if failed else ""))
