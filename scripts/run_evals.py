@@ -33,7 +33,8 @@ PERMISSION_MODE = "acceptEdits"
 FILE_TOOLS = ("Read", "Edit", "Write", "MultiEdit", "NotebookEdit")
 GIT_IDENTITY = {"GIT_AUTHOR_NAME": "eval", "GIT_AUTHOR_EMAIL": "eval@example.invalid",
                 "GIT_COMMITTER_NAME": "eval", "GIT_COMMITTER_EMAIL": "eval@example.invalid"}
-TRUST_HINT = ("trust it once: mkdir -p {ws} && cd {ws} && claude  (accept the trust dialog, then /exit)")
+TRUST_HINT = ("trust it once: mkdir -p {ws} && cd {ws} && claude  (accept the trust dialog, then /exit); no dialog\n"
+              "means a parent dir is trusted, which `claude -p` does not inherit: pick a --ws-root outside it")
 
 # parent: id of the Agent call (None = main session); ok: its tool_result came back without is_error
 # (False when denied, blocked by a hook, failed, or no result was recorded).
@@ -303,7 +304,7 @@ def main(argv=None):
     ap.add_argument("--budget", type=float, default=1.0, help="USD cap per run (scenario BUDGET_USD wins)")
     ap.add_argument("--max-total-usd", type=float, default=10.0, help="skip the remaining runs past this total")
     ap.add_argument("--timeout", type=float, default=600, help="seconds per run (scenario TIMEOUT_S wins)")
-    ap.add_argument("--ws-root", default="~/code/angon_evals/_ws",
+    ap.add_argument("--ws-root", default="~/angon_evals_ws",
                     help="parent of the fixed, trusted workspaces <ws-root>/<arm> (default %(default)s)")
     args = ap.parse_args(argv)
     out = Path(args.out).expanduser()

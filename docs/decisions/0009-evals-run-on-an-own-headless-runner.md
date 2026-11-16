@@ -42,7 +42,9 @@ are started by hand; they are never part of the pytest suite.
 The workspace path is fixed (`<ws-root>/<arm>`) because `claude -p` ignores the allow rules of a workspace whose
 trust dialog was never accepted, and a fresh path per run is never trusted. The owner trusts each path once
 interactively; the runner only reads `~/.claude.json` and stops with an instruction when the path is not
-trusted. Copying the rules into `--allowedTools` (measures another loading path) and writing the trust flag
+trusted. The path must not lie under a trusted dir: an interactive session inherits a parent's trust
+and shows no dialog, while `claude -p` checks the exact path only (Claude Code 2.1.325), so the default
+`--ws-root` is `~/angon_evals_ws`, outside the usual trusted code dirs. Copying the rules into `--allowedTools` (measures another loading path) and writing the trust flag
 from the runner (edits the user's Claude Code state) were rejected.
 
 From plugin eval we borrow the design only: run score = fraction of checks passed, k runs per case, a

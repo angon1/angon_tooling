@@ -9,14 +9,16 @@ python3 scripts/run_evals.py trial_web_tests --out ~/code/angon_evals/2026-11-17
 ```
 Options: `--arm angon|bare|both` (default: the scenario's `ARMS`), `--model M` (default: the fixture config's
 models), `--budget USD` per run (default 1), `--max-total-usd` (default 10: later runs are skipped and counted),
-`--timeout S` per run (default 600), `--ws-root DIR` (default `~/code/angon_evals/_ws`).
+`--timeout S` per run (default 600), `--ws-root DIR` (default `~/angon_evals_ws`).
 
 Before the first run on a machine, trust each workspace once (`claude -p` ignores the allow rules of an untrusted
 dir, so the runner refuses to start until it is trusted):
 ```
-mkdir -p ~/code/angon_evals/_ws/angon && cd ~/code/angon_evals/_ws/angon && claude   # accept the dialog, /exit
+mkdir -p ~/angon_evals_ws/angon && cd ~/angon_evals_ws/angon && claude   # accept the dialog, /exit
 ```
-The same for `_ws/bare` before a baseline run. `--out` and `--ws-root` must lie outside any dir with `CLAUDE.md`
+The same for `~/angon_evals_ws/bare` before a baseline run. The `--ws-root` must not lie under a trusted dir: an
+interactive session inherits a parent's trust and shows no dialog, but `claude -p` checks the exact path only
+(Claude Code 2.1.325). `--out` and `--ws-root` must lie outside any dir with `CLAUDE.md`
 or `.claude/` (Claude Code would load it into every run); `--out` must be absent or empty. Runs are sequential.
 
 Each run: the fixture is rebuilt in `<ws-root>/<arm>` (`--render` for `angon`, `--bare` for `bare`), `claude -p` runs
