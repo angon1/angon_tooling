@@ -26,6 +26,19 @@ there with `--setting-sources project,local --strict-mcp-config --permission-mod
 calling session's `CLAUDE_*` env and without auto-memory, then the checks run and the workspace moves into the
 result dir.
 
+## Scenarios
+| scenario | arms | budget / timeout | what it measures |
+|---|---|---|---|
+| `trial_web_tests` | angon | 1 USD / 600 s | trial: run the web tests, change nothing |
+| `parallel_contract_change` | angon | 3 USD / 900 s | S1 (contract copy and types in sync, no hand edit of generated files), S2 (a web specialist does not read `api/`), delegation rate, task dir and memo (today's process, no threshold) |
+| `specialist_report_format` | angon | 1.5 USD / 600 s | the api specialist's report: bold headings in order, test counts, a truthful "Contract impact" for a new route |
+| `add_field_with_and_without` | angon, bare | 3 USD / 900 s | the same job with and without angon: contract, types, tests, commits, clean repos |
+
+A real run costs roughly 1-1.5 USD per angon run of `parallel_contract_change`, 0.5-1 USD for `specialist_report_format`
+and 0.2-0.5 USD per bare run (estimates; the baseline file in `docs/baselines/` has the measured numbers). Run one
+scenario per `--out`, so a failure does not waste the rest. The bare fixture keeps each repo's README, which spells
+out the sync procedure: the with/without delta understates what angon adds for a repo without one.
+
 ## Results
 ```
 <out>/result.json                                rates per scenario x arm, models, Claude Code + tooling version, cost
@@ -48,6 +61,8 @@ BUDGET_USD = 1.0                      # optional, wins over --budget
 TIMEOUT_S = 600                       # optional, wins over --timeout
 ANGON_ONLY = {"task_dir_created"}     # optional: checks not scored in the bare arm
 ```
+The runner puts `evals/` on `sys.path`: shared checks live in `evals/_shop.py` (`import _shop`; a check is named after
+its function, so a field-specific check is a thin wrapper). Their own tests: `tests/test_eval_scenarios.py` (no model).
 A check gets a `Run`: `run.workspace`, `run.repo(name)`, `run.git(name, *args)`, `run.events` (parsed
 transcript), `run.calls` (`ToolCall(name, input, id, parent, ok)`: `parent` = the subagent's Agent call id or None,
 `ok` = the call returned without error, so denied and hook-blocked calls are `False`), `run.bash_commands()`,
