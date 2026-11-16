@@ -13,6 +13,11 @@ version.
 - Fixture project `fixtures/shop/` (api with a generated `openapi.json`, web with a byte-identical contract copy and
   generated types, a trivial worker) and `scripts/make_fixture.py <target> [--render]` that builds it offline: git repos,
   installed tooling, optionally rendered. Base for demos and evals (task #0033).
+- Eval runner `scripts/run_evals.py` with scenarios in `evals/` (first: `trial_web_tests`): k runs per arm with
+  headless `claude -p` on a fresh fixture, checks on artifacts and on the parsed transcript, `result.json` with the
+  rate, model ids, Claude Code and tooling version and cost; per-run budget and timeout, total budget, fixed
+  trusted workspaces. Manual only, never in the test suite (ADR 0009, task #0036).
+- `make_fixture.py --bare`: the repos without angon, the baseline arm of the evals (task #0036).
 
 ### Fixed
 - env-guard: a glob that writes `.env` literally in its name (`.env.prod*`, `.env.p*`, `.env.[dp]*`, `prod*.env`)

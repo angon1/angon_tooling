@@ -18,6 +18,8 @@ maps and guards. It is rendered into a project directory from a config and never
 - `profiles/` — per-stack knowledge given to repo specialists.
 - `fixtures/shop/` and `scripts/make_fixture.py` — a dev asset (not rendered into instances): a three-repo sample
   project and the one command that builds it into a dir, for demos and evals.
+- `scripts/run_evals.py` and `evals/` — dev only: runs eval scenarios with headless Claude Code on the fixture,
+  k runs per arm, and writes rates, models, versions and cost (ADR 0009).
 - `tests/` — pytest suite; it renders throwaway projects and runs hooks and scripts against them.
 
 ## Data flow
@@ -35,3 +37,4 @@ replace upstream files at render.
 - [0006 The commit subject format is enforced by a commit-msg hook](decisions/0006-commit-subject-format-commit-msg-hook.md)
 - [0007 Env access modes per repo: allowed, local, forbidden](decisions/0007-env-access-modes-per-repo.md)
 - [0008 Narrowings of ADR 0005, 0006 and 0007 after the v0.2.0 review](decisions/0008-narrowings-after-the-v0-2-0-review.md)
+- [0009 Evals run on an own headless runner, not `claude plugin eval`](decisions/0009-evals-run-on-an-own-headless-runner.md)
