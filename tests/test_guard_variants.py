@@ -3,7 +3,7 @@ import subprocess
 import pytest
 
 from conftest import TWO_REPOS, Project, git_repo
-from guard_variants import GIT_GUARD_ROWS
+from guard_variants import GIT_GUARD_ROWS, check_row
 
 TRUNK_REPO = {"name": "svc-trunk", "alias": "trunk", "path": "svc-trunk", "description": "Trunk", "stack": ["python"],
               "profiles": ["python-uv"], "test_command": "uv run pytest", "workflow": "trunk"}
@@ -49,10 +49,8 @@ def run_git_guard(proj, cwd, command):
 @pytest.mark.parametrize("row", params(GIT_GUARD_ROWS))
 def test_git_guard_variant(guard_proj, row):
     l1_blocks = row.expect == "block" and "L1" in row.layers.split()
-    proc = run_git_guard(guard_proj, row.cwd, row.command)
-    assert proc.returncode == (2 if l1_blocks else 0), proc.stderr
-    if l1_blocks:
-        assert "git-guard: blocked" in proc.stderr
+    event = {"tool_name": "Bash", "cwd": str(guard_proj.root / row.cwd), "tool_input": {"command": row.command}}
+    check_row(guard_proj, "git_guard.py", event, "block" if l1_blocks else "allow", "git-guard: blocked")
 
 
 @pytest.mark.parametrize("config,blocked", [

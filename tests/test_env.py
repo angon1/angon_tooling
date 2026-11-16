@@ -7,6 +7,7 @@ import sys
 import pytest
 
 from conftest import TWO_REPOS, git_repo
+from guard_variants import ENV_GUARD_ROWS, ENV_MODE_ROWS, check_row, guard_event
 
 
 @pytest.fixture
@@ -79,113 +80,10 @@ def test_system_names_are_checked_without_values(proj):
     assert "qa-secret" not in out.stdout
 
 
-@pytest.mark.parametrize("tool,inp,blocked", [
-    ("Read", {"file_path": "PROJECT/svc-api/.env"}, True),
-    ("Read", {"file_path": "PROJECT/svc-api/.env.local"}, True),
-    ("Read", {"file_path": "PROJECT/svc-api/prod.env"}, True),
-    ("Read", {"file_path": "PROJECT/svc-api/.env.example"}, False),
-    ("Read", {"file_path": "PROJECT/svc-api/app/environment.py"}, False),
-    ("Write", {"file_path": "PROJECT/svc-api/x.env"}, True),
-    ("Grep", {"pattern": "KEY", "glob": "*.env"}, True),
-    ("Grep", {"pattern": "KEY", "glob": "*.py"}, False),
-    ("Glob", {"pattern": "**/.env"}, True),
-    ("Bash", {"command": "cat svc-api/.env"}, True),
-    ("Bash", {"command": "source svc-api/.env && pytest"}, True),
-    ("Bash", {"command": "grep KEY .env"}, True),
-    ("Bash", {"command": "cp svc-api/.env.example svc-api/.env"}, True),
-    ("Bash", {"command": ".claude/angon/bin/envrun api -- uv run pytest"}, False),
-    ("Bash", {"command": ".claude/angon/bin/envrun --names api"}, False),
-    ("Bash", {"command": ".claude/angon/bin/envrun api -- printenv"}, True),
-    ("Bash", {"command": ".claude/angon/bin/envrun api -- env"}, True),
-    ("Bash", {"command": ".claude/angon/bin/envrun api -- pytest && cat svc-api/.env"}, True),
-    ("Bash", {"command": "cat svc-api/.env.example"}, False),
-    ("Bash", {"command": "uv run pytest --envfile-free tests/"}, False),
-    ("Bash", {"command": "python -m venv .venv && ls environment/"}, False),
-    # false positives seen in playground (feedback 2026-10-01): mentions are not paths
-    ("Bash", {"command": "cat >> notes/angon_feedback.md <<'EOF'\n- envs/ and .env files are blocked\nEOF"}, False),
-    ("Bash", {"command": "python3 .claude/angon/bin/tasks.py new --slug x --description \"copy .env.example to .env\""}, False),
-    ("Bash", {"command": "grep -rn import.meta.env svc-web/src"}, False),
-    ("Bash", {"command": "grep -rn '\\.env' svc-api --include=*.py"}, False),
-    ("Bash", {"command": "rg -e 'process.env' svc-web"}, False),
-    ("Bash", {"command": "echo 'set DATABASE_URL in svc-api/.env'"}, False),
-    # naming a path is not reading it (feedback 2026-10-05)
-    ("Bash", {"command": "python3 .claude/angon/bin/tasks.py update 3 --touch svc-api/.env svc-api/.env.example"}, False),
-    ("Bash", {"command": "ls -la svc-api/.env && test -f svc-infra/.env"}, False),
-    ("Bash", {"command": "git -C svc-api check-ignore -q .env"}, False),
-    ("Bash", {"command": "git -C svc-api status --short .env"}, False),
-    ("Bash", {"command": "ls svc-api/.env > out.txt && cat svc-api/.env"}, True),
-    ("Bash", {"command": "git -C svc-api show HEAD:.env"}, True),
-    ("Bash", {"command": "python3 read.py svc-api/.env"}, True),
-    # still blocked
-    ("Bash", {"command": "echo X=1 >> svc-api/.env"}, True),
-    ("Bash", {"command": "cat < svc-api/.env"}, True),
-    ("Bash", {"command": "sh -c 'cat svc-api/.env'"}, True),
-    ("Bash", {"command": "cat > .env <<EOF\nA=1\nEOF"}, True),
-    ("Bash", {"command": "grep KEY svc-api/.env"}, True),
-    ("Bash", {"command": "cat 'unbalanced .env"}, True),
-    ("Bash", {"command": ".claude/angon/bin/envrun api -- cat svc-api/.env"}, True),
-    # the system env holds remote secrets: no dumps, no printing a mapped variable
-    ("Bash", {"command": "env"}, True),
-    ("Bash", {"command": "env | grep QA"}, True),
-    ("Bash", {"command": "printenv"}, True),
-    ("Bash", {"command": "printenv QA_DB_URL"}, True),
-    ("Bash", {"command": "echo \"$QA_DB_URL\""}, True),
-    ("Bash", {"command": "printf '%s' ${MAPS_API_KEY}"}, True),
-    ("Bash", {"command": "export -p"}, True),
-    ("Bash", {"command": "set"}, True),
-    ("Bash", {"command": "set -euo pipefail; echo ok"}, False),
-    ("Bash", {"command": "export FOO=1 && env FOO=2 python3 -c 'pass'"}, False),
-    ("Bash", {"command": "printenv HOME"}, False),
-    ("Bash", {"command": "echo $HOME"}, False),
-    ("Bash", {"command": "curl -fsS -H \"X-Api-Key: $MAPS_API_KEY\" https://maps.example.com/q"}, False),
-    ("Bash", {"command": ".claude/angon/bin/envrun --system"}, False),
-    ("Bash", {"command": "docker compose --env-file=svc-api/.env up"}, True),
-    # F8 (task 0028): compose prints resolved values; repo .env names under envrun; .envrc; /proc/*/environ
-    ("Bash", {"command": ".claude/angon/bin/envrun api -- docker compose config"}, True),
-    ("Bash", {"command": "docker compose config"}, True),
-    ("Bash", {"command": "docker-compose -f a.yml config"}, True),
-    ("Bash", {"command": "docker compose convert"}, True),
-    ("Bash", {"command": "docker compose config --services"}, False),
-    ("Bash", {"command": "docker compose up -d"}, False),
-    ("Bash", {"command": ".claude/angon/bin/envrun api -- sh -c 'echo $API_KEY'"}, True),
-    ("Bash", {"command": ".claude/angon/bin/envrun api -- bash -c 'printf %s \"$DATABASE_URL\"'"}, True),
-    ("Bash", {"command": ".claude/angon/bin/envrun api -- sh -c 'curl -H \"X-Key: $API_KEY\" http://localhost'"},
-     False),
-    ("Bash", {"command": ".claude/angon/bin/envrun web -- sh -c 'echo $API_KEY'"}, False),
-    ("Bash", {"command": "cat .envrc"}, True),
-    ("Read", {"file_path": "PROJECT/svc-api/.envrc"}, True),
-    ("Bash", {"command": "cat /proc/self/environ"}, True),
-    ("Bash", {"command": "tr '\\0' '\\n' < /proc/1234/environ"}, True),
-    ("Read", {"file_path": "/proc/self/environ"}, True),
-    ("Grep", {"pattern": "KEY", "path": "/proc/self/environ"}, True),
-    # glob words (task 0049): the shell expands them, so they count when they can hit an env file
-    ("Bash", {"command": "cat svc-*/.env"}, True),
-    ("Bash", {"command": "cat */.env"}, True),
-    ("Bash", {"command": "cat svc-api/.e*"}, True),
-    ("Bash", {"command": "head **/.env*"}, True),
-    ("Bash", {"command": "cat svc-api/.env[.]local"}, True),   # nothing matches yet: lexical check
-    ("Bash", {"command": "cat svc-api/.env.l*"}, True),
-    ("Bash", {"command": "cat svc-api/.env?"}, False),         # `.env?` names no env file
-    ("Bash", {"command": "cat svc-api/*.env"}, True),
-    ("Bash", {"command": "cat svc-api/.env.exam*"}, False),
-    ("Bash", {"command": "ls svc-api/.e*"}, False),
-    ("Bash", {"command": "ls *.py"}, False),
-    ("Bash", {"command": "cat *.md"}, False),
-    ("Bash", {"command": "grep -r foo svc-api/*"}, False),
-    ("Bash", {"command": "grep -r foo src/*.env.example"}, False),
-    # task 0050: judged by name only, no filesystem expansion
-    ("Bash", {"command": "du -ch /usr/lib/**/*.so"}, False),
-    ("Bash", {"command": "grep -l foo **/*.ts"}, False),
-    ("Bash", {"command": "wc -l src/**/*"}, False),
-    ("Bash", {"command": "cat ~/.e*"}, True),                    # outside the repos: project default
-    ("Glob", {"pattern": "**/.env*"}, True),
-    ("Bash", {"command": "ls /proc/self/"}, False),
-])
-def test_env_guard(proj, tool, inp, blocked):
+@pytest.mark.parametrize("row", ENV_GUARD_ROWS, ids=lambda row: row.id)
+def test_env_guard(proj, row):
     (proj.root / "svc-api/.env").write_text("DATABASE_URL=postgresql://localhost/dev\nexport API_KEY=x\n")
-    inp = {k: v.replace("PROJECT", str(proj.root)) for k, v in inp.items()}
-    proc = proj.hook("env_guard.py", {"tool_name": tool, "tool_input": inp})
-    assert proc.returncode == (2 if blocked else 0), (inp, proc.stderr)
+    check_row(proj, "env_guard.py", guard_event(proj.root, row, with_cwd=False), row.expect)
 
 
 def test_settings(proj):
@@ -237,80 +135,10 @@ def modes(proj):
     return proj
 
 
-@pytest.mark.parametrize("cfg,tool,inp,cwd,blocked", [
-    # A: api allowed
-    ("A", "Read", {"file_path": "PROJECT/svc-api/.env"}, "", False),
-    ("A", "Edit", {"file_path": "PROJECT/svc-api/.env"}, "", False),
-    ("A", "Bash", {"command": "cat svc-api/.env.production"}, "", False),
-    ("A", "Bash", {"command": ".claude/angon/bin/envrun api -- sh -c 'echo $API_KEY'"}, "", False),
-    ("A", "Bash", {"command": ".claude/angon/bin/envrun api -- env"}, "", True),   # process env: default forbidden
-    ("A", "Bash", {"command": "env"}, "", True),
-    ("A", "Bash", {"command": "cat .env"}, "svc-api", False),                      # event cwd is the base
-    ("A", "Bash", {"command": "git -C svc-api show HEAD:.env"}, "", False),        # -C is the base
-    ("A", "Grep", {"pattern": "KEY", "glob": "*.env", "path": "PROJECT/svc-api"}, "", False),
-    ("A", "Grep", {"pattern": "KEY", "glob": "*.env"}, "", True),                  # spans repos: strictest
-    ("A", "Bash", {"command": "cat svc-api/.e*"}, "", False),
-    ("A", "Bash", {"command": "cat svc-api/.env*"}, "", False),
-    ("A", "Bash", {"command": "cat svc-*/.env"}, "", True),                        # glob in the dir: strictest
-    ("A", "Bash", {"command": "cd ../svc-web && cat .en*"}, "svc-api", True),      # cd + relative glob: strictest
-    ("A", "Bash", {"command": "cd ../svc-web && cat .e[n]v"}, "svc-api", True),
-    ("A", "Bash", {"command": "cat .en*"}, "svc-api", False),                      # no cd: the cwd's repo
-    ("A", "Bash", {"command": "cat svc-web/.env.l*"}, "", True),                   # local: name .env.local literally
-    ("B", "Bash", {"command": "cat */.env"}, "", True),                            # glob in the dir: strictest
-    ("B", "Bash", {"command": "cat .e*"}, "", False),                              # outside repos: default allowed
-    ("A", "Bash", {"command": "cat svc-web/.e*"}, "", True),
-    # task 0051: a literal `.env` in the glob's name makes it an env glob (.env.prod*, prod*.env ...)
-    ("A", "Bash", {"command": "cat svc-web/.env.prod*"}, "", True),
-    ("A", "Bash", {"command": "cat svc-web/.env.p*"}, "", True),
-    ("A", "Bash", {"command": "cat svc-web/.env.[dp]*"}, "", True),
-    ("A", "Bash", {"command": "cat svc-web/prod*.env"}, "", True),
-    ("A", "Bash", {"command": "cd ../svc-web && cat .env.prod*"}, "svc-api", True),
-    ("A", "Bash", {"command": "cat svc-api/.env.prod*"}, "", False),               # allowed repo
-    ("A", "Bash", {"command": "cat svc-api/prod*.env"}, "", False),
-    ("A", "Bash", {"command": "cat svc-web/.env.prod*.example"}, "", False),       # example suffix still passes
-    ("A", "Bash", {"command": "cat svc-web/*.env.example"}, "", False),
-    ("C", "Bash", {"command": "cat */.env"}, "", False),
-    ("C", "Bash", {"command": "cat svc-api/.env.l*"}, "", False),
-    # A: web local
-    ("A", "Read", {"file_path": "PROJECT/svc-web/.env.local"}, "", False),
-    ("A", "Write", {"file_path": "PROJECT/svc-web/.env.local"}, "", False),
-    ("A", "Bash", {"command": "echo A=1 >> svc-web/.env.local"}, "", False),
-    ("A", "Read", {"file_path": "PROJECT/svc-web/.env"}, "", True),
-    ("A", "Read", {"file_path": "PROJECT/svc-web/.env.production"}, "", True),
-    ("A", "Read", {"file_path": "PROJECT/svc-web/sub/.env.local"}, "", True),      # top level only
-    ("A", "Bash", {"command": "cp svc-web/.env svc-web/.env.local"}, "", True),
-    ("A", "Bash", {"command": ".claude/angon/bin/envrun web -- sh -c 'echo $WEB_KEY'"}, "", True),
-    # A: outside repos, cd, unparseable, compose
-    ("A", "Read", {"file_path": "PROJECT/.env"}, "", True),
-    ("A", "Bash", {"command": "cd svc-api && cat .env"}, "", True),                # cd: strictest
-    ("A", "Bash", {"command": "cd svc-api && cat PROJECT/svc-api/.env"}, "", False),  # absolute path is placed
-    ("A", "Bash", {"command": "cat 'unbalanced svc-api/.env"}, "", True),
-    ("A", "Bash", {"command": "docker compose config"}, "svc-api", False),
-    ("A", "Bash", {"command": "docker compose config"}, "", True),
-    # B: default allowed, api forbidden
-    ("B", "Bash", {"command": "env"}, "", False),
-    ("B", "Bash", {"command": "echo \"$QA_DB_URL\""}, "", False),
-    ("B", "Bash", {"command": "printenv QA_DB_URL"}, "", False),
-    ("B", "Bash", {"command": "cat /proc/self/environ"}, "", False),
-    ("B", "Read", {"file_path": "PROJECT/.env"}, "", False),
-    ("B", "Read", {"file_path": "PROJECT/svc-web/.env"}, "", False),
-    ("B", "Bash", {"command": "cat svc-api/.env"}, "", True),
-    ("B", "Bash", {"command": "cd svc-api && cat .env"}, "", True),                # the cd fallback
-    ("B", "Bash", {"command": "cd svc-web && cat .env"}, "", True),
-    ("B", "Bash", {"command": ".claude/angon/bin/envrun api -- env"}, "", True),
-    ("B", "Bash", {"command": ".claude/angon/bin/envrun api -- sh -c 'echo $API_KEY'"}, "", True),
-    ("B", "Glob", {"pattern": "**/.env"}, "", True),
-    # C: all allowed
-    ("C", "Bash", {"command": "cd svc-api && cat .env"}, "", False),
-    ("C", "Glob", {"pattern": "**/.env"}, "", False),
-    ("C", "Bash", {"command": ".claude/angon/bin/envrun api -- env"}, "", False),
-])
-def test_env_guard_modes(modes, cfg, tool, inp, cwd, blocked):
-    set_modes(modes, cfg)
-    inp = {k: v.replace("PROJECT", str(modes.root)) for k, v in inp.items()}
-    event = {"tool_name": tool, "tool_input": inp, "cwd": str(modes.root / cwd)}
-    proc = modes.hook("env_guard.py", event)
-    assert proc.returncode == (2 if blocked else 0), (cfg, inp, proc.stderr)
+@pytest.mark.parametrize("row", ENV_MODE_ROWS, ids=lambda row: row.id)
+def test_env_guard_modes(modes, row):
+    set_modes(modes, row.cfg)
+    check_row(modes, "env_guard.py", guard_event(modes.root, row), row.expect)
 
 
 def test_glob_words_need_no_filesystem(modes):

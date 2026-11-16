@@ -5,6 +5,7 @@ import subprocess
 import pytest
 
 from conftest import ALL_MODULES, TWO_REPOS, git_repo
+from guard_variants import TMP_GUARD_ROWS, TOOLING_GUARD_ROWS, check_row, guard_event
 
 
 @pytest.fixture
@@ -19,39 +20,9 @@ def proj(project):
 
 # ---------------------------------------------------------------- tmp-guard
 
-@pytest.mark.parametrize("tool,inp,blocked", [
-    ("Write", {"file_path": "/tmp/x.py"}, True),
-    ("Write", {"file_path": "/tmp/claude-1000/scratch/a"}, True),
-    ("Edit", {"file_path": "/var/tmp/a"}, True),
-    ("Write", {"file_path": "/tmpfoo/a"}, False),
-    ("Write", {"file_path": "PROJECT/tasks/0001_x/tmp/a"}, False),
-    ("Bash", {"command": "echo hi > /tmp/a"}, True),
-    ("Bash", {"command": "cd /tmp && ls"}, True),
-    ("Bash", {"command": "python3 -c \"open('/tmp/x','w')\""}, True),
-    ("Bash", {"command": "f=$(mktemp)"}, True),
-    ("Bash", {"command": "mktemp -p tasks/0001_x/tmp"}, False),
-    ("Bash", {"command": "ls ./src/tmp/x 2>/dev/null"}, False),
-    ("Read", {"file_path": "/tmp/x"}, False),
-    ("Bash", {"command": "cat >> tasks/0001_x/memo.md <<'EOF'\nnginx buffers bodies in /tmp/client_temp\nEOF"}, False),
-    ("Bash", {"command": "echo 'nginx uses /tmp/client_temp' >> tasks/0001_x/memo.md"}, False),
-    ("Bash", {"command": "grep -rn \"/tmp/client_temp\" svc-infra/"}, False),
-    ("Bash", {"command": "docker compose exec web ls -la /tmp/client_temp"}, False),
-    ("Bash", {"command": "ls tasks/0093_x/tmp/ && cat tasks/0093_x/tmp/a"}, False),
-    ("Bash", {"command": "python3 - <<'EOF'\nopen('/tmp/x', 'w').write('1')\nEOF"}, True),
-    ("Bash", {"command": "echo hi | tee /tmp/a"}, True),
-    ("Bash", {"command": "docker run -v /tmp/data:/data img"}, True),
-    ("Bash", {"command": f"tail -n 20 /tmp/claude-{os.getuid()}/-proj/s1/tasks/b1.output"}, False),
-    ("Bash", {"command": f"cat /tmp/claude-{os.getuid()}/-proj/s1/tasks/b1.output | head"}, False),
-    ("Bash", {"command": f"cat /tmp/claude-{os.getuid()}/x >> /tmp/claude-{os.getuid()}/y"}, True),
-    ("Bash", {"command": f"rm /tmp/claude-{os.getuid()}/-proj/s1/tasks/b1.output"}, True),
-    ("Bash", {"command": f"tail /tmp/claude-{os.getuid() + 1}/x"}, True),
-])
-def test_tmp_guard(proj, tool, inp, blocked):
-    inp = {k: v.replace("PROJECT", str(proj.root)) for k, v in inp.items()}
-    proc = proj.hook("tmp_guard.py", {"tool_name": tool, "tool_input": inp})
-    assert proc.returncode == (2 if blocked else 0), proc.stderr
-    if blocked:
-        assert "tmp-guard: blocked" in proc.stderr
+@pytest.mark.parametrize("row", TMP_GUARD_ROWS, ids=lambda row: row.id)
+def test_tmp_guard(proj, row):
+    check_row(proj, "tmp_guard.py", guard_event(proj.root, row, with_cwd=False), row.expect, "tmp-guard: blocked")
 
 
 def test_tmp_guard_allowlist(proj):
@@ -228,42 +199,11 @@ def test_tmp_guard_project_under_tmp_bash(proj):
 
 # ---------------------------------------------------------------- tooling guard + local overlay
 
-@pytest.mark.parametrize("tool,inp,blocked", [
-    ("Edit", {"file_path": "PROJECT/angon_tooling/profiles/fastapi.md"}, True),
-    ("Write", {"file_path": "PROJECT/angon_local/profiles/fastapi.md"}, False),
-    ("Read", {"file_path": "PROJECT/angon_tooling/profiles/fastapi.md"}, False),
-    ("Bash", {"command": "echo x >> angon_tooling/README.md"}, True),
-    ("Bash", {"command": "sed -i s/a/b/ angon_tooling/profiles/docker.md"}, True),
-    ("Bash", {"command": "sed s/a/b/ angon_tooling/profiles/docker.md"}, False),
-    ("Bash", {"command": "cp angon_tooling/profiles/docker.md angon_local/profiles/docker.md"}, False),
-    ("Bash", {"command": "cp x.md angon_tooling/profiles/x.md"}, True),
-    ("Bash", {"command": "rm -rf angon_tooling/modules/ops"}, True),
-    ("Bash", {"command": "git -C angon_tooling log --oneline -3"}, False),
-    ("Bash", {"command": "git -C angon_tooling commit -am fix"}, True),
-    ("Bash", {"command": "git -C angon_tooling push"}, True),
-    # read-only forms (feedback 2026-10-05): checking which upstream commit is rendered
-    ("Bash", {"command": "git -C angon_tooling branch --show-current"}, False),
-    ("Bash", {"command": "git -C angon_tooling branch -a -vv"}, False),
-    ("Bash", {"command": "git -C angon_tooling branch --list 'feat*'"}, False),
-    ("Bash", {"command": "git -C angon_tooling tag"}, False),
-    ("Bash", {"command": "git -C angon_tooling stash list"}, False),
-    ("Bash", {"command": "cd angon_tooling && git log -1 && git branch --show-current"}, False),
-    ("Bash", {"command": "git -C angon_tooling branch new-feature"}, True),
-    ("Bash", {"command": "git -C angon_tooling branch -D old"}, True),
-    ("Bash", {"command": "git -C angon_tooling tag v1"}, True),
-    ("Bash", {"command": "git -C angon_tooling stash"}, True),
-    ("Bash", {"command": "cd angon_tooling && git commit -am x"}, True),
-    ("Bash", {"command": "cd angon_tooling && cd .. && git commit -am x"}, False),
-    ("Bash", {"command": "grep -rn angon_tooling/ notes/ && cat angon_tooling/README.md"}, False),
-    ("Bash", {"command": "bash -c 'touch angon_tooling/x'"}, True),
-    ("Bash", {"command": "echo 'edit angon_tooling/README.md upstream' >> notes/angon_feedback.md"}, False),
-])
-def test_tooling_guard(proj, tool, inp, blocked):
-    inp = {k: v.replace("PROJECT", str(proj.root)) for k, v in inp.items()}
-    proc = proj.hook("tooling_guard.py", {"tool_name": tool, "tool_input": inp, "cwd": str(proj.root)})
-    assert proc.returncode == (2 if blocked else 0), (inp, proc.stderr)
-    if blocked:
-        assert "angon_local/" in proc.stderr and '"editable": true' in proc.stderr
+@pytest.mark.parametrize("row", TOOLING_GUARD_ROWS, ids=lambda row: row.id)
+def test_tooling_guard(proj, row):
+    proc = check_row(proj, "tooling_guard.py", guard_event(proj.root, row), row.expect, "angon_local/")
+    if row.expect == "block":
+        assert '"editable": true' in proc.stderr
 
 
 def test_tooling_guard_editable_fork(proj):
