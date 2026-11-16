@@ -1,0 +1,23 @@
+{
+  "id": "0057",
+  "slug": "analysis_0057",
+  "title": "Analysis task 0057",
+  "type": "analysis",
+  "status": "done",
+  "repos": [
+    "svc-web"
+  ],
+  "branch": "analysis/0057-analysis-0057",
+  "description": "Synthetic analysis 0057.",
+  "touched": [
+    "angon_tooling_src/docs/decisions",
+    "angon_tooling_src/docs/architecture.md"
+  ],
+  "parent": "0004",
+  "depends_on": [],
+  "source": "materials",
+  "external_ref": null,
+  "created": "2025-11-16T18:10:50",
+  "updated": "2025-11-16T22:28:38",
+  "closed": "2025-11-16T22:28:38"
+}

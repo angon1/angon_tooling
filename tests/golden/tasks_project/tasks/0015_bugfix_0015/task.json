@@ -1,0 +1,28 @@
+{
+  "id": "0015",
+  "slug": "bugfix_0015",
+  "title": "Bugfix task 0015",
+  "type": "bugfix",
+  "status": "done",
+  "repos": [
+    "svc-web"
+  ],
+  "branch": "bugfix/0015-bugfix-0015",
+  "description": "Synthetic bugfix 0015.",
+  "touched": [
+    "modules/git-guard/hooks/git_guard.py",
+    "tests/guard_variants.py",
+    "tests/test_guard_variants.py",
+    "docs/features/git-guard.md",
+    "modules/git-guard/claude.md",
+    "README.md"
+  ],
+  "parent": "0002",
+  "depends_on": [
+    "0014"
+  ],
+  "source": "materials",
+  "external_ref": null,
+  "created": "2025-11-14T01:13:24",
+  "updated": "2025-11-14T23:11:27"
+}

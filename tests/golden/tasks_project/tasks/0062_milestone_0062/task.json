@@ -1,0 +1,17 @@
+{
+  "id": "0062",
+  "slug": "milestone_0062",
+  "title": "Milestone ready to plan",
+  "type": "milestone",
+  "status": "planned",
+  "repos": [],
+  "branch": null,
+  "description": "Synthetic milestone 0062.",
+  "touched": [],
+  "parent": "0001",
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-15T10:00:00",
+  "updated": "2025-11-15T11:00:00"
+}

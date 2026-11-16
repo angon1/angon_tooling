@@ -1,0 +1,19 @@
+{
+  "id": "0070",
+  "slug": "feature_0070",
+  "title": "Idea under blocked",
+  "type": "feature",
+  "status": "idea",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "feature/0070-feature-0070",
+  "description": "Synthetic feature 0070.",
+  "touched": [],
+  "parent": "0069",
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-15T10:00:00",
+  "updated": "2025-11-15T11:00:00"
+}

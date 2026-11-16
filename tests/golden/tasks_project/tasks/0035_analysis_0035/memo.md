@@ -1,0 +1,13 @@
+# 0035 — Analysis task 0035
+
+**Type:** analysis | **Repos:** svc-api | **Branch:** analysis/0035-analysis-0035 | **Started:** 2025-11-14
+
+## Goal
+Synthetic fixture task.
+
+## Tests
+<!-- what was run -->
+- 10 passed
+
+## Progress log
+- step

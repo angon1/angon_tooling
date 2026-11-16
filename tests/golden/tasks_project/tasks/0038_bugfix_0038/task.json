@@ -1,0 +1,25 @@
+{
+  "id": "0038",
+  "slug": "bugfix_0038",
+  "title": "Bugfix task 0038",
+  "type": "bugfix",
+  "status": "done",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "bugfix/0038-bugfix-0038",
+  "description": "Synthetic bugfix 0038.",
+  "touched": [
+    "angon_tooling_src/modules/session-status/hooks/session_status.py",
+    "angon_tooling_src/modules/handoff/hooks/context_monitor.py",
+    "angon_tooling_src/tests/test_hooks.py",
+    "angon_tooling_src/tests/conftest.py",
+    "angon_tooling_src/docs/features/claude-code-compat.md"
+  ],
+  "parent": "0003",
+  "depends_on": [],
+  "source": "materials",
+  "external_ref": null,
+  "created": "2025-11-14T01:13:49",
+  "updated": "2025-11-16T17:00:30"
+}

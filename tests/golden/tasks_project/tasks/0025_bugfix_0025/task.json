@@ -1,0 +1,27 @@
+{
+  "id": "0025",
+  "slug": "bugfix_0025",
+  "title": "Bugfix task 0025",
+  "type": "bugfix",
+  "status": "done",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "bugfix/0025-bugfix-0025",
+  "description": "Synthetic bugfix 0025.",
+  "touched": [
+    "angon_tooling_src/modules/tasks",
+    "angon_tooling_src/modules/session-status",
+    "angon_tooling_src/tests/test_tasks.py",
+    "angon_tooling_src/docs/features",
+    "angon_tooling_src/CHANGELOG.md"
+  ],
+  "parent": "0002",
+  "depends_on": [
+    "0021"
+  ],
+  "source": "materials",
+  "external_ref": null,
+  "created": "2025-11-14T01:13:24",
+  "updated": "2025-11-16T00:17:42"
+}

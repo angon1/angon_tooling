@@ -1,0 +1,19 @@
+{
+  "id": "0063",
+  "slug": "feature_0063",
+  "title": "Web feature ready",
+  "type": "feature",
+  "status": "planned",
+  "repos": [
+    "svc-web"
+  ],
+  "branch": "feature/0063-feature-0063",
+  "description": "Synthetic feature 0063.",
+  "touched": [],
+  "parent": "0004",
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-15T10:00:00",
+  "updated": "2025-11-15T11:00:00"
+}

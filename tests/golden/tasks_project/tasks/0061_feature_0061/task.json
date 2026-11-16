@@ -1,0 +1,21 @@
+{
+  "id": "0061",
+  "slug": "feature_0061",
+  "title": "Feature task 0061",
+  "type": "feature",
+  "status": "planned",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "feature/0061-feature-0061",
+  "description": "Synthetic feature 0061.",
+  "touched": [],
+  "parent": "0004",
+  "depends_on": [
+    "0057"
+  ],
+  "source": "materials",
+  "external_ref": null,
+  "created": "2025-11-16T18:10:50",
+  "updated": "2025-11-16T18:10:50"
+}

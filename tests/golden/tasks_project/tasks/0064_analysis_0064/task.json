@@ -1,0 +1,17 @@
+{
+  "id": "0064",
+  "slug": "analysis_0064",
+  "title": "Coordinator analysis",
+  "type": "analysis",
+  "status": "planned",
+  "repos": [],
+  "branch": null,
+  "description": "Synthetic analysis 0064.",
+  "touched": [],
+  "parent": null,
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-15T10:00:00",
+  "updated": "2025-11-15T11:00:00"
+}

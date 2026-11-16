@@ -1,0 +1,17 @@
+{
+  "id": "0044",
+  "slug": "analysis_0044",
+  "title": "Analysis task 0044",
+  "type": "analysis",
+  "status": "done",
+  "repos": [],
+  "branch": null,
+  "description": "Synthetic analysis 0044.",
+  "touched": [],
+  "parent": "0002",
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-15T00:40:48",
+  "updated": "2025-11-15T10:43:24"
+}

@@ -1,0 +1,21 @@
+{
+  "id": "0060",
+  "slug": "refactor_0060",
+  "title": "Refactor task 0060",
+  "type": "refactor",
+  "status": "planned",
+  "repos": [
+    "svc-web"
+  ],
+  "branch": "refactor/0060-refactor-0060",
+  "description": "Synthetic refactor 0060.",
+  "touched": [],
+  "parent": "0004",
+  "depends_on": [
+    "0059"
+  ],
+  "source": "materials",
+  "external_ref": null,
+  "created": "2025-11-16T18:10:50",
+  "updated": "2025-11-16T18:10:50"
+}

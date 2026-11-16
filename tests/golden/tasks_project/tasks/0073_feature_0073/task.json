@@ -1,0 +1,20 @@
+{
+  "id": "0073",
+  "slug": "feature_0073",
+  "title": "Done with tmp",
+  "type": "feature",
+  "status": "done",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "feature/0073-feature-0073",
+  "description": "Synthetic feature 0073.",
+  "touched": [],
+  "parent": null,
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-15T10:00:00",
+  "updated": "2025-11-15T11:00:00",
+  "closed": "2025-11-15T12:00:00"
+}

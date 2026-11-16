@@ -3,9 +3,18 @@ import sys
 
 import pytest
 
-from conftest import TOOLING, run
+from conftest import Project, run
 
-TASKS_PY = TOOLING / "modules" / "tasks" / "bin" / "tasks.py"
+TASKS_PY = None  # the tasks.py of a rendered instance (it loads the library from the instance's lib/)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def instance(tmp_path_factory):
+    global TASKS_PY
+    project = Project(tmp_path_factory.mktemp("instance"))
+    project.config(modules=["core", "tasks"])
+    project.angon("render")
+    TASKS_PY = project.root / ".claude" / "angon" / "bin" / "tasks.py"
 
 
 def stats(root, *args):

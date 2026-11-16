@@ -1,0 +1,24 @@
+{
+  "id": "0013",
+  "slug": "analysis_0013",
+  "title": "Analyse — guard gaps",
+  "type": "analysis",
+  "status": "done",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "analysis/0013-analysis-0013",
+  "description": "Synthetic analysis 0013.",
+  "touched": [
+    "angon_tooling_src/docs/README.md",
+    "angon_tooling_src/docs/architecture.md",
+    "angon_tooling_src/docs/decisions/README.md",
+    "angon_tooling_src/docs/decisions/0001-three-layers-of-base-branch-protection.md"
+  ],
+  "parent": "0002",
+  "depends_on": [],
+  "source": "materials",
+  "external_ref": null,
+  "created": "2025-11-14T01:13:24",
+  "updated": "2025-11-14T01:25:21"
+}

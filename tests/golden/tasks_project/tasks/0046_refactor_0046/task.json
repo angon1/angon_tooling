@@ -1,0 +1,19 @@
+{
+  "id": "0046",
+  "slug": "refactor_0046",
+  "title": "Refactor task 0046",
+  "type": "refactor",
+  "status": "idea",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "refactor/0046-refactor-0046",
+  "description": "Synthetic refactor 0046.",
+  "touched": [],
+  "parent": "0002",
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-15T23:16:19",
+  "updated": "2025-11-15T23:16:19"
+}

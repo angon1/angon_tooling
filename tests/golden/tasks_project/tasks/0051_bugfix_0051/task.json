@@ -1,0 +1,27 @@
+{
+  "id": "0051",
+  "slug": "bugfix_0051",
+  "title": "Bugfix task 0051",
+  "type": "bugfix",
+  "status": "done",
+  "repos": [
+    "svc-web"
+  ],
+  "branch": "bugfix/0051-bugfix-0051",
+  "description": "Synthetic bugfix 0051.",
+  "touched": [
+    "angon_tooling_src/modules/env/hooks/env_guard.py",
+    "angon_tooling_src/tests/test_env.py",
+    "angon_tooling_src/docs/features/env-guard.md",
+    "angon_tooling_src/README.md",
+    "angon_tooling_src/CHANGELOG.md",
+    "angon_tooling_src/modules/tasks/skills/angon-new-task/SKILL.md",
+    "angon_tooling_src/modules/handoff/skills/angon-handoff/SKILL.md"
+  ],
+  "parent": "0003",
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-16T11:50:31",
+  "updated": "2025-11-16T11:59:33"
+}

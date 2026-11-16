@@ -1,0 +1,31 @@
+# Tooling feedback
+
+- 2025-11-13 [skill] synthetic entry 1
+- 2025-11-14 [hook] synthetic entry 2
+- 2025-11-13 [rule] synthetic entry 3
+- 2025-11-14 [skill] synthetic entry 4
+- 2025-11-14 [other] synthetic entry 5
+- 2025-11-14 [agent] synthetic entry 6
+- 2025-11-14 [skill] synthetic entry 7
+- 2025-11-14 [rule] synthetic entry 8
+- 2025-11-14 [skill] synthetic entry 9
+- 2025-11-14 [skill] synthetic entry 10
+- 2025-11-14 [skill] synthetic entry 11
+- 2025-11-14 [skill] synthetic entry 12
+- 2025-11-14 [agent] synthetic entry 13
+- 2025-11-14 [rule] synthetic entry 14
+- 2025-11-14 [hook] synthetic entry 15
+- 2025-11-15 [hook] synthetic entry 16
+- 2025-11-15 [skill] synthetic entry 17
+- 2025-11-15 [agent] synthetic entry 18
+- 2025-11-15 [rule] synthetic entry 19
+- 2025-11-15 [skill] synthetic entry 20
+- 2025-11-15 [skill] synthetic entry 21
+- 2025-11-15 [other] synthetic entry 22
+- 2025-11-15 [other] synthetic entry 23
+- 2025-11-16 [other] synthetic entry 24
+- 2025-11-16 [other] synthetic entry 25
+- 2025-11-16 [map] synthetic entry 26
+- 2025-11-16 [hook] synthetic entry 27
+- 2025-11-16 [hook] synthetic entry 28
+- 2025-11-16 [other] synthetic entry 29

@@ -1,0 +1,17 @@
+{
+  "id": "0001",
+  "slug": "roadmap_0001",
+  "title": "Roadmap task 0001",
+  "type": "roadmap",
+  "status": "in_progress",
+  "repos": [],
+  "branch": null,
+  "description": "Synthetic roadmap 0001.",
+  "touched": [],
+  "parent": null,
+  "depends_on": [],
+  "source": "materials",
+  "external_ref": null,
+  "created": "2025-11-14T01:12:28",
+  "updated": "2025-11-14T01:14:53"
+}
