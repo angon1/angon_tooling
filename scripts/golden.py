@@ -56,9 +56,11 @@ def render_case(case, target):
     return target
 
 
-def snapshot(project_dir):
-    """{relative path: sha256} of the rendered project: files outside .git (and .git/hooks), project path normalised."""
+def snapshot(project_dir, today=None):
+    """{relative path: sha256} of the rendered project: files outside .git (and .git/hooks); the project path and
+    the render date (today, ISO, as render writes it) normalised."""
     project_dir = Path(project_dir)
+    today = (today or datetime.date.today().isoformat()).encode()
     out = {}
     for dirpath, dirnames, filenames in os.walk(project_dir):
         rel_dir = Path(dirpath).relative_to(project_dir)
@@ -71,7 +73,7 @@ def snapshot(project_dir):
             data = (project_dir / rel).read_bytes()
             if rel in VOLATILE:
                 data = b""
-            data = data.replace(str(project_dir).encode(), b"<ROOT>")
+            data = data.replace(str(project_dir).encode(), b"<ROOT>").replace(today, b"<TODAY>")
             out[rel] = hashlib.sha256(data).hexdigest()
     return dict(sorted(out.items()))
 
