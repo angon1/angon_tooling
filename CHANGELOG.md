@@ -41,6 +41,11 @@ version.
 - `docs/features/permissions.md`.
 
 ### Fixed
+- tmp-guard: read-only commands (`cat`, `tail`, `ls`, `grep`, ...) may read Claude Code's own `/tmp/claude-<uid>/`
+  files (background task output); writes there stay blocked (task 0029).
+- tasks: `prchecks` stops after 110 s by default (a subagent's Bash dies at 120 s) with "still pending, run again"
+  and exit 2 (task 0029).
+- session-status: the newest handoff is picked by write time, not by file name (task 0029).
 - tasks: `new-batch` validates the whole plan (slugs, parent, `ref`, `depends_on`, `type`) before it creates
   anything; a bad third task no longer leaves the first two behind, and `"depends_on": 1` is an error, not a
   traceback (task 0026).

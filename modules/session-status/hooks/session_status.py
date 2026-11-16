@@ -90,7 +90,8 @@ def queue_summary(project_dir):
 
 def newest_handoff(project_dir, name):
     d = os.path.join(project_dir, "tasks", name)
-    found = sorted(f for f in os.listdir(d) if f.startswith("handoff_") and f.endswith(".md")) if os.path.isdir(d) else []
+    found = sorted((f for f in os.listdir(d) if f.startswith("handoff_") and f.endswith(".md")) if os.path.isdir(d) else [],
+                   key=lambda f: os.path.getmtime(os.path.join(d, f)))
     return f"tasks/{name}/{found[-1]}" if found else None
 
 
