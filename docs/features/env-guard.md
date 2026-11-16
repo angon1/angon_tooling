@@ -108,8 +108,9 @@ Refs: ADR 0007, task #0048
 The guard SHALL apply the strictest configured mode (the default and every repo's) when it cannot place a
 target in one repo: a relative env path in a Bash line that contains `cd`, Grep/Glob based above the repos, an
 unparseable command, `compose config` run outside a repo. Relative paths otherwise resolve against the event cwd
-(`git -C <dir>`: that dir).
-Refs: ADR 0007, task #0048
+(`git -C <dir>`: that dir). Commands that read files elsewhere (`find`, `fd`, `xargs`, `env -C`) are not followed:
+see Known limits.
+Refs: ADR 0007, ADR 0008, task #0048, task #0050
 
 #### Scenario: cd plus a relative path
 - **GIVEN** `env.access` is `allowed` and `svc-api` is `forbidden`
@@ -184,6 +185,10 @@ Refs: ADR 0007, ADR 0008, task #0049, task #0050
 - `local` opens no directory search: a Grep/Glob for env files inside a `local` repo is blocked unless its `path`
   is the `.env.local` file itself.
 - `compose config` reads the mode of the cwd's repo; `-f` and `--project-directory` are not read.
+- A bare env name is placed at the cwd (or the `git -C` dir); commands that read elsewhere are not followed:
+  `find svc-web -name .env -exec cat {} +`, `find . -name .env | xargs cat`, `fd`, `env -C svc-web cat .env`.
+  With the default `forbidden` they are blocked; with an open project default (`env.access: allowed`) and a
+  closed repo they pass (ADR 0008).
 - Globs are judged by name, not expanded: a last part with no literal character (`cat config/*`) passes even when
   it would hit `config/prod.env`; a quoted glob is treated as a glob; brace forms (`.en{v,x}`) and `?` after
   `.env` (`.env?`) name no env file and pass; in a `local` repo a glob is closed: name `.env.local` literally.

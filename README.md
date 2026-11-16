@@ -109,7 +109,8 @@ Project knobs (all optional):
   `.env.local`, which `envrun` loads over `.env` (`local`); or the repo's env files, dumps and names (`allowed`).
   The project default also covers the process env and env files outside the repos; a target the guard cannot
   place in one repo (a relative env path in a line with `cd`, a search above the repos) takes the strictest mode.
-  An invalid value is rejected by `apply-config`/`render`.
+  An invalid value is rejected by `apply-config`/`render`. Do not choose `local` for a repo whose framework already
+  uses `.env.local` for real local secrets (Vite, Next.js): the agent would read them; use `forbidden` there.
 
 ## Project-local tooling (`angon_local/`) and forks
 `angon_tooling/` is the upstream starting point; a project session never edits it (the core `tooling_guard`

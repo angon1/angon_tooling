@@ -1,6 +1,7 @@
 # 0007 — Env access modes per repo: allowed, local, forbidden
 
-- **Status:** accepted
+- **Status:** accepted; narrowed by [0008](0008-narrowings-after-the-v0-2-0-review.md) (glob words by name, `find`/`xargs`/`env -C` not followed,
+  `.env.local` in Vite/Next repos)
 - **Date:** 2026-11-16
 - **Decided by:** project owner, 2026-11-16, task #0048 (modes decided in task #0028)
 - **Relates to:** [0004](0004-l1-covers-plausible-mistakes-only.md) (supersedes none)

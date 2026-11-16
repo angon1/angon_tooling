@@ -1,6 +1,6 @@
 # 0006 — The commit subject format is enforced by a commit-msg hook
 
-- **Status:** accepted
+- **Status:** accepted; narrowed by [0008](0008-narrowings-after-the-v0-2-0-review.md) (subject of a format that starts with `#`)
 - **Date:** 2026-11-15
 - **Decided by:** project owner, 2026-11-15, task #0024
 - **Relates to:** [0001](0001-three-layers-of-base-branch-protection.md), [0003](0003-pre-push-hook-covers-git-push-only.md), [0004](0004-l1-covers-plausible-mistakes-only.md) (supersedes none)

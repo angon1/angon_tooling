@@ -1,6 +1,6 @@
 # 0005 — The git level is enforced by rendered permission rules
 
-- **Status:** accepted
+- **Status:** accepted; narrowed by [0008](0008-narrowings-after-the-v0-2-0-review.md) (cwd forms `git commit|add|push` are never `allow` rules)
 - **Date:** 2026-11-15
 - **Decided by:** project owner, 2026-11-15, task #0023
 - **Relates to:** [0001](0001-three-layers-of-base-branch-protection.md), [0004](0004-l1-covers-plausible-mistakes-only.md) (supersedes none)
