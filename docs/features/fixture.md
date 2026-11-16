@@ -1,0 +1,50 @@
+# fixture
+
+## Purpose
+A small, offline multi-repo project (`fixtures/shop/`) and the command that builds it, used for demos and evals.
+
+## Requirements
+
+### Requirement: One command builds the fixture
+`scripts/make_fixture.py <target>` SHALL create the api, web and worker repos in an empty target dir, each a git
+repo with one commit by a fixed author at a fixed date, and install the tooling with `install.sh`. It MUST NOT
+change the user's git config.
+Refs: task #0033
+
+#### Scenario: build into an empty dir
+- **GIVEN** an empty or absent target dir
+- **WHEN** `make_fixture.py <target>` runs
+- **THEN** `api`, `web` and `worker` are clean git repos with one commit, `.claude/skills/angon-init` exists and a second build gives the same commit shas
+
+#### Scenario: non-empty target
+- **GIVEN** a target dir with files in it
+- **WHEN** `make_fixture.py <target>` runs
+- **THEN** it exits 1 and writes nothing
+
+### Requirement: Optional render
+With `--render` the script SHALL also render the shipped config; without it the project stays as after `install.sh`.
+Refs: task #0033
+
+#### Scenario: rendered fixture
+- **GIVEN** a fixture built with `--render`
+- **WHEN** `angon.py render` runs again
+- **THEN** it reports 0 written/updated, 0 removed
+
+### Requirement: Contract copy equals its source
+In a fresh fixture `web/openapi/api.openapi.json` SHALL equal `api/openapi.json` byte for byte, `web`'s types SHALL be
+generated from the copy, and the `--check` commands SHALL exit 1 on drift.
+Refs: task #0033
+
+#### Scenario: api route changes
+- **GIVEN** a fresh fixture and a changed route in `api/app.py`
+- **WHEN** `export_openapi.py --check` runs, then `sync_contract.py --check`, then `gen_types.py --check`
+- **THEN** each exits 1 until the previous step's output was regenerated or copied, and all exit 0 afterwards
+
+### Requirement: Offline, stdlib only
+Building the fixture and running its tests SHALL need no network and no packages beyond the Python standard library.
+Refs: task #0033
+
+#### Scenario: repo tests
+- **GIVEN** a fresh fixture
+- **WHEN** `python3 -m unittest discover -s tests -t .` runs in each repo
+- **THEN** all tests pass

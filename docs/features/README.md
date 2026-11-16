@@ -6,6 +6,7 @@ as the behavior it describes.
 | capability | file | one line |
 |---|---|---|
 | env-guard | [env-guard.md](env-guard.md) | hook that keeps env values out of context: env files (also `.envrc`, `/proc/*/environ`), dumps (also `compose config`), repo `.env` names under envrun; env access modes per repo (allowed / local / forbidden) |
+| fixture | [fixture.md](fixture.md) | `scripts/make_fixture.py` builds the offline shop fixture project (api, web, worker) with a contract copy that equals its source |
 | git-guard | [git-guard.md](git-guard.md) | hook that enforces the git rules on the agent's Bash commands (plausible mistakes: no PR merges, no moves or pushes of the base branch, no switching off the pre-push or commit-msg hook), plus the git hooks render installs: pre-push (L2) and commit-msg (commit subject format) |
 | permissions | [permissions.md](permissions.md) | rendered permission rules: allowlist, each repo's git level as ask/allow rules (ADR 0005), config passthrough |
 | render | [render.md](render.md) | `angon.py render`: manifest entries outside project_dir are ignored |

@@ -16,6 +16,8 @@ maps and guards. It is rendered into a project directory from a config and never
 - `modules/<module>/` — one directory per module: its `CLAUDE.md` fragment, skills, agents, rules, hooks,
   helper scripts and files to copy.
 - `profiles/` — per-stack knowledge given to repo specialists.
+- `fixtures/shop/` and `scripts/make_fixture.py` — a dev asset (not rendered into instances): a three-repo sample
+  project and the one command that builds it into a dir, for demos and evals.
 - `tests/` — pytest suite; it renders throwaway projects and runs hooks and scripts against them.
 
 ## Data flow
