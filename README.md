@@ -19,7 +19,7 @@ they live inside a repo (e.g. a docs hub, `docs/` tracked and `tasks/` + `notes/
 links them from project_dir, so every path in the tooling stays the same.
 
 ## Installation
-Requires Python >= 3.12 and the `claude` CLI.
+Requires Python >= 3.12 and the `claude` CLI. POSIX only (Linux/macOS/WSL).
 ```bash
 mkdir my_project && cd my_project
 git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
@@ -96,9 +96,21 @@ Project knobs (all optional):
   specialist on another model.
 - `repos[].spec: "openspec" | "speckit"` — the repo is spec-driven (discover detects it; session-status flags drift).
   The specialist reads the specs and reports the spec delta; the `openspec` module adds the full change flow.
-- `repos[].git: "ask" | "commit" | "push"` (default `ask`) — how much git the agents do without asking: commit
-  green steps; or also push the task branch and open the PR. Never merge, never force-push the base branch
-  (git-guard). Not time-boxed: change it when the project phase changes.
+- `repos[].git: "ask" | "commit" | "push"` (default `commit`) — how much git the agents do without asking:
+  nothing (`ask`: every commit and push is asked); commit green steps on the task branch, push and PR asked
+  (`commit`); or also push the task branch and open the PR (`push`). Never merge, never force-push the base
+  branch (git-guard). With the `permissions` module the level is enforced by rendered `ask`/`allow` rules for
+  `git -C <repo> commit|add|push`, `gh pr create` (strictest level of all repos) and `ask` rules for the cwd forms
+  `git commit|add|push` (never allowed: they run in any directory), so Claude Code prompts even in auto or bypass
+  mode (ADR 0005, 0008). Not time-boxed: change it when the
+  project phase changes.
+- `env: {"access": "forbidden" | "local" | "allowed"}` (default `forbidden`) and `repos[].env_access` (per-repo
+  override) — what the env guard opens (ADR 0007): nothing (`forbidden`); only the repo's top-level gitignored
+  `.env.local`, which `envrun` loads over `.env` (`local`); or the repo's env files, dumps and names (`allowed`).
+  The project default also covers the process env and env files outside the repos; a target the guard cannot
+  place in one repo (a relative env path in a line with `cd`, a search above the repos) takes the strictest mode.
+  An invalid value is rejected by `apply-config`/`render`. Do not choose `local` for a repo whose framework already
+  uses `.env.local` for real local secrets (Vite, Next.js): the agent would read them; use `forbidden` there.
 
 ## Project-local tooling (`angon_local/`) and forks
 `angon_tooling/` is the upstream starting point; a project session never edits it (the core `tooling_guard`
@@ -133,13 +145,13 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md`, `docs/change-recipes.md` + `angon-update-repo-map` / `angon-update-project-map` skills; `check_maps.py` lint (structure only, no history, `file` + `symbol` pointers, size budgets) |
 | `specialists` | `angon-<alias>-specialist` agent per repo + path-scoped `.claude/rules/angon-repo-<alias>.md`, built from stack profiles |
-| `git-guard` | Git `pre-push` hook installed by render in every repo with task branches (L2: rejects pushes that update or delete the base branch; an existing hook is chained, `core.hooksPath` skips it with a warning, a blocked human push of the base runs with `--no-verify`) and a PreToolUse hook: no PR merges (`gh pr merge`, `gh api` REST/GraphQL; plus `permissions.deny` rules for `gh pr merge`), no switching off the pre-push hook (`--no-verify` / `core.hooksPath` on a push that may reach the base, `core.hooksPath` writes, `send-pack`, `http-push`), no local moves of the base branch (merge, rebase, cherry-pick, commit, reset, `branch -f`; trunk repos exempt), no pushes that update or delete it (trunk repos: no force-push or deletion of it), no Claude co-author trailers and hides Claude Code attribution (both off with `git_guard.hide_attribution: false`); it also looks behind wrappers, `VAR=` prefixes, one level of `sh -c` / `eval` and xargs; plausible mistakes only, what it cannot read passes (ADR 0004) |
-| `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command, plus `permissions` from the config |
+| `git-guard` | Git hooks installed by render in every repo with task branches: `pre-push` (L2: rejects pushes that update or delete the base branch) and `commit-msg` (rejects a subject that does not match `conventions.commit_format`; merge/revert/fixup subjects pass; a format with no known pattern is not checked). Both apply to human commits and pushes too, `--no-verify` is the human way out; an existing hook is chained, `core.hooksPath` skips them with a warning, trunk repos get none. Plus a PreToolUse hook: no PR merges (`gh pr merge`, `gh api` REST/GraphQL; plus `permissions.deny` rules for `gh pr merge`), no switching off the pre-push hook (`--no-verify` / `core.hooksPath` on a push that may reach the base, `core.hooksPath` writes, `send-pack`, `http-push`) or the commit-msg hook (`git commit --no-verify` / `-n`), no local moves of the base branch (merge, rebase, cherry-pick, commit, reset, `branch -f`; trunk repos exempt), no pushes that update or delete it (trunk repos: no force-push or deletion of it), no Claude co-author trailers and hides Claude Code attribution (both off with `git_guard.hide_attribution: false`); it also looks behind wrappers, `VAR=` prefixes, one level of `sh -c` / `eval` and xargs; plausible mistakes only, what it cannot read passes (ADR 0004) |
+| `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command; the git level as `ask`/`allow` rules for commit, push and `gh pr create` (ADR 0005); plus `permissions.allow/ask/deny` from the config |
 | `session-status` | SessionStart hook: in-progress tasks (+ newest handoff), the queue, repo branches (trunk repos may be dirty), stale maps, stale instance |
 | `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |
 | `db` | `angon-db-specialist` with a private Postgres MCP server per database (`angon-<db>_ro` restricted; `angon-<db>_rw` only for a local read_write DB, every write asks the user), `bin/dbmcp` (URI built from env var names, never printed), deterministic schema maps `docs/db/<db>/schema.md|json` + `/angon-update-db-map`, stale-map check at session start. Needs `env` and a `databases` config map |
 | `ops` | project-owned `Makefile` in project_dir (up/down/restart/logs/ps/status/test/fresh-main, written by `/angon-ops-setup`), `/angon-ops` for day-to-day service control, `angon-log-reader` (helper model) summarizes logs. Needs `env` + `tasks` |
-| `env` | local values only in each repo's gitignored `.env` (from `.env.example`); remote resources as `system_env` key → system env var NAME (exported by the user); `envrun <repo> -- <cmd>`, `--names/--check/--sync/--prune <repo>`, `--system`; guard hook keeps values out of the agent's context and files |
+| `env` | local values only in each repo's gitignored `.env` (from `.env.example`); remote resources as `system_env` key → system env var NAME (exported by the user); `envrun <repo> -- <cmd>` (loads `.env`, then an optional `.env.local`), `--names/--check/--sync/--prune <repo>`, `--system`; guard hook keeps values out of the agent's context and files, per repo env access mode (`env.access`, `repos[].env_access`: forbidden / local / allowed) |
 | `openspec` | opt-in, for repos with `"spec": "openspec"`: a behavior-changing task is one OpenSpec change (`new change` → artifacts as the plan → `validate --strict` → `archive` on the task branch), `/angon-openspec`, read-only CLI calls allowlisted. Needs the user-installed `openspec` CLI (`openspec.command`). Without it, spec repos are still detected (discover, session-status drift + active changes) and respected (specialist reads the specs, reports the spec delta) |
 | `docs` | versioned docs convention: per-repo `docs/` (README, architecture, ADRs), project-wide hub (`layout.home`), ADR/docs templates, when a decision needs an ADR (written in the task, checked at close), features (`docs/features/<capability>.md`: requirements + GIVEN/WHEN/THEN scenarios in OpenSpec format; planning drafts the delta, the delivering task writes it, specialists report "Feature impact"), no user quotes in tracked docs |
 
@@ -165,7 +177,7 @@ A `__repo__` in a file path renders that file once per repo, named by the repo a
 `repo_profiles`, `repo_profiles_rules`, `repo_profiles_knowledge`, `repo_extra_rules`, `repo_workflow`, `repo_spec`,
 `repo_spec_line`, `repo_feature_line` (and `specialist_model` with the repo's own `model`).
 Template variables: `project_name`, `project_description`, `language`, `base_branch`, `task_types`,
-`commit_format`, `modules`, `repos_table`, `layout_section`, `system_env_list`, `docs_hub`, `repos_layout`, `specialists_list`, `repo_maps_list`,
+`commit_format`, `modules`, `repos_table`, `layout_section`, `system_env_list`, `env_access_list`, `docs_hub`, `repos_layout`, `specialists_list`, `repo_maps_list`,
 `specialist_model`, `helper_model`, `openspec_command`, `openspec_repos`, `handoff_warn_at`, `rendered_at`, `skills_routing`; with `db` enabled also `db_names`, `db_list`,
 `db_mcp_servers`.
 An unknown variable is an error.

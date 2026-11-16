@@ -1,8 +1,19 @@
 ## Environment variables
-- **Local values live only in each repo's `.env`.** It is gitignored and copied from `.env.example`; there is
-  no second source. Tools in the repo read it themselves (compose reads `<repo>/.env`, the app's settings
-  loader reads its `.env`). For a command that does not, use `.claude/angon/bin/envrun <repo> -- <command>`.
-  It loads `<repo>/.env` over the process env, e.g. `envrun api -- uv run pytest`. For pipelines, use
+- **Env access per repo** (`env.access`, `repos[].env_access`; the guard reads the config at every call):
+{{env_access_list}}
+  - `forbidden`: every rule below holds.
+  - `local`: as forbidden, but you may read and write `<repo>/.env.local` (top level, gitignored: add
+    `.env.local` to the repo's `.gitignore` first if it is missing). Put your own local overrides there; `envrun`
+    loads it over `.env`. Never touch `.env` itself.
+  - `allowed`: you may read and edit the repo's env files and print their values when the task needs it. Values
+    still never go into tracked files, commits, task files or chat beyond what the task needs.
+  - A blocked command names the repo and its mode. Name env files by their path from project_dir: a relative env
+    path in a line with `cd` takes the strictest mode.
+- **Local values live only in each repo's `.env`.** It is gitignored and copied from `.env.example`; the only
+  other source is an optional gitignored `<repo>/.env.local` with overrides. Tools in the repo read them
+  themselves (compose reads `<repo>/.env`, the app's settings loader reads its `.env`). For a command that does
+  not, use `.claude/angon/bin/envrun <repo> -- <command>`. It loads `<repo>/.env`, then `<repo>/.env.local` if
+  it exists, over the process env, e.g. `envrun api -- uv run pytest`. For pipelines, use
   `envrun api -- sh -c '...'`.
 - **`.env.example` = working local defaults.** It lists every name with a value that brings the local stack up
   as-is. That includes dev-only credentials of throwaway local containers (e.g. `POSTGRES_PASSWORD=angon`)
@@ -16,9 +27,11 @@
   - `envrun --system` shows which names are set. For a missing one, tell the user exactly which
     `export NAME=...` to add to `~/.bashrc`, and that Claude Code must be restarted to see it.
   - A new remote resource: add the key and the name to `system_env` in the config (names only).
-- **Never read, print, copy or write env values.** No `cat`/`source`/Read of `.env` files, no `echo $SECRET`, no
-  pasting values into code, configs, tests, task files or chat. A guard hook blocks the obvious cases. Code
-  reads config from environment variables only.
+- **Never read, print, copy or write env values** unless the mode above opens them. No `cat`/`source`/Read of
+  `.env` files, no `echo $SECRET`, no pasting values into code, configs, tests, task files or chat. A guard
+  hook blocks the obvious cases. Code reads config from environment variables only.
+- **Never print a container's env** either: no `docker compose exec <svc> env|printenv`, no `docker inspect`
+  without a `--format` that picks non-env fields. The guard does not block these; the rule does.
 - **Names are fine:**
   - `envrun --names <repo>` lists the names in `<repo>/.env` (values masked);
   - `envrun --check <repo>` compares them with the repo's `.env.example`;

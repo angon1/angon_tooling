@@ -79,8 +79,10 @@ file already answers is not asked again; just list it as "taken from <file>".
    - `test_command: null` = the repo has no tests (e.g. a docs repo).
    - `lint_command`: the repo's lint/format check (e.g. `uv run ruff check && uv run ruff format --check`,
      `npm run lint`); it runs before every commit. Take it from the repo's scripts/CI when present.
-   - `git`: how much git the agents do without asking: `ask` (default: commit/push only on request), `commit`
-     (commit green steps, push on request), `push` (commit, push the task branch, open the PR). Never merge.
+   - `git`: how much git the agents do without asking: `ask` (commit/push only on request), `commit`
+     (default: commit green steps on the task branch, push and PR on request), `push` (commit, push the task
+     branch, open the PR). Never merge. With the `permissions` module the level is enforced: render writes
+     `ask`/`allow` rules for commit, push and `gh pr create`, so Claude Code prompts in every mode.
    - `"workflow": "trunk"` = work directly on the base branch, no task branches (typical for a docs repo).
    - `spec`: from discover's `spec` per repo (`openspec` / `speckit`; omit for none). The specialist then
      reads the specs and reports a spec delta. For an OpenSpec repo, also offer the `openspec` module: a
@@ -121,6 +123,13 @@ file already answers is not asked again; just list it as "taken from <file>".
 
     Ask which remote resources exist, by name only. A repo that already uses another convention (discover
     `--deep` → `deep.env`: direnv, a secret manager) keeps it as a repo rule.
+
+    Then ask the env access (ADR 0007): may the agent read a repo's `.env` fully (`allowed`), only its own
+    gitignored `.env.local` (`local`), or never (`forbidden`, the default)? Set the answer for most repos as
+    `env.access`, and `repos[].env_access` only for a repo that differs. `allowed` puts real values into the
+    agent's context: suggest it only for repos whose `.env` holds throwaway local values. Do not choose `local`
+    for a repo whose framework already uses `.env.local` for real local secrets (Vite, Next.js): the agent would
+    read them; use `forbidden` there.
 11. **Databases** (only if the project has one — alembic/migrations, a DB service in compose, or the
     description says so): enable `db` (it requires `env`)? Then, per database (e.g. `local`, `qa`):
     - a name (lowercase, it names the MCP servers `angon-<name>_ro` / `angon-<name>_rw`). The user picks a database by
@@ -156,8 +165,8 @@ not missed. Then:
   "repos": [
     {"name": "repo-a", "alias": "a", "path": "repo-a", "description": "one line",
      "stack": ["python", "fastapi"], "profiles": ["python-uv", "fastapi", "docker", "github-actions"],
-     "test_command": "uv run pytest", "lint_command": "uv run ruff check", "git": "ask", "spec": "openspec",
-     "rules": ["optional repo-specific rule"]},
+     "test_command": "uv run pytest", "lint_command": "uv run ruff check", "git": "commit", "spec": "openspec",
+     "env_access": "local", "rules": ["optional repo-specific rule"]},
     {"name": "repo-docs", "alias": "docs", "path": "repo-docs", "description": "project docs hub",
      "stack": ["markdown"], "profiles": [], "test_command": null, "workflow": "trunk", "git": "push"}
   ],
@@ -172,8 +181,9 @@ not missed. Then:
   "handoff": {"warn_at_tokens": [200000, 400000]},
   "tmp_guard": {"allow": []},
   "git_guard": {"hide_attribution": true},
-  "permissions": {"allow": [], "deny": []},
+  "permissions": {"allow": [], "ask": [], "deny": []},
   "tooling": {"editable": false},
+  "env": {"access": "forbidden"},
   "system_env": {"maps_api_key": "MAPS_API_KEY"},
   "databases": {
     "local": {"engine": "postgres", "local": true, "access": "read_write",

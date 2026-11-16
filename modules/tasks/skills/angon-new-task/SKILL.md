@@ -54,9 +54,12 @@ bootstrapping the base branch first:
 Do this only with their explicit ok. Then continue with a normal task branch.
 
 ## 3. Allocate the task
-**Start a planned task:** `python3 .claude/angon/bin/tasks.py update <id> --status in_progress`. If it has a
-parent (or grandparent: milestone → roadmap) whose status is `planned`, set it to `in_progress` too. Then create the branch (below) and
+**Start a planned task:** `python3 .claude/angon/bin/tasks.py update <id> --status in_progress`. It also
+starts its `planned` parents (milestone → roadmap) and lists them in `containers_started`. Then create the branch (below) and
 continue with step 4 — the memo already holds the goal and acceptance criteria; extend it, do not overwrite it.
+- For each `containers_not_started` entry (an `idea` or `blocked` parent), ask the user: start it
+  (`tasks.py update <id> --status in_progress`), move the task to another parent
+  (`tasks.py update <task> --parent <id>`), or leave it as is (it then stays outside the queue).
 
 **New ad-hoc task:**
 ```
@@ -118,11 +121,13 @@ Each repo's `git` column in the Repos table says what you do without asking: `as
 explicit ask; `commit` → commit each green step, push on ask; `push` → commit, push the task branch, open the
 PR. A user's "ask me first" wins.
 - Before each commit: the test and lint commands pass (step 6). Message format: `{{commit_format}}`.
+- Run them from project_dir as `git -C <repo_path> add|commit|push`: the rendered permission rules match each
+  repo's level on that form (`cd <repo> && git push` follows the strictest level of all repos).
 - Stage only files belonging to this task. Never commit task dirs, notes or tooling.
 - **PR:** `gh pr create --base {{base_branch}}` from the task branch, body = the memo's goal, what changed,
   tests. Base it on another task's branch (a stacked PR) only after telling the user that merging the child
   merges it into the parent branch, not into {{base_branch}}; prefer merging the parent first, then retarget.
-- **CI:** wait for the checks with `.claude/angon/bin/prchecks <repo_path> <pr>` (polls; `gh pr checks
+- **CI:** wait for the checks with `.claude/angon/bin/prchecks <repo_path> <pr>` (polls up to 110 s, exit 2 = still pending: run it again; `gh pr checks
   --watch` is not reliable). Failed checks are part of the task: read the log (`gh run view --log-failed`),
   fix, push again.
 - Always put the PR URL(s) in your reply to the user, with the check result.
@@ -145,9 +150,15 @@ PR. A user's "ask me first" wins.
    `/angon-openspec close <id>` first.
 2. Run `python3 .claude/angon/bin/tasks.py update <id> --status done --description "<final one-line summary of what changed>"`.
    Use `abandoned` or `blocked` instead of `done` where that fits. The output ends with `after_close`.
-3. **Cleanup:** run `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once and
-   delete after the user's ok. Record the removals in the memo's Progress log. A large `logs/` the user keeps on
-   purpose (evidence the memo cites) gets a one-line `logs/KEEP` with the reason, so cleanup stops listing it.
+   `after_close.replan` lists the tasks that depend on an abandoned or missing task. Never leave one: for
+   each, ask the user whether to remove the dependency (the work is dropped for good) or repoint it to the
+   task that replaces it, then `tasks.py update <dependent> --depends-on <new list>`.
+3. **Cleanup:** first copy the logs the memo cites into the task's own `logs/`. Run
+   `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once; for a `logs/` over
+   5 MB ask the user: delete, or keep for good (a one-line `logs/KEEP` with the reason, so cleanup stops
+   listing it). After the user's ok delete with `tasks.py cleanup --delete <paths>` (paths as listed) and
+   record the removals in the memo's Progress log. If it refuses a path, analyse what that path is and
+   suggest to the user what to do with it.
 4. **Parent complete** (`after_close.parent_complete` is set):
    - For a milestone: check its exit criteria (memo) and record the evidence. Then set it `done` with
      `tasks.py update <id> --status done`.

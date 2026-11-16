@@ -53,7 +53,8 @@ def tasks_module(project_dir):
 
 
 def queue_summary(project_dir):
-    """The queue: the ready tasks that can start now in parallel, how many wait, milestones to plan."""
+    """The queue: the ready tasks that can start now in parallel, how many wait, how many need replanning
+    (a dependency abandoned or missing), milestones to plan."""
     tasks = tasks_module(project_dir)
     root = os.path.join(project_dir, "tasks")
     if tasks is None or not os.path.isdir(root):
@@ -64,11 +65,13 @@ def queue_summary(project_dir):
     alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
     q = tasks.queue(metas, cfg=cfg)
     lines = []
-    if q["ready"] or q["waiting"]:
+    replan = q.get("replan") or {}
+    if q["ready"] or q["waiting"] or replan:
         by_id = {t["id"]: t for t in q["ready"]}
         now = "; ".join(f"{i} {by_id[i]['title']} ({', '.join(alias.get(r, r) for r in by_id[i]['repos']) or 'no repo'})"
                         for i in q["parallel"])
         lines.append(f"Queue: {len(q['ready'])} ready, {len(q['waiting'])} waiting on dependencies"
+                     + (f", {len(replan)} need replan" if replan else "")
                      + (f"; can start now (in parallel): {now}" if now else ""))
     if q["needs_planning"]:
         def planned(m):
@@ -87,7 +90,8 @@ def queue_summary(project_dir):
 
 def newest_handoff(project_dir, name):
     d = os.path.join(project_dir, "tasks", name)
-    found = sorted(f for f in os.listdir(d) if f.startswith("handoff_") and f.endswith(".md")) if os.path.isdir(d) else []
+    found = sorted((f for f in os.listdir(d) if f.startswith("handoff_") and f.endswith(".md")) if os.path.isdir(d) else [],
+                   key=lambda f: os.path.getmtime(os.path.join(d, f)))
     return f"tasks/{name}/{found[-1]}" if found else None
 
 

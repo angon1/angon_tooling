@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -76,13 +77,15 @@ ENV_EXAMPLES = (".env.example", ".env.sample", ".env.template")
 # needed before the first render, so bootstrap installs them (all live in modules/core/skills/)
 INIT_SKILLS = ("angon-init", "angon-start", "angon-adopt")
 DESCRIPTION_HINTS = ("description", "blueprint", "brief", "spec", "readme")
-COMMIT_PATTERNS = {  # name -> (regex on the subject, the commit_format to propose)
+# name -> (regex on the subject, the commit_format to propose). The regexes are POSIX ERE as well as Python re:
+# the commit-msg hook checks subjects with `grep -E`.
+COMMIT_PATTERNS = {
     "conventional": (r"^(feat|fix|chore|docs|refactor|test|tests|build|ci|perf|style|revert)(\([^)]*\))?!?: ",
                      "{type}: {short description}"),
-    "ticket-prefix": (r"^[A-Z][A-Z0-9]+-\d+[: ]", "{ticket}: {short description}"),
-    "bracket-ticket": (r"^\[[A-Z][A-Z0-9]+-\d+\]", "[{ticket}] {short description}"),
-    "hash-id": (r"^#\d+[: ]", "#{task_id}: {short description}"),
-    "bracket-id": (r"^\[\d+\] ", DEFAULT_COMMIT_FORMAT),
+    "ticket-prefix": (r"^[A-Z][A-Z0-9]+-[0-9]+[: ]", "{ticket}: {short description}"),
+    "bracket-ticket": (r"^\[[A-Z][A-Z0-9]+-[0-9]+\]", "[{ticket}] {short description}"),
+    "hash-id": (r"^#[0-9]+[: ]", "#{task_id}: {short description}"),
+    "bracket-id": (r"^\[[0-9]+\] ", DEFAULT_COMMIT_FORMAT),
 }
 # role -> default model. Aliases make Claude Code use the newest model of that family, so no ID goes stale.
 MODEL_ROLES = {
@@ -127,9 +130,9 @@ def load_config(project_dir, path=None):
         if r.get("workflow", "branches") not in ("branches", "trunk"):
             die(f"repo '{r['name']}': workflow must be 'branches' (task branches, default) or 'trunk' (work on "
                 f"the base branch)")
-        if r.get("git", "ask") not in GIT_LEVELS:
+        if git_level(r) not in GIT_LEVELS:
             die(f"repo '{r['name']}': git must be one of {', '.join(GIT_LEVELS)} (how much git the agents do "
-                f"without asking; default ask)")
+                f"without asking; default commit)")
         if r.get("lint_command") is not None and not isinstance(r["lint_command"], str):
             die(f"repo '{r['name']}': lint_command must be a command string (or null)")
         if r.get("model") is not None:
@@ -139,6 +142,7 @@ def load_config(project_dir, path=None):
     if not isinstance((cfg.get("openspec") or {}).get("command", "openspec"), str):
         die('openspec.command must be a command string (e.g. "openspec" or "npx -y @fission-ai/openspec@1.14.1")')
     system_env(cfg)
+    env_access(cfg)
     layout(cfg)
     models(cfg)
     return cfg
@@ -186,6 +190,48 @@ def system_env(cfg):
         if not isinstance(name, str) or not ENV_NAME_RE.match(name):
             die(f"system_env.{key}: {name!r} is not an env var NAME (values never go in the config)")
     return raw
+
+
+ENV_ACCESS = {  # strictest first; the env guard reads the same values (ADR 0007)
+    "forbidden": "no env file is open: values only through `envrun`",
+    "local": "only the repo's gitignored `.env.local` may be read and written; `.env` stays closed",
+    "allowed": "the repo's env files may be read and edited, its values printed",
+}
+
+
+def env_access(cfg):
+    """(default, {repo name: mode}) from `env.access` and `repos[].env_access` (default forbidden)."""
+    raw = cfg.get("env", {})
+    allowed = ", ".join(ENV_ACCESS)
+    if not isinstance(raw, dict) or set(raw) - {"access"}:
+        die(f'env must be a map {{"access": ...}} with one of {allowed}')
+    default = raw.get("access", "forbidden")
+    if default not in ENV_ACCESS:
+        die(f"env.access: {default!r} is not one of {allowed}")
+    modes = {}
+    for r in cfg["repos"]:
+        modes[r["name"]] = r.get("env_access", default)
+        if modes[r["name"]] not in ENV_ACCESS:
+            die(f"repo '{r['name']}': env_access {modes[r['name']]!r} is not one of {allowed}")
+    return default, modes
+
+
+def env_access_list(cfg):
+    """Markdown lines for the env section of CLAUDE.md: the project default and each repo's mode."""
+    default, modes = env_access(cfg)
+    lines = [f"- Project default (`env.access`): `{default}` — also the process env (`env`, `printenv`, mapped "
+             f"system names) and env files outside the repos"]
+    lines += [f"- `{r.get('path', r['name'])}/` ({repo_alias(r)}): `{modes[r['name']]}` — "
+              f"{ENV_ACCESS[modes[r['name']]]}" for r in cfg["repos"]]
+    return "\n".join(lines)
+
+
+def env_deny_rules(cfg):
+    """Permission deny rules for Read of `.env`: one global rule unless a repo is `allowed`, then per other repo."""
+    _, modes = env_access(cfg)
+    if "allowed" not in modes.values():
+        return ["Read(./**/.env)"]
+    return [f"Read(./{r.get('path', r['name'])}/**/.env)" for r in cfg["repos"] if modes[r["name"]] != "allowed"]
 
 
 def layout(cfg):
@@ -455,6 +501,7 @@ def build_context(cfg, enabled):
             for name, spec in dbs)
     sys_env = system_env(cfg)
     ctx["system_env_list"] = "\n".join(f"- `{k}` → `{n}`" for k, n in sys_env.items()) or "- _(none configured)_"
+    ctx["env_access_list"] = env_access_list(cfg)
     ctx["layout_section"] = layout_section(cfg)
     lay = layout(cfg)
     ctx["docs_hub"] = (f"`docs/project/` in **{lay['home']['name']}** (tracked; `docs/` links there)"
@@ -500,7 +547,38 @@ GIT_LEVELS = {
 
 
 def git_level(repo):
-    return repo.get("git", "ask")
+    return repo.get("git", "commit")
+
+
+def git_level_rules(cfg):
+    """(allow, ask) permission rules that make each repo's git level hold.
+
+    `git -C <path>` forms follow the repo's own level. The cwd forms (`git commit`, `git add`, `git push`) cannot
+    name a repo and run in any directory, so they are only asked (when the strictest level asks), never allowed
+    (ADR 0008). `gh pr create` has no -C form: it follows the strictest level, allow included. `git add` is only
+    allowed, never asked: at level ask the commit prompt is the one that counts.
+    """
+    allow, ask = [], []
+    if not cfg["repos"]:
+        return allow, ask
+
+    def rules(cmd):
+        return [f"Bash({cmd})", f"Bash({cmd} *)"]
+
+    def add(level, prefix, may_allow=True):
+        commit, push = level != "ask", level == "push"
+        granted = allow if may_allow else []
+        (granted if commit else ask).extend(rules(f"{prefix} commit"))
+        if commit:
+            granted.extend(rules(f"{prefix} add"))
+        (granted if push else ask).extend(rules(f"{prefix} push"))
+
+    for repo in cfg["repos"]:
+        add(git_level(repo), f"git -C {repo.get('path', repo['name'])}")
+    strictest = min((git_level(r) for r in cfg["repos"]), key=list(GIT_LEVELS).index)
+    add(strictest, "git", may_allow=False)
+    (allow if strictest == "push" else ask).extend(rules("gh pr create"))
+    return allow, ask
 
 
 def test_label(repo, fmt, unknown):
@@ -725,8 +803,11 @@ def dynamic_settings(cfg, enabled):
             for cmd in (repo.get("test_command"), repo.get("lint_command")):
                 if cmd:
                     allow += [f"Bash({cmd})", f"Bash({cmd} *)"]
+        level_allow, level_ask = git_level_rules(cfg)
         extra = cfg.get("permissions", {})
-        out["permissions"] = {"allow": allow + extra.get("allow", []), "deny": extra.get("deny", [])}
+        out["permissions"] = {"allow": allow + level_allow + extra.get("allow", []), "deny": extra.get("deny", [])}
+        if level_ask or extra.get("ask"):
+            out["permissions"]["ask"] = level_ask + extra.get("ask", [])
     if "db" in enabled:
         # reads through angon-<db>_ro stay prompt-free; every tool of an angon-<db>_rw server asks the user each time
         dbs = databases(cfg)
@@ -735,7 +816,11 @@ def dynamic_settings(cfg, enabled):
         perms["allow"] += [f"mcp__angon-{name}_ro__*" for name, _ in dbs]
         perms["allow"] += [f"Bash(.claude/angon/bin/dbmcp {sub} *)" for sub in ("check", "map")]
         perms["allow"] += ["Bash(.claude/angon/bin/dbmcp list)"]
-        perms["ask"] = [f"mcp__angon-{name}_rw__*" for name, spec in dbs if spec["access"] == "read_write"]
+        perms.setdefault("ask", [])
+        perms["ask"] += [f"mcp__angon-{name}_rw__*" for name, spec in dbs if spec["access"] == "read_write"]
+    if "env" in enabled:  # the env guard is the main layer; this keeps Read of a closed .env denied outright
+        perms = out.setdefault("permissions", {})
+        perms["deny"] = perms.get("deny", []) + env_deny_rules(cfg)
     if "openspec" in enabled and "permissions" in enabled:  # read-only CLI calls; new / archive stay prompted
         cmd = (cfg.get("openspec") or {}).get("command", "openspec")
         out["permissions"]["allow"] += [f"Bash({cmd} {sub} *)" for sub in OPENSPEC_READONLY]
@@ -893,7 +978,7 @@ def layout_links(cfg, project_dir, dry_run):
     return actions, warnings
 
 
-GIT_HOOKS = ("pre-push",)  # git-guard's githooks/<name>: installed into .git/hooks of every repo with task branches
+GIT_HOOKS = ("pre-push", "commit-msg")  # git-guard's githooks/<name>: installed into .git/hooks of every repo with task branches
 GIT_HOOK_ORIG = ".angon-orig"  # a project's own hook, kept and chained by ours
 
 
@@ -901,10 +986,21 @@ def git_hook_marker(name):
     return f"# angon-{name}:"
 
 
+def commit_pattern(fmt):
+    """The subject regex (POSIX ERE) of a commit_format from COMMIT_PATTERNS, or "" for a format with no pattern
+    (the commit-msg hook then checks nothing)."""
+    return next((rx for rx, pattern_fmt in COMMIT_PATTERNS.values() if pattern_fmt == fmt), "")
+
+
 def git_hook_text(name, cfg):
-    """The hook file for this config: modules/git-guard/githooks/<name> with @BASE_REF@ filled in."""
-    base = cfg.get("conventions", {}).get("base_branch", "main")
-    return module_file("git-guard", f"githooks/{name}").read_text().replace("@BASE_REF@", f"refs/heads/{base}")
+    """The hook file for this config: modules/git-guard/githooks/<name> with @BASE_REF@, and the shell-quoted
+    @SUBJECT_RE@ and @COMMIT_FORMAT@ filled in."""
+    conv = cfg.get("conventions", {})
+    fmt = conv.get("commit_format", DEFAULT_COMMIT_FORMAT)
+    return (module_file("git-guard", f"githooks/{name}").read_text()
+            .replace("@BASE_REF@", f"refs/heads/{conv.get('base_branch', 'main')}")
+            .replace("@SUBJECT_RE@", shlex.quote(commit_pattern(fmt)))
+            .replace("@COMMIT_FORMAT@", shlex.quote(fmt)))
 
 
 def hooks_dir(repo_dir):
@@ -972,9 +1068,10 @@ def git_hooks(cfg, enabled, project_dir, previous, dry_run):
         if hooks is None:
             continue
         if hooks_path:
-            warnings.append(f"{path}: core.hooksPath is set ({hooks_path}), so the angon pre-push hook (L2) is not "
-                            f"installed: base-branch pushes there are guarded by the Bash guard only. Add the check "
-                            f"to your hook manager's pre-push yourself.")
+            warnings.append(f"{path}: core.hooksPath is set ({hooks_path}), so the angon git hooks "
+                            f"({', '.join(GIT_HOOKS)}) are not installed: base-branch pushes there are guarded by the "
+                            f"Bash guard only and commit subjects are not checked. Add the checks to your hook "
+                            f"manager yourself.")
             if any(git_hook_marker(n) in ((hooks / n).read_text(errors="replace") if (hooks / n).exists() else "")
                    for n in GIT_HOOKS):
                 installed.append(path)  # inert while core.hooksPath is set; still ours to remove later
@@ -1001,6 +1098,13 @@ def git_hooks(cfg, enabled, project_dir, previous, dry_run):
     return sorted(set(installed)), actions, warnings
 
 
+def inside_project(rel):
+    """True for a manifest entry that stays inside project_dir. Lexical on purpose: entries under a layout symlink
+    (docs -> hub repo) are ours even though they resolve elsewhere."""
+    p = Path(rel)
+    return bool(p.parts) and not p.is_absolute() and ".." not in p.parts
+
+
 def cmd_render(args):
     project_dir = Path(args.project_dir).resolve()
     use_local_overlay(project_dir)
@@ -1009,11 +1113,13 @@ def cmd_render(args):
     links, link_warnings = layout_links(cfg, project_dir, args.dry_run)
 
     manifest_path = project_dir / MANIFEST_REL
-    old, old_hooks = set(), []
+    old, old_hooks, outside = set(), [], []
     if manifest_path.exists():
         old_manifest = json.loads(manifest_path.read_text())
-        old = {Path(p) for p in old_manifest.get("files", [])}
-        old_hooks = old_manifest.get("git_hooks", [])
+        entries = old_manifest.get("files", []) + old_manifest.get("git_hooks", [])
+        outside = [p for p in entries if not inside_project(p)]
+        old = {Path(p) for p in old_manifest.get("files", []) if inside_project(p)}
+        old_hooks = [p for p in old_manifest.get("git_hooks", []) if inside_project(p)]
 
     conflicts = [rel for rel in outputs if (project_dir / rel).exists() and rel not in old]
     if conflicts and not args.adopt:
@@ -1056,6 +1162,7 @@ def cmd_render(args):
     for name in enabled:
         renames.update(json.loads(module_file(name, "module.json").read_text()).get("renamed", {}))
     warnings = rename_warnings(project_dir, [Path(r) for r in removed], outputs, renames)
+    warnings += [f"manifest entry {p} is outside project_dir: ignored" for p in outside]
     if (cfg.get("specialists") or {}).get("model"):
         warnings.append("specialists.model is the old key: move it to models.specialists (models also sets the "
                         "coordinator and helper models)")

@@ -51,6 +51,8 @@ CONTENT_CMDS = {"cat", "tee"}  # a heredoc fed to these is text; fed to an inter
 TEXT_CMDS = {"echo", "printf"}
 PATTERN_FIRST = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk"}
 CONTAINER_EXEC = {"docker", "podman", "kubectl"}
+READ_ONLY = {"cat", "head", "tail", "ls", "wc", "stat", "file", "grep", "egrep", "fgrep", "rg"}
+HARNESS_DIR = re.compile(r"/tmp/claude-%d/" % os.getuid())  # Claude Code's own dir (background task output)
 OPERATORS = {";", "&&", "||", "|", "&", "(", ")", ";;", "|&"}
 
 
@@ -94,6 +96,16 @@ def simple_commands(command):
 
 
 def target_words(words):
+    out = _target_words(words)
+    i = 0
+    while i < len(words) and re.fullmatch(r"[A-Za-z_]\w*=.*", words[i]):
+        i += 1
+    if i < len(words) and os.path.basename(words[i]) in READ_ONLY:  # reading the harness's own files is fine
+        out = [w for k, w in enumerate(out) if not (HARNESS_DIR.match(w) and (k == 0 or out[k - 1] not in (">", ">>")))]
+    return out
+
+
+def _target_words(words):
     """The words of one simple command that can name a host path (text, patterns, container args dropped)."""
     i = 0
     while i < len(words) and re.fullmatch(r"[A-Za-z_]\w*=.*", words[i]):

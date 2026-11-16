@@ -180,11 +180,45 @@ def test_new_batch_creates_parent_children_and_memos(proj):
     ({"tasks": [{"ref": 1, "slug": "a", "depends_on": ["0042"]}]}, "task 0042 not found"),
     ({"source": "jira"}, "source must be one of"),
     ({"tasks": []}, "has no 'tasks'"),
+    ({"tasks": [{"ref": 1, "slug": "a"}, {"ref": 2, "slug": "b"}, {"ref": 3, "slug": "!!!"}]},
+     "cannot derive a slug from '!!!'"),
+    ({"parent": {"slug": "..."}}, "cannot derive a slug from '...'"),
+    ({"tasks": [{"ref": 1, "slug": "a"}, {"ref": 2, "slug": "b", "depends_on": 1}]}, "'depends_on' must be a list"),
+    ({"tasks": [{"ref": "1", "slug": "a"}]}, "'ref' must be an integer"),
+    ({"tasks": [{"ref": 1, "slug": "a"}, {"ref": 2, "slug": "b", "type": "bogus"}]}, "unknown type 'bogus'"),
+    ({"parent": {"slug": "p", "type": "bogus"}}, "unknown type 'bogus'"),
 ])
 def test_new_batch_validates_before_creating(proj, change, error):
     out = proj.tasks("new-batch", plan_file(proj, {**PLAN, **change}), check=False)
     assert out.returncode == 1 and error in out.stderr
     assert not list((proj.root / "tasks").glob("0*"))
+
+
+@pytest.mark.parametrize("dep", ["1", "0001x", 1.0, True])
+def test_new_batch_rejects_ambiguous_string_ref(proj, dep):
+    new(proj, "existing")
+    out = proj.tasks("new-batch", plan_file(proj, {"tasks": [{"ref": 1, "slug": "a", "depends_on": [dep]}]}),
+                     check=False)
+    assert out.returncode == 1 and 'use 1 for a batch ref or "0001" for an existing task' in out.stderr
+    assert [p.name for p in (proj.root / "tasks").glob("0*")] == ["0001_existing"]
+
+
+def test_new_rejects_unknown_type(project):
+    project.config(modules=["core", "tasks"], conventions={"task_types": ["feature", "refactor"]})
+    project.angon("render")
+    out = project.tasks("new", "--slug", "x", "--type", "bugfix", check=False)
+    assert out.returncode == 1 and "unknown type 'bugfix'" in out.stderr
+    assert not list((project.root / "tasks").glob("0*"))
+    assert new(project, "y", "--type", "refactor")["type"] == "refactor"
+    assert new(project, "m", "--type", "milestone")["type"] == "milestone"
+
+
+def test_parallel_update_touch_keeps_every_entry(proj):
+    new(proj, "x")
+    procs = [subprocess.Popen([sys.executable, str(proj.root / ".claude/angon/bin/tasks.py"), "update", "1",
+                               "--touch", f"f{i}.py"], stdout=subprocess.DEVNULL) for i in range(20)]
+    assert all(p.wait() == 0 for p in procs)
+    assert sorted(json.loads(proj.read("tasks/0001_x/task.json"))["touched"]) == sorted(f"f{i}.py" for i in range(20))
 
 
 def test_new_batch_into_existing_parent(proj):
@@ -415,15 +449,15 @@ def test_cleanup_lists_candidates_and_deletes_nothing(cfg_proj):
     cfg_proj.tasks("new", "--slug", "done-one")
     cfg_proj.tasks("new", "--slug", "open-one")
     (root / "tasks/0001_done_one/tmp/dump.txt").write_text("x" * 4096)
-    (root / "tasks/0001_done_one/logs/run.log").write_text("x" * (1024 * 1024 + 1))
-    (root / "tasks/0002_open_one/logs/run.log").write_text("x" * (2 * 1024 * 1024))
+    (root / "tasks/0001_done_one/logs/run.log").write_text("x" * (5 * 1024 * 1024 + 1))
+    (root / "tasks/0002_open_one/logs/run.log").write_text("x" * (6 * 1024 * 1024))
     (root / "tasks/0002_open_one/tmp/dump.txt").write_text("x")
     cfg_proj.tasks("update", "1", "--status", "done")
     out = cfg_proj.tasks("cleanup").stdout
     assert "old_setup.sh — not part of the project layout" in out
     assert "envs/ — not part of the project layout (old env model" in out
     assert "notes/scratch/plan.json" in out and "tasks/0001_done_one/tmp/ — tmp of a done task (4 KB)" in out
-    assert "tasks/0001_done_one/logs/ — logs of a done task (1024 KB)" in out and "0002_open_one/logs" not in out
+    assert "tasks/0001_done_one/logs/ — logs of a done task (5120 KB)" in out and "0002_open_one/logs" not in out
     listed = [line.split(" — ")[0].rstrip("/") for line in out.splitlines()]
     for kept in ("svc-api", "angon-get-fresh-main.sh", "CLAUDE.md", "tasks", "notes", "tasks/0002_open_one/tmp"):
         assert kept not in listed, kept
@@ -498,3 +532,202 @@ def test_idea_is_listed_but_never_next_until_planned(proj):
     proj.tasks("update", "1", "--status", "planned")
     out = json.loads(proj.tasks("next").stdout)
     assert out["next"]["id"] == "0001" and out["ideas"] == []
+
+
+# ---------------------------------------------------------------- graph fixes (task 0025)
+
+def test_next_reports_abandoned_and_missing_dependencies(proj):
+    new(proj, "a", "--status", "planned")                                    # 0001
+    new(proj, "b", "--status", "planned", "--depends-on", "1")               # 0002
+    new(proj, "c", "--status", "planned")                                    # 0003
+    new(proj, "d", "--depends-on", "1")                                      # 0004, in progress
+    meta_c = proj.root / "tasks/0003_c/task.json"
+    meta_c.write_text(json.dumps({**json.loads(meta_c.read_text()), "depends_on": ["0099"]}))  # a deleted task
+    closed = json.loads(proj.tasks("update", "1", "--status", "abandoned").stdout)["after_close"]
+    assert closed["replan"] == {"0002": ["0001"], "0003": ["0099"], "0004": ["0001"]}
+    out = json.loads(proj.tasks("next").stdout)
+    assert out["next"] is None and out["waiting"] == {}
+    assert out["replan"] == {"0002": ["0001"], "0003": ["0099"], "0004": ["0001"]}
+    proj.tasks("update", "2", "--depends-on", "")
+    out = json.loads(proj.tasks("next").stdout)
+    assert out["next"]["id"] == "0002" and "0002" not in out["replan"]
+
+
+def test_session_status_counts_tasks_that_need_replan(project):
+    project.config(modules=["core", "tasks", "session-status"])
+    project.angon("render")
+    new(project, "a", "--status", "planned")
+    new(project, "b", "--status", "planned", "--depends-on", "1")
+    project.tasks("update", "1", "--status", "abandoned")
+    assert "Queue: 0 ready, 0 waiting on dependencies, 1 need replan" in project.hook("session_status.py", {}).stdout
+
+
+def test_insert_before_keeps_other_edges_and_rejects_cycle(proj):
+    for s in ("a", "b", "c"):
+        new(proj, s, "--status", "planned")
+    proj.tasks("update", "3", "--depends-on", "1,2")
+    out = new(proj, "d", "--status", "planned", "--depends-on", "1", "--insert-before", "3")
+    assert out["inserted_before"]["depends_on_now"] == ["0002", "0004"]
+    assert json.loads(proj.read("tasks/0003_c/task.json"))["depends_on"] == ["0002", "0004"]
+    # 0002 -> 0003 already; a new task depending on 0002's dependent cannot go before 0002
+    proj.tasks("update", "2", "--depends-on", "")
+    proj.tasks("update", "3", "--depends-on", "2")
+    err = proj.tasks("new", "--slug", "x", "--status", "planned", "--depends-on", "3", "--insert-before", "2",
+                     check=False)
+    assert err.returncode == 1 and "cycle" in err.stderr
+    assert not list((proj.root / "tasks").glob("0005_*"))
+    assert json.loads(proj.read("tasks/0002_b/task.json"))["depends_on"] == []
+
+
+def test_update_parent_rejects_parent_cycle(proj):
+    new(proj, "a", "--status", "planned")
+    new(proj, "b", "--status", "planned", "--parent", "1")
+    new(proj, "c", "--status", "planned", "--parent", "2")
+    for task, parent in (("1", "2"), ("1", "3")):
+        err = proj.tasks("update", task, "--parent", parent, check=False)
+        assert err.returncode == 1 and "parent cycle" in err.stderr
+    assert json.loads(proj.read("tasks/0001_a/task.json"))["parent"] is None
+
+
+def test_idea_child_does_not_block_parent_complete(proj):
+    new(proj, "m1", "--type", "milestone", "--status", "planned")
+    new(proj, "work", "--status", "planned", "--parent", "1")
+    new(proj, "maybe", "--status", "idea", "--parent", "1")
+    closed = json.loads(proj.tasks("update", "2", "--status", "done").stdout)["after_close"]
+    assert closed["parent_complete"] == {"id": "0001", "title": "m1", "type": "milestone"}
+
+
+def test_starting_a_task_starts_its_planned_containers(proj):
+    new(proj, "road", "--type", "roadmap", "--status", "planned")
+    new(proj, "m1", "--type", "milestone", "--status", "planned", "--parent", "1")
+    new(proj, "work", "--status", "planned", "--parent", "2")
+    new(proj, "idea-parent", "--status", "idea")
+    out = json.loads(proj.tasks("update", "3", "--status", "in_progress").stdout)
+    assert out["containers_started"] == ["0002", "0001"]
+    status = lambda d: json.loads(proj.read(f"tasks/{d}/task.json"))["status"]
+    assert status("0001_road") == status("0002_m1") == "in_progress"
+    assert "containers_started" not in json.loads(proj.tasks("update", "3", "--status", "in_progress").stdout)
+    out = new(proj, "adhoc", "--parent", "4")  # an idea parent is not started
+    assert "containers_started" not in out and status("0004_idea_parent") == "idea"
+
+
+def test_status_page_flags_orphans(proj):
+    new(proj, "m1", "--type", "milestone", "--status", "planned")             # 0001
+    new(proj, "orph", "--status", "planned", "--parent", "1")                 # 0002
+    new(proj, "dep", "--status", "planned")                                   # 0003
+    new(proj, "waits", "--status", "planned", "--depends-on", "3")            # 0004
+    new(proj, "x", "--status", "planned")                                     # 0005
+    new(proj, "y", "--status", "planned", "--parent", "5")                    # 0006
+    import shutil
+    for d in ("0001_m1", "0003_dep"):
+        shutil.rmtree(proj.root / "tasks" / d)
+    meta_x = proj.root / "tasks/0005_x/task.json"
+    meta_x.write_text(json.dumps({**json.loads(meta_x.read_text()), "parent": "0006"}))  # hand-made cycle
+    proj.tasks("build-map")
+    page = proj.read("tasks/STATUS.md")
+    assert "- ⬜ **0002** orph — _task_ · parent 0001 missing" in page
+    assert "- ⬜ **0004** waits — _task_ · after 0003 (missing)" in page
+    assert "## Broken links (parent cycle)\n- ⬜ **0005** x — _task_\n- ⬜ **0006** y — _task_\n" in page
+
+
+def test_starting_a_task_reports_idea_and_blocked_containers(proj):
+    new(proj, "road", "--type", "roadmap", "--status", "idea")                 # 0001
+    new(proj, "m1", "--type", "milestone", "--status", "planned", "--parent", "1")  # 0002
+    proj.tasks("update", "2", "--status", "blocked")
+    new(proj, "work", "--status", "planned", "--parent", "2")                  # 0003
+    out = json.loads(proj.tasks("update", "3", "--status", "in_progress").stdout)
+    assert out["containers_not_started"] == {"0002": "blocked", "0001": "idea"}
+    assert "containers_started" not in out
+    status = lambda d: json.loads(proj.read(f"tasks/{d}/task.json"))["status"]
+    assert status("0001_road") == "idea" and status("0002_m1") == "blocked"
+    assert new(proj, "adhoc", "--parent", "1")["containers_not_started"] == {"0001": "idea"}
+    new(proj, "plain", "--status", "planned")
+    assert "containers_not_started" not in json.loads(proj.tasks("update", "5", "--status", "in_progress").stdout)
+
+
+def test_prchecks_default_limit_below_subagent_bash_timeout(tmp_path):
+    import stat
+    gh = tmp_path / "gh"
+    gh.write_text("#!/bin/sh\necho '{\"url\":\"u\",\"statusCheckRollup\":[{\"name\":\"ci\",\"status\":\"IN_PROGRESS\"}]}'\n")
+    gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+    prchecks = os.path.join(os.path.dirname(__file__), "..", "modules/tasks/bin/prchecks")
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    proc = subprocess.run([sys.executable, prchecks, str(tmp_path), "1", "--timeout", "1", "--interval", "1"],
+                          capture_output=True, text=True, env=env)
+    assert proc.returncode == 2 and "still pending, run again" in proc.stdout
+    helptext = subprocess.run([sys.executable, prchecks, "-h"], capture_output=True, text=True).stdout
+    assert "110" in helptext
+
+
+def test_prchecks_stops_at_timeout_not_after_next_interval(tmp_path):
+    import stat
+    import time
+    gh = tmp_path / "gh"
+    gh.write_text("#!/bin/sh\necho '{\"url\":\"u\",\"statusCheckRollup\":[{\"name\":\"ci\",\"status\":\"IN_PROGRESS\"}]}'\n")
+    gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+    prchecks = os.path.join(os.path.dirname(__file__), "..", "modules/tasks/bin/prchecks")
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    start = time.monotonic()
+    proc = subprocess.run([sys.executable, prchecks, str(tmp_path), "1", "--timeout", "3", "--interval", "2",
+                           "--grace", "100"], capture_output=True, text=True, env=env)
+    wall = time.monotonic() - start
+    assert proc.returncode == 2, proc.stderr
+    assert 3 <= wall < 3.8, wall  # polls at 0, 2, 3 s; never sleeps a whole interval past the limit
+
+
+def test_update_touch_repeats_and_commas(proj):
+    proj.tasks("new", "--slug", "x")
+    proj.tasks("update", "1", "--touch", "a", "--touch", "b,c", "d", "--touch", "a,,e")
+    assert json.loads(proj.tasks("show", "1").stdout)["touched"] == ["a", "b", "c", "d", "e"]
+
+
+def test_cleanup_logs_below_5mb_not_listed(cfg_proj):
+    root = cfg_proj.root
+    cfg_proj.tasks("new", "--slug", "done-one")
+    (root / "tasks/0001_done_one/logs/run.log").write_text("x" * (4 * 1024 * 1024))
+    cfg_proj.tasks("update", "1", "--status", "done")
+    assert "logs" not in cfg_proj.tasks("cleanup").stdout
+
+
+def test_cleanup_delete_removes_listed_candidates(cfg_proj):
+    root = cfg_proj.root
+    (root / "stray.txt").write_text("x")
+    (root / "notes/scratch").mkdir(parents=True)
+    (root / "notes/scratch/a.json").write_text("{}")
+    (root / "notes/scratch/b.json").write_text("{}")
+    cfg_proj.tasks("new", "--slug", "done-one")
+    (root / "tasks/0001_done_one/tmp/dump.txt").write_text("x")
+    (root / "tasks/0001_done_one/logs/run.log").write_text("x" * (5 * 1024 * 1024 + 1))
+    cfg_proj.tasks("update", "1", "--status", "done")
+    out = cfg_proj.tasks("cleanup", "--delete", "stray.txt", "tasks/0001_done_one/tmp",
+                         "tasks/0001_done_one/logs/", "notes/scratch/a.json").stdout
+    assert out.count("removed") == 4
+    assert not (root / "stray.txt").exists() and not (root / "tasks/0001_done_one/tmp").exists()
+    assert not (root / "tasks/0001_done_one/logs").exists() and not (root / "notes/scratch/a.json").exists()
+    assert (root / "notes/scratch/b.json").exists() and (root / "tasks/0001_done_one/task.json").exists()
+
+
+def test_cleanup_delete_refuses_non_candidate_and_deletes_nothing(cfg_proj):
+    root = cfg_proj.root
+    (root / "stray.txt").write_text("x")
+    r = cfg_proj.tasks("cleanup", "--delete", "stray.txt", "docs", "CLAUDE.md", check=False)
+    assert r.returncode == 1 and "docs" in r.stderr and "CLAUDE.md" in r.stderr
+    assert (root / "stray.txt").exists() and (root / "CLAUDE.md").exists()
+
+
+def test_cleanup_delete_refuses_top_level_directories(cfg_proj):
+    """S5 (task 0050): an unknown top-level directory (a fresh clone, pgdata/, envs/) is listed, never deleted."""
+    root = cfg_proj.root
+    (root / "newrepo").mkdir()
+    (root / "newrepo/f.txt").write_text("work")
+    (root / "envs").mkdir()
+    (root / "envs/x").write_text("v")
+    (root / "stray.txt").write_text("x")
+    listing = cfg_proj.tasks("cleanup").stdout
+    for d in ("newrepo/", "envs/"):
+        assert any(line.startswith(d) and "decide by hand" in line for line in listing.splitlines()), listing
+    r = cfg_proj.tasks("cleanup", "--delete", "newrepo/", "stray.txt", check=False)
+    assert r.returncode == 1 and "newrepo" in r.stderr and "decide by hand" in r.stderr
+    assert (root / "newrepo/f.txt").exists() and (root / "stray.txt").exists()
+    assert cfg_proj.tasks("cleanup", "--delete", "envs", check=False).returncode == 1 and (root / "envs/x").exists()
+    assert "removed stray.txt" in cfg_proj.tasks("cleanup", "--delete", "stray.txt").stdout

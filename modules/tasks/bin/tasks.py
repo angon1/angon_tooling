@@ -8,11 +8,15 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                [--status planned|idea] [--parent 0001] [--depends-on 0002,0003] [--source materials]
                [--external-ref PROJ-12] [--insert-before 0012]
            (--insert-before: the new task takes 0012's place in the chain — it inherits 0012's depends_on
-            unless given, and 0012 then depends on the new task; e.g. a milestone inserted into a roadmap)
-  tasks.py update 0002 [--status done] [--touch api/src/auth.py ...] [--description ...] [--branch ...]
+            unless given, and 0012 then depends on the new task instead of the dependencies it carries;
+            e.g. a milestone inserted into a roadmap)
+  tasks.py update 0002 [--status done] [--touch api/src/auth.py,web/x.py ... (repeatable)] [--description ...] [--branch ...]
                        [--repos api,web | --repos ""] [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
            (--repos replaces the list; the branch is derived when it needs one, cleared when it does not;
-            closing a task (done/abandoned) also reports a parent whose children are all finished, and the queue)
+            closing a task (done/abandoned) also reports a parent whose children (ideas aside) are all finished,
+            the queue, and `replan`: tasks whose dependency is abandoned or missing;
+            --status in_progress also starts planned ancestors, listed in containers_started; idea/blocked
+            ancestors stay as they are and are listed in containers_not_started)
   tasks.py show 0002
   tasks.py list
   tasks.py new-batch plan.json    a parent feature task + planned children in one call (angon-plan-tasks):
@@ -21,27 +25,37 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                        "depends_on": [<earlier ref> | "<existing id>"], "description": ...,
                        "goal": ..., "acceptance": [...], "context": [...], "external_ref": ...}]}
            ("parent_id": "0007" instead of "parent" adds children to an existing task)
+           Contract: ref is an int; depends_on is a list of ints (earlier refs) and 4-digit strings (existing
+           ids, "0007"; "7" is rejected); type (optional, no branch without it) is one of conventions.task_types
+           or roadmap/milestone. The whole plan is validated before the first task is created.
+Writers (new, new-batch, update) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
   tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done,
                                   plus every ready task with a one-line reason (ready), the ready tasks that can
                                   run in parallel (parallel: no shared repo), what the rest wait on (waiting),
-                                  and ready milestones that have no tasks yet (needs_planning)
+                                  ready milestones that have no tasks yet (needs_planning), and unfinished tasks
+                                  with an abandoned or missing dependency (replan: remove or repoint it)
 Planning hierarchy (all in tasks/): roadmap -> milestone -> tasks (blueprint, angon-plan-tasks --roadmap), or
 story/feature parent -> tasks (one big story). roadmap/milestone are plan containers, never "next".
   tasks.py build-map             tasks/tasks_map.json + the human-readable status page (layout.status_page,
                                   default tasks/STATUS.md)
-  tasks.py cleanup               list project_dir cleanup candidates (never deletes anything)
+  tasks.py cleanup [--delete PATH ...]
+                                  list project_dir cleanup candidates; --delete removes the listed ones (paths as
+                                  listed; any non-candidate refuses the whole call, nothing is deleted)
 Repos are validated against .claude/angon.config.json (an alias is stored as the repo name). A repo with
 "workflow": "trunk" gets no task branch.
 
-Planned tasks (from angon-plan-tasks) are started by setting --status in_progress. An idea (--status idea) is
-a suggestion that is not decided or needs planning first: listed in `next` (ideas), never started from there;
-`update --status planned` turns it into work.
+Planned tasks (from angon-plan-tasks) are started by setting --status in_progress (planned parents follow).
+An idea (--status idea) is a suggestion that is not decided or needs planning first: listed in `next` (ideas),
+never started from there; `update --status planned` turns it into work.
 """
 import argparse
+import contextlib
 import datetime as dt
+import fcntl
 import json
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -54,6 +68,7 @@ TASK_DIR_RE = re.compile(r"^(\d{4})_([a-z0-9][a-z0-9_]*)$")
 SUBDIRS = ("scripts", "logs", "tmp")
 FINISHED = ("done", "abandoned")
 ICON = {"done": "✅", "in_progress": "🔄", "planned": "⬜", "idea": "💡", "blocked": "⛔", "abandoned": "✖"}
+DEFAULT_TASK_TYPES = ("feature", "bugfix", "hotfix", "analysis")  # conventions.task_types overrides it
 CONFIG_REL = Path(".claude/angon.config.json")
 DEFAULT_STATUS_PAGE = "tasks/STATUS.md"
 
@@ -96,6 +111,25 @@ def normalize_repos(cfg, repos):
     if unknown:
         die(f"unknown repo(s) {unknown} (repos: {', '.join(sorted(set(known.values())))}; aliases work too)")
     return list(dict.fromkeys(known[r] for r in repos))
+
+
+def task_types(cfg):
+    """Allowed task types: conventions.task_types (or the defaults) plus the plan containers."""
+    return tuple((cfg.get("conventions") or {}).get("task_types") or DEFAULT_TASK_TYPES) + PLANNING_TYPES
+
+
+def check_type(cfg, typ, where=""):
+    if typ is not None and typ not in task_types(cfg):
+        die(f"{where}unknown type {typ!r} (types: {', '.join(task_types(cfg))})")
+
+
+@contextlib.contextmanager
+def task_lock(tasks_root):
+    """One writer at a time in tasks/: an exclusive flock on tasks/.lock (released when the process dies)."""
+    tasks_root.mkdir(exist_ok=True)
+    with open(tasks_root / ".lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
 
 
 def trunk_repos(cfg):
@@ -150,6 +184,8 @@ def check_links(tasks_root, task_id, parent, depends_on):
     if parent == task_id or task_id in depends_on:
         die(f"task {task_id} cannot be its own parent or dependency")
     metas = all_meta(tasks_root)
+    if parent and task_id in ancestors(metas, parent):
+        die(f"parent cycle: {task_id} would (indirectly) be its own parent")
     # dependency cycle: walk depends_on from each new dependency; reaching task_id again is a cycle
     stack, seen = list(depends_on), set()
     while stack:
@@ -285,6 +321,8 @@ def cmd_new(args, tasks_root, project_dir):
         before = find_task(tasks_root, args.insert_before)
         if not args.depends_on:  # take the place of <before> in the chain
             depends_on = read_meta(before).get("depends_on", [])
+        check_links(tasks_root, task_id_of(before.name), None, depends_on)  # <before> will depend on the new task
+    check_type(load_config(project_dir), args.type)
     if args.type in PLANNING_TYPES and args.repos:
         die(f"a {args.type} is a plan container: it has no repos (its tasks do)")
     d, meta = create_task(tasks_root, project_dir, {
@@ -293,12 +331,18 @@ def cmd_new(args, tasks_root, project_dir):
         "description": args.description, "parent": task_id_of(args.parent) if args.parent else None,
         "depends_on": depends_on, "source": args.source, "external_ref": args.external_ref})
     out = {"task_dir": str(d.relative_to(project_dir)), **meta}
+    started, not_started = start_ancestors(tasks_root, meta)
+    if started:
+        out["containers_started"] = started
+    if not_started:
+        out["containers_not_started"] = not_started
     if before:
         bmeta = read_meta(before)
         old = bmeta.get("depends_on", [])
-        bmeta["depends_on"] = [meta["id"]]
+        # edges the new task carries are now implied through it; every other edge of <before> stays
+        bmeta["depends_on"] = [x for x in old if x not in depends_on] + [meta["id"]]
         write_meta(before, bmeta)
-        out["inserted_before"] = {"id": bmeta["id"], "depends_on_was": old, "depends_on_now": [meta["id"]],
+        out["inserted_before"] = {"id": bmeta["id"], "depends_on_was": old, "depends_on_now": bmeta["depends_on"],
                                   "todo": "update the roadmap/plan table rows (order, titles, versions) by hand"}
     build_map(tasks_root, project_dir)
     print(json.dumps(out, indent=2, ensure_ascii=False))
@@ -337,6 +381,15 @@ def cmd_new_batch(args, tasks_root, project_dir):
         die(f"source must be one of {SOURCES}")
     children = plan.get("tasks") or die("the plan has no 'tasks'")
     cfg = load_config(project_dir)
+    # everything is checked before the first task is created: a bad plan leaves no dirs behind
+    if plan.get("parent"):
+        p = plan["parent"]
+        if set(p) - BATCH_KEYS - {"status"} or not p.get("slug"):
+            die("parent: needs a 'slug'; allowed keys: slug, title, type, description, goal, context, external_ref")
+        slugify(p["slug"])
+        check_type(cfg, p.get("type", "feature"), "parent: ")
+    elif plan.get("parent_id"):
+        find_task(tasks_root, str(plan["parent_id"]))
     refs = set()
     for i, t in enumerate(children):
         where = f"tasks[{i}]"
@@ -345,14 +398,22 @@ def cmd_new_batch(args, tasks_root, project_dir):
             die(f"{where}: unknown keys {sorted(unknown)} (allowed: {sorted(BATCH_KEYS)})")
         if not t.get("slug") or "ref" not in t:
             die(f"{where}: 'ref' (a local number) and 'slug' are required")
+        if not isinstance(t["ref"], int) or isinstance(t["ref"], bool):
+            die(f"{where}: 'ref' must be an integer")
         if t["ref"] in refs:
             die(f"{where}: duplicate ref {t['ref']}")
+        slugify(t["slug"])
+        check_type(cfg, t.get("type"), f"{where}: ")
+        if not isinstance(t.get("depends_on", []), list):
+            die(f"{where}: 'depends_on' must be a list")
         for dep in t.get("depends_on", []):
-            if isinstance(dep, int):
+            if isinstance(dep, int) and not isinstance(dep, bool):
                 if dep not in refs:
                     die(f"{where}: depends_on ref {dep} must be an earlier task in the list")
+            elif isinstance(dep, str) and re.fullmatch(r"\d{4}", dep):
+                find_task(tasks_root, dep)  # an existing task id
             else:
-                find_task(tasks_root, str(dep))  # an existing task id
+                die(f'{where}: depends_on {dep!r}: use 1 for a batch ref or "0001" for an existing task')
         if t.get("type") in PLANNING_TYPES and t.get("repos"):
             die(f"{where}: a {t['type']} is a plan container: it has no repos (its tasks do)")
         if not isinstance(t.get("repos", []), list) or not isinstance(t.get("acceptance", []), list):
@@ -362,8 +423,6 @@ def cmd_new_batch(args, tasks_root, project_dir):
     parent_id = None
     if plan.get("parent"):
         p = plan["parent"]
-        if set(p) - BATCH_KEYS - {"status"} or not p.get("slug"):
-            die("parent: needs a 'slug'; allowed keys: slug, title, type, description, goal, context, external_ref")
         parent_dir, pmeta = create_task(tasks_root, project_dir, {**p, "type": p.get("type", "feature"), "repos": [],
                                                                    "status": "planned", "source": source})
         parent_id = pmeta["id"]
@@ -372,7 +431,7 @@ def cmd_new_batch(args, tasks_root, project_dir):
         parent_id = task_id_of(parent_dir.name)
     ids, rows = {}, []
     for t in children:
-        deps = sorted({ids[d] if isinstance(d, int) else task_id_of(str(d)) for d in t.get("depends_on", [])})
+        deps = sorted({ids[d] if isinstance(d, int) else d for d in t.get("depends_on", [])})
         d, meta = create_task(tasks_root, project_dir, {**t, "status": "planned", "parent": parent_id,
                                                          "depends_on": deps, "source": source})
         ids[t["ref"]] = meta["id"]
@@ -416,31 +475,50 @@ def cmd_update(args, tasks_root, project_dir):
     if args.external_ref is not None:
         meta["external_ref"] = args.external_ref or None
     check_links(tasks_root, meta["id"], meta.get("parent"), meta.get("depends_on", []))
-    for t in args.touch or []:
-        if t not in meta["touched"]:
+    for t in (x.strip() for v in args.touch or [] for x in v.split(",")):
+        if t and t not in meta["touched"]:
             meta["touched"].append(t)
     write_meta(d, meta)
     refresh_memo_header(d, meta)
+    started, not_started = start_ancestors(tasks_root, meta)
     build_map(tasks_root, project_dir)
     out = dict(meta)
+    if started:
+        out["containers_started"] = started
+    if not_started:
+        out["containers_not_started"] = not_started
     if args.status in FINISHED:
         out["after_close"] = after_close(tasks_root, project_dir, meta)
     print(json.dumps(out, indent=2, ensure_ascii=False))
 
 
+def start_ancestors(tasks_root, meta):
+    """A task that is in progress starts its planned parent, grandparent, ... (milestone -> roadmap).
+    Returns (ids it started, {id: status} of idea/blocked ancestors it left alone), nearest first."""
+    if meta.get("status") != "in_progress":
+        return [], {}
+    metas = all_meta(tasks_root)
+    ups = [(a, metas.get(a, {}).get("status")) for a in ancestors(metas, meta["id"])]
+    started = [a for a, st in ups if st == "planned"]
+    for a in started:
+        write_meta(find_task(tasks_root, a), {**metas[a], "status": "in_progress"})
+    return started, {a: st for a, st in ups if st in ("idea", "blocked")}
+
+
 def after_close(tasks_root, project_dir, meta):
     """What closing this task unlocks: its parent when every child is finished (the coordinator checks the
-    parent's exit criteria and closes it), plus the queue (ready/parallel/needs_planning)."""
+    parent's exit criteria and closes it; ideas under it do not count), plus the queue
+    (ready/parallel/needs_planning) and replan: tasks whose dependency is abandoned or missing."""
     metas = all_meta(tasks_root)
     out = {"parent_complete": None}
     parent = meta.get("parent")
     if parent and metas.get(parent, {}).get("status") not in FINISHED:
-        kids = [m for m in metas.values() if m.get("parent") == parent]
+        kids = [m for m in metas.values() if m.get("parent") == parent and m.get("status") != "idea"]
         if kids and all(m.get("status") in FINISHED for m in kids):
             p = metas[parent]
             out["parent_complete"] = {"id": parent, "title": p.get("title"), "type": p.get("type")}
     q = queue(metas, cfg=load_config(project_dir))
-    out.update(ready=q["ready"], parallel=q["parallel"], needs_planning=q["needs_planning"])
+    out.update(ready=q["ready"], parallel=q["parallel"], needs_planning=q["needs_planning"], replan=q["replan"])
     return out
 
 
@@ -476,7 +554,9 @@ def build_map(tasks_root, project_dir):
 
 
 def status_page(tmap, cfg):
-    """Markdown: roadmap -> milestones -> tasks, then the other top-level trees, with status icons."""
+    """Markdown: roadmap -> milestones -> tasks, then the other top-level trees, with status icons. Broken
+    links are shown, not hidden: a missing parent or dependency is marked, and tasks in a parent cycle (never
+    reached from a top-level task) get their own section."""
     alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
     tasks = {k[:4]: {**v, "id": k[:4]} for k, v in tmap.items() if v.get("status")}
     kids = {}
@@ -485,12 +565,17 @@ def status_page(tmap, cfg):
 
     def line(t, depth):
         deps = t.get("depends_on") or []
-        after = f" · after {', '.join(deps)}" if deps and t.get("type") != "milestone" else ""
+        after = (f" · after {', '.join(d if d in tasks else f'{d} (missing)' for d in deps)}"
+                 if deps and t.get("type") != "milestone" else "")
+        orphan = f" · parent {t['parent']} missing" if t.get("parent") and t["parent"] not in tasks else ""
         repos = f" · {', '.join(alias.get(r, r) for r in t.get('repos') or [])}" if t.get("repos") else ""
         return (f"{'  ' * depth}- {ICON.get(t['status'], '?')} **{t['id']}** {t.get('title') or ''} — "
-                f"_{t.get('type') or 'task'}_{repos}{after}")
+                f"_{t.get('type') or 'task'}_{repos}{after}{orphan}")
+
+    shown = set()
 
     def tree(t, depth, out):
+        shown.add(t["id"])
         out.append(line(t, depth))
         for c in sorted(kids.get(t["id"], []), key=lambda x: x["id"]):
             tree(c, depth + 1, out)
@@ -510,6 +595,9 @@ def status_page(tmap, cfg):
         out += ["", "## Other tasks" if roadmaps else "## Tasks"]
         for t in others:
             tree(t, 0, out)
+    cycle = sorted((t for t in tasks.values() if t["id"] not in shown), key=lambda x: x["id"])
+    if cycle:
+        out += ["", "## Broken links (parent cycle)"] + [line(t, 0) for t in cycle]
     return "\n".join(out) + "\n"
 
 
@@ -545,11 +633,16 @@ def pending_deps(metas, tid):
 def queue(metas, scope=None, cfg=None):
     """The planning queue (same rules as `next`): first ready task id, every ready task with a one-line reason,
     a parallel set (ready tasks with pairwise disjoint repos; tasks without repos share the coordinator's
-    slot), what the rest wait on, ready milestones without tasks, and ideas (not plannable work yet)."""
+    slot), what the rest wait on, ready milestones without tasks, ideas (not plannable work yet), and replan:
+    unfinished tasks with a dependency that is abandoned or does not exist (never waited on, never unblocked)."""
     parents = {m.get("parent") for m in metas.values()}
-    first, waiting, needs_planning, ready, ideas = None, {}, [], [], []
+    first, waiting, needs_planning, ready, ideas, replan = None, {}, [], [], [], {}
     for tid, meta in sorted(metas.items()):
         if scope and scope not in ancestors(metas, tid):
+            continue
+        dead = [d for d in meta.get("depends_on") or [] if d not in metas or metas[d].get("status") == "abandoned"]
+        if dead and meta.get("status") not in FINISHED:
+            replan[tid] = dead
             continue
         if meta.get("status") == "idea":
             ideas.append({"id": tid, "title": meta.get("title")})
@@ -578,7 +671,7 @@ def queue(metas, scope=None, cfg=None):
             parallel.append(t["id"])
             used |= lanes
     return {"first": first, "ready": ready, "parallel": parallel, "waiting": waiting,
-            "needs_planning": needs_planning, "ideas": ideas}
+            "needs_planning": needs_planning, "ideas": ideas, "replan": replan}
 
 
 def cmd_next(args, tasks_root, project_dir):
@@ -593,17 +686,24 @@ def cmd_next(args, tasks_root, project_dir):
         nxt = {"task_dir": str(d.relative_to(project_dir)), **metas[q["first"]]}
     # ready: everything startable now; parallel: the subset that can run at the same time (no shared repo)
     print(json.dumps({"next": nxt, "ready": q["ready"], "parallel": q["parallel"], "waiting": q["waiting"],
-                      "needs_planning": q["needs_planning"], "ideas": q["ideas"]}, indent=2, ensure_ascii=False))
+                      "needs_planning": q["needs_planning"], "ideas": q["ideas"], "replan": q["replan"]},
+                     indent=2, ensure_ascii=False))
 
 
-LARGE_LOGS = 1024 * 1024  # logs/ of a finished task above this size is a cleanup candidate
+LARGE_LOGS = 5 * 1024 * 1024  # logs/ of a finished task above this size is a cleanup candidate
 LOGS_KEEP = "KEEP"  # logs/KEEP (one line: why) marks a large logs/ as kept on purpose: never listed again
 KEEP_IN_PROJECT_DIR = {"CLAUDE.md", "CLAUDE.local.md", "angon_tooling", "angon_local", "tasks", "notes", "docs"}
 
 
-def cmd_cleanup(tasks_root, project_dir):
-    """List what does not belong in project_dir (never deletes): unexpected top-level entries, notes/scratch
-    files, and tmp/ contents of finished tasks. The coordinator shows the list and deletes after one ok."""
+def by_hand(project_dir, path):
+    """A top-level directory (a fresh clone, a data dir, the old envs/) is never deleted by cleanup."""
+    path = path.rstrip("/")
+    return "/" not in path and (path == "envs" or (project_dir / path).is_dir())
+
+
+def cleanup_candidates(tasks_root, project_dir):
+    """Cleanup candidates as (path relative to project_dir, reason): unexpected top-level entries, old render
+    backups, an applied config draft, notes/scratch files, tmp/ and large logs/ of finished tasks."""
     cfg = load_config(project_dir)
     manifest_path = project_dir / ".claude/angon/manifest.json"
     try:
@@ -620,17 +720,19 @@ def cmd_cleanup(tasks_root, project_dir):
         if p.name.startswith(".") or p.name in keep or re.fullmatch(r"setup_\w+\.sh", p.name):
             continue
         note = " (old env model: move the values into each repo's .env yourself first)" if p.name == "envs" else ""
-        out.append(f"{p.name}{'/' if p.is_dir() else ''} — not part of the project layout{note}")
+        if by_hand(project_dir, p.name):
+            note += "; not deleted by cleanup: decide by hand"
+        out.append((f"{p.name}{'/' if p.is_dir() else ''}", f"not part of the project layout{note}"))
     backups = project_dir / "notes" / "angon_backup"
     if backups.is_dir() and rendered:
-        out += [f"notes/angon_backup/{p.name}{'/' if p.is_dir() else ''} — backup from before the last render"
+        out += [(f"notes/angon_backup/{p.name}{'/' if p.is_dir() else ''}", "backup from before the last render")
                 for p in sorted(backups.iterdir()) if p.stat().st_mtime < rendered]
     draft, config_path = project_dir / "notes" / "angon.config.draft.json", project_dir / CONFIG_REL
     if draft.is_file() and config_path.is_file() and draft.read_bytes() == config_path.read_bytes():
-        out.append("notes/angon.config.draft.json — already applied (identical to the config)")
+        out.append(("notes/angon.config.draft.json", "already applied (identical to the config)"))
     scratch = project_dir / "notes" / "scratch"
     if scratch.is_dir():
-        out += [f"notes/scratch/{p.name} — scratch file: delete, or move it into a task dir"
+        out += [(f"notes/scratch/{p.name}", "scratch file: delete, or move it into a task dir")
                 for p in sorted(scratch.iterdir())]
     for tid, meta in sorted(all_meta(tasks_root).items()) if tasks_root.exists() else []:
         if meta.get("status") not in FINISHED:
@@ -639,13 +741,34 @@ def cmd_cleanup(tasks_root, project_dir):
         tmp, logs = d / "tmp", d / "logs"
         if tmp.is_dir() and any(tmp.iterdir()):
             size = sum(f.stat().st_size for f in tmp.rglob("*") if f.is_file())
-            out.append(f"{tmp.relative_to(project_dir)}/ — tmp of a {meta['status']} task ({size // 1024} KB)")
+            out.append((f"{tmp.relative_to(project_dir)}/", f"tmp of a {meta['status']} task ({size // 1024} KB)"))
         size = sum(f.stat().st_size for f in logs.rglob("*") if f.is_file()) if logs.is_dir() else 0
         if size > LARGE_LOGS and not (logs / LOGS_KEEP).exists():
-            out.append(f"{logs.relative_to(project_dir)}/ — logs of a {meta['status']} task ({size // 1024} KB): "
-                       f"keep what the memo cites, prune the rest; kept on purpose → write the reason to "
-                       f"logs/{LOGS_KEEP}")
-    print("\n".join(out) if out else "nothing to clean up")
+            out.append((f"{logs.relative_to(project_dir)}/", f"logs of a {meta['status']} task ({size // 1024} KB): "
+                        f"delete, or keep on purpose → write the reason to logs/{LOGS_KEEP}"))
+    return out
+
+
+def cmd_cleanup(args, tasks_root, project_dir):
+    """List the cleanup candidates, or with --delete remove the listed paths (all validated first)."""
+    cands = {path.rstrip("/"): path for path, _ in cleanup_candidates(tasks_root, project_dir)}
+    if args.delete is None:
+        print("\n".join(f"{p} — {r}" for p, r in cleanup_candidates(tasks_root, project_dir)) or "nothing to clean up")
+        return
+    refused = [p for p in args.delete if p.rstrip("/") not in cands]
+    if refused:
+        die(f"not cleanup candidates, nothing deleted: {', '.join(refused)}")
+    refused = [p for p in args.delete if by_hand(project_dir, p)]
+    if refused:
+        die(f"top-level directories are not deleted by cleanup, decide by hand (nothing deleted): {', '.join(refused)}")
+    for p in args.delete:
+        target = project_dir / p.rstrip("/")
+        shutil.rmtree(target) if target.is_dir() and not target.is_symlink() else target.unlink()
+        print(f"removed {cands[p.rstrip('/')]}")
+
+
+# commands that change task.json files hold task_lock: concurrent read-modify-write never loses an update
+WRITERS = {"new": cmd_new, "new-batch": cmd_new_batch, "update": cmd_update}
 
 
 def main():
@@ -675,7 +798,8 @@ def main():
     u.add_argument("--description")
     u.add_argument("--branch")
     u.add_argument("--repos", help="comma-separated names or aliases, replaces the list ('' clears it)")
-    u.add_argument("--touch", nargs="+", help="paths/areas changed by this task (appended)")
+    u.add_argument("--touch", nargs="+", action="extend",
+                   help="paths/areas changed by this task (appended; repeatable, commas split)")
     u.add_argument("--parent", help="parent task id ('' clears it)")
     u.add_argument("--depends-on", help="comma-separated ids, replaces the list ('' clears it)")
     u.add_argument("--external-ref", help="tracker key ('' clears it)")
@@ -688,16 +812,16 @@ def main():
     x = sub.add_parser("next")
     x.add_argument("--parent", help="only children of this task")
     sub.add_parser("build-map")
-    sub.add_parser("cleanup")
+    c = sub.add_parser("cleanup")
+    c.add_argument("--delete", nargs="+", metavar="PATH", help="delete these listed candidates (all or nothing)")
 
     args = ap.parse_args()
     project_dir = Path(args.project_dir).resolve()
     tasks_root = project_dir / "tasks"
 
-    if args.cmd == "new":
-        cmd_new(args, tasks_root, project_dir)
-    elif args.cmd == "update":
-        cmd_update(args, tasks_root, project_dir)
+    if args.cmd in WRITERS:
+        with task_lock(tasks_root):
+            WRITERS[args.cmd](args, tasks_root, project_dir)
     elif args.cmd == "show":
         d = find_task(tasks_root, args.task)
         print(json.dumps({"task_dir": str(d.relative_to(project_dir)), **(read_meta(d) or {})}, indent=2))
@@ -709,12 +833,10 @@ def main():
             deps = m.get("depends_on") or []
             print(f"{d.name:40} {m.get('status', '?'):12} {m.get('title', '')}"
                   + (f"  (after {', '.join(deps)})" if deps else ""))
-    elif args.cmd == "new-batch":
-        cmd_new_batch(args, tasks_root, project_dir)
     elif args.cmd == "next":
         cmd_next(args, tasks_root, project_dir)
     elif args.cmd == "cleanup":
-        cmd_cleanup(tasks_root, project_dir)
+        cmd_cleanup(args, tasks_root, project_dir)
     elif args.cmd == "build-map":
         tasks_root.mkdir(exist_ok=True)
         missing = build_map(tasks_root, project_dir)

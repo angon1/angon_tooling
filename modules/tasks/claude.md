@@ -49,7 +49,9 @@ Task metadata only through the script `python3 .claude/angon/bin/tasks.py`:
 - **Generated files** (never edit them by hand): `build-map` (run by every change) writes
   `tasks/tasks_map.json` and the status page (see Layout).
 - **`cleanup`** lists cleanup candidates in project_dir (stray files, `notes/scratch/`, `tmp/` of finished
-  tasks, large `logs/` of finished tasks without a `logs/KEEP` note). It deletes nothing.
+  tasks, `logs/` of finished tasks over 5 MB without a `logs/KEEP` note). Plain `cleanup` deletes nothing;
+  `cleanup --delete <paths>` removes the listed candidates (a path that is not a candidate refuses the whole call;
+  top-level directories are listed but decided by hand).
 
 Workflow rules:
 - **Fresh base:** `./angon-get-fresh-main.sh [repo ...]` puts repos on an up-to-date base branch (checkout, fetch,
@@ -76,6 +78,9 @@ Workflow rules:
 - **Commits:** format `{{commit_format}}`. Before any commit, run the repo's test command (see Repos) and
   record the result in the memo.
 - **Keep project_dir clean.** At the close of every task and before a switch to a new session:
-  - run `tasks.py cleanup` and show the user one list;
-  - delete the candidates only after their one ok, and record what was removed in the memo;
+  - copy the logs the memo cites into the task's own `logs/` first;
+  - run `tasks.py cleanup` and show the user one list; for `logs/` over 5 MB ask: delete, or keep for good
+    (`logs/KEEP` with the reason);
+  - after the user's one ok delete with `tasks.py cleanup --delete <paths>` and record what was removed in the
+    memo; if it refuses a path, analyse what that path is and suggest to the user what to do with it;
   - never delete anything inside a repo, env files or data volumes this way.

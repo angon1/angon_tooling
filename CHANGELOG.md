@@ -6,6 +6,118 @@ version.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-16
+M0 part B: git levels enforced by rendered permission rules (ADR 0005), commit-msg hook (ADR 0006), env access
+modes allowed | local | forbidden (ADR 0007), task CLI fixes; narrowed after review by ADR 0008.
+
+### Migration from 0.1.1
+1. Move the pinned instance to the tag `v0.2.0`, then re-render (`/angon-init --regenerate`, or
+   `python3 angon_tooling/scripts/angon.py render`). The config format is unchanged (schema 2); no `apply-config`
+   step is needed.
+2. Render now installs a git `commit-msg` hook next to pre-push in every repo with task branches: every commit
+   there, human ones too, must match `conventions.commit_format` (formats that start with `#` work). An existing
+   `commit-msg` hook is kept and chained; a repo with `core.hooksPath` gets a warning only. `git commit
+   --no-verify` is the human way out.
+3. The agent can no longer run `git commit --no-verify` / `-n` (git-guard L1).
+4. Repos without an explicit `git` key move from level `ask` to `commit`: agents commit green steps on the task
+   branch without asking; push and PR are still asked. Set `"git": "ask"` on a repo to keep the old behavior.
+5. With the `permissions` module the git level is enforced by rendered permission rules: a commit or push the
+   level does not allow prompts even in auto and bypassPermissions mode (dontAsk mode and `claude -p` without an
+   approver deny it). `ask` rules win over your own `allow` rules: a `permissions.allow` or `settings.local.json`
+   entry such as `Bash(git push *)` no longer stops the prompt; set the repo's level to `push` instead.
+6. The cwd forms `git commit|add|push` (without `-C`) are never allowed by angon: they prompt in default mode at
+   every level; run `git -C <repo> ...`. `gh pr create` follows the strictest level of all repos (ADR 0008).
+7. The `Read(./**/.env)` deny is now rendered: unchanged unless a repo is `allowed`; then it is written per repo
+   that is not, and env files outside the repos are covered by the env guard only.
+8. `envrun` and `dbmcp` load `<repo>/.env.local` over `.env` when it exists, in every mode: a repo that already
+   has one (Vite, Next.js) gets other values than before. Env access modes need nothing else: the default
+   `forbidden` keeps the old guard behavior.
+9. New env guard blocks, also in `forbidden`: `docker compose config|convert`, `.envrc`, `/proc/*/environ`,
+   `echo $NAME` of a repo `.env` name under `envrun <repo> --`, and glob words whose name can match an env file.
+10. Task types are validated: `tasks.py new --type` and `new-batch` reject a type outside
+    `conventions.task_types`; add custom types (`refactor`, `chore`, ...) to the config first. A batch
+    `depends_on` on an existing task must be a 4-digit string (`"0007"`).
+11. `prchecks` stops after 110 s by default (was 1800 s); exit 2 means "still pending, run again".
+12. POSIX only: `tasks.py` and the session-status hook use an `fcntl` lock (Linux, macOS, WSL).
+13. `tasks.py cleanup`: the logs threshold is 5 MB (was 1 MB). `cleanup --delete` removes listed candidates
+    without a prompt (tasks.py is allowed), but never a top-level directory: those are decided by hand.
+
+### Changed
+- env: the `Read(./**/.env)` permission deny is rendered from the config: unchanged when no repo is `allowed`,
+  otherwise one `Read(./<repo>/**/.env)` per repo that is not (task 0048).
+- env guard: a relative env path in a Bash line that contains `cd` takes the strictest configured mode; with the
+  default config this changes nothing (task 0048).
+- tasks: `update --touch` accumulates over repeated flags and splits comma lists (task 0027).
+- tasks: `cleanup` lists a finished task's `logs/` only above 5 MB (was 1 MB) (task 0027).
+- tasks: `new --type` and `new-batch` accept only `conventions.task_types` (default feature, bugfix, hotfix,
+  analysis) plus roadmap/milestone; a batch dependency on an existing task must be a 4-digit string (`"0007"`),
+  `"7"` is rejected instead of being read as an id (task 0026).
+- tasks: `update --status in_progress` (and `new` under a parent) also starts the task's `planned` ancestors
+  (milestone, roadmap) and lists them in a new key `containers_started`; angon-new-task no longer does it by
+  hand (task 0025).
+- tasks: starting a task under an `idea` or `blocked` ancestor leaves it as is and reports it in
+  `containers_not_started`; angon-new-task asks the user to start it, move the task or leave it (task 0025).
+- tasks: `next` and `after_close` have a new key `replan`: unfinished tasks with an abandoned or missing
+  dependency. angon-next and the angon-new-task close step ask the user to remove or repoint each one;
+  session-status counts them (`N need replan`) (task 0025).
+- permissions: the cwd forms `git commit|add|push` are rendered only as `ask` rules, never `allow`;
+  `allow` only for `git -C <repo> ...` (ADR 0008, task 0050).
+- env guard: glob words are judged by name, never expanded: the literal directory decides the mode, a glob in the
+  directory part (or a relative glob in a line with `cd`) takes the strictest mode (ADR 0008, task 0050).
+- `COMMIT_PATTERNS` (discover and the commit-msg hook) are POSIX ERE: `[0-9]` instead of `\d` (task 0024).
+- git-guard L1 blocks `git commit --no-verify` / `-n`, which skips the commit-msg hook (task 0024).
+- Default git level is `commit` (was `ask`); angon-init, README and the core git rules say so (task 0023).
+- The git level is rendered as `ask`/`allow` rules for `git -C <repo> commit|add|push` and the cwd forms
+  `git commit|add|push`, `gh pr create` (strictest level of all repos), ADR 0005 (task 0023).
+- angon-new-task step 7 runs commits and pushes as `git -C <repo> ...` so each repo's level applies.
+
+### Added
+- env: access modes per repo, `env.access` (project default) and `repos[].env_access`: `forbidden` (default,
+  as before), `local` (only a top-level gitignored `<repo>/.env.local` is open), `allowed` (the repo's env files,
+  dumps and names are open). The CLAUDE.md env section lists each repo's mode; a block message names the repo and
+  its mode; an invalid value is rejected by `apply-config`/`render` (ADR 0007, task 0048).
+- envrun: loads `<repo>/.env.local` over `<repo>/.env` when it exists (also for local databases in dbmcp);
+  `--names` lists its names marked `(.env.local)` (task 0048).
+- tasks: `cleanup --delete <paths>` removes the listed candidates (all validated first; a non-candidate refuses
+  the whole call). Skills and the CLAUDE.md text use it (task 0027).
+- git-guard: render installs a git `commit-msg` hook next to pre-push in every repo with task branches; it rejects
+  a commit subject that does not match `conventions.commit_format` (merge, revert, fixup/squash/amend subjects
+  pass; a format with no known pattern is not checked; human commits too, `--no-verify` is the way out),
+  ADR 0006 (task 0024). Re-render to install it.
+- `permissions.ask` in the config is passed through to `.claude/settings.json`, like `allow` and `deny`.
+- `docs/features/permissions.md`.
+
+### Fixed
+- env_guard: Bash words with glob characters (`cat */.env`, `head **/.env*`) are checked against the env access
+  modes (task 0049; judged by name since task 0050).
+- commit-msg: a format that starts with `#` (`#{task_id}: ...`) no longer rejects every commit (task 0050).
+- tasks: `prchecks` never sleeps past `--timeout` (it returned after ~120 s with the 110 s default) (task 0050).
+- tasks: `cleanup --delete` refuses top-level directories (a fresh clone, a data dir, `envs/`): listed, decided by
+  hand (task 0050).
+- env-guard: blocks `docker compose config|convert` (also behind envrun; names-only flags pass), echo/printf of a
+  name from the repo's `.env` under `envrun <repo> --`, and reads of `.envrc` and `/proc/*/environ` (task 0028).
+- render: manifest entries outside project_dir (absolute or with `..`) are ignored with a warning; before, render
+  could delete such a file (task 0028).
+- tmp-guard: read-only commands (`cat`, `tail`, `ls`, `grep`, ...) may read Claude Code's own `/tmp/claude-<uid>/`
+  files (background task output); writes there stay blocked (task 0029).
+- tasks: `prchecks` stops after 110 s by default (a subagent's Bash dies at 120 s) with "still pending, run again"
+  and exit 2 (task 0029).
+- session-status: the newest handoff is picked by write time, not by file name (task 0029).
+- tasks: `new-batch` validates the whole plan (slugs, parent, `ref`, `depends_on`, `type`) before it creates
+  anything; a bad third task no longer leaves the first two behind, and `"depends_on": 1` is an error, not a
+  traceback (task 0026).
+- tasks: `new`, `new-batch` and `update` hold an exclusive lock on `tasks/.lock`; parallel `update --touch`
+  calls no longer lose entries (task 0026).
+- tasks: a task with an abandoned or missing dependency is reported in `replan` instead of waiting forever
+  (X5, task 0025).
+- tasks: `new --insert-before` keeps the other dependencies of the task it goes before, and rejects a
+  dependency cycle before creating anything (X4, task 0025).
+- tasks: `update --parent` rejects a parent cycle (F4, task 0025).
+- tasks: an `idea` child no longer keeps its parent from `parent_complete` (Y8, task 0025).
+- tasks: the status page marks a missing parent or dependency and lists parent-cycle members under
+  "Broken links" instead of hiding them (X8, task 0025).
+- With the db and permissions modules both on, the db `ask` rules no longer replace other `ask` rules.
+
 ## [0.1.1] - 2026-11-15
 M0 part A: base branch protection (X1, F1, X2, F15) in three layers: L1 git-guard (Claude Code hook), L2 git
 pre-push hook installed by render, L3 server branch protection (ADR 0001, 0003, 0004).
@@ -63,6 +175,7 @@ pre-push hook installed by render, L3 server branch protection (ADR 0001, 0003, 
 ## [0.1.0] - 2026-10-17
 Initial release (early beta), commit `9fb3982`.
 
-[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/angon1/angon_tooling/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/angon1/angon_tooling/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/angon1/angon_tooling/releases/tag/v0.1.0
