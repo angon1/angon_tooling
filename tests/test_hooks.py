@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 
 import pytest
@@ -39,6 +40,11 @@ def proj(project):
     ("Bash", {"command": "python3 - <<'EOF'\nopen('/tmp/x', 'w').write('1')\nEOF"}, True),
     ("Bash", {"command": "echo hi | tee /tmp/a"}, True),
     ("Bash", {"command": "docker run -v /tmp/data:/data img"}, True),
+    ("Bash", {"command": f"tail -n 20 /tmp/claude-{os.getuid()}/-proj/s1/tasks/b1.output"}, False),
+    ("Bash", {"command": f"cat /tmp/claude-{os.getuid()}/-proj/s1/tasks/b1.output | head"}, False),
+    ("Bash", {"command": f"cat /tmp/claude-{os.getuid()}/x >> /tmp/claude-{os.getuid()}/y"}, True),
+    ("Bash", {"command": f"rm /tmp/claude-{os.getuid()}/-proj/s1/tasks/b1.output"}, True),
+    ("Bash", {"command": f"tail /tmp/claude-{os.getuid() + 1}/x"}, True),
 ])
 def test_tmp_guard(proj, tool, inp, blocked):
     inp = {k: v.replace("PROJECT", str(proj.root)) for k, v in inp.items()}
@@ -133,6 +139,16 @@ def test_session_status(proj):
     assert "newest handoff tasks/0001_y/handoff_2026-10-05_1548.md" in out
     (proj.root / "envs").mkdir()
     assert "envs/ is left over from the old env model" in proj.hook("session_status.py", {}).stdout
+
+
+def test_session_status_newest_handoff_by_mtime(proj):
+    proj.tasks("new", "--type", "feature", "--slug", "y", "--repos", "svc-web")
+    d = proj.root / "tasks/0001_y"
+    (d / "handoff_2026-10-09.md").write_text("a")
+    (d / "handoff_2026-10-01.md").write_text("b")
+    os.utime(d / "handoff_2026-10-09.md", (1000, 1000))
+    os.utime(d / "handoff_2026-10-01.md", (2000, 2000))
+    assert "newest handoff tasks/0001_y/handoff_2026-10-01.md" in proj.hook("session_status.py", {}).stdout
 
 
 def test_session_status_trunk_repo_and_hub_map(project):

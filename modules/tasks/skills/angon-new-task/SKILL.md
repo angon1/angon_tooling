@@ -127,7 +127,7 @@ PR. A user's "ask me first" wins.
 - **PR:** `gh pr create --base {{base_branch}}` from the task branch, body = the memo's goal, what changed,
   tests. Base it on another task's branch (a stacked PR) only after telling the user that merging the child
   merges it into the parent branch, not into {{base_branch}}; prefer merging the parent first, then retarget.
-- **CI:** wait for the checks with `.claude/angon/bin/prchecks <repo_path> <pr>` (polls; `gh pr checks
+- **CI:** wait for the checks with `.claude/angon/bin/prchecks <repo_path> <pr>` (polls up to 110 s, exit 2 = still pending: run it again; `gh pr checks
   --watch` is not reliable). Failed checks are part of the task: read the log (`gh run view --log-failed`),
   fix, push again.
 - Always put the PR URL(s) in your reply to the user, with the check result.

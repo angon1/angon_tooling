@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Wait for a pull request's CI checks and report them (read-only; works without `gh pr checks --watch`).
 
-usage: prchecks <repo_dir> <pr number|url> [--timeout SECONDS] [--interval SECONDS]
+usage: prchecks <repo_dir> <pr number|url> [--timeout SECONDS=110] [--interval SECONDS]
 
-Polls `gh pr view --json statusCheckRollup` until no check is pending. Exit 0: all passed (or skipped/neutral),
-1: a check failed, 2: timed out with checks still pending, 3: gh error. Checks that have not registered within
+Polls (at most --timeout, default 110 s; rerun on exit 2) `gh pr view --json statusCheckRollup` until no check is pending. Exit 0: all passed (or skipped/neutral),
+1: a check failed, 2: time limit hit with checks still pending (run again), 3: gh error. Checks that have not registered within
 --grace seconds after the first poll count as "no checks".
 """
 import argparse
@@ -40,7 +40,7 @@ def main():
     ap = argparse.ArgumentParser(prog="prchecks", description=__doc__.splitlines()[0])
     ap.add_argument("repo_dir")
     ap.add_argument("pr")
-    ap.add_argument("--timeout", type=int, default=1800)
+    ap.add_argument("--timeout", type=int, default=110, help="seconds (default 110: a subagent Bash call dies at 120)")
     ap.add_argument("--interval", type=int, default=20)
     ap.add_argument("--grace", type=int, default=60)
     args = ap.parse_args()
@@ -55,7 +55,7 @@ def main():
             print(f"{url}: no checks registered after {int(waited)}s")
             return 0
         if waited >= args.timeout:
-            print(f"{url}: timed out after {int(waited)}s, still pending: {', '.join(pending)}")
+            print(f"{url}: still pending, run again (after {int(waited)}s): {', '.join(pending)}")
             return 2
         time.sleep(args.interval)
     failed = [f"{n} ({r.lower()})" for n, r in checks if r not in OK]

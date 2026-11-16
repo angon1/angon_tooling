@@ -643,3 +643,17 @@ def test_starting_a_task_reports_idea_and_blocked_containers(proj):
     assert new(proj, "adhoc", "--parent", "1")["containers_not_started"] == {"0001": "idea"}
     new(proj, "plain", "--status", "planned")
     assert "containers_not_started" not in json.loads(proj.tasks("update", "5", "--status", "in_progress").stdout)
+
+
+def test_prchecks_default_limit_below_subagent_bash_timeout(tmp_path):
+    import stat
+    gh = tmp_path / "gh"
+    gh.write_text("#!/bin/sh\necho '{\"url\":\"u\",\"statusCheckRollup\":[{\"name\":\"ci\",\"status\":\"IN_PROGRESS\"}]}'\n")
+    gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+    prchecks = os.path.join(os.path.dirname(__file__), "..", "modules/tasks/bin/prchecks")
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    proc = subprocess.run([sys.executable, prchecks, str(tmp_path), "1", "--timeout", "1", "--interval", "1"],
+                          capture_output=True, text=True, env=env)
+    assert proc.returncode == 2 and "still pending, run again" in proc.stdout
+    helptext = subprocess.run([sys.executable, prchecks, "-h"], capture_output=True, text=True).stdout
+    assert "110" in helptext
