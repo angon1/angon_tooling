@@ -6,6 +6,11 @@ version.
 
 ## [Unreleased]
 
+### Added
+- `tasks.py stats [--as-of] [--json]`: read-only process and outcome metrics (closed and code tasks, tests in memo,
+  plans, decisions, user decisions with a quote, fixes within 14 days, feedback per 10 tasks). `update --status done`
+  now records a `closed` timestamp in `task.json` (older tasks fall back to `updated`).
+
 ### Fixed
 - env-guard: a glob that writes `.env` literally in its name (`.env.prod*`, `.env.p*`, `.env.[dp]*`, `prod*.env`)
   counts as an env glob again in a closed repo (regression of 0.2.0 against 0.1.1).
