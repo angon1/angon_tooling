@@ -87,6 +87,20 @@ def test_context_monitor_levels(proj):
     assert "past the 200k" in fire(250_000)  # and the next climb warns again
 
 
+def test_context_monitor_says_once_when_blind(proj):
+    path = proj.root / "notes" / "big.jsonl"
+    path.parent.mkdir(exist_ok=True)
+    row = json.dumps({"type": "assistant", "message": {"content": "x" * 1000}}) + "\n"
+
+    def fire():
+        return proj.hook("context_monitor.py", {"session_id": "b", "transcript_path": str(path)}).stdout
+    path.write_text(row * 100)  # small transcript without usage: nothing to say
+    assert fire() == ""
+    path.write_text(row * 1100)  # >= 1 MB, still no usage
+    assert "Context monitor is blind" in fire()
+    assert fire() == ""
+
+
 # ---------------------------------------------------------------- session status
 
 def test_session_status(proj):
@@ -263,3 +277,25 @@ def test_session_status_reports_spec_drift_and_active_changes(project):
     out = project.hook("session_status.py", {}).stdout
     assert "api: OpenSpec, active change(s): add-login" in out
     assert "web: the config says spec speckit, but the repo has no speckit files" in out
+
+
+def fake_claude(proj, version):
+    """PATH holding only a `claude` that reports `version` (None: no claude at all), plus the system dirs."""
+    bin_dir = proj.root / "notes" / f"bin_{version}"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    if version:
+        script = bin_dir / "claude"
+        script.write_text(f'#!/bin/sh\necho "{version} (Claude Code)"\n')
+        script.chmod(0o755)
+    return {"PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin"}
+
+
+@pytest.mark.parametrize("version,warned", [("2.1.400", False), ("2.2.0", True), ("2.0.9", True), (None, False)])
+def test_session_status_claude_code_version(proj, version, warned):
+    out = proj.hook("session_status.py", {}, env=fake_claude(proj, version)).stdout
+    lines = [ln for ln in out.splitlines() if "Claude Code" in ln]
+    if warned:
+        assert lines == [f"Claude Code {version} is outside the tested range 2.1–2.1: hooks may misbehave; "
+                         "mention it to the user."]
+    else:
+        assert lines == []

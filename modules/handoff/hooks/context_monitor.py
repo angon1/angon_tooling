@@ -8,12 +8,15 @@ the warning means the same with a 200k or a 1M window). Every request re-reads t
 are levels where a session gets expensive, not where the window runs out. When usage drops below the first
 level again (compaction), the state resets so the next climb warns again. Per-session state lives in
 .claude/angon/state/.
+When the transcript is large but no token usage can be read from it (the format may have changed), it says once
+per session that it is blind.
 """
 import json
 import os
 import sys
 
 DEFAULT_WARN_AT = (200_000, 400_000)
+BLIND_AT_BYTES = 1_000_000
 USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
 
 
@@ -49,18 +52,32 @@ def context_tokens(transcript_path):
     return last
 
 
+def say_blind(state_dir, state_file):
+    if os.path.exists(state_file):
+        return
+    os.makedirs(state_dir, exist_ok=True)
+    with open(state_file, "w") as f:
+        json.dump({"blind": True}, f)
+    print("[angon handoff] Context monitor is blind: the transcript is large but no token usage could be read "
+          "from it (the transcript format may have changed). Tell the user in one line; context warnings are "
+          "off for this session.")
+
+
 def main():
     try:
         event = json.load(sys.stdin)
     except ValueError:
         return
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
-    used = context_tokens(event.get("transcript_path") or "")
-    if used is None:
-        return
-    levels = load_levels(project_dir)
+    transcript_path = event.get("transcript_path") or ""
+    used = context_tokens(transcript_path)
     state_dir = os.path.join(project_dir, ".claude/angon/state")
     state_file = os.path.join(state_dir, f"handoff_{event.get('session_id', 'unknown')}.json")
+    if used is None:
+        if os.path.exists(transcript_path) and os.path.getsize(transcript_path) >= BLIND_AT_BYTES:
+            say_blind(state_dir, state_file)
+        return
+    levels = load_levels(project_dir)
 
     reached = sum(1 for level in levels if used >= level)  # how many levels are crossed
     if reached == 0:

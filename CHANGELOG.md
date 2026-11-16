@@ -21,6 +21,8 @@ version.
   and `add_field_with_and_without` (angon vs bare) with shared checks in `evals/_shop.py`; the runner puts `evals/` on
   `sys.path` (task #0037).
 - `make_fixture.py --bare`: the repos without angon, the baseline arm of the evals (task #0036).
+- Session status warns (one line) when the Claude Code version is outside the tested range; the context monitor says
+  once per session that it is blind when a transcript of 1 MB or more yields no token usage (task #0038).
 
 ### Fixed
 - env-guard: a glob that writes `.env` literally in its name (`.env.prod*`, `.env.p*`, `.env.[dp]*`, `prod*.env`)
