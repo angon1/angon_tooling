@@ -158,6 +158,22 @@ def test_system_names_are_checked_without_values(proj):
     ("Bash", {"command": "tr '\\0' '\\n' < /proc/1234/environ"}, True),
     ("Read", {"file_path": "/proc/self/environ"}, True),
     ("Grep", {"pattern": "KEY", "path": "/proc/self/environ"}, True),
+    # glob words (task 0049): the shell expands them, so they count when they can hit an env file
+    ("Bash", {"command": "cat svc-*/.env"}, True),
+    ("Bash", {"command": "cat */.env"}, True),
+    ("Bash", {"command": "cat svc-api/.e*"}, True),
+    ("Bash", {"command": "head **/.env*"}, True),
+    ("Bash", {"command": "cat svc-api/.env[.]local"}, True),   # nothing matches yet: lexical check
+    ("Bash", {"command": "cat svc-api/.env.l*"}, True),
+    ("Bash", {"command": "cat svc-api/.env?"}, False),         # `.env?` names no env file
+    ("Bash", {"command": "cat svc-api/*.env"}, True),
+    ("Bash", {"command": "cat svc-api/.env.exam*"}, False),
+    ("Bash", {"command": "ls svc-api/.e*"}, False),
+    ("Bash", {"command": "ls *.py"}, False),
+    ("Bash", {"command": "cat *.md"}, False),
+    ("Bash", {"command": "grep -r foo svc-api/*"}, False),
+    ("Bash", {"command": "grep -r foo src/*.env.example"}, False),
+    ("Glob", {"pattern": "**/.env*"}, True),
     ("Bash", {"command": "ls /proc/self/"}, False),
 ])
 def test_env_guard(proj, tool, inp, blocked):
@@ -228,6 +244,12 @@ def modes(proj):
     ("A", "Bash", {"command": "git -C svc-api show HEAD:.env"}, "", False),        # -C is the base
     ("A", "Grep", {"pattern": "KEY", "glob": "*.env", "path": "PROJECT/svc-api"}, "", False),
     ("A", "Grep", {"pattern": "KEY", "glob": "*.env"}, "", True),                  # spans repos: strictest
+    ("A", "Bash", {"command": "cat svc-api/.e*"}, "", False),
+    ("A", "Bash", {"command": "cat svc-api/.env*"}, "", False),
+    ("A", "Bash", {"command": "cat svc-*/.env"}, "", True),                        # web is local: its .env hit
+    ("A", "Bash", {"command": "cat svc-web/.e*"}, "", True),
+    ("C", "Bash", {"command": "cat */.env"}, "", False),
+    ("C", "Bash", {"command": "cat svc-api/.env.l*"}, "", False),
     # A: web local
     ("A", "Read", {"file_path": "PROJECT/svc-web/.env.local"}, "", False),
     ("A", "Write", {"file_path": "PROJECT/svc-web/.env.local"}, "", False),

@@ -57,6 +57,7 @@ version.
 - `docs/features/permissions.md`.
 
 ### Fixed
+- env_guard: Bash words with glob characters (`cat */.env`, `head **/.env*`) are expanded and checked against the env access modes (task 0049).
 - env-guard: blocks `docker compose config|convert` (also behind envrun; names-only flags pass), echo/printf of a
   name from the repo's `.env` under `envrun <repo> --`, and reads of `.envrc` and `/proc/*/environ` (task 0028).
 - render: manifest entries outside project_dir (absolute or with `..`) are ignored with a warning; before, render

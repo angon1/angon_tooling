@@ -23,6 +23,8 @@ compose config outside a repo) takes the strictest configured mode. Relative pat
 This is a guard against accidents, not a security boundary. Not covered: application or test output (tracebacks,
 settings reprs), interpreters printing os.environ, container env (`docker inspect`, `docker compose exec <svc> env`).
 """
+import fnmatch
+import glob
 import json
 import os
 import re
@@ -33,6 +35,8 @@ import sys
 EXAMPLE_SUFFIXES = (".example", ".sample", ".template")
 # an env-file token: .env, x.env, .env.local ... but not .env.example etc.
 ENV_FILE_RE = re.compile(r"(?<![\w-])(?:[\w./-]*/)?(?:[\w-]*\.env|\.env(?:\.[\w-]+)?|\.envrc)(?![\w.-])")
+GLOB_RE = re.compile(r"[*?\[]")
+ENV_SAMPLE_NAMES = (".env", ".envrc", ".env.local", ".env.x", "x.env")  # what a glob's last part is matched against
 PROC_ENVIRON_RE = re.compile(r"/proc/[^/\s]+/environ")
 ENVRUN_RE = re.compile(r"(?:^|[\s;&|(])(?:\S*/)?envrun\b")
 DUMP_CMDS = {"env", "printenv", "set", "export", "declare", "compgen"}
@@ -240,6 +244,23 @@ def check_env_path(path, base, st):
         block(f"the command touches the env file `{path}`.", hint)
 
 
+def check_glob_word(token, base, st):
+    """A shell word with glob characters: check the env files it expands to (relative to `base`); when none exist
+    yet, a last part that could match an env file name (and has a literal character: `*` alone skips dotfiles)
+    takes the strictest configured mode, as the repo is unknown."""
+    if token.startswith("-") or not GLOB_RE.search(token) or any(c.isspace() for c in token) \
+            or token.endswith(EXAMPLE_SUFFIXES):
+        return
+    full = os.path.expanduser(token)
+    hits = [h for h in glob.glob(full if os.path.isabs(full) else os.path.join(base, full), recursive=True)
+            if is_env_file(h)]
+    for hit in hits:
+        check_env_path(hit, base, st)
+    name = os.path.basename(token)
+    if not hits and GLOB_RE.sub("", name) and any(fnmatch.fnmatchcase(n, name) for n in ENV_SAMPLE_NAMES):
+        check_env_path(token, base, dict(st, strict=True))
+
+
 def simple_commands(command):
     """Split a command line into simple commands (lists of words), heredoc bodies removed. None = unparseable."""
     command = HEREDOC_RE.sub("", command)
@@ -319,6 +340,8 @@ def check_words(words, st):
         if env_path_token(a) or (a in ("<", ">", ">>") and j + 1 < len(args) and env_path_token(args[j + 1])):
             target = args[j + 1] if a in ("<", ">", ">>") else a
             check_env_path(env_path_token(target), base, st)
+        else:
+            check_glob_word(args[j + 1] if a in ("<", ">", ">>") and j + 1 < len(args) else a, base, st)
         j += 1
 
 

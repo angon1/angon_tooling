@@ -145,6 +145,27 @@ Refs: ADR 0007, task #0048
 - **WHEN** the config sets `env.access` to `open`
 - **THEN** `apply-config` exits 1 and lists the valid values
 
+### Requirement: Glob words that can match env files are checked
+A Bash shell word with glob characters (`*`, `?`, `[...]`) SHALL be expanded relative to the event cwd, and every env
+file it hits SHALL take its repo's mode; when it hits none, a last path part that has a literal character and could
+match an env file name (`.env`, `.envrc`, `.env.local`, `x.env`) SHALL take the strictest configured mode.
+Example-only matches and globs such as `*.py` or `src/*` SHALL pass.
+Refs: ADR 0007, task #0049
+
+#### Scenario: glob hits an env file
+- **GIVEN** `svc-api/.env` exists and `svc-api` is `forbidden`
+- **WHEN** the agent runs `cat svc-*/.env` or `head **/.env*`
+- **THEN** the command is blocked
+
+#### Scenario: glob in an allowed repo
+- **GIVEN** `svc-api` is `allowed`
+- **WHEN** the agent runs `cat svc-api/.e*`
+- **THEN** the command passes
+
+#### Scenario: ordinary glob
+- **WHEN** the agent runs `ls *.py`, `grep -r foo src/*` or `cat .env.exam*`
+- **THEN** the command passes
+
 ## Known limits
 - Application or test output (tracebacks, a settings object's repr) and interpreters printing `os.environ`.
 - Container env: `docker compose exec <svc> env|printenv`, `docker inspect` without `--format`. Not blocked; the
@@ -156,3 +177,5 @@ Refs: ADR 0007, task #0048
 - `local` opens no directory search: a Grep/Glob for env files inside a `local` repo is blocked unless its `path`
   is the `.env.local` file itself.
 - `compose config` reads the mode of the cwd's repo; `-f` and `--project-directory` are not read.
+- Globs are expanded by the hook, not the shell: a quoted glob is treated as a glob, bracket and brace forms beyond
+  fnmatch (`.en{v,x}`) are not expanded, and `?` after `.env` (`.env?`) names no env file so it passes.
