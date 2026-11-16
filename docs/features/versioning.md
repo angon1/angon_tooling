@@ -41,3 +41,13 @@ Refs: ADR 0002, task #0020
 - **WHEN** the user runs `python3 scripts/test_matrix.py`
 - **THEN** the result has `ok: false`, the 3.12 run records its exit code and failed count, and the script
   exits 1
+
+### Requirement: Library version flag
+`python3 -m angon --version` run from the tooling root SHALL print the content of the `VERSION` file and exit 0;
+without a `VERSION` file beside the package (a rendered instance) it prints `unknown`.
+Refs: ADR 0010, task #0058
+
+#### Scenario: from the repo root
+- **GIVEN** the tooling checkout
+- **WHEN** the user runs `python3 -m angon --version` in its root
+- **THEN** the output ends with the version in `VERSION`, as `angon.py --version` does

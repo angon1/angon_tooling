@@ -6,7 +6,6 @@ import pytest
 
 from conftest import TOOLING, run
 
-sys.path.insert(0, str(TOOLING / "scripts"))
 import run_evals as ev  # noqa: E402
 
 SAMPLES = Path(__file__).resolve().parent / "evals_samples"

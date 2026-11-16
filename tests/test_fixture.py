@@ -6,7 +6,6 @@ import pytest
 
 from conftest import TOOLING, run
 
-sys.path.insert(0, str(TOOLING / "scripts"))
 import make_fixture as mf  # noqa: E402
 
 REPOS = ("api", "web", "worker")

@@ -56,6 +56,8 @@ LAYOUT = {
     "rules": Path(".claude/rules"),
     "root": Path("."),  # user-facing helpers in project_dir itself (e.g. angon-get-fresh-main.sh); generated, tracked
 }
+LIB_SRC = "angon"  # the library package in the tooling root: copied whole, not a module entry, no angon_local overlay
+LIB_DEST = Path(".claude/angon/lib")
 RENDERED_ENTRIES = ("skills", "agents", "rules")
 RENDERED_SUFFIXES = {".md"}
 READONLY_GIT = ("status", "diff", "log", "show", "branch --show-current", "rev-parse")
@@ -902,6 +904,11 @@ def plan_outputs(cfg, project_dir):
         settings_file = module_file(name, "settings.json")
         if settings_file:
             merge_settings(settings, json.loads(settings_file.read_text()), f"module {name}")
+
+    for src in sorted((TOOLING_ROOT / LIB_SRC).rglob("*.py")):
+        if "__pycache__" not in src.parts:
+            put(LIB_DEST / LIB_SRC / src.relative_to(TOOLING_ROOT / LIB_SRC), src.read_bytes(),
+                0o755 if src.stat().st_mode & 0o111 else 0o644)
 
     header = GENERATED_NOTE.format(module=", ".join(enabled))
     put("CLAUDE.md", (header + "\n\n" + "\n\n".join(p.strip() for p in claude_md_parts) + "\n").encode())
