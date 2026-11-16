@@ -65,6 +65,12 @@ Refs: ADR 0009, task #0036
 - **WHEN** the next run would start
 - **THEN** it is skipped and counted as `skipped` in its result row
 
+#### Scenario: API error (usage or rate limit)
+- **GIVEN** a run whose last result carries `api_error_status` (e.g. 429 at a usage limit)
+- **WHEN** the run ends
+- **THEN** it is not scored, its status is listed in `api_errors`, all remaining runs are skipped and the runner
+  exits 1
+
 ### Requirement: Baseline arm
 With `--arm bare|both` the runner SHALL run the same prompt on a fixture without angon, scoring only the checks not
 listed in the scenario's `ANGON_ONLY`.
