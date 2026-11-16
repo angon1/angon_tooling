@@ -156,7 +156,7 @@ PR. A user's "ask me first" wins.
 3. **Cleanup:** first copy the logs the memo cites into the task's own `logs/`. Run
    `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once; for a `logs/` over
    5 MB ask the user: delete, or keep for good (a one-line `logs/KEEP` with the reason, so cleanup stops
-   listing it). After the user's ok delete with `tasks.py cleanup --delete <paths>` (paths as listed) and
+   listing it). After the user's ok delete with `tasks.py cleanup --delete <paths>` (candidates only; top-level directories listed as "decide by hand" are not passed: it refuses the whole call) and
    record the removals in the memo's Progress log. If it refuses a path, analyse what that path is and
    suggest to the user what to do with it.
 4. **Parent complete** (`after_close.parent_complete` is set):
