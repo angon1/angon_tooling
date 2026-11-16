@@ -11,6 +11,13 @@ EXPECTED = {
     LIB + "__init__.py": "added",
     LIB + "__main__.py": "added",
     LIB + "cli.py": "added",
+    LIB + "tasks/__init__.py": "added",
+    LIB + "tasks/cleanup.py": "added",
+    LIB + "tasks/graph.py": "added",
+    LIB + "tasks/mapfile.py": "added",
+    LIB + "tasks/ops.py": "added",
+    LIB + "tasks/stats.py": "added",
+    LIB + "tasks/store.py": "added",
 }
 
 
