@@ -216,7 +216,7 @@ def test_summarize():
              "exit_code": -9, "checks": [{"name": "x", "passed": True}, {"name": "y", "passed": False}]}]
     row = ev.summarize("s", "angon", runs, skipped=1)
     assert row == {"scenario": "s", "arm": "angon", "runs": 2, "runs_passed": 1, "rate": 0.5, "mean_score": 0.75,
-                   "cost_usd": 0.1, "models": ["a"], "checks": {"x": 2, "y": 1}, "errors": 1, "skipped": 1}
+                   "cost_usd": 0.1, "models": ["a"], "checks": {"x": 2, "y": 1}, "errors": 1, "skipped": 1, "api_errors": []}
 
 
 # --- end to end with a fake claude ----------------------------------------------------------------------------
@@ -330,3 +330,14 @@ def test_out_dir_inside_a_project_is_refused(env, tmp_path, capsys):
 
 def test_cli_entry_point_help():
     assert "--ws-root" in run([sys.executable, str(TOOLING / "scripts" / "run_evals.py"), "--help"]).stdout
+
+
+def test_api_error_stops_the_eval_and_is_not_scored(env, monkeypatch, capsys):
+    """A usage or rate limit (429) says nothing about angon: the run is not scored and the rest is skipped."""
+    monkeypatch.setenv("FAKE_CLAUDE_SAMPLE", str(SAMPLES / "rate_limited.jsonl"))
+    assert ev.main([*env.args, "--runs", "3", "--arm", "both"]) == 1
+    angon, bare = json.loads((env.out / "result.json").read_text())["results"]
+    assert (angon["runs"], angon["rate"], angon["skipped"], angon["api_errors"]) == (0, None, 2, [429])
+    assert (bare["runs"], bare["skipped"]) == (0, 3)
+    assert len(env.calls()) == 1
+    assert "api error 429" in capsys.readouterr().err

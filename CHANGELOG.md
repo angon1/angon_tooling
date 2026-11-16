@@ -17,6 +17,9 @@ version.
   headless `claude -p` on a fresh fixture, checks on artifacts and on the parsed transcript, `result.json` with the
   rate, model ids, Claude Code and tooling version and cost; per-run budget and timeout, total budget, fixed
   trusted workspaces. Manual only, never in the test suite (ADR 0009, task #0036).
+- Eval scenarios `parallel_contract_change` (contract drift and cross-repo reads, S1/S2), `specialist_report_format`
+  and `add_field_with_and_without` (angon vs bare) with shared checks in `evals/_shop.py`; the runner puts `evals/` on
+  `sys.path` (task #0037).
 - `make_fixture.py --bare`: the repos without angon, the baseline arm of the evals (task #0036).
 
 ### Fixed

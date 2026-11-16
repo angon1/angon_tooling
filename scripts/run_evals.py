@@ -28,6 +28,7 @@ sys.path.insert(0, str(TOOLING / "scripts"))
 from make_fixture import make_fixture  # noqa: E402
 
 EVALS = TOOLING / "evals"
+sys.path.insert(0, str(EVALS))  # scenarios import shared helpers (evals/_shop.py)
 ARMS = ("angon", "bare")
 PERMISSION_MODE = "acceptEdits"
 FILE_TOOLS = ("Read", "Edit", "Write", "MultiEdit", "NotebookEdit")
@@ -148,6 +149,7 @@ def run_meta(events):
         "num_turns": sum(turns) if turns else None,
         "is_error": last.get("is_error", True),
         "subtype": last.get("subtype"),
+        "api_error_status": last.get("api_error_status"),
         "permission_denials": [
             {"tool": e.get("tool_name"), "tool_use_id": e.get("tool_use_id"), "reason": e.get("decision_reason"),
              "agent": e.get("agent_id")}
@@ -258,7 +260,7 @@ def run_once(scenario, arm, index, workspace, run_dir, model, budget, timeout):
     return record
 
 
-def summarize(scenario_name, arm, runs, skipped=0):
+def summarize(scenario_name, arm, runs, skipped=0, api_errors=()):
     """One result row for a scenario x arm from its run records."""
     costs = [r["cost_usd"] for r in runs if r["cost_usd"] is not None]
     counts = {}
@@ -273,7 +275,7 @@ def summarize(scenario_name, arm, runs, skipped=0):
             "models": sorted({m for r in runs for m in r["models"] or []}),
             "checks": counts,
             "errors": sum(bool(r["is_error"] or r["timed_out"] or r["exit_code"] != 0) for r in runs),
-            "skipped": skipped}
+            "skipped": skipped, "api_errors": list(api_errors)}
 
 
 def tooling_state():
@@ -323,19 +325,25 @@ def main(argv=None):
         print(f"run_evals: {e}", file=sys.stderr)
         return 1
     out.mkdir(parents=True, exist_ok=True)
-    total, rows, records = 0.0, [], []
+    total, rows, records, stopped = 0.0, [], [], False
     for scenario, arm in plan:
-        runs, skipped = [], 0
+        runs, skipped, api_errors = [], 0, []
         for i in range(1, args.runs + 1):
-            if total >= args.max_total_usd:
+            if stopped or total >= args.max_total_usd:
                 skipped += 1
                 continue
             rec = run_once(scenario, arm, i, ws_root / arm, out / scenario.NAME / arm / f"run-{i}", args.model,
                            scenario.BUDGET_USD or args.budget, scenario.TIMEOUT_S or args.timeout)
             total += rec["cost_usd"] or 0.0
+            if rec["api_error_status"]:  # usage/rate limit or API failure: says nothing about the scenario
+                api_errors.append(rec["api_error_status"])
+                stopped = True
+                print(f"run_evals: api error {rec['api_error_status']} in {scenario.NAME}/{arm}/run-{i}: "
+                      "not scored, remaining runs skipped", file=sys.stderr)
+                continue
             runs.append(rec)
         records += runs
-        row = summarize(scenario.NAME, arm, runs, skipped)
+        row = summarize(scenario.NAME, arm, runs, skipped, api_errors)
         rows.append(row)
         rate = "-" if row["rate"] is None else f"{row['rate']:.2f}"
         print(f"{row['scenario']:<28} {arm:<6} {row['runs_passed']}/{row['runs']} rate {rate}  "
@@ -347,7 +355,7 @@ def main(argv=None):
               "results": rows}
     (out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     print(f"total cost {total:.3f} USD -> {out / 'result.json'}")
-    return 0
+    return 1 if stopped else 0
 
 
 if __name__ == "__main__":

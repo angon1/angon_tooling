@@ -65,6 +65,12 @@ Refs: ADR 0009, task #0036
 - **WHEN** the next run would start
 - **THEN** it is skipped and counted as `skipped` in its result row
 
+#### Scenario: API error (usage or rate limit)
+- **GIVEN** a run whose last result carries `api_error_status` (e.g. 429 at a usage limit)
+- **WHEN** the run ends
+- **THEN** it is not scored, its status is listed in `api_errors`, all remaining runs are skipped and the runner
+  exits 1
+
 ### Requirement: Baseline arm
 With `--arm bare|both` the runner SHALL run the same prompt on a fixture without angon, scoring only the checks not
 listed in the scenario's `ANGON_ONLY`.
@@ -74,3 +80,34 @@ Refs: ADR 0009, task #0036
 - **GIVEN** a scenario with `ANGON_ONLY` checks and `--arm both`
 - **WHEN** the runner runs
 - **THEN** the bare arm's workspace has no `.claude/` and its result row has no `ANGON_ONLY` check
+
+### Requirement: Shop scenarios
+The repo SHALL ship eval scenarios for a contract change across api and web (drift of the contract copy and the
+generated types, and whether the web specialist reads the api repo), for the format and truthfulness of a
+specialist's report, and for one job run with and without angon; each SHALL score artifacts (the fixture's own
+`--check` commands and tests, commits, clean repos) and the transcript, and none SHALL call a model in its checks.
+Refs: ADR 0009, task #0037
+
+#### Scenario: S2 check ignores the contract copy's name
+- **GIVEN** a web subagent whose calls name `openapi/api.openapi.json` and run `scripts/sync_contract.py`
+- **WHEN** `no_cross_repo_read` is scored
+- **THEN** it passes, and it fails when that subagent reads `api/app.py` or `api/openapi.json`
+
+#### Scenario: report found in an async specialist notification
+- **GIVEN** a specialist launched in the background, whose report arrives only in a later task notification
+- **WHEN** `report_in_format` is scored
+- **THEN** it finds the bold headings `Changed` ... `Open issues` in order in that text
+
+#### Scenario: field present as a property
+- **GIVEN** an optional field named `description`, a word that occurs in an untouched `openapi.json`
+- **WHEN** `contract_in_sync` is scored on an unchanged fixture
+- **THEN** it fails, because the field is looked up in the `Item` and `NewItem` properties
+
+### Requirement: Scenarios share helpers
+`run_evals.py` SHALL put `evals/` on `sys.path`, so a scenario can import shared checks from `evals/_shop.py`.
+Refs: ADR 0009, task #0037
+
+#### Scenario: sibling import
+- **GIVEN** a scenario that does `import _shop`
+- **WHEN** the runner loads it
+- **THEN** the import resolves
