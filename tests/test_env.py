@@ -259,6 +259,16 @@ def modes(proj):
     ("B", "Bash", {"command": "cat */.env"}, "", True),                            # glob in the dir: strictest
     ("B", "Bash", {"command": "cat .e*"}, "", False),                              # outside repos: default allowed
     ("A", "Bash", {"command": "cat svc-web/.e*"}, "", True),
+    # task 0051: a literal `.env` in the glob's name makes it an env glob (.env.prod*, prod*.env ...)
+    ("A", "Bash", {"command": "cat svc-web/.env.prod*"}, "", True),
+    ("A", "Bash", {"command": "cat svc-web/.env.p*"}, "", True),
+    ("A", "Bash", {"command": "cat svc-web/.env.[dp]*"}, "", True),
+    ("A", "Bash", {"command": "cat svc-web/prod*.env"}, "", True),
+    ("A", "Bash", {"command": "cd ../svc-web && cat .env.prod*"}, "svc-api", True),
+    ("A", "Bash", {"command": "cat svc-api/.env.prod*"}, "", False),               # allowed repo
+    ("A", "Bash", {"command": "cat svc-api/prod*.env"}, "", False),
+    ("A", "Bash", {"command": "cat svc-web/.env.prod*.example"}, "", False),       # example suffix still passes
+    ("A", "Bash", {"command": "cat svc-web/*.env.example"}, "", False),
     ("C", "Bash", {"command": "cat */.env"}, "", False),
     ("C", "Bash", {"command": "cat svc-api/.env.l*"}, "", False),
     # A: web local

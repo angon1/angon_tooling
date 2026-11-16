@@ -6,6 +6,16 @@ version.
 
 ## [Unreleased]
 
+### Fixed
+- env-guard: a glob that writes `.env` literally in its name (`.env.prod*`, `.env.p*`, `.env.[dp]*`, `prod*.env`)
+  counts as an env glob again in a closed repo (regression of 0.2.0 against 0.1.1).
+- The close step of the task skill and the handoff skill no longer pass top-level directories listed as
+  "decide by hand" to `cleanup --delete`. README no longer claims an `ask` rule for the cwd `git add`.
+
+### Notes
+- Commit-msg formats starting with `#` (0.2.0 migration item 2) only work with `git commit -m`: in editor mode
+  (`git commit` without `-m`) git strips `#` lines, so a `#`-prefixed subject is lost there.
+
 ## [0.2.0] - 2026-11-16
 M0 part B: git levels enforced by rendered permission rules (ADR 0005), commit-msg hook (ADR 0006), env access
 modes allowed | local | forbidden (ADR 0007), task CLI fixes; narrowed after review by ADR 0008.

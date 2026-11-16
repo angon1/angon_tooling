@@ -244,6 +244,16 @@ def check_env_path(path, base, st):
         block(f"the command touches the env file `{path}`.", hint)
 
 
+def names_env_literally(name):
+    """`.env.prod*`, `prod*.env`: `.env` written out, then end or `.`; not `.env?` and not a prefix of an example name."""
+    i = name.find(".env")
+    rest = name[i + 4:] if i >= 0 else "*"
+    if rest and rest[0] != ".":
+        return False
+    literal = GLOB_RE.split(rest)[0]
+    return len(literal) < 2 or not any(sfx.startswith(literal) for sfx in EXAMPLE_SUFFIXES)
+
+
 def check_glob_word(token, base, st):
     """A shell word with glob characters, judged by name only (never expanded): when its last part has a literal
     character and can match an env file name, the files it can hit are open only if the mode of its literal
@@ -253,7 +263,7 @@ def check_glob_word(token, base, st):
             or token.endswith(EXAMPLE_SUFFIXES):
         return
     head, name = os.path.split(os.path.expanduser(token))
-    if not GLOB_RE.sub("", name) or not any(fnmatch.fnmatchcase(n, name) for n in ENV_SAMPLE_NAMES):
+    if not GLOB_RE.sub("", name) or not (names_env_literally(name) or any(fnmatch.fnmatchcase(n, name) for n in ENV_SAMPLE_NAMES)):
         return
     acc = st["acc"]
     if GLOB_RE.search(head) or (st["strict"] and not os.path.isabs(head)):
