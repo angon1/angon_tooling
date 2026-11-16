@@ -2,6 +2,7 @@
 fixture. No model is called."""
 import itertools
 import os
+import re
 import sys
 
 import pytest
@@ -138,6 +139,26 @@ def test_report_in_format(run_in):
     assert _shop.report_in_format(run_in([text_event(REPORT.replace("**Map impact:** none\n", ""))])) is False
     swapped = REPORT.replace("**Tests:**", "**TMP:**").replace("**Changed:**", "**Tests:**").replace("**TMP:**", "**Changed:**")
     assert _shop.report_in_format(run_in([text_event(swapped)])) is False
+
+
+def test_report_headings_without_colon(run_in):
+    """Specialists also write `**Changed**` on its own line (seen in a real run)."""
+    plain = re.sub(r"\*\*([^*]+?):\*\*", r"**\1**", REPORT)
+    assert "**Changed**" in plain
+    assert _shop.report_in_format(run_in([text_event(plain)])) is True
+
+
+def test_section_checks_survive_a_missing_heading(run_in):
+    r = run_in([text_event(REPORT.replace("- **Feature impact:** none\n", ""))])
+    assert _shop.report_in_format(r) is False
+    assert _shop.report_section_matches(r, "Tests", r"\d+ passed") is True
+    assert _shop.report_section_matches(r, "Contract impact", r"(?i)^\W*none\b") is False
+
+
+def test_a_brief_that_lists_the_format_is_not_a_report(run_in):
+    brief = call("Agent", subagent_type="angon-api-specialist", prompt="Report with:\n" + REPORT)
+    assert _shop.report_in_format(run_in(brief)) is False
+    assert _shop.report_section(run_in(brief), "Contract impact") is None
 
 
 def test_report_found_in_an_async_task_notification(run_in):

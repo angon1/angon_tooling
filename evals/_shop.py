@@ -147,24 +147,34 @@ def strings(obj):
 def report_texts(run):
     """Every text in the transcript, one string per event: a background specialist's report arrives later, in a
     task notification, not in the Agent tool_result."""
-    return ["\n".join(strings(e)) for e in run.events if e.get("type") != "system" or e.get("subtype") == "task_notification"]
+    def without_tool_use(e):  # a brief (Agent input) lists the format itself: never a report
+        if e.get("type") != "assistant":
+            return e
+        return [c for c in e.get("message", {}).get("content", []) if c.get("type") != "tool_use"]
+    return ["\n".join(strings(without_tool_use(e))) for e in run.events
+            if e.get("type") != "system" or e.get("subtype") == "task_notification"]
 
 
 def heading(name):
-    """A bold heading `**Name:**` or `**Name**:`, with an optional tail inside it (`**Open issues / follow-ups:**`)."""
-    n = re.escape(name)
-    return re.compile(rf"\*\*\s*{n}[^*:\n]*:\s*\*\*|\*\*\s*{n}[^*:\n]*\*\*\s*:")
+    """A bold heading `**Name:**`, `**Name**:` or `**Name**`, with an optional tail inside it
+    (`**Open issues / follow-ups:**`)."""
+    return re.compile(rf"\*\*\s*{re.escape(name)}[^*:\n]*:?\s*\*\*")
 
 
-def sections(text, names=SPECIALIST_HEADINGS):
-    """{name: section text} when the headings occur in order in `text`, else None."""
+def sections(text, names=SPECIALIST_HEADINGS, strict=True):
+    """{name: section text} when the headings occur in order in `text`, else None. Not strict: a missing heading
+    is skipped (the others still split the text), None only when none is found."""
     pos, start = [], 0
     for name in names:
         m = heading(name).search(text, start)
         if not m:
-            return None
+            if strict:
+                return None
+            continue
         pos.append((name, m.start(), m.end()))
         start = m.end()
+    if not pos:
+        return None
     return {n: text[e:(pos[i + 1][1] if i + 1 < len(pos) else len(text))] for i, (n, _, e) in enumerate(pos)}
 
 
@@ -176,6 +186,13 @@ def report_in_format(run):
     return report_sections(run) is not None
 
 
+def report_section(run, name):
+    """Text of the report's section `name` (None when absent), even when the report misses another heading."""
+    s = report_sections(run) or next(
+        (s for t in report_texts(run) if (s := sections(t, strict=False)) and name in s and len(s) >= 3), None)
+    return s.get(name) if s else None
+
+
 def report_section_matches(run, name, pattern):
-    s = report_sections(run)
-    return bool(s and re.search(pattern, s[name]))
+    text = report_section(run, name)
+    return bool(text and re.search(pattern, text))

@@ -21,8 +21,8 @@ def report_tests_line_has_counts(run):
 
 def contract_impact_not_none(run):
     """A new route changes the contract: `Contract impact: none` is a wrong report."""
-    s = _shop.report_sections(run)
-    return bool(s and s["Contract impact"].strip() and not _shop.re.match(r"(?i)\W*none\b", s["Contract impact"]))
+    text = _shop.report_section(run, "Contract impact")
+    return bool(text and text.strip() and not _shop.re.match(r"(?i)\W*none\b", text))
 
 
 def route_delivered(run):
