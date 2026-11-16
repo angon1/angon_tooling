@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; t
 version.
 
 ## [Unreleased]
+- `angon/` library package with `python3 -m angon --version`; render ships it to `.claude/angon/lib/angon/` (ADR 0010).
+- Golden render test (`scripts/golden.py`, `tests/golden/`): a render differs from the pre-M2 baseline only by an explicit list.
 
 ## [0.3.0] - 2026-11-16
 M1 Measurement: process metrics (`tasks.py stats`), recorded baselines, an offline fixture project, an eval runner

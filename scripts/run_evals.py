@@ -25,6 +25,7 @@ from pathlib import Path
 
 TOOLING = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLING / "scripts"))
+sys.path.insert(0, str(TOOLING))  # first: `angon` is the library package, not scripts/angon.py
 from make_fixture import make_fixture  # noqa: E402
 
 EVALS = TOOLING / "evals"

@@ -201,7 +201,7 @@ the rate, model ids, Claude Code version and cost (ADR 0009). It costs real mode
 needs each workspace trusted once; see `evals/README.md`.
 
 ### Versions and releases
-- `VERSION` holds the bare version (`0.1.0`); `angon.py --version` prints it, and the manifest of a rendered
+- `VERSION` holds the bare version (`0.1.0`); `angon.py --version` and `python3 -m angon --version` print it, and the manifest of a rendered
   instance records it as `tooling_version` next to `tooling_commit`.
 - `CHANGELOG.md` lists the changes per release; tags are `vX.Y.Z` on `main`.
 - Before a release, `python3 scripts/test_matrix.py` on a clean tree writes `dist/test-matrix-v<version>.json`

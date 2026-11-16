@@ -9,7 +9,6 @@ import pytest
 
 from conftest import TOOLING, run as sh_run
 
-sys.path.insert(0, str(TOOLING / "scripts"))
 import make_fixture as mf  # noqa: E402
 import run_evals as ev  # noqa: E402
 import _shop  # noqa: E402  (importable because run_evals puts evals/ on sys.path)

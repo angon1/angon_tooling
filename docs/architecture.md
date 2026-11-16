@@ -13,6 +13,9 @@ maps and guards. It is rendered into a project directory from a config and never
   `.git/hooks` of every repo that takes task branches; `.git/hooks` is local and untracked.
 - `scripts/test_matrix.py` — runs the tests on every supported Python and writes the result attached to a
   release (the release gate, ADR 0002).
+- `angon/` — the library (ADR 0010): importable stdlib-only Python, new code goes here; `python3 -m angon`
+  (`cli.py`). Render copies it whole to `.claude/angon/lib/angon/` in every instance. Nothing is moved into it
+  yet (M5); the repo root must come first on `sys.path`, because `scripts/angon.py` is also importable as `angon`.
 - `modules/<module>/` — one directory per module: its `CLAUDE.md` fragment, skills, agents, rules, hooks,
   helper scripts and files to copy.
 - `profiles/` — per-stack knowledge given to repo specialists.
@@ -20,6 +23,10 @@ maps and guards. It is rendered into a project directory from a config and never
   project and the one command that builds it into a dir, for demos and evals.
 - `scripts/run_evals.py` and `evals/` — dev only: runs eval scenarios with headless Claude Code on the fixture,
   k runs per arm, and writes rates, models, versions and cost (ADR 0009).
+- `scripts/golden.py` and `tests/golden/` — dev only: baselines (path to sha256 of every rendered file) of the
+  shop fixture and a playground-shaped project (`tests/golden/playground/`), recorded before M2.
+  `tests/test_golden_render.py` asserts that a fresh render differs from them exactly by its `EXPECTED` list; a
+  task that changes rendered files adds them there, and the baseline is re-recorded when M2 closes.
 - `tests/` — pytest suite; it renders throwaway projects and runs hooks and scripts against them.
 
 ## Data flow

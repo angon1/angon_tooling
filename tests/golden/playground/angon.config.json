@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "project_name": "playground",
+  "project_description": "Golden test project shaped like a real multi-repo project with a local module and an overridden file.",
+  "language": "Polish",
+  "modules": ["core", "tasks", "tmp-guard", "handoff", "maps", "specialists", "git-guard", "permissions", "session-status", "feedback", "env", "db", "ops", "docs", "journeys"],
+  "repos": [
+    {"name": "pg-api", "alias": "api", "path": "pg-api", "description": "API", "stack": ["python"], "profiles": [],
+     "test_command": "uv run pytest", "git": "push", "rules": ["Routes under /api/v1."]},
+    {"name": "pg-web", "alias": "web", "path": "pg-web", "description": "Web client", "stack": ["node"], "profiles": [],
+     "test_command": "npm test", "git": "commit"},
+    {"name": "pg-docs", "alias": "docs", "path": "pg-docs", "description": "Docs", "stack": [], "profiles": [],
+     "test_command": "true", "git": "ask", "workflow": "trunk"}
+  ],
+  "conventions": {"base_branch": "main", "task_types": ["feature", "bugfix", "hotfix", "analysis"],
+                  "commit_format": "[{task_id}] {short description}"},
+  "handoff": {"warn_at_tokens": [200000, 400000]},
+  "tmp_guard": {"allow": []},
+  "git_guard": {"hide_attribution": true},
+  "permissions": {"allow": [], "deny": []},
+  "databases": {"local": {"engine": "postgres", "local": true, "access": "read_write", "url_env": "DATABASE_URL", "owner_repo": "api"}},
+  "layout": {"home": "pg-docs", "tracked": ["docs"], "status_page": "docs/project/status.md",
+             "keep_in_project_dir": ["env_keys.txt", ".ai-mode"]}
+}
