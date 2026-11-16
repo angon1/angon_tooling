@@ -50,7 +50,8 @@ Task metadata only through the script `python3 .claude/angon/bin/tasks.py`:
   `tasks/tasks_map.json` and the status page (see Layout).
 - **`cleanup`** lists cleanup candidates in project_dir (stray files, `notes/scratch/`, `tmp/` of finished
   tasks, `logs/` of finished tasks over 5 MB without a `logs/KEEP` note). Plain `cleanup` deletes nothing;
-  `cleanup --delete <paths>` removes the listed candidates (a path that is not a candidate refuses the whole call).
+  `cleanup --delete <paths>` removes the listed candidates (a path that is not a candidate refuses the whole call;
+  top-level directories are listed but decided by hand).
 
 Workflow rules:
 - **Fresh base:** `./angon-get-fresh-main.sh [repo ...]` puts repos on an up-to-date base branch (checkout, fetch,

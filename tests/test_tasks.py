@@ -713,3 +713,21 @@ def test_cleanup_delete_refuses_non_candidate_and_deletes_nothing(cfg_proj):
     r = cfg_proj.tasks("cleanup", "--delete", "stray.txt", "docs", "CLAUDE.md", check=False)
     assert r.returncode == 1 and "docs" in r.stderr and "CLAUDE.md" in r.stderr
     assert (root / "stray.txt").exists() and (root / "CLAUDE.md").exists()
+
+
+def test_cleanup_delete_refuses_top_level_directories(cfg_proj):
+    """S5 (task 0050): an unknown top-level directory (a fresh clone, pgdata/, envs/) is listed, never deleted."""
+    root = cfg_proj.root
+    (root / "newrepo").mkdir()
+    (root / "newrepo/f.txt").write_text("work")
+    (root / "envs").mkdir()
+    (root / "envs/x").write_text("v")
+    (root / "stray.txt").write_text("x")
+    listing = cfg_proj.tasks("cleanup").stdout
+    for d in ("newrepo/", "envs/"):
+        assert any(line.startswith(d) and "decide by hand" in line for line in listing.splitlines()), listing
+    r = cfg_proj.tasks("cleanup", "--delete", "newrepo/", "stray.txt", check=False)
+    assert r.returncode == 1 and "newrepo" in r.stderr and "decide by hand" in r.stderr
+    assert (root / "newrepo/f.txt").exists() and (root / "stray.txt").exists()
+    assert cfg_proj.tasks("cleanup", "--delete", "envs", check=False).returncode == 1 and (root / "envs/x").exists()
+    assert "removed stray.txt" in cfg_proj.tasks("cleanup", "--delete", "stray.txt").stdout
