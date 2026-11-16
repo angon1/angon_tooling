@@ -28,6 +28,7 @@ sys.path.insert(0, str(TOOLING / "scripts"))
 from make_fixture import make_fixture  # noqa: E402
 
 EVALS = TOOLING / "evals"
+sys.path.insert(0, str(EVALS))  # scenarios import shared helpers (evals/_shop.py)
 ARMS = ("angon", "bare")
 PERMISSION_MODE = "acceptEdits"
 FILE_TOOLS = ("Read", "Edit", "Write", "MultiEdit", "NotebookEdit")
