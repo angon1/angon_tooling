@@ -100,8 +100,9 @@ Project knobs (all optional):
   nothing (`ask`: every commit and push is asked); commit green steps on the task branch, push and PR asked
   (`commit`); or also push the task branch and open the PR (`push`). Never merge, never force-push the base
   branch (git-guard). With the `permissions` module the level is enforced by rendered `ask`/`allow` rules for
-  `git -C <repo> commit|add|push` and the cwd forms `git commit|add|push`, `gh pr create` (strictest level of
-  all repos), so Claude Code prompts even in auto or bypass mode (ADR 0005). Not time-boxed: change it when the
+  `git -C <repo> commit|add|push`, `gh pr create` (strictest level of all repos) and `ask` rules for the cwd forms
+  `git commit|add|push` (never allowed: they run in any directory), so Claude Code prompts even in auto or bypass
+  mode (ADR 0005, 0008). Not time-boxed: change it when the
   project phase changes.
 - `env: {"access": "forbidden" | "local" | "allowed"}` (default `forbidden`) and `repos[].env_access` (per-repo
   override) — what the env guard opens (ADR 0007): nothing (`forbidden`); only the repo's top-level gitignored

@@ -713,7 +713,7 @@ def rules_for(*commands):
 def test_git_level_rules_per_level(level, allowed, asked):
     allow, ask = load_angon().git_level_rules({"repos": [{"name": "svc", "git": level}]})
     pr_allowed = level == "push"
-    assert set(allow) == rules_for(*[f"git -C svc {v}" for v in allowed], *[f"git {v}" for v in allowed],
+    assert set(allow) == rules_for(*[f"git -C svc {v}" for v in allowed],  # cwd git forms: never allow
                                    *(["gh pr create"] if pr_allowed else []))
     assert set(ask) == rules_for(*[f"git -C svc {v}" for v in asked], *[f"git {v}" for v in asked],
                                  *([] if pr_allowed else ["gh pr create"]))
@@ -735,10 +735,20 @@ def test_git_level_rules_use_nested_repo_path():
 def test_git_level_cwd_forms_take_strictest_level():
     allow, ask = load_angon().git_level_rules({"repos": [{"name": "a", "git": "push"}, {"name": "b", "git": "commit"}]})
     assert both("git -C a push") <= set(allow) and both("git -C b push") <= set(ask)
-    assert both("git push") | both("gh pr create") <= set(ask) and both("git commit") <= set(allow)
+    assert both("git push") | both("gh pr create") <= set(ask)
+    assert not both("git commit") & set(allow + ask)  # allowed by the strictest level: no cwd rule at all
     allow, ask = load_angon().git_level_rules({"repos": [{"name": "a", "git": "push"}, {"name": "b", "git": "ask"}]})
     assert both("git commit") <= set(ask) and not any(r.startswith("Bash(git add") for r in allow)
     assert load_angon().git_level_rules({"repos": []}) == ([], [])
+
+
+@pytest.mark.parametrize("levels", [["ask"], ["commit"], ["push"], ["push", "commit"], ["push", "push"]])
+def test_git_level_cwd_forms_never_allowed(levels):
+    """S8 (task 0050): `git commit|add|push` without -C runs in any directory, so it is never an allow rule;
+    `gh pr create` (no -C form) stays allowed only when every repo is at level push."""
+    allow, ask = load_angon().git_level_rules({"repos": [{"name": f"r{i}", "git": lv} for i, lv in enumerate(levels)]})
+    assert not any(r.startswith(("Bash(git commit", "Bash(git add", "Bash(git push")) for r in allow)
+    assert (both("gh pr create") <= set(allow)) == (set(levels) == {"push"})
 
 
 def test_git_level_trunk_repo_same_rules():

@@ -553,9 +553,10 @@ def git_level(repo):
 def git_level_rules(cfg):
     """(allow, ask) permission rules that make each repo's git level hold.
 
-    `git -C <path>` forms follow the repo's own level. The cwd forms (`git commit`, `git push`, `gh pr create`)
-    cannot name a repo, so they follow the strictest level among all repos. `git add` is only allowed, never
-    asked: at level ask the commit prompt is the one that counts.
+    `git -C <path>` forms follow the repo's own level. The cwd forms (`git commit`, `git add`, `git push`) cannot
+    name a repo and run in any directory, so they are only asked (when the strictest level asks), never allowed
+    (ADR 0008). `gh pr create` has no -C form: it follows the strictest level, allow included. `git add` is only
+    allowed, never asked: at level ask the commit prompt is the one that counts.
     """
     allow, ask = [], []
     if not cfg["repos"]:
@@ -564,18 +565,19 @@ def git_level_rules(cfg):
     def rules(cmd):
         return [f"Bash({cmd})", f"Bash({cmd} *)"]
 
-    def add(level, prefix, pr=False):
+    def add(level, prefix, may_allow=True):
         commit, push = level != "ask", level == "push"
-        (allow if commit else ask).extend(rules(f"{prefix} commit"))
+        granted = allow if may_allow else []
+        (granted if commit else ask).extend(rules(f"{prefix} commit"))
         if commit:
-            allow.extend(rules(f"{prefix} add"))
-        (allow if push else ask).extend(rules(f"{prefix} push"))
-        if pr:
-            (allow if push else ask).extend(rules("gh pr create"))
+            granted.extend(rules(f"{prefix} add"))
+        (granted if push else ask).extend(rules(f"{prefix} push"))
 
     for repo in cfg["repos"]:
         add(git_level(repo), f"git -C {repo.get('path', repo['name'])}")
-    add(min((git_level(r) for r in cfg["repos"]), key=list(GIT_LEVELS).index), "git", pr=True)
+    strictest = min((git_level(r) for r in cfg["repos"]), key=list(GIT_LEVELS).index)
+    add(strictest, "git", may_allow=False)
+    (allow if strictest == "push" else ask).extend(rules("gh pr create"))
     return allow, ask
 
 
