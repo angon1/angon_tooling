@@ -123,6 +123,11 @@ file already answers is not asked again; just list it as "taken from <file>".
 
     Ask which remote resources exist, by name only. A repo that already uses another convention (discover
     `--deep` → `deep.env`: direnv, a secret manager) keeps it as a repo rule.
+
+    Then ask the env access (ADR 0007): may the agent read a repo's `.env` fully (`allowed`), only its own
+    gitignored `.env.local` (`local`), or never (`forbidden`, the default)? Set the answer for most repos as
+    `env.access`, and `repos[].env_access` only for a repo that differs. `allowed` puts real values into the
+    agent's context: suggest it only for repos whose `.env` holds throwaway local values.
 11. **Databases** (only if the project has one — alembic/migrations, a DB service in compose, or the
     description says so): enable `db` (it requires `env`)? Then, per database (e.g. `local`, `qa`):
     - a name (lowercase, it names the MCP servers `angon-<name>_ro` / `angon-<name>_rw`). The user picks a database by
@@ -159,7 +164,7 @@ not missed. Then:
     {"name": "repo-a", "alias": "a", "path": "repo-a", "description": "one line",
      "stack": ["python", "fastapi"], "profiles": ["python-uv", "fastapi", "docker", "github-actions"],
      "test_command": "uv run pytest", "lint_command": "uv run ruff check", "git": "commit", "spec": "openspec",
-     "rules": ["optional repo-specific rule"]},
+     "env_access": "local", "rules": ["optional repo-specific rule"]},
     {"name": "repo-docs", "alias": "docs", "path": "repo-docs", "description": "project docs hub",
      "stack": ["markdown"], "profiles": [], "test_command": null, "workflow": "trunk", "git": "push"}
   ],
@@ -176,6 +181,7 @@ not missed. Then:
   "git_guard": {"hide_attribution": true},
   "permissions": {"allow": [], "ask": [], "deny": []},
   "tooling": {"editable": false},
+  "env": {"access": "forbidden"},
   "system_env": {"maps_api_key": "MAPS_API_KEY"},
   "databases": {
     "local": {"engine": "postgres", "local": true, "access": "read_write",

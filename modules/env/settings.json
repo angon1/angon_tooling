@@ -18,9 +18,6 @@
       "Bash(.claude/angon/bin/envrun --check *)",
       "Bash(.claude/angon/bin/envrun --sync *)",
       "Bash(.claude/angon/bin/envrun --system)"
-    ],
-    "deny": [
-      "Read(./**/.env)"
     ]
   }
 }

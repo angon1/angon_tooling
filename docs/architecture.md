@@ -31,3 +31,4 @@ replace upstream files at render.
 - [0004 L1 (Bash guard) covers plausible mistakes only](decisions/0004-l1-covers-plausible-mistakes-only.md)
 - [0005 The git level is enforced by rendered permission rules](decisions/0005-git-level-as-rendered-permission-rules.md)
 - [0006 The commit subject format is enforced by a commit-msg hook](decisions/0006-commit-subject-format-commit-msg-hook.md)
+- [0007 Env access modes per repo: allowed, local, forbidden](decisions/0007-env-access-modes-per-repo.md)
