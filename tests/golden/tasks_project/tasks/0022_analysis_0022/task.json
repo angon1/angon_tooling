@@ -1,0 +1,21 @@
+{
+  "id": "0022",
+  "slug": "analysis_0022",
+  "title": "Analysis task 0022",
+  "type": "analysis",
+  "status": "abandoned",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "analysis/0022-analysis-0022",
+  "description": "Synthetic analysis 0022.",
+  "touched": [],
+  "parent": "0002",
+  "depends_on": [
+    "0021"
+  ],
+  "source": "materials",
+  "external_ref": null,
+  "created": "2025-11-14T01:13:24",
+  "updated": "2025-11-15T22:18:14"
+}

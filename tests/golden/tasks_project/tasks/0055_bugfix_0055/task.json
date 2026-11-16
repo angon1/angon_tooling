@@ -1,0 +1,25 @@
+{
+  "id": "0055",
+  "slug": "bugfix_0055",
+  "title": "Bugfix task 0055",
+  "type": "bugfix",
+  "status": "done",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "bugfix/0055-bugfix-0055",
+  "description": "Synthetic bugfix 0055.",
+  "touched": [
+    "angon_tooling_src/evals/_shop.py",
+    "angon_tooling_src/scripts/run_evals.py",
+    "angon_tooling_src/tests/test_eval_scenarios.py",
+    "angon_tooling_src/tests/test_evals.py",
+    "angon_tooling_src/docs/features/evals.md"
+  ],
+  "parent": "0003",
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-16T17:14:23",
+  "updated": "2025-11-16T17:21:51"
+}

@@ -1,0 +1,19 @@
+{
+  "id": "0071",
+  "slug": "feature_0071",
+  "title": "Trunk docs task",
+  "type": "feature",
+  "status": "planned",
+  "repos": [
+    "svc-docs"
+  ],
+  "branch": null,
+  "description": "Synthetic feature 0071.",
+  "touched": [],
+  "parent": "0069",
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-15T10:00:00",
+  "updated": "2025-11-15T11:00:00"
+}

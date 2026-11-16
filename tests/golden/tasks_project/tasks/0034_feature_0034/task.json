@@ -1,0 +1,26 @@
+{
+  "id": "0034",
+  "slug": "feature_0034",
+  "title": "Feature task 0034",
+  "type": "feature",
+  "status": "done",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "feature/0034-feature-0034",
+  "description": "Synthetic feature 0034.",
+  "touched": [
+    "angon_tooling_src/tests/guard_variants.py",
+    "angon_tooling_src/tests/test_hooks.py",
+    "angon_tooling_src/tests/test_env.py",
+    "angon_tooling_src/tests/test_guard_variants.py"
+  ],
+  "parent": "0003",
+  "depends_on": [
+    "0014"
+  ],
+  "source": "materials",
+  "external_ref": null,
+  "created": "2025-11-14T01:13:49",
+  "updated": "2025-11-16T16:54:06"
+}

@@ -1,11 +1,29 @@
 # tasks
 
 ## Purpose
-Task bookkeeping in `tasks/` (`modules/tasks/bin/tasks.py`): the dependency and parent graph, the queue
-(`next`), what closing a task unlocks (`after_close`) and the status page. This file covers the graph rules
-fixed in task #0025; the rest of the capability is documented when a task changes it.
+Task bookkeeping in `tasks/`: the dependency and parent graph, the queue (`next`), what closing a task unlocks
+(`after_close`) and the status page. The logic is the `angon.tasks` library (`angon/tasks/`); `tasks.py`
+(`modules/tasks/bin/tasks.py`) is its command line. This file covers the graph rules fixed in task #0025; the rest
+of the capability is documented when a task changes it.
 
 ## Requirements
+
+### Requirement: One task API
+Reading, writing and querying task files, the tasks map and the queue SHALL go through the `angon.tasks` library;
+`tasks.py` SHALL only parse arguments, call the library and print its result. A refused operation SHALL raise
+`TaskError` before anything is written; `tasks.py` prints it as `tasks: error: <message>` and exits 1.
+Refs: ADR 0010, task #0059
+
+#### Scenario: same output before and after
+- **GIVEN** the golden tasks project `tests/golden/tasks_project/`, rendered
+- **WHEN** the steps of `scripts/golden.py` `TASK_STEPS` run with the instance's `tasks.py`
+- **THEN** stdout, stderr, exit code and the files each step changed equal `tests/golden/tasks_cli.json`,
+  recorded before `tasks.py` became a thin CLI
+
+#### Scenario: library refusal
+- **GIVEN** a plan whose third task has an unknown type
+- **WHEN** `angon.tasks.ops.new_batch` runs
+- **THEN** it raises `TaskError` (`tasks[2]: unknown type ...`) and no task dir exists
 
 ### Requirement: Dead dependencies are reported, never waited on
 `next` and `after_close` SHALL list in `replan` every unfinished task whose own dependency is abandoned or
@@ -100,14 +118,20 @@ Refs: task #0026
 - **THEN** it exits 1 with `use 1 for a batch ref or "0001" for an existing task` and creates nothing
 
 ### Requirement: Concurrent writers lose no updates
-`tasks.py new`, `new-batch` and `update` SHALL hold an exclusive lock on `tasks/.lock` (POSIX `flock`, freed
-when the process ends) while they read and write task files.
-Refs: task #0026
+The write operations of the library (`new_task`, `new_batch`, `update_task`, used by `tasks.py new`,
+`new-batch` and `update`) SHALL hold an exclusive lock on `tasks/.lock` (POSIX `flock`, freed when the process
+ends) while they read and write task files.
+Refs: task #0026, task #0059
 
 #### Scenario: parallel touch
 - **GIVEN** task 0001
 - **WHEN** 20 processes run `tasks.py update 0001 --touch f<i>.py` at the same time
 - **THEN** `touched` of 0001 holds all 20 paths
+
+#### Scenario: parallel touch through the library
+- **GIVEN** task 0001
+- **WHEN** 8 threads call `angon.tasks.ops.update_task(..., "1", touch=["p<i>"])` at the same time
+- **THEN** `touched` of 0001 holds all 8 paths
 
 ### Requirement: touch accumulates paths
 `tasks.py update --touch` SHALL accept repeated flags and comma-separated values, and append each path to

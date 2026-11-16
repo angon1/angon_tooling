@@ -14,8 +14,10 @@ maps and guards. It is rendered into a project directory from a config and never
 - `scripts/test_matrix.py` — runs the tests on every supported Python and writes the result attached to a
   release (the release gate, ADR 0002).
 - `angon/` — the library (ADR 0010): importable stdlib-only Python, new code goes here; `python3 -m angon`
-  (`cli.py`). Render copies it whole to `.claude/angon/lib/angon/` in every instance. Nothing is moved into it
-  yet (M5); the repo root must come first on `sys.path`, because `scripts/angon.py` is also importable as `angon`.
+  (`cli.py`). Render copies it whole to `.claude/angon/lib/angon/` in every instance. `angon/tasks/` is the task
+  logic (`store`, `graph`, `mapfile`, `ops`, `stats`, `cleanup`); `modules/tasks/bin/tasks.py` is a thin CLI over
+  it that finds `lib/` from its own path (ADR 0010). Other code moves in M5; the repo root must come first on
+  `sys.path`, because `scripts/angon.py` is also importable as `angon`.
 - `modules/<module>/` — one directory per module: its `CLAUDE.md` fragment, skills, agents, rules, hooks,
   helper scripts and files to copy.
 - `profiles/` — per-stack knowledge given to repo specialists.
@@ -27,6 +29,9 @@ maps and guards. It is rendered into a project directory from a config and never
   shop fixture and a playground-shaped project (`tests/golden/playground/`), recorded before M2.
   `tests/test_golden_render.py` asserts that a fresh render differs from them exactly by its `EXPECTED` list; a
   task that changes rendered files adds them there, and the baseline is re-recorded when M2 closes.
+  `scripts/golden.py record tasks` is the behavior golden of `tasks.py`: `TASK_STEPS` on a copy of
+  `tests/golden/tasks_project/` (a synthetic project shaped like a real task graph), recorded in
+  `tests/golden/tasks_cli.json` and compared by `tests/test_tasks_golden.py`.
 - `tests/` — pytest suite; it renders throwaway projects and runs hooks and scripts against them.
 
 ## Data flow

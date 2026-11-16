@@ -1,0 +1,23 @@
+{
+  "parent": {
+    "slug": "bad batch"
+  },
+  "tasks": [
+    {
+      "ref": 1,
+      "slug": "a"
+    },
+    {
+      "ref": 2,
+      "slug": "b",
+      "depends_on": [
+        1
+      ]
+    },
+    {
+      "ref": 3,
+      "slug": "c",
+      "type": "nonsense"
+    }
+  ]
+}

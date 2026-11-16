@@ -1,0 +1,50 @@
+{
+  "source": "materials",
+  "parent": {
+    "slug": "batch feature",
+    "title": "Batch feature",
+    "description": "Parent of #1 and #2"
+  },
+  "tasks": [
+    {
+      "ref": 1,
+      "slug": "contract",
+      "title": "Contract",
+      "type": "feature",
+      "repos": [
+        "api"
+      ],
+      "description": "First, before #2",
+      "acceptance": [
+        "a passes"
+      ],
+      "context": [
+        "api/x.py"
+      ]
+    },
+    {
+      "ref": 2,
+      "slug": "client",
+      "title": "Client",
+      "type": "feature",
+      "repos": [
+        "web"
+      ],
+      "depends_on": [
+        1
+      ],
+      "goal": "Use #1 from the web; not #45"
+    },
+    {
+      "ref": 3,
+      "slug": "docs",
+      "title": "Docs",
+      "type": "analysis",
+      "depends_on": [
+        1,
+        2,
+        "0061"
+      ]
+    }
+  ]
+}

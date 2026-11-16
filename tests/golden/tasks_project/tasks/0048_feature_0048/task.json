@@ -1,0 +1,31 @@
+{
+  "id": "0048",
+  "slug": "feature_0048",
+  "title": "Feature task 0048",
+  "type": "feature",
+  "status": "done",
+  "repos": [
+    "svc-web"
+  ],
+  "branch": "feature/0048-feature-0048",
+  "description": "Synthetic feature 0048.",
+  "touched": [
+    "angon_tooling_src/modules/env/hooks/env_guard.py",
+    "angon_tooling_src/modules/env/bin/envrun",
+    "angon_tooling_src/modules/env/settings.json",
+    "angon_tooling_src/modules/env/claude.md",
+    "angon_tooling_src/scripts/angon.py",
+    "angon_tooling_src/tests/test_env.py",
+    "angon_tooling_src/docs/decisions/0007-env-access-modes-per-repo.md",
+    "angon_tooling_src/docs/features/env-guard.md",
+    "docs/repos/src.md"
+  ],
+  "parent": "0002",
+  "depends_on": [
+    "0028"
+  ],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-16T02:31:12",
+  "updated": "2025-11-16T03:03:33"
+}

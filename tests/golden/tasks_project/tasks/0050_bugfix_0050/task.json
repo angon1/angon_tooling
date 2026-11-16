@@ -1,0 +1,39 @@
+{
+  "id": "0050",
+  "slug": "bugfix_0050",
+  "title": "Bugfix task 0050",
+  "type": "bugfix",
+  "status": "done",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "bugfix/0050-bugfix-0050",
+  "description": "Synthetic bugfix 0050.",
+  "touched": [
+    "angon_tooling_src/modules/git-guard/githooks/commit-msg",
+    "angon_tooling_src/modules/tasks/bin/prchecks",
+    "angon_tooling_src/modules/env/hooks/env_guard.py",
+    "angon_tooling_src/modules/tasks/bin/tasks.py",
+    "angon_tooling_src/scripts/angon.py",
+    "angon_tooling_src/docs",
+    "angon_tooling_src/CHANGELOG.md",
+    "angon_tooling_src/README.md",
+    "angon_tooling_src/tests"
+  ],
+  "parent": "0002",
+  "depends_on": [
+    "0023",
+    "0024",
+    "0025",
+    "0026",
+    "0027",
+    "0028",
+    "0029",
+    "0048",
+    "0049"
+  ],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-16T10:40:46",
+  "updated": "2025-11-16T11:23:18"
+}

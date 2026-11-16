@@ -1,0 +1,167 @@
+"""Unit tests of the angon.tasks library, by import (no render); the CLI is covered by test_tasks.py and the
+behavior golden (test_tasks_golden.py)."""
+import json
+import threading
+
+import pytest
+
+from angon.tasks import graph, mapfile, ops, store
+from angon.tasks.store import TaskError
+
+
+def meta(tid, status="planned", parent=None, deps=(), repos=(), typ="feature", title=None):
+    return {"id": tid, "slug": f"t{tid}", "title": title or f"T{tid}", "type": typ, "status": status,
+            "repos": list(repos), "parent": parent, "depends_on": list(deps), "touched": []}
+
+
+def metas(*items):
+    return {m["id"]: m for m in items}
+
+
+@pytest.fixture
+def project(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude/angon.config.json").write_text(json.dumps({"repos": [
+        {"name": "svc-api", "alias": "api"}, {"name": "svc-web", "alias": "web"},
+        {"name": "svc-docs", "alias": "docs", "workflow": "trunk"}]}))
+    return tmp_path
+
+
+def test_queue_ready_waiting_parallel_and_lanes():
+    m = metas(meta("0001", "done", repos=["svc-api"]),
+              meta("0002", deps=["0001"], repos=["svc-api"]),
+              meta("0003", repos=["svc-api"]),
+              meta("0004", repos=["svc-web"]),
+              meta("0005"), meta("0006"),
+              meta("0007", deps=["0003"]))
+    q = graph.queue(m, cfg={"repos": [{"name": "svc-api", "alias": "api"}]})
+    assert q["first"] == "0002"
+    assert [t["id"] for t in q["ready"]] == ["0002", "0003", "0004", "0005", "0006"]
+    assert q["ready"][0]["why"] == "dependencies done (0001); repos api"
+    assert q["parallel"] == ["0002", "0004", "0005"]  # one api lane, one web lane, one coordinator lane
+    assert q["waiting"] == {"0007": ["0003"]}
+
+
+def test_queue_replan_ideas_needs_planning_and_scope():
+    m = metas(meta("0001", "abandoned"),
+              meta("0002", deps=["0001"]), meta("0003", deps=["0099"]), meta("0004", "done", deps=["0099"]),
+              meta("0005", "idea"),
+              meta("0010", typ="roadmap"), meta("0011", typ="milestone", parent="0010"),
+              meta("0012", typ="milestone", parent="0010", deps=["0011"]),
+              meta("0013", parent="0011"))
+    q = graph.queue(m)
+    assert q["replan"] == {"0002": ["0001"], "0003": ["0099"]}
+    assert q["ideas"] == [{"id": "0005", "title": "T0005"}]
+    assert q["needs_planning"] == []  # 0011 has a task, 0012 waits on 0011
+    assert [t["id"] for t in q["ready"]] == ["0013"]
+    assert [t["id"] for t in graph.queue(m, scope="0011")["ready"]] == ["0013"]
+    assert graph.queue(m, scope="0012")["ready"] == []
+
+
+def test_ancestors_and_inherited_pending_deps():
+    m = metas(meta("0001", typ="roadmap"), meta("0002", "planned", typ="milestone", parent="0001", deps=["0005"]),
+              meta("0003", parent="0002"), meta("0005", "in_progress"))
+    assert graph.ancestors(m, "0003") == ["0002", "0001"]
+    assert graph.pending_deps(m, "0003") == ["0005"]
+
+
+@pytest.mark.parametrize("task_id, parent, deps, error", [
+    ("0001", "0001", [], "its own parent or dependency"),
+    ("0001", None, ["0001"], "its own parent or dependency"),
+    ("0001", "0003", [], "parent cycle"),
+    ("0001", None, ["0002"], "dependency cycle"),
+])
+def test_check_links_refuses_cycles(task_id, parent, deps, error):
+    m = metas(meta("0001"), meta("0002", deps=["0003"]), meta("0003", parent="0001", deps=["0001"]))
+    with pytest.raises(TaskError, match=error):
+        graph.check_links(m, task_id, parent, deps)
+
+
+def test_after_close_ignores_idea_children():
+    m = metas(meta("0001", "in_progress", typ="milestone"), meta("0002", "done", parent="0001"),
+              meta("0003", "idea", parent="0001"))
+    out = graph.after_close(m, {}, m["0002"])
+    assert out["parent_complete"] == {"id": "0001", "title": "T0001", "type": "milestone"}
+    assert set(out) == {"parent_complete", "ready", "parallel", "needs_planning", "replan"}
+
+
+def test_status_page_marks_orphans_and_cycles():
+    tmap = {"0001_a": {**meta("0001", parent="0009", deps=["0008"])},
+            "0002_b": {**meta("0002", parent="0003")}, "0003_c": {**meta("0003", parent="0002")}}
+    page = mapfile.status_page(tmap, {})
+    assert "after 0008 (missing)" in page and "parent 0009 missing" in page
+    assert "## Broken links (parent cycle)" in page.split("**0001**")[1]
+
+
+def test_small_helpers():
+    assert store.task_id_of("7") == "0007" and store.task_id_of("0012_slug") == "0012"
+    with pytest.raises(TaskError, match="invalid task id"):
+        store.task_id_of("x")
+    assert store.slugify("Add Login!") == "add_login"
+    with pytest.raises(TaskError, match="cannot derive a slug"):
+        store.slugify("--")
+    cfg = {"repos": [{"name": "svc-docs", "workflow": "trunk"}, {"name": "svc-api"}]}
+    assert store.derive_branch({"type": "feature", "id": "0001", "slug": "a_b", "repos": ["svc-docs"]}, cfg) is None
+    assert store.derive_branch({"type": "feature", "id": "0001", "slug": "a_b", "repos": ["svc-api"]}, cfg) \
+        == "feature/0001-a-b"
+    with pytest.raises(TaskError, match="unknown repo"):
+        store.normalize_repos(cfg, ["nope"])
+    with pytest.raises(TaskError, match="unknown type"):
+        store.check_type({}, "nonsense")
+
+
+def test_write_meta_sets_updated_and_leaves_no_temp_file(tmp_path):
+    store.write_meta(tmp_path, {"id": "0001"})
+    assert store.read_meta(tmp_path)["updated"] and [p.name for p in tmp_path.iterdir()] == ["task.json"]
+
+
+def test_new_task_and_show_and_next(project):
+    root = project / "tasks"
+    out = ops.new_task(root, project, slug="Add Login", type="feature", repos=["api"], status="planned")
+    assert out["task_dir"] == "tasks/0001_add_login" and out["branch"] == "feature/0001-add-login"
+    assert out["repos"] == ["svc-api"]
+    assert ops.show_task(root, project, "1")["title"] == "Add Login"
+    assert ops.next_report(root, project)["next"]["id"] == "0001"
+    assert json.loads((root / "tasks_map.json").read_text())["0001_add_login"]["status"] == "planned"
+
+
+def test_update_task_closes_and_reports(project):
+    root = project / "tasks"
+    ops.new_task(root, project, slug="ms", type="milestone", status="planned")
+    ops.new_task(root, project, slug="a", status="planned", parent="1")
+    started = ops.update_task(root, project, "2", status="in_progress")
+    assert started["containers_started"] == ["0001"]
+    done = ops.update_task(root, project, "2", status="done", touch=["x.py", "x.py"])
+    assert done["closed"] and done["touched"] == ["x.py"]
+    assert done["after_close"]["parent_complete"]["id"] == "0001"
+    with pytest.raises(TaskError, match="not found"):
+        ops.update_task(root, project, "9")
+
+
+def test_new_batch_validates_whole_plan_before_creating(project):
+    root = project / "tasks"
+    plan = {"parent": {"slug": "p"}, "tasks": [{"ref": 1, "slug": "a"}, {"ref": 2, "slug": "b", "depends_on": [1]},
+                                              {"ref": 3, "slug": "c", "type": "nonsense"}]}
+    with pytest.raises(TaskError, match=r"tasks\[2\]: unknown type"):
+        ops.new_batch(root, project, plan)
+    assert not [p for p in root.iterdir() if p.is_dir() and p.name[:4].isdigit()]
+
+
+def test_new_batch_creates_and_rewrites_refs(project):
+    root = project / "tasks"
+    out = ops.new_batch(root, project, {"parent": {"slug": "p"}, "tasks": [
+        {"ref": 1, "slug": "a"}, {"ref": 2, "slug": "b", "depends_on": [1], "description": "after #1"}]})
+    assert out["parent"] == "0001" and [t["id"] for t in out["tasks"]] == ["0002", "0003"]
+    assert ops.show_task(root, project, "3")["description"] == "after #0002"
+
+
+def test_write_ops_take_the_lock_parallel_touch_loses_nothing(project):
+    root = project / "tasks"
+    ops.new_task(root, project, slug="x")
+    threads = [threading.Thread(target=ops.update_task, args=(root, project, "1"), kwargs={"touch": [f"p{i}"]})
+               for i in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sorted(ops.show_task(root, project, "1")["touched"]) == [f"p{i}" for i in range(8)]

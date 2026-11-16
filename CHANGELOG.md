@@ -7,6 +7,7 @@ version.
 ## [Unreleased]
 - `angon/` library package with `python3 -m angon --version`; render ships it to `.claude/angon/lib/angon/` (ADR 0010).
 - Golden render test (`scripts/golden.py`, `tests/golden/`): a render differs from the pre-M2 baseline only by an explicit list.
+- Task logic is the `angon.tasks` library (`angon/tasks/`); `tasks.py` is a thin CLI over it, with the same output and exit codes (behavior golden `tests/golden/tasks_cli.json`).
 
 ## [0.3.0] - 2026-11-16
 M1 Measurement: process metrics (`tasks.py stats`), recorded baselines, an offline fixture project, an eval runner

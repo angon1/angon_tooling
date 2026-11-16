@@ -1,0 +1,32 @@
+{
+  "id": "0021",
+  "slug": "feature_0021",
+  "title": "Feature task 0021",
+  "type": "feature",
+  "status": "done",
+  "repos": [
+    "svc-web"
+  ],
+  "branch": "feature/0021-feature-0021",
+  "description": "Synthetic feature 0021.",
+  "touched": [
+    "angon_tooling_src/VERSION",
+    "angon_tooling_src/CHANGELOG.md"
+  ],
+  "parent": "0002",
+  "depends_on": [
+    "0014",
+    "0015",
+    "0016",
+    "0017",
+    "0018",
+    "0019",
+    "0020",
+    "0044",
+    "0045"
+  ],
+  "source": "materials",
+  "external_ref": null,
+  "created": "2025-11-14T01:13:24",
+  "updated": "2025-11-15T22:11:57"
+}
