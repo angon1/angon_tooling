@@ -2,12 +2,13 @@
 
 Metrics of real projects, recorded before a change so later work can be compared with them. One file per
 project and date; never mix two projects in one file. Produced by `tasks.py stats` (see
-[features/tasks.md](../features/tasks.md)).
+[features/tasks.md](../features/tasks.md)) or, for evals, by `scripts/run_evals.py` (see [features/evals.md](../features/evals.md)).
 
 | file | project | tooling | Claude Code |
 |---|---|---|---|
 | [2026-11-16_playground.md](2026-11-16_playground.md) | playground (multi-repo test project) | v0.1.0 (9fb3982) | 2.1.325 |
 | [2026-11-16_dogfooding.md](2026-11-16_dogfooding.md) | angon_tooling dogfooding project | v0.2.0 (8da1b78) | 2.1.325 |
+| [2026-11-16_evals.md](2026-11-16_evals.md) | eval scenarios on the shop fixture (`run_evals.py`) | v0.2.0 (b054805) | 2.1.325 |
 
 How to read the numbers:
 - Closed = status `done`, milestones and roadmaps excluded. Tasks closed before the `closed` field existed are
