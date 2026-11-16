@@ -192,3 +192,5 @@ Refs: ADR 0007, ADR 0008, task #0049, task #0050
 - Globs are judged by name, not expanded: a last part with no literal character (`cat config/*`) passes even when
   it would hit `config/prod.env`; a quoted glob is treated as a glob; brace forms (`.en{v,x}`) and `?` after
   `.env` (`.env?`) name no env file and pass; in a `local` repo a glob is closed: name `.env.local` literally.
+  A glob whose literal text after `.env` starts an example suffix (`.env.exam*`, but also `.env.s*`, `.env.t*`)
+  passes, even though `.env.s*` could hit `.env.staging`.
