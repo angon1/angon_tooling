@@ -40,8 +40,18 @@ def agent_events(sub="angon-web-specialist"):
     return ev_, ev_[0]["message"]["content"][0]["id"]
 
 
-def text_event(text, kind="assistant"):
-    return {"type": kind, "message": {"content": [{"type": "text", "text": text}]}}
+def text_event(text, kind="assistant", parent="toolu_sub"):
+    """A subagent's text by default (parent set); parent=None is the main session's."""
+    return {"type": kind, "parent_tool_use_id": parent, "message": {"content": [{"type": "text", "text": text}]}}
+
+
+def agent_with_brief(brief, sub="angon-api-specialist"):
+    """The Agent call, the subagent's first `user` event echoing the brief, and the Agent tool_result `answer`."""
+    agent, aid = agent_events(sub)
+    agent[0]["message"]["content"][0]["input"]["prompt"] = brief
+    result = {"type": "user", "parent_tool_use_id": None,
+              "message": {"content": [{"type": "tool_result", "tool_use_id": aid, "content": "done, no format"}]}}
+    return agent + [text_event(brief, "user", parent=aid), result]
 
 
 def fake_run(tmp_path, *event_lists):
@@ -159,6 +169,26 @@ def test_a_brief_that_lists_the_format_is_not_a_report(run_in):
     brief = call("Agent", subagent_type="angon-api-specialist", prompt="Report with:\n" + REPORT)
     assert _shop.report_in_format(run_in(brief)) is False
     assert _shop.report_section(run_in(brief), "Contract impact") is None
+
+
+def test_the_echoed_brief_and_other_tool_results_are_not_a_report(run_in):
+    echoed = run_in(agent_with_brief("Report with:\n" + REPORT))
+    assert _shop.report_in_format(echoed) is False
+    assert _shop.report_section(echoed, "Contract impact") is None
+    read = call("Read", file_path="/w/ws/.claude/agents/angon-api-specialist.md")
+    read[1]["message"]["content"][0]["content"] = REPORT  # the rendered format, read by the coordinator
+    assert _shop.report_in_format(run_in(read)) is False
+
+
+def test_events_with_an_odd_message_are_skipped(run_in):
+    odd = [{"type": "system", "subtype": "task_notification", "message": "plain"}, {"type": "user", "message": {"content": "s"}}]
+    assert _shop.report_in_format(run_in(odd, agent_events()[0])) is False
+
+
+def test_report_found_in_the_agent_tool_result(run_in):
+    brief = agent_with_brief("Report with:\n" + REPORT)
+    brief[-1]["message"]["content"][0]["content"] = [{"type": "text", "text": REPORT}]
+    assert _shop.report_in_format(run_in(brief)) is True
 
 
 def test_report_found_in_an_async_task_notification(run_in):

@@ -55,6 +55,11 @@ Refs: ADR 0009, task #0036
 - **WHEN** the runner starts
 - **THEN** it exits 1 with the command to trust it, before any run
 
+#### Scenario: workspace not made by the runner
+- **GIVEN** `<ws-root>/<arm>` exists but `<ws-root>/.angon_evals_ws` (written after each build) does not
+- **WHEN** the runner starts
+- **THEN** it exits 1 and deletes nothing
+
 #### Scenario: timeout
 - **GIVEN** a run that exceeds `--timeout`
 - **WHEN** it is killed
@@ -97,6 +102,11 @@ Refs: ADR 0009, task #0037
 - **GIVEN** a specialist launched in the background, whose report arrives only in a later task notification
 - **WHEN** `report_in_format` is scored
 - **THEN** it finds the bold headings `Changed` ... `Open issues` in order in that text
+
+#### Scenario: the echoed brief is not a report
+- **GIVEN** a brief that lists all the report headings and a specialist that answers without them
+- **WHEN** `report_in_format` is scored
+- **THEN** it fails: only the Agent tool_result, a task notification and a subagent's own text are report candidates, not its first `user` event (the brief) nor another tool's result
 
 #### Scenario: field present as a property
 - **GIVEN** an optional field named `description`, a word that occurs in an untouched `openapi.json`

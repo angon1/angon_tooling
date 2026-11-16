@@ -25,6 +25,9 @@ version.
   once per session that it is blind when a transcript of 1 MB or more yields no token usage (task #0038).
 
 ### Fixed
+- Evals: `report_in_format` and the report-section checks read only the Agent tool_result, task notifications and a
+  subagent's own text, no longer the echoed brief or another tool's result. `run_evals.py` deletes an existing
+  workspace only when `<ws-root>/.angon_evals_ws` exists (task #0055).
 - env-guard: a glob that writes `.env` literally in its name (`.env.prod*`, `.env.p*`, `.env.[dp]*`, `prod*.env`)
   counts as an env glob again in a closed repo (regression of 0.2.0 against 0.1.1).
 - The close step of the task skill and the handoff skill no longer pass top-level directories listed as

@@ -42,6 +42,9 @@ TRUST_HINT = ("trust it once: mkdir -p {ws} && cd {ws} && claude  (accept the tr
 ToolCall = namedtuple("ToolCall", "name input id parent ok")
 
 
+WS_MARKER = ".angon_evals_ws"
+
+
 class RunnerError(Exception):
     """A setup problem: the runner stops with exit 1 before (or between) runs."""
 
@@ -214,6 +217,14 @@ def check_trusted(workspace):
         raise RunnerError(f"workspace {ws} is not trusted in {cfg} (claude -p would ignore its allow rules); {hint}")
 
 
+def check_own_workspace(workspace):
+    """An existing workspace is deleted before each run: only when the runner made it (marker in <ws-root>)."""
+    ws = Path(workspace)
+    if ws.exists() and not (ws.parent / WS_MARKER).is_file():
+        raise RunnerError(f"{ws} exists but {ws.parent / WS_MARKER} is missing: not a runner workspace, "
+                          "refusing to delete it (wrong --ws-root? remove it by hand if it is safe)")
+
+
 def score(scenario, arm, run):
     checks = []
     for fn in scenario.CHECKS:
@@ -229,9 +240,11 @@ def score(scenario, arm, run):
 def run_once(scenario, arm, index, workspace, run_dir, model, budget, timeout):
     """Rebuild the fixture in `workspace`, run claude there, score, move it into run_dir; returns the run record."""
     workspace = Path(workspace)
+    check_own_workspace(workspace)
     if workspace.exists():
         shutil.rmtree(workspace)
     make_fixture(workspace, render=arm == "angon", bare=arm == "bare")
+    (workspace.parent / WS_MARKER).write_text("workspaces of scripts/run_evals.py; created by it, deleted by it\n")
     run_dir.mkdir(parents=True)
     transcript = run_dir / "transcript.jsonl"
     start = time.monotonic()
@@ -321,6 +334,7 @@ def main(argv=None):
             raise RunnerError("claude is not on PATH")
         for arm in dict.fromkeys(a for _, a in plan):
             check_trusted(ws_root / arm)
+            check_own_workspace(ws_root / arm)
     except RunnerError as e:
         print(f"run_evals: {e}", file=sys.stderr)
         return 1
