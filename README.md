@@ -103,6 +103,12 @@ Project knobs (all optional):
   `git -C <repo> commit|add|push` and the cwd forms `git commit|add|push`, `gh pr create` (strictest level of
   all repos), so Claude Code prompts even in auto or bypass mode (ADR 0005). Not time-boxed: change it when the
   project phase changes.
+- `env: {"access": "forbidden" | "local" | "allowed"}` (default `forbidden`) and `repos[].env_access` (per-repo
+  override) — what the env guard opens (ADR 0007): nothing (`forbidden`); only the repo's top-level gitignored
+  `.env.local`, which `envrun` loads over `.env` (`local`); or the repo's env files, dumps and names (`allowed`).
+  The project default also covers the process env and env files outside the repos; a target the guard cannot
+  place in one repo (a relative env path in a line with `cd`, a search above the repos) takes the strictest mode.
+  An invalid value is rejected by `apply-config`/`render`.
 
 ## Project-local tooling (`angon_local/`) and forks
 `angon_tooling/` is the upstream starting point; a project session never edits it (the core `tooling_guard`
@@ -143,7 +149,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |
 | `db` | `angon-db-specialist` with a private Postgres MCP server per database (`angon-<db>_ro` restricted; `angon-<db>_rw` only for a local read_write DB, every write asks the user), `bin/dbmcp` (URI built from env var names, never printed), deterministic schema maps `docs/db/<db>/schema.md|json` + `/angon-update-db-map`, stale-map check at session start. Needs `env` and a `databases` config map |
 | `ops` | project-owned `Makefile` in project_dir (up/down/restart/logs/ps/status/test/fresh-main, written by `/angon-ops-setup`), `/angon-ops` for day-to-day service control, `angon-log-reader` (helper model) summarizes logs. Needs `env` + `tasks` |
-| `env` | local values only in each repo's gitignored `.env` (from `.env.example`); remote resources as `system_env` key → system env var NAME (exported by the user); `envrun <repo> -- <cmd>`, `--names/--check/--sync/--prune <repo>`, `--system`; guard hook keeps values out of the agent's context and files |
+| `env` | local values only in each repo's gitignored `.env` (from `.env.example`); remote resources as `system_env` key → system env var NAME (exported by the user); `envrun <repo> -- <cmd>` (loads `.env`, then an optional `.env.local`), `--names/--check/--sync/--prune <repo>`, `--system`; guard hook keeps values out of the agent's context and files, per repo env access mode (`env.access`, `repos[].env_access`: forbidden / local / allowed) |
 | `openspec` | opt-in, for repos with `"spec": "openspec"`: a behavior-changing task is one OpenSpec change (`new change` → artifacts as the plan → `validate --strict` → `archive` on the task branch), `/angon-openspec`, read-only CLI calls allowlisted. Needs the user-installed `openspec` CLI (`openspec.command`). Without it, spec repos are still detected (discover, session-status drift + active changes) and respected (specialist reads the specs, reports the spec delta) |
 | `docs` | versioned docs convention: per-repo `docs/` (README, architecture, ADRs), project-wide hub (`layout.home`), ADR/docs templates, when a decision needs an ADR (written in the task, checked at close), features (`docs/features/<capability>.md`: requirements + GIVEN/WHEN/THEN scenarios in OpenSpec format; planning drafts the delta, the delivering task writes it, specialists report "Feature impact"), no user quotes in tracked docs |
 
@@ -169,7 +175,7 @@ A `__repo__` in a file path renders that file once per repo, named by the repo a
 `repo_profiles`, `repo_profiles_rules`, `repo_profiles_knowledge`, `repo_extra_rules`, `repo_workflow`, `repo_spec`,
 `repo_spec_line`, `repo_feature_line` (and `specialist_model` with the repo's own `model`).
 Template variables: `project_name`, `project_description`, `language`, `base_branch`, `task_types`,
-`commit_format`, `modules`, `repos_table`, `layout_section`, `system_env_list`, `docs_hub`, `repos_layout`, `specialists_list`, `repo_maps_list`,
+`commit_format`, `modules`, `repos_table`, `layout_section`, `system_env_list`, `env_access_list`, `docs_hub`, `repos_layout`, `specialists_list`, `repo_maps_list`,
 `specialist_model`, `helper_model`, `openspec_command`, `openspec_repos`, `handoff_warn_at`, `rendered_at`, `skills_routing`; with `db` enabled also `db_names`, `db_list`,
 `db_mcp_servers`.
 An unknown variable is an error.

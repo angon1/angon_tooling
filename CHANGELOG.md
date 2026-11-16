@@ -7,6 +7,8 @@ version.
 ## [Unreleased]
 
 ### Migration
+- Env access modes (task 0048): none needed, the default `forbidden` keeps today's behavior. Re-render to get the
+  env access list in CLAUDE.md.
 - Repos without an explicit `git` key move from level `ask` to `commit`: agents commit green steps on the task
   branch without asking; push and PR are still asked. Set `"git": "ask"` on a repo to keep the old behavior.
 - With the `permissions` module, the git level is now enforced by rendered permission rules: a commit or push
@@ -14,6 +16,10 @@ version.
   without an approver deny it). Re-render to get the rules.
 
 ### Changed
+- env: the `Read(./**/.env)` permission deny is rendered from the config: unchanged when no repo is `allowed`,
+  otherwise one `Read(./<repo>/**/.env)` per repo that is not (task 0048).
+- env guard: a relative env path in a Bash line that contains `cd` takes the strictest configured mode; with the
+  default config this changes nothing (task 0048).
 - tasks: `update --touch` accumulates over repeated flags and splits comma lists (task 0027).
 - tasks: `cleanup` lists a finished task's `logs/` only above 5 MB (was 1 MB) (task 0027).
 - tasks: `new --type` and `new-batch` accept only `conventions.task_types` (default feature, bugfix, hotfix,
@@ -35,6 +41,12 @@ version.
 - angon-new-task step 7 runs commits and pushes as `git -C <repo> ...` so each repo's level applies.
 
 ### Added
+- env: access modes per repo, `env.access` (project default) and `repos[].env_access`: `forbidden` (default,
+  as before), `local` (only a top-level gitignored `<repo>/.env.local` is open), `allowed` (the repo's env files,
+  dumps and names are open). The CLAUDE.md env section lists each repo's mode; a block message names the repo and
+  its mode; an invalid value is rejected by `apply-config`/`render` (ADR 0007, task 0048).
+- envrun: loads `<repo>/.env.local` over `<repo>/.env` when it exists (also for local databases in dbmcp);
+  `--names` lists its names marked `(.env.local)` (task 0048).
 - tasks: `cleanup --delete <paths>` removes the listed candidates (all validated first; a non-candidate refuses
   the whole call). Skills and the CLAUDE.md text use it (task 0027).
 - git-guard: render installs a git `commit-msg` hook next to pre-push in every repo with task branches; it rejects

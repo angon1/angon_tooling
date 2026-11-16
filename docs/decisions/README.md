@@ -11,3 +11,4 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0004 | [L1 (Bash guard) covers plausible mistakes only](0004-l1-covers-plausible-mistakes-only.md) | accepted | 2026-11-15 |
 | 0005 | [The git level is enforced by rendered permission rules](0005-git-level-as-rendered-permission-rules.md) | accepted | 2026-11-15 |
 | 0006 | [The commit subject format is enforced by a commit-msg hook](0006-commit-subject-format-commit-msg-hook.md) | accepted | 2026-11-15 |
+| 0007 | [Env access modes per repo: allowed, local, forbidden](0007-env-access-modes-per-repo.md) | accepted | 2026-11-16 |

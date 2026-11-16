@@ -142,6 +142,7 @@ def load_config(project_dir, path=None):
     if not isinstance((cfg.get("openspec") or {}).get("command", "openspec"), str):
         die('openspec.command must be a command string (e.g. "openspec" or "npx -y @fission-ai/openspec@1.14.1")')
     system_env(cfg)
+    env_access(cfg)
     layout(cfg)
     models(cfg)
     return cfg
@@ -189,6 +190,48 @@ def system_env(cfg):
         if not isinstance(name, str) or not ENV_NAME_RE.match(name):
             die(f"system_env.{key}: {name!r} is not an env var NAME (values never go in the config)")
     return raw
+
+
+ENV_ACCESS = {  # strictest first; the env guard reads the same values (ADR 0007)
+    "forbidden": "no env file is open: values only through `envrun`",
+    "local": "only the repo's gitignored `.env.local` may be read and written; `.env` stays closed",
+    "allowed": "the repo's env files may be read and edited, its values printed",
+}
+
+
+def env_access(cfg):
+    """(default, {repo name: mode}) from `env.access` and `repos[].env_access` (default forbidden)."""
+    raw = cfg.get("env", {})
+    allowed = ", ".join(ENV_ACCESS)
+    if not isinstance(raw, dict) or set(raw) - {"access"}:
+        die(f'env must be a map {{"access": ...}} with one of {allowed}')
+    default = raw.get("access", "forbidden")
+    if default not in ENV_ACCESS:
+        die(f"env.access: {default!r} is not one of {allowed}")
+    modes = {}
+    for r in cfg["repos"]:
+        modes[r["name"]] = r.get("env_access", default)
+        if modes[r["name"]] not in ENV_ACCESS:
+            die(f"repo '{r['name']}': env_access {modes[r['name']]!r} is not one of {allowed}")
+    return default, modes
+
+
+def env_access_list(cfg):
+    """Markdown lines for the env section of CLAUDE.md: the project default and each repo's mode."""
+    default, modes = env_access(cfg)
+    lines = [f"- Project default (`env.access`): `{default}` — also the process env (`env`, `printenv`, mapped "
+             f"system names) and env files outside the repos"]
+    lines += [f"- `{r.get('path', r['name'])}/` ({repo_alias(r)}): `{modes[r['name']]}` — "
+              f"{ENV_ACCESS[modes[r['name']]]}" for r in cfg["repos"]]
+    return "\n".join(lines)
+
+
+def env_deny_rules(cfg):
+    """Permission deny rules for Read of `.env`: one global rule unless a repo is `allowed`, then per other repo."""
+    _, modes = env_access(cfg)
+    if "allowed" not in modes.values():
+        return ["Read(./**/.env)"]
+    return [f"Read(./{r.get('path', r['name'])}/**/.env)" for r in cfg["repos"] if modes[r["name"]] != "allowed"]
 
 
 def layout(cfg):
@@ -458,6 +501,7 @@ def build_context(cfg, enabled):
             for name, spec in dbs)
     sys_env = system_env(cfg)
     ctx["system_env_list"] = "\n".join(f"- `{k}` → `{n}`" for k, n in sys_env.items()) or "- _(none configured)_"
+    ctx["env_access_list"] = env_access_list(cfg)
     ctx["layout_section"] = layout_section(cfg)
     lay = layout(cfg)
     ctx["docs_hub"] = (f"`docs/project/` in **{lay['home']['name']}** (tracked; `docs/` links there)"
@@ -772,6 +816,9 @@ def dynamic_settings(cfg, enabled):
         perms["allow"] += ["Bash(.claude/angon/bin/dbmcp list)"]
         perms.setdefault("ask", [])
         perms["ask"] += [f"mcp__angon-{name}_rw__*" for name, spec in dbs if spec["access"] == "read_write"]
+    if "env" in enabled:  # the env guard is the main layer; this keeps Read of a closed .env denied outright
+        perms = out.setdefault("permissions", {})
+        perms["deny"] = perms.get("deny", []) + env_deny_rules(cfg)
     if "openspec" in enabled and "permissions" in enabled:  # read-only CLI calls; new / archive stay prompted
         cmd = (cfg.get("openspec") or {}).get("command", "openspec")
         out["permissions"]["allow"] += [f"Bash({cmd} {sub} *)" for sub in OPENSPEC_READONLY]

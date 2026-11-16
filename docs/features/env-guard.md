@@ -3,7 +3,8 @@
 ## Purpose
 The PreToolUse hook `modules/env/hooks/env_guard.py` keeps env values out of the agent's context and out of
 files: it blocks reads of env files, environment dumps and printing of secret variables. It is an accident
-guard, not a security boundary. This file covers the cases added in task #0028; the rest of the capability is
+guard, not a security boundary. Env access modes per repo (`allowed` | `local` | `forbidden`, ADR 0007) decide
+what is open. This file covers the cases added in tasks #0028 and #0048; the rest of the capability is
 documented when a task changes it.
 
 ## Requirements
@@ -22,9 +23,11 @@ Refs: task #0028
 - **THEN** the hook allows it
 
 ### Requirement: Repo env names are secrets under envrun
-Inside `envrun <repo> [<repo> ...] -- <command>` the guard SHALL treat the names defined in each `<repo>/.env`
-like mapped system env names: printing one with `echo`/`printf` is blocked, using it in a command is not.
-Refs: task #0028
+Inside `envrun <repo> [<repo> ...] -- <command>` the guard SHALL treat the names defined in the env files of each
+named repo that is not `allowed` like mapped system env names: `<repo>/.env` of a `local` repo, `<repo>/.env` and
+`<repo>/.env.local` of a `forbidden` one. Printing one with `echo`/`printf` is blocked, using it in a command is
+not.
+Refs: task #0028, task #0048, ADR 0007
 
 #### Scenario: echo a repo secret
 - **GIVEN** `svc-api/.env` defines `API_KEY`
@@ -49,9 +52,107 @@ Refs: task #0028
 - **WHEN** the agent runs `cat /proc/self/environ`
 - **THEN** the hook blocks it
 
+### Requirement: Env access mode per repo
+The guard SHALL apply the env access mode of the repo that holds the touched env file: `repos[].env_access`,
+else the project default `env.access`, else `forbidden`. `allowed` opens the repo's env files, `local` opens only
+its top-level `.env.local`, `forbidden` opens none. The block message SHALL name the repo, its mode and what the
+mode opens.
+Refs: ADR 0007, task #0048
+
+#### Scenario: allowed repo
+- **GIVEN** `svc-api` has `env_access: allowed`
+- **WHEN** the agent Reads or edits `svc-api/.env`, or runs `cat svc-api/.env.production`
+- **THEN** the hook allows it
+
+#### Scenario: local repo opens .env.local
+- **GIVEN** `svc-web` has `env_access: local` and git ignores `svc-web/.env.local`
+- **WHEN** the agent Reads or Writes `svc-web/.env.local`, or runs `echo A=1 >> svc-web/.env.local`
+- **THEN** the hook allows it
+
+#### Scenario: local repo keeps .env closed
+- **GIVEN** `svc-web` has `env_access: local`
+- **WHEN** the agent Reads `svc-web/.env`, `svc-web/.env.production` or `svc-web/sub/.env.local`
+- **THEN** the hook blocks it and the message names `web`, `local` and `svc-web/.env.local`
+
+#### Scenario: forbidden is the default
+- **GIVEN** no `env.access` and no `env_access` in the config
+- **WHEN** the agent touches any env file, dumps the env or prints a mapped name
+- **THEN** the hook blocks it as before task #0048
+
+### Requirement: Local mode needs a gitignored .env.local
+In a `local` repo the guard SHALL open `<repo>/.env.local` only when git ignores it.
+Refs: ADR 0007, task #0048
+
+#### Scenario: not ignored
+- **GIVEN** `svc-web` is `local` and its `.gitignore` lacks `.env.local`
+- **WHEN** the agent Reads or Writes `svc-web/.env.local`
+- **THEN** the hook blocks it and tells the agent to add `.env.local` to `svc-web/.gitignore`
+
+### Requirement: The process env follows the project default
+Dumps of the process env (`env`, `printenv`, `set`, `export -p`), printing a mapped system name,
+`/proc/*/environ` and env files outside every repo SHALL follow the project default `env.access`.
+`envrun <repos> -- <dump>` SHALL pass only when the default and every named repo are `allowed`.
+Refs: ADR 0007, task #0048
+
+#### Scenario: allowed default
+- **GIVEN** `env.access` is `allowed`
+- **WHEN** the agent runs `env` or `echo "$QA_DB_URL"`
+- **THEN** the hook allows it
+
+#### Scenario: dump through a forbidden repo
+- **GIVEN** `env.access` is `allowed` and `svc-api` is `forbidden`
+- **WHEN** the agent runs `envrun api -- env`
+- **THEN** the hook blocks it
+
+### Requirement: Targets outside one repo take the strictest mode
+The guard SHALL apply the strictest configured mode (the default and every repo's) when it cannot place a
+target in one repo: a relative env path in a Bash line that contains `cd`, Grep/Glob based above the repos, an
+unparseable command, `compose config` run outside a repo. Relative paths otherwise resolve against the event cwd
+(`git -C <dir>`: that dir).
+Refs: ADR 0007, task #0048
+
+#### Scenario: cd plus a relative path
+- **GIVEN** `env.access` is `allowed` and `svc-api` is `forbidden`
+- **WHEN** the agent runs `cd svc-api && cat .env` (or `cd svc-web && cat .env`)
+- **THEN** the hook blocks it
+
+#### Scenario: event cwd inside an allowed repo
+- **GIVEN** `svc-api` is `allowed` and the shell's cwd is `svc-api`
+- **WHEN** the agent runs `cat .env`
+- **THEN** the hook allows it
+
+#### Scenario: search above the repos
+- **GIVEN** one repo is not `allowed`
+- **WHEN** the agent Globs `**/.env` from project_dir
+- **THEN** the hook blocks it
+
+### Requirement: envrun layers .env.local over .env
+`envrun <repo> -- <command>` SHALL load `<repo>/.env` and then `<repo>/.env.local`, when it exists, over the
+process env, in every mode; `envrun --names` SHALL list the `.env.local` names marked `(.env.local)`.
+Refs: ADR 0007, task #0048
+
+#### Scenario: override
+- **GIVEN** `svc-api/.env` sets `X=base` and `svc-api/.env.local` sets `X=local`
+- **WHEN** the agent runs `envrun api -- <command>`
+- **THEN** the command sees `X=local`
+
+### Requirement: Invalid env access is rejected
+`apply-config` and `render` SHALL reject an `env.access` or `repos[].env_access` value other than `allowed`,
+`local`, `forbidden`, and an `env` that is not a map with only `access`.
+Refs: ADR 0007, task #0048
+
+#### Scenario: typo
+- **WHEN** the config sets `env.access` to `open`
+- **THEN** `apply-config` exits 1 and lists the valid values
+
 ## Known limits
 - Application or test output (tracebacks, a settings object's repr) and interpreters printing `os.environ`.
 - Container env: `docker compose exec <svc> env|printenv`, `docker inspect` without `--format`. Not blocked; the
   env rules in the rendered `CLAUDE.md` tell the agent not to print it (soft rule).
 - A bare `config` word as an argument of another compose subcommand (`docker compose run app config`) is
   blocked too.
+- `cd` is not tracked: any relative env path in a line with `cd` takes the strictest mode, even when the `cd`
+  leads into an `allowed` repo (name the file by its path from project_dir instead).
+- `local` opens no directory search: a Grep/Glob for env files inside a `local` repo is blocked unless its `path`
+  is the `.env.local` file itself.
+- `compose config` reads the mode of the cwd's repo; `-f` and `--project-directory` are not read.

@@ -5,8 +5,9 @@ The env model: local values live only in each repo's gitignored `.env` (copied f
 of remote resources (QA/staging databases, external API keys) live in the user's system env (`export` in
 ~/.bashrc) and the config maps a key to the variable NAME (`system_env`).
 
-  envrun <repo> [<repo> ...] -- <command> [args...]   run with <repo>/.env loaded over the process env
-  envrun --names <repo>                                names defined in <repo>/.env (values masked)
+  envrun <repo> [<repo> ...] -- <command> [args...]   run with <repo>/.env, then <repo>/.env.local (optional
+                                                       overrides), loaded over the process env
+  envrun --names <repo>                                names defined in <repo>/.env and .env.local (values masked)
   envrun --check <repo>                                compare <repo>/.env with its .env.example (exit 1 if names
                                                        are missing)
   envrun --sync <repo>                                 create <repo>/.env from .env.example (only when git ignores
@@ -85,6 +86,11 @@ def dotenv(repo):
     return PROJECT_DIR / repo["path"] / ".env"
 
 
+def repo_values(repo):
+    """<repo>/.env with <repo>/.env.local layered over it (a missing file counts as empty)."""
+    return {**parse(dotenv(repo)), **parse(dotenv(repo).with_name(".env.local"))}
+
+
 def db_names(spec):
     return [spec[k] for k in DB_ENV_KEYS if spec.get(k)]
 
@@ -97,7 +103,7 @@ def db_values(spec, cfg=None):
     repo = repos(cfg).get(spec.get("env_repo") or spec.get("owner_repo") or "")
     if not repo:
         return dict(os.environ), "system env"
-    return {**os.environ, **parse(dotenv(repo))}, f"{repo['path']}/.env"
+    return {**os.environ, **repo_values(repo)}, f"{repo['path']}/.env"
 
 
 def system_names(cfg):
@@ -213,6 +219,8 @@ def main(argv):
         if mode == "--names":
             for k in sorted(values):
                 print(f"{k}={'<set>' if values[k] else '<empty>'}")
+            for k, v in sorted(parse(dotenv(repo).with_name(".env.local")).items()):
+                print(f"{k}={'<set>' if v else '<empty>'} (.env.local)")
             return 0
         found = example(repo)
         if found is None:
@@ -234,7 +242,7 @@ def main(argv):
         die("usage: envrun <repo> [<repo> ...] -- <command> [args...]")
     env = dict(os.environ)
     for n in names:
-        env.update(parse(dotenv(resolve(n))))
+        env.update(repo_values(resolve(n)))
     try:
         os.execvpe(command[0], command, env)
     except FileNotFoundError:
