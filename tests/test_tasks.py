@@ -659,6 +659,22 @@ def test_prchecks_default_limit_below_subagent_bash_timeout(tmp_path):
     assert "110" in helptext
 
 
+def test_prchecks_stops_at_timeout_not_after_next_interval(tmp_path):
+    import stat
+    import time
+    gh = tmp_path / "gh"
+    gh.write_text("#!/bin/sh\necho '{\"url\":\"u\",\"statusCheckRollup\":[{\"name\":\"ci\",\"status\":\"IN_PROGRESS\"}]}'\n")
+    gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
+    prchecks = os.path.join(os.path.dirname(__file__), "..", "modules/tasks/bin/prchecks")
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    start = time.monotonic()
+    proc = subprocess.run([sys.executable, prchecks, str(tmp_path), "1", "--timeout", "3", "--interval", "2",
+                           "--grace", "100"], capture_output=True, text=True, env=env)
+    wall = time.monotonic() - start
+    assert proc.returncode == 2, proc.stderr
+    assert 3 <= wall < 3.8, wall  # polls at 0, 2, 3 s; never sleeps a whole interval past the limit
+
+
 def test_update_touch_repeats_and_commas(proj):
     proj.tasks("new", "--slug", "x")
     proj.tasks("update", "1", "--touch", "a", "--touch", "b,c", "d", "--touch", "a,,e")
