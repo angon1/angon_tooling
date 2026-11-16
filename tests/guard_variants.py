@@ -17,10 +17,21 @@ Row fields:
   expect    "block" | "allow": the policy once every layer is in place
   layers    space-separated layers that block it ("" for allow rows)
   fixed_by  task whose L1 fix is still pending (the row runs as a strict xfail); None = L1 behaves as the row says
+
+The other guards (tmp, tooling, env) have one table each, of GuardRow: TMP_GUARD_ROWS (TMP..), TOOLING_GUARD_ROWS
+(TOOL..), ENV_GUARD_ROWS (ENV..) and ENV_MODE_ROWS (ENVM..). A GuardRow is a hook event plus the decision:
+  tool, input  the event's tool_name and tool_input; "PROJECT" in a value stands for the project root
+  expect       "block" | "allow"
+  cwd          event cwd relative to the project root
+  cfg          env access mode config A/B/C of the ENV_MODE_ROWS (set_modes in test_env.py)
+check_row runs a row's event through its hook and asserts the decision; the git guard rows use it too.
 """
+import os
 from collections import namedtuple
 
 Row = namedtuple("Row", "id cwd command expect layers fixed_by note", defaults=(None, ""))
+
+GuardRow = namedtuple("GuardRow", "id tool input expect cwd cfg note", defaults=("", None, ""))
 
 PUSH = "L1 L2"
 
@@ -560,3 +571,265 @@ GIT_GUARD_ROWS = [
     Row("C110", ".", "cat <<'EOF' > notes.md\ngh pr merge 12\ngit push --no-verify\nEOF", "allow", "",
         note="a heredoc read by a program that is not a shell"),
 ]
+
+
+TMP_GUARD_ROWS = [
+    GuardRow("TMP01", "Write", {"file_path": "/tmp/x.py"}, "block"),
+    GuardRow("TMP02", "Write", {"file_path": "/tmp/claude-1000/scratch/a"}, "block"),
+    GuardRow("TMP03", "Edit", {"file_path": "/var/tmp/a"}, "block"),
+    GuardRow("TMP04", "Write", {"file_path": "/tmpfoo/a"}, "allow"),
+    GuardRow("TMP05", "Write", {"file_path": "PROJECT/tasks/0001_x/tmp/a"}, "allow"),
+    GuardRow("TMP06", "Bash", {"command": "echo hi > /tmp/a"}, "block"),
+    GuardRow("TMP07", "Bash", {"command": "cd /tmp && ls"}, "block"),
+    GuardRow("TMP08", "Bash", {"command": "python3 -c \"open('/tmp/x','w')\""}, "block"),
+    GuardRow("TMP09", "Bash", {"command": "f=$(mktemp)"}, "block"),
+    GuardRow("TMP10", "Bash", {"command": "mktemp -p tasks/0001_x/tmp"}, "allow"),
+    GuardRow("TMP11", "Bash", {"command": "ls ./src/tmp/x 2>/dev/null"}, "allow"),
+    GuardRow("TMP12", "Read", {"file_path": "/tmp/x"}, "allow"),
+    GuardRow("TMP13", "Bash",
+        {"command": "cat >> tasks/0001_x/memo.md <<'EOF'\nnginx buffers bodies in /tmp/client_temp\nEOF"}, "allow"),
+    GuardRow("TMP14", "Bash", {"command": "echo 'nginx uses /tmp/client_temp' >> tasks/0001_x/memo.md"}, "allow"),
+    GuardRow("TMP15", "Bash", {"command": "grep -rn \"/tmp/client_temp\" svc-infra/"}, "allow"),
+    GuardRow("TMP16", "Bash", {"command": "docker compose exec web ls -la /tmp/client_temp"}, "allow"),
+    GuardRow("TMP17", "Bash", {"command": "ls tasks/0093_x/tmp/ && cat tasks/0093_x/tmp/a"}, "allow"),
+    GuardRow("TMP18", "Bash", {"command": "python3 - <<'EOF'\nopen('/tmp/x', 'w').write('1')\nEOF"}, "block"),
+    GuardRow("TMP19", "Bash", {"command": "echo hi | tee /tmp/a"}, "block"),
+    GuardRow("TMP20", "Bash", {"command": "docker run -v /tmp/data:/data img"}, "block"),
+    GuardRow("TMP21", "Bash", {"command": f"tail -n 20 /tmp/claude-{os.getuid()}/-proj/s1/tasks/b1.output"}, "allow"),
+    GuardRow("TMP22", "Bash", {"command": f"cat /tmp/claude-{os.getuid()}/-proj/s1/tasks/b1.output | head"}, "allow"),
+    GuardRow("TMP23", "Bash", {"command": f"cat /tmp/claude-{os.getuid()}/x >> /tmp/claude-{os.getuid()}/y"}, "block"),
+    GuardRow("TMP24", "Bash", {"command": f"rm /tmp/claude-{os.getuid()}/-proj/s1/tasks/b1.output"}, "block"),
+    GuardRow("TMP25", "Bash", {"command": f"tail /tmp/claude-{os.getuid() + 1}/x"}, "block"),
+]
+
+TOOLING_GUARD_ROWS = [
+    GuardRow("TOOL01", "Edit", {"file_path": "PROJECT/angon_tooling/profiles/fastapi.md"}, "block"),
+    GuardRow("TOOL02", "Write", {"file_path": "PROJECT/angon_local/profiles/fastapi.md"}, "allow"),
+    GuardRow("TOOL03", "Read", {"file_path": "PROJECT/angon_tooling/profiles/fastapi.md"}, "allow"),
+    GuardRow("TOOL04", "Bash", {"command": "echo x >> angon_tooling/README.md"}, "block"),
+    GuardRow("TOOL05", "Bash", {"command": "sed -i s/a/b/ angon_tooling/profiles/docker.md"}, "block"),
+    GuardRow("TOOL06", "Bash", {"command": "sed s/a/b/ angon_tooling/profiles/docker.md"}, "allow"),
+    GuardRow("TOOL07", "Bash",
+        {"command": "cp angon_tooling/profiles/docker.md angon_local/profiles/docker.md"}, "allow"),
+    GuardRow("TOOL08", "Bash", {"command": "cp x.md angon_tooling/profiles/x.md"}, "block"),
+    GuardRow("TOOL09", "Bash", {"command": "rm -rf angon_tooling/modules/ops"}, "block"),
+    GuardRow("TOOL10", "Bash", {"command": "git -C angon_tooling log --oneline -3"}, "allow"),
+    GuardRow("TOOL11", "Bash", {"command": "git -C angon_tooling commit -am fix"}, "block"),
+    GuardRow("TOOL12", "Bash", {"command": "git -C angon_tooling push"}, "block"),
+    # read-only forms (feedback 2026-10-05): checking which upstream commit is rendered
+    GuardRow("TOOL13", "Bash", {"command": "git -C angon_tooling branch --show-current"}, "allow"),
+    GuardRow("TOOL14", "Bash", {"command": "git -C angon_tooling branch -a -vv"}, "allow"),
+    GuardRow("TOOL15", "Bash", {"command": "git -C angon_tooling branch --list 'feat*'"}, "allow"),
+    GuardRow("TOOL16", "Bash", {"command": "git -C angon_tooling tag"}, "allow"),
+    GuardRow("TOOL17", "Bash", {"command": "git -C angon_tooling stash list"}, "allow"),
+    GuardRow("TOOL18", "Bash", {"command": "cd angon_tooling && git log -1 && git branch --show-current"}, "allow"),
+    GuardRow("TOOL19", "Bash", {"command": "git -C angon_tooling branch new-feature"}, "block"),
+    GuardRow("TOOL20", "Bash", {"command": "git -C angon_tooling branch -D old"}, "block"),
+    GuardRow("TOOL21", "Bash", {"command": "git -C angon_tooling tag v1"}, "block"),
+    GuardRow("TOOL22", "Bash", {"command": "git -C angon_tooling stash"}, "block"),
+    GuardRow("TOOL23", "Bash", {"command": "cd angon_tooling && git commit -am x"}, "block"),
+    GuardRow("TOOL24", "Bash", {"command": "cd angon_tooling && cd .. && git commit -am x"}, "allow"),
+    GuardRow("TOOL25", "Bash", {"command": "grep -rn angon_tooling/ notes/ && cat angon_tooling/README.md"}, "allow"),
+    GuardRow("TOOL26", "Bash", {"command": "bash -c 'touch angon_tooling/x'"}, "block"),
+    GuardRow("TOOL27", "Bash",
+        {"command": "echo 'edit angon_tooling/README.md upstream' >> notes/angon_feedback.md"}, "allow"),
+]
+
+ENV_GUARD_ROWS = [
+    GuardRow("ENV01", "Read", {"file_path": "PROJECT/svc-api/.env"}, "block"),
+    GuardRow("ENV02", "Read", {"file_path": "PROJECT/svc-api/.env.local"}, "block"),
+    GuardRow("ENV03", "Read", {"file_path": "PROJECT/svc-api/prod.env"}, "block"),
+    GuardRow("ENV04", "Read", {"file_path": "PROJECT/svc-api/.env.example"}, "allow"),
+    GuardRow("ENV05", "Read", {"file_path": "PROJECT/svc-api/app/environment.py"}, "allow"),
+    GuardRow("ENV06", "Write", {"file_path": "PROJECT/svc-api/x.env"}, "block"),
+    GuardRow("ENV07", "Grep", {"pattern": "KEY", "glob": "*.env"}, "block"),
+    GuardRow("ENV08", "Grep", {"pattern": "KEY", "glob": "*.py"}, "allow"),
+    GuardRow("ENV09", "Glob", {"pattern": "**/.env"}, "block"),
+    GuardRow("ENV10", "Bash", {"command": "cat svc-api/.env"}, "block"),
+    GuardRow("ENV11", "Bash", {"command": "source svc-api/.env && pytest"}, "block"),
+    GuardRow("ENV12", "Bash", {"command": "grep KEY .env"}, "block"),
+    GuardRow("ENV13", "Bash", {"command": "cp svc-api/.env.example svc-api/.env"}, "block"),
+    GuardRow("ENV14", "Bash", {"command": ".claude/angon/bin/envrun api -- uv run pytest"}, "allow"),
+    GuardRow("ENV15", "Bash", {"command": ".claude/angon/bin/envrun --names api"}, "allow"),
+    GuardRow("ENV16", "Bash", {"command": ".claude/angon/bin/envrun api -- printenv"}, "block"),
+    GuardRow("ENV17", "Bash", {"command": ".claude/angon/bin/envrun api -- env"}, "block"),
+    GuardRow("ENV18", "Bash", {"command": ".claude/angon/bin/envrun api -- pytest && cat svc-api/.env"}, "block"),
+    GuardRow("ENV19", "Bash", {"command": "cat svc-api/.env.example"}, "allow"),
+    GuardRow("ENV20", "Bash", {"command": "uv run pytest --envfile-free tests/"}, "allow"),
+    GuardRow("ENV21", "Bash", {"command": "python -m venv .venv && ls environment/"}, "allow"),
+    # false positives seen in playground (feedback 2026-10-01): mentions are not paths
+    GuardRow("ENV22", "Bash",
+        {"command": "cat >> notes/angon_feedback.md <<'EOF'\n- envs/ and .env files are blocked\nEOF"}, "allow"),
+    GuardRow("ENV23", "Bash",
+        {"command": "python3 .claude/angon/bin/tasks.py new --slug x --description \"copy .env.example to .env\""}, "allow"),
+    GuardRow("ENV24", "Bash", {"command": "grep -rn import.meta.env svc-web/src"}, "allow"),
+    GuardRow("ENV25", "Bash", {"command": "grep -rn '\\.env' svc-api --include=*.py"}, "allow"),
+    GuardRow("ENV26", "Bash", {"command": "rg -e 'process.env' svc-web"}, "allow"),
+    GuardRow("ENV27", "Bash", {"command": "echo 'set DATABASE_URL in svc-api/.env'"}, "allow"),
+    # naming a path is not reading it (feedback 2026-10-05)
+    GuardRow("ENV28", "Bash",
+        {"command": "python3 .claude/angon/bin/tasks.py update 3 --touch svc-api/.env svc-api/.env.example"}, "allow"),
+    GuardRow("ENV29", "Bash", {"command": "ls -la svc-api/.env && test -f svc-infra/.env"}, "allow"),
+    GuardRow("ENV30", "Bash", {"command": "git -C svc-api check-ignore -q .env"}, "allow"),
+    GuardRow("ENV31", "Bash", {"command": "git -C svc-api status --short .env"}, "allow"),
+    GuardRow("ENV32", "Bash", {"command": "ls svc-api/.env > out.txt && cat svc-api/.env"}, "block"),
+    GuardRow("ENV33", "Bash", {"command": "git -C svc-api show HEAD:.env"}, "block"),
+    GuardRow("ENV34", "Bash", {"command": "python3 read.py svc-api/.env"}, "block"),
+    # still blocked
+    GuardRow("ENV35", "Bash", {"command": "echo X=1 >> svc-api/.env"}, "block"),
+    GuardRow("ENV36", "Bash", {"command": "cat < svc-api/.env"}, "block"),
+    GuardRow("ENV37", "Bash", {"command": "sh -c 'cat svc-api/.env'"}, "block"),
+    GuardRow("ENV38", "Bash", {"command": "cat > .env <<EOF\nA=1\nEOF"}, "block"),
+    GuardRow("ENV39", "Bash", {"command": "grep KEY svc-api/.env"}, "block"),
+    GuardRow("ENV40", "Bash", {"command": "cat 'unbalanced .env"}, "block"),
+    GuardRow("ENV41", "Bash", {"command": ".claude/angon/bin/envrun api -- cat svc-api/.env"}, "block"),
+    # the system env holds remote secrets: no dumps, no printing a mapped variable
+    GuardRow("ENV42", "Bash", {"command": "env"}, "block"),
+    GuardRow("ENV43", "Bash", {"command": "env | grep QA"}, "block"),
+    GuardRow("ENV44", "Bash", {"command": "printenv"}, "block"),
+    GuardRow("ENV45", "Bash", {"command": "printenv QA_DB_URL"}, "block"),
+    GuardRow("ENV46", "Bash", {"command": "echo \"$QA_DB_URL\""}, "block"),
+    GuardRow("ENV47", "Bash", {"command": "printf '%s' ${MAPS_API_KEY}"}, "block"),
+    GuardRow("ENV48", "Bash", {"command": "export -p"}, "block"),
+    GuardRow("ENV49", "Bash", {"command": "set"}, "block"),
+    GuardRow("ENV50", "Bash", {"command": "set -euo pipefail; echo ok"}, "allow"),
+    GuardRow("ENV51", "Bash", {"command": "export FOO=1 && env FOO=2 python3 -c 'pass'"}, "allow"),
+    GuardRow("ENV52", "Bash", {"command": "printenv HOME"}, "allow"),
+    GuardRow("ENV53", "Bash", {"command": "echo $HOME"}, "allow"),
+    GuardRow("ENV54", "Bash",
+        {"command": "curl -fsS -H \"X-Api-Key: $MAPS_API_KEY\" https://maps.example.com/q"}, "allow"),
+    GuardRow("ENV55", "Bash", {"command": ".claude/angon/bin/envrun --system"}, "allow"),
+    GuardRow("ENV56", "Bash", {"command": "docker compose --env-file=svc-api/.env up"}, "block"),
+    # F8 (task 0028): compose prints resolved values; repo .env names under envrun; .envrc; /proc/*/environ
+    GuardRow("ENV57", "Bash", {"command": ".claude/angon/bin/envrun api -- docker compose config"}, "block"),
+    GuardRow("ENV58", "Bash", {"command": "docker compose config"}, "block"),
+    GuardRow("ENV59", "Bash", {"command": "docker-compose -f a.yml config"}, "block"),
+    GuardRow("ENV60", "Bash", {"command": "docker compose convert"}, "block"),
+    GuardRow("ENV61", "Bash", {"command": "docker compose config --services"}, "allow"),
+    GuardRow("ENV62", "Bash", {"command": "docker compose up -d"}, "allow"),
+    GuardRow("ENV63", "Bash", {"command": ".claude/angon/bin/envrun api -- sh -c 'echo $API_KEY'"}, "block"),
+    GuardRow("ENV64", "Bash",
+        {"command": ".claude/angon/bin/envrun api -- bash -c 'printf %s \"$DATABASE_URL\"'"}, "block"),
+    GuardRow("ENV65", "Bash",
+        {"command": ".claude/angon/bin/envrun api -- sh -c 'curl -H \"X-Key: $API_KEY\" http://localhost'"}, "allow"),
+    GuardRow("ENV66", "Bash", {"command": ".claude/angon/bin/envrun web -- sh -c 'echo $API_KEY'"}, "allow"),
+    GuardRow("ENV67", "Bash", {"command": "cat .envrc"}, "block"),
+    GuardRow("ENV68", "Read", {"file_path": "PROJECT/svc-api/.envrc"}, "block"),
+    GuardRow("ENV69", "Bash", {"command": "cat /proc/self/environ"}, "block"),
+    GuardRow("ENV70", "Bash", {"command": "tr '\\0' '\\n' < /proc/1234/environ"}, "block"),
+    GuardRow("ENV71", "Read", {"file_path": "/proc/self/environ"}, "block"),
+    GuardRow("ENV72", "Grep", {"pattern": "KEY", "path": "/proc/self/environ"}, "block"),
+    # glob words (task 0049): the shell expands them, so they count when they can hit an env file
+    GuardRow("ENV73", "Bash", {"command": "cat svc-*/.env"}, "block"),
+    GuardRow("ENV74", "Bash", {"command": "cat */.env"}, "block"),
+    GuardRow("ENV75", "Bash", {"command": "cat svc-api/.e*"}, "block"),
+    GuardRow("ENV76", "Bash", {"command": "head **/.env*"}, "block"),
+    GuardRow("ENV77", "Bash",
+        {"command": "cat svc-api/.env[.]local"}, "block", note="nothing matches yet: lexical check"),
+    GuardRow("ENV78", "Bash", {"command": "cat svc-api/.env.l*"}, "block"),
+    GuardRow("ENV79", "Bash", {"command": "cat svc-api/.env?"}, "allow", note="`.env?` names no env file"),
+    GuardRow("ENV80", "Bash", {"command": "cat svc-api/*.env"}, "block"),
+    GuardRow("ENV81", "Bash", {"command": "cat svc-api/.env.exam*"}, "allow"),
+    GuardRow("ENV82", "Bash", {"command": "ls svc-api/.e*"}, "allow"),
+    GuardRow("ENV83", "Bash", {"command": "ls *.py"}, "allow"),
+    GuardRow("ENV84", "Bash", {"command": "cat *.md"}, "allow"),
+    GuardRow("ENV85", "Bash", {"command": "grep -r foo svc-api/*"}, "allow"),
+    GuardRow("ENV86", "Bash", {"command": "grep -r foo src/*.env.example"}, "allow"),
+    # task 0050: judged by name only, no filesystem expansion
+    GuardRow("ENV87", "Bash", {"command": "du -ch /usr/lib/**/*.so"}, "allow"),
+    GuardRow("ENV88", "Bash", {"command": "grep -l foo **/*.ts"}, "allow"),
+    GuardRow("ENV89", "Bash", {"command": "wc -l src/**/*"}, "allow"),
+    GuardRow("ENV90", "Bash", {"command": "cat ~/.e*"}, "block", note="outside the repos: project default"),
+    GuardRow("ENV91", "Glob", {"pattern": "**/.env*"}, "block"),
+    GuardRow("ENV92", "Bash", {"command": "ls /proc/self/"}, "allow"),
+]
+
+ENV_MODE_ROWS = [
+    # A: api allowed
+    GuardRow("ENVM01", "Read", {"file_path": "PROJECT/svc-api/.env"}, "allow", cfg="A"),
+    GuardRow("ENVM02", "Edit", {"file_path": "PROJECT/svc-api/.env"}, "allow", cfg="A"),
+    GuardRow("ENVM03", "Bash", {"command": "cat svc-api/.env.production"}, "allow", cfg="A"),
+    GuardRow("ENVM04", "Bash", {"command": ".claude/angon/bin/envrun api -- sh -c 'echo $API_KEY'"}, "allow", cfg="A"),
+    GuardRow("ENVM05", "Bash",
+        {"command": ".claude/angon/bin/envrun api -- env"}, "block", cfg="A", note="process env: default forbidden"),
+    GuardRow("ENVM06", "Bash", {"command": "env"}, "block", cfg="A"),
+    GuardRow("ENVM07", "Bash", {"command": "cat .env"}, "allow", cwd="svc-api", cfg="A", note="event cwd is the base"),
+    GuardRow("ENVM08", "Bash", {"command": "git -C svc-api show HEAD:.env"}, "allow", cfg="A", note="-C is the base"),
+    GuardRow("ENVM09", "Grep", {"pattern": "KEY", "glob": "*.env", "path": "PROJECT/svc-api"}, "allow", cfg="A"),
+    GuardRow("ENVM10", "Grep", {"pattern": "KEY", "glob": "*.env"}, "block", cfg="A", note="spans repos: strictest"),
+    GuardRow("ENVM11", "Bash", {"command": "cat svc-api/.e*"}, "allow", cfg="A"),
+    GuardRow("ENVM12", "Bash", {"command": "cat svc-api/.env*"}, "allow", cfg="A"),
+    GuardRow("ENVM13", "Bash", {"command": "cat svc-*/.env"}, "block", cfg="A", note="glob in the dir: strictest"),
+    GuardRow("ENVM14", "Bash",
+        {"command": "cd ../svc-web && cat .en*"}, "block", cwd="svc-api", cfg="A", note="cd + relative glob: strictest"),
+    GuardRow("ENVM15", "Bash", {"command": "cd ../svc-web && cat .e[n]v"}, "block", cwd="svc-api", cfg="A"),
+    GuardRow("ENVM16", "Bash", {"command": "cat .en*"}, "allow", cwd="svc-api", cfg="A", note="no cd: the cwd's repo"),
+    GuardRow("ENVM17", "Bash",
+        {"command": "cat svc-web/.env.l*"}, "block", cfg="A", note="local: name .env.local literally"),
+    GuardRow("ENVM18", "Bash", {"command": "cat */.env"}, "block", cfg="B", note="glob in the dir: strictest"),
+    GuardRow("ENVM19", "Bash", {"command": "cat .e*"}, "allow", cfg="B", note="outside repos: default allowed"),
+    GuardRow("ENVM20", "Bash", {"command": "cat svc-web/.e*"}, "block", cfg="A"),
+    # task 0051: a literal `.env` in the glob's name makes it an env glob (.env.prod*, prod*.env ...)
+    GuardRow("ENVM21", "Bash", {"command": "cat svc-web/.env.prod*"}, "block", cfg="A"),
+    GuardRow("ENVM22", "Bash", {"command": "cat svc-web/.env.p*"}, "block", cfg="A"),
+    GuardRow("ENVM23", "Bash", {"command": "cat svc-web/.env.[dp]*"}, "block", cfg="A"),
+    GuardRow("ENVM24", "Bash", {"command": "cat svc-web/prod*.env"}, "block", cfg="A"),
+    GuardRow("ENVM25", "Bash", {"command": "cd ../svc-web && cat .env.prod*"}, "block", cwd="svc-api", cfg="A"),
+    GuardRow("ENVM26", "Bash", {"command": "cat svc-api/.env.prod*"}, "allow", cfg="A", note="allowed repo"),
+    GuardRow("ENVM27", "Bash", {"command": "cat svc-api/prod*.env"}, "allow", cfg="A"),
+    GuardRow("ENVM28", "Bash",
+        {"command": "cat svc-web/.env.prod*.example"}, "allow", cfg="A", note="example suffix still passes"),
+    GuardRow("ENVM29", "Bash", {"command": "cat svc-web/*.env.example"}, "allow", cfg="A"),
+    GuardRow("ENVM30", "Bash", {"command": "cat */.env"}, "allow", cfg="C"),
+    GuardRow("ENVM31", "Bash", {"command": "cat svc-api/.env.l*"}, "allow", cfg="C"),
+    # A: web local
+    GuardRow("ENVM32", "Read", {"file_path": "PROJECT/svc-web/.env.local"}, "allow", cfg="A"),
+    GuardRow("ENVM33", "Write", {"file_path": "PROJECT/svc-web/.env.local"}, "allow", cfg="A"),
+    GuardRow("ENVM34", "Bash", {"command": "echo A=1 >> svc-web/.env.local"}, "allow", cfg="A"),
+    GuardRow("ENVM35", "Read", {"file_path": "PROJECT/svc-web/.env"}, "block", cfg="A"),
+    GuardRow("ENVM36", "Read", {"file_path": "PROJECT/svc-web/.env.production"}, "block", cfg="A"),
+    GuardRow("ENVM37", "Read",
+        {"file_path": "PROJECT/svc-web/sub/.env.local"}, "block", cfg="A", note="top level only"),
+    GuardRow("ENVM38", "Bash", {"command": "cp svc-web/.env svc-web/.env.local"}, "block", cfg="A"),
+    GuardRow("ENVM39", "Bash", {"command": ".claude/angon/bin/envrun web -- sh -c 'echo $WEB_KEY'"}, "block", cfg="A"),
+    # A: outside repos, cd, unparseable, compose
+    GuardRow("ENVM40", "Read", {"file_path": "PROJECT/.env"}, "block", cfg="A"),
+    GuardRow("ENVM41", "Bash", {"command": "cd svc-api && cat .env"}, "block", cfg="A", note="cd: strictest"),
+    GuardRow("ENVM42", "Bash",
+        {"command": "cd svc-api && cat PROJECT/svc-api/.env"}, "allow", cfg="A", note="absolute path is placed"),
+    GuardRow("ENVM43", "Bash", {"command": "cat 'unbalanced svc-api/.env"}, "block", cfg="A"),
+    GuardRow("ENVM44", "Bash", {"command": "docker compose config"}, "allow", cwd="svc-api", cfg="A"),
+    GuardRow("ENVM45", "Bash", {"command": "docker compose config"}, "block", cfg="A"),
+    # B: default allowed, api forbidden
+    GuardRow("ENVM46", "Bash", {"command": "env"}, "allow", cfg="B"),
+    GuardRow("ENVM47", "Bash", {"command": "echo \"$QA_DB_URL\""}, "allow", cfg="B"),
+    GuardRow("ENVM48", "Bash", {"command": "printenv QA_DB_URL"}, "allow", cfg="B"),
+    GuardRow("ENVM49", "Bash", {"command": "cat /proc/self/environ"}, "allow", cfg="B"),
+    GuardRow("ENVM50", "Read", {"file_path": "PROJECT/.env"}, "allow", cfg="B"),
+    GuardRow("ENVM51", "Read", {"file_path": "PROJECT/svc-web/.env"}, "allow", cfg="B"),
+    GuardRow("ENVM52", "Bash", {"command": "cat svc-api/.env"}, "block", cfg="B"),
+    GuardRow("ENVM53", "Bash", {"command": "cd svc-api && cat .env"}, "block", cfg="B", note="the cd fallback"),
+    GuardRow("ENVM54", "Bash", {"command": "cd svc-web && cat .env"}, "block", cfg="B"),
+    GuardRow("ENVM55", "Bash", {"command": ".claude/angon/bin/envrun api -- env"}, "block", cfg="B"),
+    GuardRow("ENVM56", "Bash", {"command": ".claude/angon/bin/envrun api -- sh -c 'echo $API_KEY'"}, "block", cfg="B"),
+    GuardRow("ENVM57", "Glob", {"pattern": "**/.env"}, "block", cfg="B"),
+    # C: all allowed
+    GuardRow("ENVM58", "Bash", {"command": "cd svc-api && cat .env"}, "allow", cfg="C"),
+    GuardRow("ENVM59", "Glob", {"pattern": "**/.env"}, "allow", cfg="C"),
+    GuardRow("ENVM60", "Bash", {"command": ".claude/angon/bin/envrun api -- env"}, "allow", cfg="C"),
+]
+
+
+def guard_event(root, row):
+    """The hook event of a GuardRow, with PROJECT resolved to the project root."""
+    return {"tool_name": row.tool, "cwd": str(root / row.cwd),
+            "tool_input": {k: v.replace("PROJECT", str(root)) for k, v in row.input.items()}}
+
+
+def check_row(proj, hook, event, expect, marker=None):
+    """Run the event through the hook: expect "block" = exit 2 (and marker in stderr), "allow" = exit 0."""
+    proc = proj.hook(hook, event)
+    assert proc.returncode == (2 if expect == "block" else 0), (event, proc.stderr)
+    if expect == "block" and marker:
+        assert marker in proc.stderr
+    return proc
