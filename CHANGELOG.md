@@ -45,6 +45,10 @@ version.
 - `docs/features/permissions.md`.
 
 ### Fixed
+- env-guard: blocks `docker compose config|convert` (also behind envrun; names-only flags pass), echo/printf of a
+  name from the repo's `.env` under `envrun <repo> --`, and reads of `.envrc` and `/proc/*/environ` (task 0028).
+- render: manifest entries outside project_dir (absolute or with `..`) are ignored with a warning; before, render
+  could delete such a file (task 0028).
 - tmp-guard: read-only commands (`cat`, `tail`, `ls`, `grep`, ...) may read Claude Code's own `/tmp/claude-<uid>/`
   files (background task output); writes there stay blocked (task 0029).
 - tasks: `prchecks` stops after 110 s by default (a subagent's Bash dies at 120 s) with "still pending, run again"

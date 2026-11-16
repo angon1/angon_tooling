@@ -128,6 +128,7 @@ def build_uri(spec, values):
 
 
 def looks_local(host):
+    # limit: a dotless host passes (a compose service like `db`), even one that resolves to a remote server
     host = (host or "").strip("[]").lower()
     return (host in ("localhost", "::1", "host.docker.internal") or host.startswith("127.")
             or (host != "" and "." not in host and ":" not in host))  # a compose service name like `db`
