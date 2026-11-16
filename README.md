@@ -189,9 +189,16 @@ CI runs the same matrix as an extra, not as the gate. The live-Postgres test of 
 database (it drops and recreates the `public` schema).
 
 ### Fixture project
-`python3 scripts/make_fixture.py <target> [--render]` builds a small multi-repo project (`fixtures/shop/`: api, web,
+`python3 scripts/make_fixture.py <target> [--render | --bare]` builds a small multi-repo project (`fixtures/shop/`: api, web,
 worker) into an empty dir, with the tooling installed (`--render`: config rendered too). It needs no network and
 is the base for demos and evals; see `fixtures/README.md`.
+`--bare` builds the repos only (no angon): the baseline arm of the evals.
+
+### Evals
+`python3 scripts/run_evals.py <scenario> --out DIR [--runs 3] [--arm angon|bare|both]` runs a scenario from `evals/`
+k times per arm with headless Claude Code (`claude -p`) on a freshly built fixture and writes `result.json` with
+the rate, model ids, Claude Code version and cost (ADR 0009). It costs real model usage, runs by hand only, and
+needs each workspace trusted once; see `evals/README.md`.
 
 ### Versions and releases
 - `VERSION` holds the bare version (`0.1.0`); `angon.py --version` prints it, and the manifest of a rendered

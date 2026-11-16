@@ -110,3 +110,20 @@ def test_builds_are_deterministic(built, tmp_path):
     for name in REPOS:
         sha = lambda d: run(["git", "-C", str(d), "rev-parse", "HEAD"]).stdout
         assert sha(p["repos"][name]) == sha(built["repos"][name])
+
+
+def test_bare_has_same_repos_and_no_tooling(built, tmp_path):
+    p = mf.make_fixture(tmp_path / "p", bare=True)
+    root = p["project_dir"]
+    assert sorted(x.name for x in root.iterdir()) == sorted(REPOS)
+    sha = lambda d: run(["git", "-C", str(d), "rev-parse", "HEAD"]).stdout
+    for name in REPOS:
+        assert sha(p["repos"][name]) == sha(built["repos"][name])
+
+
+def test_bare_with_render_is_rejected(tmp_path, capsys):
+    with pytest.raises(ValueError):
+        mf.make_fixture(tmp_path / "a", render=True, bare=True)
+    with pytest.raises(SystemExit) as e:
+        mf.main([str(tmp_path / "b"), "--bare", "--render"])
+    assert e.value.code == 2

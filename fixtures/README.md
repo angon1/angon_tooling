@@ -8,9 +8,11 @@
 - `worker/` — trivial, no contract
 - `angon.config.json` — the config rendered for the fixture (git level `commit`)
 
-Build it into an empty dir: `python3 scripts/make_fixture.py <target> [--render]`. Each repo gets one commit
+Build it into an empty dir: `python3 scripts/make_fixture.py <target> [--render | --bare]`. Each repo gets one commit
 (fixed author and date, so shas are stable), `angon_tooling` is symlinked, `install.sh` runs. `--render` also
 renders the shipped config (no `/angon-init` interview); that is the state eval scenarios start from.
+`--bare` creates the three repos only (same shas, no `angon_tooling`, no `.claude/`): the baseline arm of the evals
+(`scripts/run_evals.py`, `evals/README.md`).
 The fixture's own tests use plain `unittest` (`python3 -m unittest discover -s tests -t .` in a repo).
 
 Realism that is lost on purpose: everything is stdlib Python and works offline. There is no TypeScript toolchain

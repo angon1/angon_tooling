@@ -30,6 +30,16 @@ Refs: task #0033
 - **WHEN** `angon.py render` runs again
 - **THEN** it reports 0 written/updated, 0 removed
 
+### Requirement: Bare variant
+`make_fixture.py <target> --bare` SHALL create the same three repos (same commit shas) with no `angon_tooling` link,
+no `.claude/` and no `CLAUDE.md`; `--bare` with `--render` SHALL be rejected.
+Refs: ADR 0009, task #0036
+
+#### Scenario: bare build
+- **GIVEN** an empty target dir
+- **WHEN** `make_fixture.py <target> --bare` runs
+- **THEN** the target holds only `api`, `web` and `worker`, with the same commit shas as a full build
+
 ### Requirement: Contract copy equals its source
 In a fresh fixture `web/openapi/api.openapi.json` SHALL equal `api/openapi.json` byte for byte, `web`'s types SHALL be
 generated from the copy, and the `--check` commands SHALL exit 1 on drift.
