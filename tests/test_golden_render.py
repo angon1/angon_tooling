@@ -18,11 +18,14 @@ EXPECTED = {
     LIB + "tasks/ops.py": "added",
     LIB + "tasks/stats.py": "added",
     LIB + "tasks/store.py": "added",
+    ".claude/angon/bin/tasks.py": "changed",
 }
+# changed inputs of one case (not render output): the playground's override of tasks.py follows upstream (#0059)
+INPUTS = {"playground": {"angon_local/modules/tasks/bin/tasks.py": "changed"}}
 
 
 @pytest.mark.parametrize("case", golden.CASES)
 def test_render_differs_from_baseline_only_as_expected(case, tmp_path):
     baseline = json.loads((golden.GOLDEN / f"render_{case}.json").read_text())
     now = golden.snapshot(golden.render_case(case, tmp_path / "p"))
-    assert golden.diff(baseline, now) == EXPECTED
+    assert golden.diff(baseline, now) == {**EXPECTED, **INPUTS.get(case, {})}
