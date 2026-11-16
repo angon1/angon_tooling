@@ -58,6 +58,36 @@ def test_patterns_are_posix_ere(tmp_path, name):
         assert grep == bool(re.match(rx, subject)), (rx, subject)
 
 
+HOOK_SUBJECTS = {"conventional": "feat(api): x", "ticket-prefix": "ABC-12: x", "bracket-ticket": "[ABC-12] x",
+                 "hash-id": "#12: fix login", "bracket-id": "[12] x"}
+
+
+def test_every_pattern_has_a_hook_subject():
+    assert set(HOOK_SUBJECTS) == set(angon.COMMIT_PATTERNS)
+
+
+@pytest.mark.parametrize("name", list(angon.COMMIT_PATTERNS))
+def test_rendered_hook_accepts_matching_subject_per_pattern(tmp_path, name):
+    """The rendered hook itself (not only the regex) on a message file, for every known format."""
+    hook = tmp_path / "commit-msg"
+    hook.write_text(angon.git_hook_text("commit-msg", {"conventions": {"commit_format": angon.COMMIT_PATTERNS[name][1]}}))
+    msg = tmp_path / "msg"
+    msg.write_text(f"{HOOK_SUBJECTS[name]}\n\nBody.\n")
+    proc = run(["sh", str(hook), str(msg)], env=GIT_ENV, check=False)
+    assert proc.returncode == 0, proc.stderr
+    msg.write_text("x\n")
+    proc = run(["sh", str(hook), str(msg)], env=GIT_ENV, check=False)
+    assert proc.returncode != 0 and BLOCKED in proc.stderr
+
+
+def test_hash_id_commit_end_to_end(cm):
+    set_format(cm, "#{task_id}: {short description}")
+    api = cm.root / "svc-api"
+    proc = try_commit(api, "-m", "#12: fix login")
+    assert proc.returncode == 0, proc.stderr
+    assert git(api, "log", "-1", "--format=%s").stdout.strip() == "#12: fix login"
+
+
 def test_commit_pattern_of_format():
     for rx, fmt in angon.COMMIT_PATTERNS.values():
         assert angon.commit_pattern(fmt) == rx

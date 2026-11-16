@@ -269,14 +269,20 @@ Refs: ADR 0001, ADR 0003, ADR 0004, task #0016 (decided by: project owner, 2026-
 Render SHALL install a git commit-msg hook next to the pre-push hook (same repos, chaining, update, removal and
 `core.hooksPath` rules) that rejects a commit whose subject does not match the regex of
 `conventions.commit_format`; subjects git writes itself (`Merge `, `Revert "`, `fixup! `, `squash! `, `amend! `)
-SHALL pass; a format with no known pattern SHALL install a hook that checks nothing. The guard SHALL block
-`git commit --no-verify` / `-n`, so only a human skips the check.
-Refs: ADR 0006, task #0024
+SHALL pass; a format with no known pattern SHALL install a hook that checks nothing. The subject is the first line
+that is neither empty nor a `#` comment; for a format whose pattern starts with `#` (`#{task_id}: ...`) it SHALL be
+the first non-empty line. The guard SHALL block `git commit --no-verify` / `-n`, so only a human skips the check.
+Refs: ADR 0006, ADR 0008, task #0024, task #0050
 
 #### Scenario: matching subject
 - **GIVEN** a rendered repo that takes task branches, with the default format `[{task_id}] {short description}`
 - **WHEN** anyone commits with the subject `[0024] Add hook` (`-m`, `-F`, an editor or `--amend`)
 - **THEN** the commit is made
+
+#### Scenario: format that starts with #
+- **GIVEN** a repo whose `conventions.commit_format` is `#{task_id}: {short description}`
+- **WHEN** anyone runs `git commit -m "#12: fix login"`
+- **THEN** the commit is made with that subject
 
 #### Scenario: subject off the format
 - **GIVEN** the same repo
@@ -401,3 +407,5 @@ The commit-msg hook (ADR 0006) does not see:
 - commits made by the sequencer: `git cherry-pick` and `git revert` do not run commit-msg (observed with git 2.34),
   so a picked subject is not checked;
 - trunk repos and repos with `core.hooksPath` set (no hooks installed).
+- with a `#` format in editor mode: git runs the hook on the raw message, then strips `#` lines itself, so a
+  `#12: x` subject typed in the editor is lost unless `core.commentChar` is changed (use `-m` or `-F`).
