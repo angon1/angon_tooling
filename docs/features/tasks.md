@@ -108,3 +108,30 @@ Refs: task #0026
 - **GIVEN** task 0001
 - **WHEN** 20 processes run `tasks.py update 0001 --touch f<i>.py` at the same time
 - **THEN** `touched` of 0001 holds all 20 paths
+
+### Requirement: touch accumulates paths
+`tasks.py update --touch` SHALL accept repeated flags and comma-separated values, and append each path to
+`touched` once, in the order given.
+Refs: task #0027
+
+#### Scenario: repeats and commas
+- **GIVEN** task 0001
+- **WHEN** `tasks.py update 1 --touch a --touch b,c d` runs
+- **THEN** `touched` of 0001 is `a, b, c, d`
+
+### Requirement: cleanup deletes only listed candidates
+`tasks.py cleanup --delete <path> ...` SHALL remove exactly the paths that the plain `cleanup` lists, after
+validating all of them first; a path that is not a candidate SHALL make it exit 1 and delete nothing. A task's
+`tmp/` or `logs/` is removed whole, a `notes/scratch/` file alone. `logs/` of a finished task is a candidate
+above 5 MB unless it holds `logs/KEEP`.
+Decided by: project owner, 2026-11-16, task #0027
+
+#### Scenario: deletes a listed candidate
+- **GIVEN** a finished task with a non-empty `tmp/` and a file in `notes/scratch/`
+- **WHEN** `tasks.py cleanup --delete tasks/0001_x/tmp notes/scratch/a.json` runs
+- **THEN** both are removed, one `removed <path>` line each, and `notes/scratch/` itself stays
+
+#### Scenario: refuses a non-candidate
+- **GIVEN** a listed candidate `stray.txt`
+- **WHEN** `tasks.py cleanup --delete stray.txt docs` runs
+- **THEN** it exits 1 naming `docs` and `stray.txt` is not deleted

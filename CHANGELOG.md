@@ -14,6 +14,8 @@ version.
   without an approver deny it). Re-render to get the rules.
 
 ### Changed
+- tasks: `update --touch` accumulates over repeated flags and splits comma lists (task 0027).
+- tasks: `cleanup` lists a finished task's `logs/` only above 5 MB (was 1 MB) (task 0027).
 - tasks: `new --type` and `new-batch` accept only `conventions.task_types` (default feature, bugfix, hotfix,
   analysis) plus roadmap/milestone; a batch dependency on an existing task must be a 4-digit string (`"0007"`),
   `"7"` is rejected instead of being read as an id (task 0026).
@@ -33,6 +35,8 @@ version.
 - angon-new-task step 7 runs commits and pushes as `git -C <repo> ...` so each repo's level applies.
 
 ### Added
+- tasks: `cleanup --delete <paths>` removes the listed candidates (all validated first; a non-candidate refuses
+  the whole call). Skills and the CLAUDE.md text use it (task 0027).
 - git-guard: render installs a git `commit-msg` hook next to pre-push in every repo with task branches; it rejects
   a commit subject that does not match `conventions.commit_format` (merge, revert, fixup/squash/amend subjects
   pass; a format with no known pattern is not checked; human commits too, `--no-verify` is the way out),

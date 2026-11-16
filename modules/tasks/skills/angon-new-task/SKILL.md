@@ -153,9 +153,12 @@ PR. A user's "ask me first" wins.
    `after_close.replan` lists the tasks that depend on an abandoned or missing task. Never leave one: for
    each, ask the user whether to remove the dependency (the work is dropped for good) or repoint it to the
    task that replaces it, then `tasks.py update <dependent> --depends-on <new list>`.
-3. **Cleanup:** run `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once and
-   delete after the user's ok. Record the removals in the memo's Progress log. A large `logs/` the user keeps on
-   purpose (evidence the memo cites) gets a one-line `logs/KEEP` with the reason, so cleanup stops listing it.
+3. **Cleanup:** first copy the logs the memo cites into the task's own `logs/`. Run
+   `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once; for a `logs/` over
+   5 MB ask the user: delete, or keep for good (a one-line `logs/KEEP` with the reason, so cleanup stops
+   listing it). After the user's ok delete with `tasks.py cleanup --delete <paths>` (paths as listed) and
+   record the removals in the memo's Progress log. If it refuses a path, analyse what that path is and
+   suggest to the user what to do with it.
 4. **Parent complete** (`after_close.parent_complete` is set):
    - For a milestone: check its exit criteria (memo) and record the evidence. Then set it `done` with
      `tasks.py update <id> --status done`.
