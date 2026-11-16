@@ -449,15 +449,15 @@ def test_cleanup_lists_candidates_and_deletes_nothing(cfg_proj):
     cfg_proj.tasks("new", "--slug", "done-one")
     cfg_proj.tasks("new", "--slug", "open-one")
     (root / "tasks/0001_done_one/tmp/dump.txt").write_text("x" * 4096)
-    (root / "tasks/0001_done_one/logs/run.log").write_text("x" * (1024 * 1024 + 1))
-    (root / "tasks/0002_open_one/logs/run.log").write_text("x" * (2 * 1024 * 1024))
+    (root / "tasks/0001_done_one/logs/run.log").write_text("x" * (5 * 1024 * 1024 + 1))
+    (root / "tasks/0002_open_one/logs/run.log").write_text("x" * (6 * 1024 * 1024))
     (root / "tasks/0002_open_one/tmp/dump.txt").write_text("x")
     cfg_proj.tasks("update", "1", "--status", "done")
     out = cfg_proj.tasks("cleanup").stdout
     assert "old_setup.sh — not part of the project layout" in out
     assert "envs/ — not part of the project layout (old env model" in out
     assert "notes/scratch/plan.json" in out and "tasks/0001_done_one/tmp/ — tmp of a done task (4 KB)" in out
-    assert "tasks/0001_done_one/logs/ — logs of a done task (1024 KB)" in out and "0002_open_one/logs" not in out
+    assert "tasks/0001_done_one/logs/ — logs of a done task (5120 KB)" in out and "0002_open_one/logs" not in out
     listed = [line.split(" — ")[0].rstrip("/") for line in out.splitlines()]
     for kept in ("svc-api", "angon-get-fresh-main.sh", "CLAUDE.md", "tasks", "notes", "tasks/0002_open_one/tmp"):
         assert kept not in listed, kept
@@ -657,3 +657,43 @@ def test_prchecks_default_limit_below_subagent_bash_timeout(tmp_path):
     assert proc.returncode == 2 and "still pending, run again" in proc.stdout
     helptext = subprocess.run([sys.executable, prchecks, "-h"], capture_output=True, text=True).stdout
     assert "110" in helptext
+
+
+def test_update_touch_repeats_and_commas(proj):
+    proj.tasks("new", "--slug", "x")
+    proj.tasks("update", "1", "--touch", "a", "--touch", "b,c", "d", "--touch", "a,,e")
+    assert json.loads(proj.tasks("show", "1").stdout)["touched"] == ["a", "b", "c", "d", "e"]
+
+
+def test_cleanup_logs_below_5mb_not_listed(cfg_proj):
+    root = cfg_proj.root
+    cfg_proj.tasks("new", "--slug", "done-one")
+    (root / "tasks/0001_done_one/logs/run.log").write_text("x" * (4 * 1024 * 1024))
+    cfg_proj.tasks("update", "1", "--status", "done")
+    assert "logs" not in cfg_proj.tasks("cleanup").stdout
+
+
+def test_cleanup_delete_removes_listed_candidates(cfg_proj):
+    root = cfg_proj.root
+    (root / "stray.txt").write_text("x")
+    (root / "notes/scratch").mkdir(parents=True)
+    (root / "notes/scratch/a.json").write_text("{}")
+    (root / "notes/scratch/b.json").write_text("{}")
+    cfg_proj.tasks("new", "--slug", "done-one")
+    (root / "tasks/0001_done_one/tmp/dump.txt").write_text("x")
+    (root / "tasks/0001_done_one/logs/run.log").write_text("x" * (5 * 1024 * 1024 + 1))
+    cfg_proj.tasks("update", "1", "--status", "done")
+    out = cfg_proj.tasks("cleanup", "--delete", "stray.txt", "tasks/0001_done_one/tmp",
+                         "tasks/0001_done_one/logs/", "notes/scratch/a.json").stdout
+    assert out.count("removed") == 4
+    assert not (root / "stray.txt").exists() and not (root / "tasks/0001_done_one/tmp").exists()
+    assert not (root / "tasks/0001_done_one/logs").exists() and not (root / "notes/scratch/a.json").exists()
+    assert (root / "notes/scratch/b.json").exists() and (root / "tasks/0001_done_one/task.json").exists()
+
+
+def test_cleanup_delete_refuses_non_candidate_and_deletes_nothing(cfg_proj):
+    root = cfg_proj.root
+    (root / "stray.txt").write_text("x")
+    r = cfg_proj.tasks("cleanup", "--delete", "stray.txt", "docs", "CLAUDE.md", check=False)
+    assert r.returncode == 1 and "docs" in r.stderr and "CLAUDE.md" in r.stderr
+    assert (root / "stray.txt").exists() and (root / "CLAUDE.md").exists()

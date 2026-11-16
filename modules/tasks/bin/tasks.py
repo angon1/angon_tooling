@@ -10,7 +10,7 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
            (--insert-before: the new task takes 0012's place in the chain — it inherits 0012's depends_on
             unless given, and 0012 then depends on the new task instead of the dependencies it carries;
             e.g. a milestone inserted into a roadmap)
-  tasks.py update 0002 [--status done] [--touch api/src/auth.py ...] [--description ...] [--branch ...]
+  tasks.py update 0002 [--status done] [--touch api/src/auth.py,web/x.py ... (repeatable)] [--description ...] [--branch ...]
                        [--repos api,web | --repos ""] [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
            (--repos replaces the list; the branch is derived when it needs one, cleared when it does not;
             closing a task (done/abandoned) also reports a parent whose children (ideas aside) are all finished,
@@ -38,7 +38,9 @@ Planning hierarchy (all in tasks/): roadmap -> milestone -> tasks (blueprint, an
 story/feature parent -> tasks (one big story). roadmap/milestone are plan containers, never "next".
   tasks.py build-map             tasks/tasks_map.json + the human-readable status page (layout.status_page,
                                   default tasks/STATUS.md)
-  tasks.py cleanup               list project_dir cleanup candidates (never deletes anything)
+  tasks.py cleanup [--delete PATH ...]
+                                  list project_dir cleanup candidates; --delete removes the listed ones (paths as
+                                  listed; any non-candidate refuses the whole call, nothing is deleted)
 Repos are validated against .claude/angon.config.json (an alias is stored as the repo name). A repo with
 "workflow": "trunk" gets no task branch.
 
@@ -53,6 +55,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -472,8 +475,8 @@ def cmd_update(args, tasks_root, project_dir):
     if args.external_ref is not None:
         meta["external_ref"] = args.external_ref or None
     check_links(tasks_root, meta["id"], meta.get("parent"), meta.get("depends_on", []))
-    for t in args.touch or []:
-        if t not in meta["touched"]:
+    for t in (x.strip() for v in args.touch or [] for x in v.split(",")):
+        if t and t not in meta["touched"]:
             meta["touched"].append(t)
     write_meta(d, meta)
     refresh_memo_header(d, meta)
@@ -687,14 +690,14 @@ def cmd_next(args, tasks_root, project_dir):
                      indent=2, ensure_ascii=False))
 
 
-LARGE_LOGS = 1024 * 1024  # logs/ of a finished task above this size is a cleanup candidate
+LARGE_LOGS = 5 * 1024 * 1024  # logs/ of a finished task above this size is a cleanup candidate
 LOGS_KEEP = "KEEP"  # logs/KEEP (one line: why) marks a large logs/ as kept on purpose: never listed again
 KEEP_IN_PROJECT_DIR = {"CLAUDE.md", "CLAUDE.local.md", "angon_tooling", "angon_local", "tasks", "notes", "docs"}
 
 
-def cmd_cleanup(tasks_root, project_dir):
-    """List what does not belong in project_dir (never deletes): unexpected top-level entries, notes/scratch
-    files, and tmp/ contents of finished tasks. The coordinator shows the list and deletes after one ok."""
+def cleanup_candidates(tasks_root, project_dir):
+    """Cleanup candidates as (path relative to project_dir, reason): unexpected top-level entries, old render
+    backups, an applied config draft, notes/scratch files, tmp/ and large logs/ of finished tasks."""
     cfg = load_config(project_dir)
     manifest_path = project_dir / ".claude/angon/manifest.json"
     try:
@@ -711,17 +714,17 @@ def cmd_cleanup(tasks_root, project_dir):
         if p.name.startswith(".") or p.name in keep or re.fullmatch(r"setup_\w+\.sh", p.name):
             continue
         note = " (old env model: move the values into each repo's .env yourself first)" if p.name == "envs" else ""
-        out.append(f"{p.name}{'/' if p.is_dir() else ''} — not part of the project layout{note}")
+        out.append((f"{p.name}{'/' if p.is_dir() else ''}", f"not part of the project layout{note}"))
     backups = project_dir / "notes" / "angon_backup"
     if backups.is_dir() and rendered:
-        out += [f"notes/angon_backup/{p.name}{'/' if p.is_dir() else ''} — backup from before the last render"
+        out += [(f"notes/angon_backup/{p.name}{'/' if p.is_dir() else ''}", "backup from before the last render")
                 for p in sorted(backups.iterdir()) if p.stat().st_mtime < rendered]
     draft, config_path = project_dir / "notes" / "angon.config.draft.json", project_dir / CONFIG_REL
     if draft.is_file() and config_path.is_file() and draft.read_bytes() == config_path.read_bytes():
-        out.append("notes/angon.config.draft.json — already applied (identical to the config)")
+        out.append(("notes/angon.config.draft.json", "already applied (identical to the config)"))
     scratch = project_dir / "notes" / "scratch"
     if scratch.is_dir():
-        out += [f"notes/scratch/{p.name} — scratch file: delete, or move it into a task dir"
+        out += [(f"notes/scratch/{p.name}", "scratch file: delete, or move it into a task dir")
                 for p in sorted(scratch.iterdir())]
     for tid, meta in sorted(all_meta(tasks_root).items()) if tasks_root.exists() else []:
         if meta.get("status") not in FINISHED:
@@ -730,13 +733,27 @@ def cmd_cleanup(tasks_root, project_dir):
         tmp, logs = d / "tmp", d / "logs"
         if tmp.is_dir() and any(tmp.iterdir()):
             size = sum(f.stat().st_size for f in tmp.rglob("*") if f.is_file())
-            out.append(f"{tmp.relative_to(project_dir)}/ — tmp of a {meta['status']} task ({size // 1024} KB)")
+            out.append((f"{tmp.relative_to(project_dir)}/", f"tmp of a {meta['status']} task ({size // 1024} KB)"))
         size = sum(f.stat().st_size for f in logs.rglob("*") if f.is_file()) if logs.is_dir() else 0
         if size > LARGE_LOGS and not (logs / LOGS_KEEP).exists():
-            out.append(f"{logs.relative_to(project_dir)}/ — logs of a {meta['status']} task ({size // 1024} KB): "
-                       f"keep what the memo cites, prune the rest; kept on purpose → write the reason to "
-                       f"logs/{LOGS_KEEP}")
-    print("\n".join(out) if out else "nothing to clean up")
+            out.append((f"{logs.relative_to(project_dir)}/", f"logs of a {meta['status']} task ({size // 1024} KB): "
+                        f"delete, or keep on purpose → write the reason to logs/{LOGS_KEEP}"))
+    return out
+
+
+def cmd_cleanup(args, tasks_root, project_dir):
+    """List the cleanup candidates, or with --delete remove the listed paths (all validated first)."""
+    cands = {path.rstrip("/"): path for path, _ in cleanup_candidates(tasks_root, project_dir)}
+    if args.delete is None:
+        print("\n".join(f"{p} — {r}" for p, r in cleanup_candidates(tasks_root, project_dir)) or "nothing to clean up")
+        return
+    refused = [p for p in args.delete if p.rstrip("/") not in cands]
+    if refused:
+        die(f"not cleanup candidates, nothing deleted: {', '.join(refused)}")
+    for p in args.delete:
+        target = project_dir / p.rstrip("/")
+        shutil.rmtree(target) if target.is_dir() and not target.is_symlink() else target.unlink()
+        print(f"removed {cands[p.rstrip('/')]}")
 
 
 # commands that change task.json files hold task_lock: concurrent read-modify-write never loses an update
@@ -770,7 +787,8 @@ def main():
     u.add_argument("--description")
     u.add_argument("--branch")
     u.add_argument("--repos", help="comma-separated names or aliases, replaces the list ('' clears it)")
-    u.add_argument("--touch", nargs="+", help="paths/areas changed by this task (appended)")
+    u.add_argument("--touch", nargs="+", action="extend",
+                   help="paths/areas changed by this task (appended; repeatable, commas split)")
     u.add_argument("--parent", help="parent task id ('' clears it)")
     u.add_argument("--depends-on", help="comma-separated ids, replaces the list ('' clears it)")
     u.add_argument("--external-ref", help="tracker key ('' clears it)")
@@ -783,7 +801,8 @@ def main():
     x = sub.add_parser("next")
     x.add_argument("--parent", help="only children of this task")
     sub.add_parser("build-map")
-    sub.add_parser("cleanup")
+    c = sub.add_parser("cleanup")
+    c.add_argument("--delete", nargs="+", metavar="PATH", help="delete these listed candidates (all or nothing)")
 
     args = ap.parse_args()
     project_dir = Path(args.project_dir).resolve()
@@ -806,7 +825,7 @@ def main():
     elif args.cmd == "next":
         cmd_next(args, tasks_root, project_dir)
     elif args.cmd == "cleanup":
-        cmd_cleanup(tasks_root, project_dir)
+        cmd_cleanup(args, tasks_root, project_dir)
     elif args.cmd == "build-map":
         tasks_root.mkdir(exist_ok=True)
         missing = build_map(tasks_root, project_dir)
