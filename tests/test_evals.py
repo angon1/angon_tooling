@@ -341,3 +341,26 @@ def test_api_error_stops_the_eval_and_is_not_scored(env, monkeypatch, capsys):
     assert (bare["runs"], bare["skipped"]) == (0, 3)
     assert len(env.calls()) == 1
     assert "api error 429" in capsys.readouterr().err
+
+
+def test_a_workspace_without_the_marker_is_not_deleted(env, capsys):
+    stray = env.ws_root / "angon"
+    stray.mkdir(parents=True)
+    (stray / "precious.txt").write_text("x")
+    assert ev.main([*env.args, "--runs", "1"]) == 1
+    assert (stray / "precious.txt").exists()
+    assert ".angon_evals_ws" in capsys.readouterr().err and not env.out.exists()
+
+
+def test_run_once_refuses_without_the_marker_and_reuses_with_it(env):
+    scen = ev.load_scenario(str(env.scenario))
+    stray = env.ws_root / "angon"
+    stray.mkdir(parents=True)
+    (stray / "precious.txt").write_text("x")
+    with pytest.raises(ev.RunnerError, match="refusing to delete"):
+        ev.run_once(scen, "angon", 1, stray, env.out / "r1", None, 1.0, 60)
+    assert (stray / "precious.txt").exists()
+    (env.ws_root / ev.WS_MARKER).write_text("")  # as left by an earlier run
+    ev.run_once(scen, "angon", 1, stray, env.out / "r1", None, 1.0, 60)
+    assert not (env.out / "r1" / "workspace" / "precious.txt").exists()
+    assert (env.ws_root / ev.WS_MARKER).is_file()

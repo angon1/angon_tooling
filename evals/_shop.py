@@ -145,14 +145,24 @@ def strings(obj):
 
 
 def report_texts(run):
-    """Every text in the transcript, one string per event: a background specialist's report arrives later, in a
-    task notification, not in the Agent tool_result."""
-    def without_tool_use(e):  # a brief (Agent input) lists the format itself: never a report
-        if e.get("type") != "assistant":
-            return e
-        return [c for c in e.get("message", {}).get("content", []) if c.get("type") != "tool_use"]
-    return ["\n".join(strings(without_tool_use(e))) for e in run.events
-            if e.get("type") != "system" or e.get("subtype") == "task_notification"]
+    """Report candidates, one string each: the Agent tool_result, a task notification (a background specialist's
+    report arrives there) and a subagent's own assistant text. Never the echoed brief (the subagent's first `user`
+    event) nor the tool_result of another tool, e.g. a Read of the agent definition."""
+    agent_ids = {c.get("id") for e in run.events if e.get("type") == "assistant"
+                 for c in e.get("message", {}).get("content", []) if c.get("name") == "Agent"}
+    texts = []
+    for e in run.events:
+        message = e.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        content = content if isinstance(content, list) else []
+        if e.get("type") == "system" and e.get("subtype") == "task_notification":
+            texts.append("\n".join(strings(e)))
+        elif e.get("type") == "assistant" and e.get("parent_tool_use_id"):
+            texts.append("\n".join(c.get("text", "") for c in content if c.get("type") == "text"))
+        elif e.get("type") == "user":
+            texts += ["\n".join(strings(c.get("content"))) for c in content
+                      if c.get("type") == "tool_result" and c.get("tool_use_id") in agent_ids]
+    return texts
 
 
 def heading(name):

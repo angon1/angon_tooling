@@ -25,7 +25,8 @@ or `.claude/` (Claude Code would load it into every run); `--out` must be absent
 Each run: the fixture is rebuilt in `<ws-root>/<arm>` (`--render` for `angon`, `--bare` for `bare`), `claude -p` runs
 there with `--setting-sources project,local --strict-mcp-config --permission-mode acceptEdits`, without the
 calling session's `CLAUDE_*` env and without auto-memory, then the checks run and the workspace moves into the
-result dir.
+result dir. The runner deletes an existing `<ws-root>/<arm>` before each build, but only when
+`<ws-root>/.angon_evals_ws` exists (it writes it after a build); for a workspace made before that, `touch` it once.
 
 ## Scenarios
 | scenario | arms | budget / timeout | what it measures |
