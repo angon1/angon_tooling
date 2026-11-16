@@ -13,3 +13,4 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0006 | [The commit subject format is enforced by a commit-msg hook](0006-commit-subject-format-commit-msg-hook.md) | accepted, narrowed by 0008 | 2026-11-15 |
 | 0007 | [Env access modes per repo: allowed, local, forbidden](0007-env-access-modes-per-repo.md) | accepted, narrowed by 0008 | 2026-11-16 |
 | 0008 | [Narrowings of ADR 0005, 0006 and 0007 after the v0.2.0 review](0008-narrowings-after-the-v0-2-0-review.md) | accepted | 2026-11-16 |
+| 0009 | [Evals run on an own headless runner, not `claude plugin eval`](0009-evals-run-on-an-own-headless-runner.md) | accepted | 2026-11-16 |

@@ -60,9 +60,9 @@ class Project:
     def exists(self, rel):
         return (self.root / rel).exists()
 
-    def hook(self, name, event):
+    def hook(self, name, event, env=None):
         return run([sys.executable, str(self.root / ".claude/angon/hooks" / name)], stdin=json.dumps(event),
-                   env={"CLAUDE_PROJECT_DIR": str(self.root)}, check=False)
+                   env={"CLAUDE_PROJECT_DIR": str(self.root), **(env or {})}, check=False)
 
     def tasks(self, *args, check=True):
         return run([sys.executable, str(self.root / ".claude/angon/bin/tasks.py"), *args], check=check)

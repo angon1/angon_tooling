@@ -101,7 +101,7 @@ Project knobs (all optional):
   (`commit`); or also push the task branch and open the PR (`push`). Never merge, never force-push the base
   branch (git-guard). With the `permissions` module the level is enforced by rendered `ask`/`allow` rules for
   `git -C <repo> commit|add|push`, `gh pr create` (strictest level of all repos) and `ask` rules for the cwd forms
-  `git commit|add|push` (never allowed: they run in any directory), so Claude Code prompts even in auto or bypass
+  `git commit|push` (never allowed: they run in any directory), so Claude Code prompts even in auto or bypass
   mode (ADR 0005, 0008). Not time-boxed: change it when the
   project phase changes.
 - `env: {"access": "forbidden" | "local" | "allowed"}` (default `forbidden`) and `repos[].env_access` (per-repo
@@ -140,7 +140,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | module | provides |
 |---|---|
 | `core` | coordinator `CLAUDE.md` (Layout rendered from `layout`), `angon-code-searcher` agent (helper model), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos), `angon-get-setup-script` (shareable `setup_<project>.sh` for teammates) — always on |
-| `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./angon-get-fresh-main.sh` (repos on a fresh base branch), `bin/prchecks` (waits for a PR's CI checks), `tasks.py` (task.json, generated `tasks/tasks_map.json` + status page, `cleanup` candidates), memo template |
+| `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./angon-get-fresh-main.sh` (repos on a fresh base branch), `bin/prchecks` (waits for a PR's CI checks), `tasks.py` (task.json, generated `tasks/tasks_map.json` + status page, `cleanup` candidates, read-only `stats` metrics), memo template |
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
 | `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md`, `docs/change-recipes.md` + `angon-update-repo-map` / `angon-update-project-map` skills; `check_maps.py` lint (structure only, no history, `file` + `symbol` pointers, size budgets) |
@@ -187,6 +187,18 @@ Stdlib-only Python (>= 3.12). Tests: `uv run --no-project --python 3.13 --with p
 `python3 scripts/test_matrix.py` runs them on every supported Python (3.12 and 3.13) and is the release gate;
 CI runs the same matrix as an extra, not as the gate. The live-Postgres test of `dbmap.py` runs only with `ANGON_TEST_PG_URI` set to a throwaway
 database (it drops and recreates the `public` schema).
+
+### Fixture project
+`python3 scripts/make_fixture.py <target> [--render | --bare]` builds a small multi-repo project (`fixtures/shop/`: api, web,
+worker) into an empty dir, with the tooling installed (`--render`: config rendered too). It needs no network and
+is the base for demos and evals; see `fixtures/README.md`.
+`--bare` builds the repos only (no angon): the baseline arm of the evals.
+
+### Evals
+`python3 scripts/run_evals.py <scenario> --out DIR [--runs 3] [--arm angon|bare|both]` runs a scenario from `evals/`
+k times per arm with headless Claude Code (`claude -p`) on a freshly built fixture and writes `result.json` with
+the rate, model ids, Claude Code version and cost (ADR 0009). It costs real model usage, runs by hand only, and
+needs each workspace trusted once; see `evals/README.md`.
 
 ### Versions and releases
 - `VERSION` holds the bare version (`0.1.0`); `angon.py --version` prints it, and the manifest of a rendered

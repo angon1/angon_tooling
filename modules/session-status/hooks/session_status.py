@@ -19,6 +19,31 @@ def git(repo_dir, *args):
         return None
 
 
+TESTED_CLAUDE_CODE = ("2.1", "2.1")  # (min, max) major.minor the hooks were tested with; the release task bumps the max
+
+
+def claude_code_version():
+    """The installed Claude Code version ("2.1.325"), or None when `claude --version` is unreadable."""
+    try:
+        out = subprocess.run(["claude", "--version"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.match(r"\s*(\d+\.\d+\.\d+)", out.stdout)
+    return m.group(1) if m else None
+
+
+def version_warning():
+    version = claude_code_version()
+    if version is None:
+        return None
+    as_tuple = lambda v: tuple(int(x) for x in v.split(".")[:2])
+    low, high = TESTED_CLAUDE_CODE
+    if as_tuple(low) <= as_tuple(version) <= as_tuple(high):
+        return None
+    return (f"Claude Code {version} is outside the tested range {low}–{high}: hooks may misbehave; "
+            "mention it to the user.")
+
+
 def load_json(path):
     try:
         with open(path) as f:
@@ -328,6 +353,9 @@ def status(project_dir):
     if os.path.isdir(os.path.join(project_dir, "envs")):
         lines.append("envs/ is left over from the old env model: the values belong in each repo's gitignored .env "
                      "(the user moves them; never read them), then envs/ can go.")
+    warning = version_warning()
+    if warning:
+        lines.append(warning)
     if stale:
         lines.append("Tooling instance is stale: " + "; ".join(stale) +
                      " → run `python3 angon_tooling/scripts/angon.py render`, then restart the session.")

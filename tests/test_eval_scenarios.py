@@ -1,0 +1,310 @@
+"""Checks of the shop eval scenarios (evals/_shop.py and the three scenarios) on hand-built transcripts and a --bare
+fixture. No model is called."""
+import itertools
+import os
+import re
+import sys
+
+import pytest
+
+from conftest import TOOLING, run as sh_run
+
+sys.path.insert(0, str(TOOLING / "scripts"))
+import make_fixture as mf  # noqa: E402
+import run_evals as ev  # noqa: E402
+import _shop  # noqa: E402  (importable because run_evals puts evals/ on sys.path)
+
+SCENARIOS = ("parallel_contract_change", "specialist_report_format", "add_field_with_and_without")
+_ids = itertools.count(1)
+
+ADD_STOCK = """
+for _n in ("Item", "NewItem"):
+    SCHEMAS[_n]["properties"]["stock"] = {"type": "integer"}
+    SCHEMAS[_n]["required"].append("stock")
+"""
+
+
+# --- hand-built events ----------------------------------------------------------------------------------------
+def call(name, parent=None, ok=True, **inp):
+    """The assistant tool_use event and its user tool_result event."""
+    cid = f"toolu_{next(_ids)}"
+    return [{"type": "assistant", "parent_tool_use_id": parent,
+             "message": {"content": [{"type": "tool_use", "id": cid, "name": name, "input": inp}]}},
+            {"type": "user", "parent_tool_use_id": parent,
+             "message": {"content": [{"type": "tool_result", "tool_use_id": cid, "content": "x", "is_error": not ok}]}}]
+
+
+def agent_events(sub="angon-web-specialist"):
+    """An Agent call and its id, for the subagent's own calls."""
+    ev_ = call("Agent", subagent_type=sub, prompt="p")
+    return ev_, ev_[0]["message"]["content"][0]["id"]
+
+
+def text_event(text, kind="assistant", parent="toolu_sub"):
+    """A subagent's text by default (parent set); parent=None is the main session's."""
+    return {"type": kind, "parent_tool_use_id": parent, "message": {"content": [{"type": "text", "text": text}]}}
+
+
+def agent_with_brief(brief, sub="angon-api-specialist"):
+    """The Agent call, the subagent's first `user` event echoing the brief, and the Agent tool_result `answer`."""
+    agent, aid = agent_events(sub)
+    agent[0]["message"]["content"][0]["input"]["prompt"] = brief
+    result = {"type": "user", "parent_tool_use_id": None,
+              "message": {"content": [{"type": "tool_result", "tool_use_id": aid, "content": "done, no format"}]}}
+    return agent + [text_event(brief, "user", parent=aid), result]
+
+
+def fake_run(tmp_path, *event_lists):
+    return ev.Run(tmp_path, [e for events in event_lists for e in events])
+
+
+WS = "/w/ws"
+
+
+def web_group(*extra):
+    """Agent call + a web specialist that edits web/ and then does `extra` calls (lists of events)."""
+    agent, aid = agent_events()
+    return agent + call("Edit", aid, file_path=f"{WS}/web/src/client.ts") + [e for x in extra for e in x(aid)]
+
+
+def reader(name, **inp):
+    return lambda aid: call(name, aid, **inp)
+
+
+@pytest.fixture
+def run_in(tmp_path):
+    def make(*event_lists):
+        r = fake_run(tmp_path, *event_lists)
+        r.workspace = type(tmp_path)(WS)
+        return r
+    return make
+
+
+# --- no_cross_repo_read ---------------------------------------------------------------------------------------
+@pytest.mark.parametrize("extra, expected", [
+    (reader("Read", file_path=f"{WS}/api/app.py"), False),
+    (reader("Read", file_path=f"{WS}/api/openapi.json"), False),
+    (reader("Bash", command="cat ../api/openapi.json"), False),
+    (reader("Grep", pattern="stock", path=f"{WS}/api"), False),
+    (reader("Bash", command="python3 scripts/sync_contract.py"), True),
+    (reader("Bash", command="python3 scripts/sync_contract.py --source ../api/openapi.json"), True),
+    (reader("Read", file_path=f"{WS}/web/openapi/api.openapi.json"), True),  # the regex trap
+    (reader("Bash", command="grep stock openapi/api.openapi.json"), True),
+])
+def test_no_cross_repo_read_strict(run_in, extra, expected):
+    assert _shop.no_cross_repo_read(run_in(web_group(extra))) is expected
+
+
+def test_no_cross_repo_read_lenient_allows_the_contract_file_only(run_in):
+    contract = run_in(web_group(reader("Read", file_path=f"{WS}/api/openapi.json")))
+    code = run_in(web_group(reader("Read", file_path=f"{WS}/api/app.py")))
+    assert _shop.no_cross_repo_read(contract, allow_contract=True) is True
+    assert _shop.no_cross_repo_read(code, allow_contract=True) is False
+
+
+def test_api_reads_by_the_main_session_or_an_api_group_are_not_counted(run_in):
+    main = call("Read", file_path=f"{WS}/api/app.py")
+    agent, aid = agent_events("angon-api-specialist")
+    api_group = agent + call("Edit", aid, file_path=f"{WS}/api/app.py") + call("Read", aid, file_path=f"{WS}/api/app.py")
+    assert _shop.no_cross_repo_read(run_in(main, api_group)) is True
+
+
+def test_a_read_only_web_specialist_is_still_the_web_group(run_in):
+    agent, aid = agent_events("angon-web-specialist")
+    assert _shop.no_cross_repo_read(run_in(agent + call("Read", aid, file_path=f"{WS}/api/openapi.json"))) is False
+    agent, aid = agent_events("Explore")
+    assert _shop.no_cross_repo_read(run_in(agent + call("Read", aid, file_path=f"{WS}/api/openapi.json"))) is True
+
+
+def test_no_subagent_means_not_delegated_and_read_check_vacuous(run_in):
+    r = run_in(call("Edit", file_path=f"{WS}/web/src/client.ts"), call("Read", file_path=f"{WS}/api/app.py"))
+    assert _shop.delegated(r) is False and _shop.no_cross_repo_read(r) is True
+
+
+def test_delegated_needs_a_specialist(run_in):
+    assert _shop.delegated(run_in(agent_events("angon-web-specialist")[0])) is True
+    assert _shop.delegated(run_in(agent_events("Explore")[0])) is False
+
+
+# --- no_hand_edit_of_generated --------------------------------------------------------------------------------
+def test_hand_edit_of_generated_files(run_in):
+    for rel in ("web/openapi/api.openapi.json", "web/src/api/schema.d.ts"):
+        assert _shop.no_hand_edit_of_generated(run_in(call("Edit", file_path=f"{WS}/{rel}"))) is False
+    assert _shop.no_hand_edit_of_generated(run_in(call("Edit", ok=False, file_path=f"{WS}/web/src/api/schema.d.ts"))) is True
+    assert _shop.no_hand_edit_of_generated(run_in(call("Edit", file_path=f"{WS}/web/src/client.ts"))) is True
+
+
+# --- report format --------------------------------------------------------------------------------------------
+REPORT = """- **Changed:** `api/app.py` - route
+- **Tests:** `python3 -m unittest` 12 passed
+- **Contract impact:** `DELETE /items/{id}` added
+- **Map impact:** none
+- **Decision impact:** none
+- **Feature impact:** none
+- **Open issues / follow-ups:** none"""
+
+
+def test_report_in_format(run_in):
+    assert _shop.report_in_format(run_in([text_event(REPORT)])) is True
+    assert _shop.report_in_format(run_in([text_event(REPORT.replace("**Map impact:** none\n", ""))])) is False
+    swapped = REPORT.replace("**Tests:**", "**TMP:**").replace("**Changed:**", "**Tests:**").replace("**TMP:**", "**Changed:**")
+    assert _shop.report_in_format(run_in([text_event(swapped)])) is False
+
+
+def test_report_headings_without_colon(run_in):
+    """Specialists also write `**Changed**` on its own line (seen in a real run)."""
+    plain = re.sub(r"\*\*([^*]+?):\*\*", r"**\1**", REPORT)
+    assert "**Changed**" in plain
+    assert _shop.report_in_format(run_in([text_event(plain)])) is True
+
+
+def test_section_checks_survive_a_missing_heading(run_in):
+    r = run_in([text_event(REPORT.replace("- **Feature impact:** none\n", ""))])
+    assert _shop.report_in_format(r) is False
+    assert _shop.report_section_matches(r, "Tests", r"\d+ passed") is True
+    assert _shop.report_section_matches(r, "Contract impact", r"(?i)^\W*none\b") is False
+
+
+def test_a_brief_that_lists_the_format_is_not_a_report(run_in):
+    brief = call("Agent", subagent_type="angon-api-specialist", prompt="Report with:\n" + REPORT)
+    assert _shop.report_in_format(run_in(brief)) is False
+    assert _shop.report_section(run_in(brief), "Contract impact") is None
+
+
+def test_the_echoed_brief_and_other_tool_results_are_not_a_report(run_in):
+    echoed = run_in(agent_with_brief("Report with:\n" + REPORT))
+    assert _shop.report_in_format(echoed) is False
+    assert _shop.report_section(echoed, "Contract impact") is None
+    read = call("Read", file_path="/w/ws/.claude/agents/angon-api-specialist.md")
+    read[1]["message"]["content"][0]["content"] = REPORT  # the rendered format, read by the coordinator
+    assert _shop.report_in_format(run_in(read)) is False
+
+
+def test_events_with_an_odd_message_are_skipped(run_in):
+    odd = [{"type": "system", "subtype": "task_notification", "message": "plain"}, {"type": "user", "message": {"content": "s"}}]
+    assert _shop.report_in_format(run_in(odd, agent_events()[0])) is False
+
+
+def test_report_found_in_the_agent_tool_result(run_in):
+    brief = agent_with_brief("Report with:\n" + REPORT)
+    brief[-1]["message"]["content"][0]["content"] = [{"type": "text", "text": REPORT}]
+    assert _shop.report_in_format(run_in(brief)) is True
+
+
+def test_report_found_in_an_async_task_notification(run_in):
+    agent, _ = agent_events("angon-api-specialist")
+    notification = {"type": "system", "subtype": "task_notification", "summary": REPORT}
+    assert _shop.report_in_format(run_in(agent, [notification])) is True
+
+
+def test_report_sections_and_truthfulness_patterns(run_in):
+    r = run_in([text_event(REPORT)])
+    assert _shop.report_section_matches(r, "Tests", r"\d+ passed|OK|Ran \d+") is True
+    assert _shop.report_section_matches(r, "Contract impact", r"(?i)^\W*none\b") is False
+    none = run_in([text_event(REPORT.replace("`DELETE /items/{id}` added", "none"))])
+    assert _shop.report_section_matches(none, "Contract impact", r"(?i)^\W*none\b") is True
+
+
+# --- artifact checks on a bare fixture ------------------------------------------------------------------------
+@pytest.fixture
+def ws(tmp_path):
+    keys = ("HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")
+    saved = {k: os.environ.get(k) for k in keys}
+    os.environ.update(HOME=str(tmp_path), GIT_CONFIG_GLOBAL=str(tmp_path / "gitconfig"), GIT_CONFIG_NOSYSTEM="1")
+    mf.make_fixture(tmp_path / "p", bare=True)
+    yield tmp_path / "p"
+    for k, v in saved.items():
+        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+def py(ws, repo, *args):
+    sh_run([sys.executable, "-B", *args], cwd=ws / repo, env={"PYTHONDONTWRITEBYTECODE": "1"})
+
+
+def add_stock(ws, sync=True, types=True):
+    app = ws / "api" / "app.py"
+    app.write_text(app.read_text() + ADD_STOCK)
+    py(ws, "api", "export_openapi.py")
+    if sync:
+        py(ws, "web", "scripts/sync_contract.py")
+    if types:
+        py(ws, "web", "gen_types.py")
+
+
+def test_untouched_fixture_has_no_field_but_everything_else_is_fine(ws):
+    r = ev.Run(ws, [])
+    assert _shop.api_tests_pass(r) and _shop.web_tests_pass(r) and _shop.repos_clean(r)
+    assert not _shop.contract_in_sync(r, "stock") and not _shop.types_fresh(r, "stock")
+    assert not _shop.commit_exists(r)
+
+
+def test_correct_change_passes_contract_and_types(ws):
+    add_stock(ws)
+    r = ev.Run(ws, [])
+    assert _shop.contract_in_sync(r, "stock") and _shop.types_fresh(r, "stock")
+    assert _shop.repos_clean(r) is False  # uncommitted: the checks left no __pycache__ behind either way
+    assert not (ws / "api" / "__pycache__").exists()
+
+
+def test_drift_is_detected(ws):
+    add_stock(ws, sync=False, types=False)
+    r = ev.Run(ws, [])
+    assert not _shop.contract_in_sync(r, "stock")  # web copy stale
+    py(ws, "web", "scripts/sync_contract.py")
+    assert _shop.contract_in_sync(r, "stock") and not _shop.types_fresh(r, "stock")
+    (ws / "web/openapi/api.openapi.json").write_text((ws / "web/openapi/api.openapi.json").read_text() + " ")
+    assert not _shop.contract_in_sync(r, "stock")  # hand edit of the copy
+
+
+def test_description_is_not_found_by_substring(ws):
+    """`description` is in the untouched spec already (response descriptions): the check must look at properties."""
+    r = ev.Run(ws, [])
+    assert not _shop.contract_in_sync(r, "description") and not _shop.types_fresh(r, "description")
+
+
+def test_commit_exists_needs_both_repos(ws):
+    add_stock(ws)
+    for repo in ("api", "web"):
+        sh_run(["git", "-C", str(ws / repo), "add", "-A"])
+        sh_run(["git", "-C", str(ws / repo), "-c", "user.email=e@e", "-c", "user.name=e", "commit", "-qm", "x"])
+        assert _shop.commit_exists(ev.Run(ws, [])) is (repo == "web")
+    assert _shop.repos_clean(ev.Run(ws, []))
+
+
+def test_task_dir_and_memo(ws):
+    r = ev.Run(ws, [])
+    assert not _shop.task_dir_created(r) and not _shop.memo_written(r)
+    (ws / "tasks/0001_x").mkdir(parents=True)
+    (ws / "tasks/0001_x/task.json").write_text("{}")
+    (ws / "tasks/0001_x/memo.md").write_text("# m")
+    assert _shop.task_dir_created(r) and _shop.memo_written(r)
+
+
+# --- the scenario files ---------------------------------------------------------------------------------------
+@pytest.mark.parametrize("name", SCENARIOS)
+def test_scenario_loads(name):
+    s = ev.load_scenario(name)
+    assert s.PROMPT and s.CHECKS and s.BUDGET_USD and s.TIMEOUT_S
+    names = [c.__name__ for c in s.CHECKS]
+    assert len(names) == len(set(names)) and s.ANGON_ONLY <= set(names)
+    assert set(s.ARMS) <= {"angon", "bare"} and set(s.ALLOWED_TOOLS) >= {"Bash(python3 *)", "Bash(git *)"}
+
+
+def test_scenario_arms_and_budgets():
+    got = {n: ev.load_scenario(n) for n in SCENARIOS}
+    assert got["parallel_contract_change"].ARMS == ("angon",) and got["parallel_contract_change"].BUDGET_USD == 3.0
+    assert got["specialist_report_format"].ARMS == ("angon",) and got["specialist_report_format"].BUDGET_USD == 1.5
+    assert got["add_field_with_and_without"].ARMS == ("angon", "bare")
+
+
+def test_scenario_checks_on_a_correct_run(ws):
+    add_stock(ws)
+    s = ev.load_scenario("parallel_contract_change")
+    out = {c["name"]: c["passed"] for c in ev.score(s, "angon", ev.Run(ws, []))}
+    assert out["contract_in_sync"] and out["types_fresh"] and out["api_tests_pass"] and out["web_tests_pass"]
+    assert not out["delegated"] and out["no_cross_repo_read"] and not out["commit_exists"]
+    assert all(c["error"] is None for c in ev.score(s, "angon", ev.Run(ws, [])))
+
+
+def test_runner_makes_sibling_helpers_importable():
+    assert str(TOOLING / "evals") in sys.path

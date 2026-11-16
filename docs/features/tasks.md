@@ -142,3 +142,65 @@ Decided by: project owner, 2026-11-16, task #0027, task #0050
 - **GIVEN** an unknown top-level directory `newrepo/` and a stray file `stray.txt`, both listed
 - **WHEN** `tasks.py cleanup --delete newrepo/ stray.txt` runs
 - **THEN** it exits 1 saying top-level directories are decided by hand, and neither is deleted
+
+### Requirement: closing a task records when
+`tasks.py update <id> --status done` SHALL write a `closed` timestamp (ISO, seconds) to `task.json`; any other
+`--status` SHALL remove it. Tasks closed before the field existed have none: readers fall back to `updated`.
+Refs: task #0031
+
+#### Scenario: closed is set and cleared
+- **GIVEN** an in-progress task
+- **WHEN** `tasks.py update 1 --status done` runs, then `tasks.py update 1 --status in_progress`
+- **THEN** `task.json` has `closed` after the first call and no `closed` after the second
+
+### Requirement: stats report process metrics
+`tasks.py stats [--as-of DATE|DATETIME] [--json]` SHALL read `tasks/` without writing anything and report over
+closed tasks (status done, not roadmap/milestone, closed at or before `--as-of`; a date alone means the end of that
+day; a task created after it is ignored): the number of closed tasks and of code tasks (feature, bugfix, hotfix,
+refactor); of code tasks those with a non-empty `## Tests` section in the memo (HTML comments ignored) and with an
+`implementation_plan.md`; of closed tasks those with a `decisions.md` and those whose `decisions.md` has a
+`User decided` line with a quote. `--json` SHALL print the same values as `as_of`, `process`, `outcome`,
+`not_available`.
+Refs: task #0031
+
+#### Scenario: counts on a synthetic tasks dir
+- **GIVEN** closed tasks of several types, an open task and a milestone
+- **WHEN** `tasks.py stats --json --as-of 2026-11-10` runs
+- **THEN** the open task and the milestone are not counted and each process metric matches its definition
+
+#### Scenario: as-of cuts the history
+- **GIVEN** a task closed at 2026-11-01T10:00 and a task created on 2026-11-05
+- **WHEN** `tasks.py stats --as-of 2026-11-01T09:30` runs
+- **THEN** it counts no closed task; with `--as-of 2026-11-01` the first task counts and the second is ignored
+
+### Requirement: stats report outcome metrics
+`stats` SHALL report the closed code tasks that got a bugfix or hotfix created within 14 days after their close
+(the fix lists the task in `depends_on`, has it as `parent`, or touches an overlapping path that shares at least
+two path components), listing each fix and its origin in `--json`; and the entries of `notes/angon_feedback.md`
+(lines `- YYYY-MM-DD [category] ...`, dated at or before `--as-of`, a `a|b` or `a,b` category counted once per part)
+in total and per category, per 10 closed tasks. A missing feedback file SHALL count as zero entries.
+Refs: task #0031
+
+#### Scenario: fix within 14 days
+- **GIVEN** a closed feature task and a bugfix that depends on it, created 1 day after its close
+- **WHEN** `tasks.py stats --json` runs
+- **THEN** `fix_within_14d` lists the pair; a bugfix created 15 days after is not listed
+
+#### Scenario: feedback per category
+- **GIVEN** a feedback file with entries `[skill]` and `[hook|rule]`
+- **WHEN** `tasks.py stats --json` runs
+- **THEN** `entries` is 2 and skill, hook and rule each have `n` 1
+
+#### Scenario: no feedback file
+- **GIVEN** a project without `notes/angon_feedback.md`
+- **WHEN** `tasks.py stats` runs
+- **THEN** it reports 0 entries and does not fail
+
+### Requirement: unavailable metrics are labeled
+`stats` SHALL print "close checks green first time" and "red CI after a push" as `not available yet` and give them
+as `null` in `--json`, listing both in `not_available`.
+Refs: task #0031
+
+#### Scenario: not available
+- **WHEN** `tasks.py stats` runs
+- **THEN** two lines say `not available yet`
