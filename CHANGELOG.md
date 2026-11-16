@@ -6,6 +6,24 @@ version.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-16
+M1 Measurement: process metrics (`tasks.py stats`), recorded baselines, an offline fixture project, an eval runner
+with three scenarios, and Claude Code compatibility signals. Tested with Claude Code 2.1.325. The eval baseline of
+2026-11-16 (`docs/baselines/2026-11-16_evals.md`) is the reference for this release.
+
+### Migration from 0.2.0
+1. Move the pinned instance to the tag `v0.3.0`, then re-render (`/angon-init --regenerate`, or
+   `python3 angon_tooling/scripts/angon.py render`). The config format is unchanged (schema 2); no `apply-config`
+   step is needed.
+2. Session status runs `claude --version` at session start and adds one line when the version is outside the tested
+   range (Claude Code 2.1.x).
+3. The context monitor prints once per session that it is blind when a transcript of 1 MB or more yields no token
+   usage: tell the maintainers, the transcript format has likely changed.
+4. `tasks.py update --status done` records a `closed` timestamp; tasks closed earlier are dated by `updated` in
+   `tasks.py stats`.
+5. Evals (`scripts/run_evals.py`, `evals/`) are development tooling of angon_tooling only: nothing is rendered into
+   projects. A workspace root made by an earlier runner needs `touch <ws-root>/.angon_evals_ws` once.
+
 ### Added
 - `tasks.py stats [--as-of] [--json]`: read-only process and outcome metrics (closed and code tasks, tests in memo,
   plans, decisions, user decisions with a quote, fixes within 14 days, feedback per 10 tasks). `update --status done`
@@ -32,6 +50,10 @@ version.
   counts as an env glob again in a closed repo (regression of 0.2.0 against 0.1.1).
 - The close step of the task skill and the handoff skill no longer pass top-level directories listed as
   "decide by hand" to `cleanup --delete`. README no longer claims an `ask` rule for the cwd `git add`.
+
+### Changed
+- Tests: the tmp, tooling and env guard cases are decision tables in `tests/guard_variants.py`, run by one
+  shared runner with the git guard rows (task #0034).
 
 ### Notes
 - Commit-msg formats starting with `#` (0.2.0 migration item 2) only work with `git commit -m`: in editor mode
@@ -206,7 +228,8 @@ pre-push hook installed by render, L3 server branch protection (ADR 0001, 0003, 
 ## [0.1.0] - 2026-10-17
 Initial release (early beta), commit `9fb3982`.
 
-[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/angon1/angon_tooling/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/angon1/angon_tooling/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/angon1/angon_tooling/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/angon1/angon_tooling/releases/tag/v0.1.0

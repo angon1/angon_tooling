@@ -8,7 +8,7 @@ project and date; never mix two projects in one file. Produced by `tasks.py stat
 |---|---|---|---|
 | [2026-11-16_playground.md](2026-11-16_playground.md) | playground (multi-repo test project) | v0.1.0 (9fb3982) | 2.1.325 |
 | [2026-11-16_dogfooding.md](2026-11-16_dogfooding.md) | angon_tooling dogfooding project | v0.2.0 (8da1b78) | 2.1.325 |
-| [2026-11-16_evals.md](2026-11-16_evals.md) | eval scenarios on the shop fixture (`run_evals.py`) | v0.2.0 (b054805) | 2.1.325 |
+| [2026-11-16_evals.md](2026-11-16_evals.md) | eval scenarios on the shop fixture (`run_evals.py`); reference of v0.3.0 | v0.2.0 (b054805) | 2.1.325 |
 
 How to read the numbers:
 - Closed = status `done`, milestones and roadmaps excluded. Tasks closed before the `closed` field existed are

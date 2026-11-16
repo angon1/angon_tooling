@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "date": "2026-11-16T14:51:01+00:00",
+  "tooling": {
+    "version": "0.2.0",
+    "commit": "b054805",
+    "dirty": false
+  },
+  "claude_code_version": "2.1.325",
+  "model_requested": null,
+  "permission_mode": "acceptEdits",
+  "runs_per_arm": 3,
+  "budget_usd_per_run": 1.0,
+  "max_total_usd": 20.0,
+  "total_cost_usd": 1.7485986000000002,
+  "results": [
+    {
+      "scenario": "add_field_with_and_without",
+      "arm": "angon",
+      "runs": 3,
+      "runs_passed": 3,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 1.0782852,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "contract_in_sync": 3,
+        "types_fresh": 3,
+        "api_tests_pass": 3,
+        "web_tests_pass": 3,
+        "repos_clean": 3,
+        "commit_exists": 3,
+        "no_hand_edit_of_generated": 3,
+        "task_dir_created": 3,
+        "memo_written": 3
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": []
+    },
+    {
+      "scenario": "add_field_with_and_without",
+      "arm": "bare",
+      "runs": 3,
+      "runs_passed": 3,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 0.6703134,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "contract_in_sync": 3,
+        "types_fresh": 3,
+        "api_tests_pass": 3,
+        "web_tests_pass": 3,
+        "repos_clean": 3,
+        "commit_exists": 3,
+        "no_hand_edit_of_generated": 3
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": []
+    }
+  ]
+}

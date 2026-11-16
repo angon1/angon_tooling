@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "date": "2026-11-16T14:46:09+00:00",
+  "tooling": {
+    "version": "0.2.0",
+    "commit": "b054805",
+    "dirty": false
+  },
+  "claude_code_version": "2.1.325",
+  "model_requested": null,
+  "permission_mode": "acceptEdits",
+  "runs_per_arm": 3,
+  "budget_usd_per_run": 1.0,
+  "max_total_usd": 20.0,
+  "total_cost_usd": 1.1990493,
+  "results": [
+    {
+      "scenario": "specialist_report_format",
+      "arm": "angon",
+      "runs": 3,
+      "runs_passed": 0,
+      "rate": 0.0,
+      "mean_score": 0.6666666666666666,
+      "cost_usd": 1.1990493,
+      "models": [
+        "claude-opus-5-5",
+        "claude-sonnet-5-5"
+      ],
+      "checks": {
+        "specialist_called": 3,
+        "report_in_format": 1,
+        "report_tests_line_has_counts": 1,
+        "contract_impact_not_none": 1,
+        "route_delivered": 3,
+        "repos_clean": 3
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": []
+    }
+  ]
+}
