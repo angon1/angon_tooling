@@ -6,6 +6,10 @@ version.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-16
+M0 part B: git levels enforced by rendered permission rules (ADR 0005), commit-msg hook (ADR 0006), env access
+modes allowed | local | forbidden (ADR 0007), task CLI fixes; narrowed after review by ADR 0008.
+
 ### Migration from 0.1.1
 1. Move the pinned instance to the tag `v0.2.0`, then re-render (`/angon-init --regenerate`, or
    `python3 angon_tooling/scripts/angon.py render`). The config format is unchanged (schema 2); no `apply-config`
@@ -171,6 +175,7 @@ pre-push hook installed by render, L3 server branch protection (ADR 0001, 0003, 
 ## [0.1.0] - 2026-10-17
 Initial release (early beta), commit `9fb3982`.
 
-[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/angon1/angon_tooling/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/angon1/angon_tooling/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/angon1/angon_tooling/releases/tag/v0.1.0
