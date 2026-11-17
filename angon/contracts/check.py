@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path, PurePosixPath
 
-from angon.contracts import registry
+from angon.contracts import openapi, registry
 from angon.contracts.registry import ContractError
 from angon.tasks.store import TaskError, all_meta, find_task, load_config, trunk_repos, write_meta
 
@@ -140,9 +140,15 @@ def task_branch(cfg: dict, meta: dict, repo: str) -> str:
 
 
 def source_change(contract, old: bytes, new: bytes) -> str | None:
-    """None when the provider's source is unchanged, else the kind of change. Every change counts as "changed"
-    until classification (task #0081) separates additive from breaking ones."""
-    return None if old == new else "changed"
+    """None when the provider's source is unchanged, else "additive" or "breaking": `openapi.classify` for an
+    openapi contract (a byte change with an equal document, e.g. formatting, is additive), "breaking" for any
+    change of a `file` contract."""
+    if old == new:
+        return None
+    if contract.type != "openapi":
+        return "breaking"
+    kind, _ = openapi.classify(openapi.parse(old, f"{contract.id} (old)"), openapi.parse(new, f"{contract.id} (new)"))
+    return kind or "additive"
 
 
 def snapshot(path: Path) -> bytes:
@@ -229,7 +235,7 @@ def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = No
                 ok, detail = False, f"{rel} missing on {branch}"
             elif check == "source":
                 change = source_change(c, want, actual)
-                ok, detail = change is None, f"equals {label}" if change is None else f"{change} vs {label}"
+                ok, detail = change is None, f"equals {label}" if change is None else f"{change} change vs {label}"
             else:
                 ok = sha256(actual) == sha256(want)
                 detail = f"equals {label}" if ok else f"{rel} differs from {label}"

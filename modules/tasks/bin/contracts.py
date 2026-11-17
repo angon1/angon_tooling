@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Contract registry commands for an angon project_dir (ADR 0013): list, show, who-consumes, check.
+"""Contract registry commands for an angon project_dir (ADR 0013): list, show, who-consumes, diff, check.
 
   contracts.py list                                   id, type, provider and consumers, one contract per line
   contracts.py show <id> [--path PREFIX] [--task NNNN]
@@ -7,6 +7,9 @@
                                                       base branch (or of the task's frozen copy); file: path,
                                                       sha256, size; narrative: pointer to docs/api-contracts.md
   contracts.py who-consumes <id>                      consumer repo names, one per line
+  contracts.py diff <id> [--task NNNN]                the provider's source on its base branch vs its current
+                                                      branch (or the task's frozen copy): no change, additive or
+                                                      breaking, and one line per change; exit 0
   contracts.py check                                  binding check: each consumer's copy vs the provider's source
                                                       on the base branches (ok, drift, missing, pending <task>);
                                                       exit 1 on drift or missing; writes

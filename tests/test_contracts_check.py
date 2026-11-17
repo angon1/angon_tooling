@@ -239,7 +239,8 @@ def test_provider_with_ref_task_changed_source_fails(project):
     branch(api, meta["branch"])  # from main: source is still SPEC, the frozen copy is SPEC2
     found = ck.task_check(project, cfg_of(project), store.read_meta(store.find_task(project / "tasks", "2")))
     source = next(r for r in found if r["check"] == "source")
-    assert not source["ok"] and "changed" in source["detail"] and "0001" in source["detail"]
+    # SPEC2 only adds a path without operations: additive, and still failing until `close --additive` (#0084)
+    assert not source["ok"] and "additive change vs" in source["detail"] and "0001" in source["detail"]
 
 
 @pytest.mark.parametrize("ref", [None, "base"])
