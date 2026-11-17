@@ -27,6 +27,35 @@ Refs: ADR 0013 · task #0078
 - **WHEN** it is validated and rendered
 - **THEN** there are no findings and the render is the same as before the key existed
 
+### Requirement: Discover proposes a registry
+The system SHALL, on `angon.py discover --deep`, propose a `contracts` registry that passes registry validation:
+one contract per group of files with the same committed bytes (HEAD) in several repos; a JSON with a top-level
+`openapi` key is `openapi`, any other `.json` is `file`; the provider is the only holder whose CI `run:` step
+names the file (that command, `--check` dropped, is `generate`), else the holder that added its path first;
+the other holders are consumers, with `codegen` = `npm run <script>` of the first root `package.json` script
+naming the copy. Groups at the same path in every repo, non-`.json` groups, several copies in one repo and an
+unclear provider go to `contracts_skipped` with the reason. Both keys are absent when empty. `/angon-adopt`
+shows the proposal and writes the key only as the user confirmed it.
+Refs: ADR 0013 · task #0087
+
+#### Scenario: Same-hash OpenAPI copies become one contract
+- **GIVEN** `api` commits `openapi.json` and its CI runs `uv run python -m api.export_openapi --check`, `web` and
+  `worker` commit byte copies, and a `web` package.json script names the copy
+- **WHEN** `discover --deep` runs
+- **THEN** it proposes one `openapi` contract with provider `api`, `generate` without `--check`, and consumers
+  `web` (with `codegen` `npm run <script>`) and `worker`
+
+#### Scenario: A vendored file copy becomes a file contract
+- **GIVEN** `ingest` added a corpus JSON before `api` and `gw` committed byte copies of it
+- **WHEN** `discover --deep` runs
+- **THEN** it proposes a `file` contract with provider `ingest` and consumers `api` and `gw`, and a file at the
+  same path in every holding repo (e.g. `.python-version`) is listed under `contracts_skipped`
+
+#### Scenario: Nothing to propose
+- **GIVEN** repos that share no committed file
+- **WHEN** `discover --deep` runs
+- **THEN** the output has neither `contracts` nor `contracts_skipped`
+
 ### Requirement: Read contracts from the command line
 The system SHALL provide `contracts.py list`, `show <id> [--path PREFIX] [--task NNNN]` and `who-consumes <id>`
 (instance `.claude/angon/bin/contracts.py`, checkout `python3 -m angon contracts`), read only and in the rendered

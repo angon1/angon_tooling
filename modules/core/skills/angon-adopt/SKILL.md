@@ -33,6 +33,15 @@ Run `python3 angon_tooling/scripts/angon.py discover --deep`. Per repo with code
 If `$ARGUMENTS` names a description file, or `description_candidates` lists one, read it too: it outranks
 inference for roles and intent.
 
+Across repos it also reports a **proposed contract registry** (ADR 0013), top-level keys, absent when
+nothing was found:
+- `contracts`: files with the same committed bytes in several repos, in the config's `contracts` shape.
+  An OpenAPI JSON is `openapi`, any other `.json` copy is `file`. The provider is the repo whose CI
+  generates the file (`generate`, its `--check` flag dropped), else the repo that added it first.
+  Consumers hold the copies; `codegen` is the package.json script that names the copy;
+- `contracts_skipped`: same-hash groups left out, with the reason (same path in every repo, not `.json`,
+  several copies in one repo, provider unclear). A vendored package shows up here, not as a contract.
+
 ## 2. Per-repo reading — delegated
 Launch **one general-purpose subagent per repo with code, in parallel** (a single message with several Agent
 calls). This keeps your own context small. Give each the repo path, its `deep` JSON, and this brief:
@@ -67,6 +76,10 @@ For a single small repo (`tracked_files` < 200) you may read it yourself instead
   module and connection data as env var names only), repo aliases, profiles per repo, specialists, extra
   per-repo rules derived from the findings, the models, `spec` per repo (and the `openspec` module for an
   OpenSpec repo, if the team wants tasks to run as OpenSpec changes).
+- **Proposed contract registry** (only when `contracts` was reported): one table, one row per contract
+  (id, type, provider + source, consumers + copy, generate, codegen). Show `contracts_skipped` in one line
+  per group. Ids are suggestions: rename them to something short (`api`, `corpus`). Mark the rows the scan
+  could not settle (a provider picked by age, a `file` contract that may be a test fixture) as questions.
 - **First maps:** worth running now? Based on size: small repos yes; large ones (thousands of files) — say
   what it would cost and let the user choose.
 - **Questions:** only what could not be inferred, each with a proposed answer.
@@ -79,3 +92,7 @@ After approval, read `.claude/skills/angon-init/SKILL.md` and follow its **Mode:
 what is still open), the config uses the approved conventions, and step 6 runs the first maps
 (`/angon-update-repo-map all`, then `/angon-update-project-map`) if the user agreed — these skills exist only
 after a restart, so offer them in the final report.
+
+The `contracts` key goes into the config only as the user confirmed it (rows kept, ids renamed, corrections
+applied); never write the proposal unconfirmed. Without their ok on the registry, leave the key out. After
+render, run `.claude/angon/bin/contracts.py check`: every consumer should be `ok`; show any other status.
