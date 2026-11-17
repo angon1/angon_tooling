@@ -24,15 +24,38 @@ Refs: ADR 0010 · task #0064
 - **WHEN** `roadmap.py --milestone M99` runs
 - **THEN** stderr starts with `roadmap: error:` and the exit code is 1
 
+### Requirement: Release and goal from roadmap.md
+The milestones view SHALL have a `release` column and the milestone view a `Release` field, and the goal ("covers")
+SHALL come from the `release` and `goal` columns of the milestone table in the `roadmap.md` of the milestone's parent
+roadmap task (columns found by header name, case-insensitive; rows matched by the `id` column). Status SHALL stay
+from `task.json`. When there is no `roadmap.md`, no such column or no row for the milestone, the release SHALL be `—`
+and the goal the first sentence of the milestone's description.
+Refs: task #0064
+
+#### Scenario: table present
+- **GIVEN** a `roadmap.md` row `| 0003 | M2 Middle | table goal two | 0002 | v0.2.0 | done |`
+- **WHEN** the milestones view is built
+- **THEN** milestone `0003` shows release `v0.2.0` and goal `table goal two`, and its status from `task.json`
+
+#### Scenario: no table
+- **GIVEN** no `roadmap.md` under the roadmap task
+- **WHEN** the milestones view is built
+- **THEN** release is `—` and the goal is the description's first sentence
+
 ### Requirement: Milestone order
 Milestones SHALL be listed in topological order of their `depends_on` among milestones, ties by id; a cycle SHALL
-fall back to id order.
+fall back to id order. Milestones with status `idea` SHALL come last (by id), after all others.
 Refs: task #0064
 
 #### Scenario: order differs from id order
 - **GIVEN** milestone `0004` depends on `0005`, which depends on `0003`
 - **WHEN** the milestones view is built
 - **THEN** the order is `0003`, `0005`, `0004`
+
+#### Scenario: idea milestone
+- **GIVEN** an `idea` milestone `0002` with no dependencies next to planned milestones with higher ids
+- **WHEN** the milestones view is built
+- **THEN** `0002` is listed after all of them
 
 ### Requirement: Progress and sections
 A milestone's progress SHALL count its descendant work tasks that are not abandoned (no ideas, no planning
@@ -47,7 +70,7 @@ Refs: task #0064
 
 ### Requirement: Output formats
 `--format box` (default) SHALL print box-drawing tables fitted to the terminal width clamped to 80..140 columns with
-emoji counted as two columns; `--format md` SHALL print Markdown tables without wrapping and with `|` escaped.
+emoji counted as two columns; `--format md` SHALL print Markdown tables without wrapping and with `|` escaped, and the hint line with its commands in backticks.
 Refs: task #0064
 
 #### Scenario: narrow terminal
