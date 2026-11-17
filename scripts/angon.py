@@ -147,7 +147,18 @@ def load_config(project_dir, path=None):
     env_access(cfg)
     layout(cfg)
     models(cfg)
+    contracts(cfg)
     return cfg
+
+
+def contracts(cfg):
+    """Validate the optional contract registry (ADR 0013); every finding in one error."""
+    if str(TOOLING_ROOT) not in sys.path:
+        sys.path.insert(0, str(TOOLING_ROOT))  # `angon` must be the package, not this file (ADR 0010 name clash)
+    from angon.contracts import registry
+    findings = registry.validate(cfg)
+    if findings:
+        die("contracts: the registry is invalid:\n  " + "\n  ".join(findings))
 
 
 def models(cfg):
