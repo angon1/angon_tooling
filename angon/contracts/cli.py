@@ -1,46 +1,28 @@
-"""`contracts` commands (ADR 0013 section 7): list, show, who-consumes. Read only: config, git refs, task dirs.
-Entry points: `python3 -m angon contracts ...` and the instance's `.claude/angon/bin/contracts.py`."""
+"""`contracts` commands (ADR 0013 section 7): list, show, who-consumes, check [--task]. All but `check --task` are
+read only (config, git refs, task dirs; `check` writes only the state file); `check --task` runs the project's
+`generate`/`codegen` commands. Entry points: `python3 -m angon contracts ...` and the instance's `.claude/angon/bin/contracts.py`."""
 import argparse
 import hashlib
 import json
-import subprocess
 import sys
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
-from angon.contracts import openapi
+from angon.contracts import check, openapi
+from angon.contracts.check import base_branch, frozen_path, git_show, repo_dir
 from angon.contracts.registry import ContractError, load
+from angon.tasks.store import TaskError, find_task, read_meta
 
 CONFIG_REL = Path(".claude/angon.config.json")
-
-
-def base_branch(cfg: dict, repo: str) -> str:
-    """repos[].base_branch, else conventions.base_branch, else "main"."""
-    entry = next((r for r in cfg.get("repos", []) if r["name"] == repo), {})
-    return entry.get("base_branch") or cfg.get("conventions", {}).get("base_branch") or "main"
 
 
 def read_source(project_dir: Path, cfg: dict, contract) -> bytes:
     """The provider's `source` as committed on its local base branch (never the working tree); ContractError
     naming repo, ref and path when it is absent."""
-    entry = next(r for r in cfg["repos"] if r["name"] == contract.provider)
     ref = f"refs/heads/{base_branch(cfg, contract.provider)}"
-    proc = subprocess.run(["git", "-C", str(project_dir / entry.get("path", entry["name"])), "show",
-                           f"{ref}:{contract.source}"], capture_output=True)
-    if proc.returncode != 0:
+    data = git_show(repo_dir(project_dir, cfg, contract.provider), ref, contract.source)
+    if data is None:
         raise ContractError(f"{contract.provider}: {contract.source} not found on {ref}")
-    return proc.stdout
-
-
-def frozen_path(project_dir: Path, contract, task: str) -> Path:
-    """tasks/<task>_*/contract/<id><source suffix> (ADR 0013 section 2); ContractError naming the expected path
-    when the file is missing."""
-    task = task.zfill(4)
-    name = contract.id + PurePosixPath(contract.source).suffix
-    dirs = sorted((project_dir / "tasks").glob(f"{task}_*"))
-    rel = f"tasks/{dirs[0].name if dirs else task + '_*'}/contract/{name}"
-    if not (project_dir / rel).is_file():
-        raise ContractError(f"task {task} has no frozen copy of {contract.id}: {rel} is missing")
-    return project_dir / rel
+    return data
 
 
 def show(project_dir, cfg, c, path_prefix, task):
@@ -63,6 +45,24 @@ def show(project_dir, cfg, c, path_prefix, task):
     return [head, openapi.table(rows)]
 
 
+def run_check(root: Path, cfg: dict, task: str | None) -> int:
+    """Print the binding check (and write the state file) or, with task, the task check rows; exit 1 on drift or
+    missing, or on a failing task row."""
+    if task:
+        meta = read_meta(find_task(root / "tasks", task))
+        found = check.task_check(root, cfg, meta)
+        for r in found:
+            print(f"{'ok  ' if r['ok'] else 'FAIL'}  {r['contract']}  {r['repo']}  {r['check']}: {r['detail']}")
+        if not found:
+            print(f"no contract checks apply to task {meta['id']}")
+        return 0 if all(r["ok"] for r in found) else 1
+    results = check.binding_check(root, cfg)
+    check.write_state(root, cfg, results)
+    lines = [f"{cid}  {repo}  {status}" for cid, cons in results.items() for repo, status in cons.items()]
+    print("\n".join(lines) if lines else "no contracts to check")
+    return 1 if any(s in check.FAILING for cons in results.values() for s in cons.values()) else 0
+
+
 def main(argv=None, project_dir=None) -> int:
     """Run a contracts command; errors go to stderr with exit code 1."""
     ap = argparse.ArgumentParser(prog="contracts", description="contract registry (ADR 0013), read only")
@@ -75,6 +75,9 @@ def main(argv=None, project_dir=None) -> int:
     s.add_argument("--task", help="read the frozen copy tasks/<NNNN>_*/contract/<id><suffix>")
     w = sub.add_parser("who-consumes", help="consumer repo names, one per line")
     w.add_argument("id")
+    k = sub.add_parser("check", help="binding check: each consumer copy vs the provider source on the base "
+                       "branches (ok, drift, missing, pending <task>); writes .claude/angon/state/contracts.json")
+    k.add_argument("--task", help="the close checks of task NNNN without closing (runs generate/codegen)")
     args = ap.parse_args(argv)
     root = Path(args.project_dir).resolve()
     try:
@@ -83,6 +86,8 @@ def main(argv=None, project_dir=None) -> int:
         except (OSError, ValueError) as exc:
             raise ContractError(f"cannot read {root / CONFIG_REL}: {exc}")
         contracts = load(cfg)
+        if args.cmd == "check":
+            return run_check(root, cfg, args.task)
         if args.cmd == "list":
             lines = [f"{c.id}  {c.type}  {c.provider} -> {', '.join(x.repo for x in c.consumers) or '-'}"
                      for c in sorted(contracts.values(), key=lambda c: c.id)] or ["no contracts registered"]
@@ -94,7 +99,7 @@ def main(argv=None, project_dir=None) -> int:
                 lines = [x.repo for x in c.consumers]
             else:
                 lines = show(root, cfg, c, args.path, args.task)
-    except ContractError as exc:
+    except (ContractError, TaskError) as exc:
         print(f"contracts: error: {exc}", file=sys.stderr)
         return 1
     if lines:

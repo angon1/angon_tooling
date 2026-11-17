@@ -1,0 +1,266 @@
+"""Contract checks (ADR 0013 sections 2, 4, 5): git reads, the binding check, the task check (the close table
+without closing), freezing a contract task's source, and the state file .claude/angon/state/contracts.json.
+Hashes are SHA-256 of committed files (`git show <ref>:<path>`), never the working tree; base refs are local
+(no fetch)."""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path, PurePosixPath
+
+from angon.contracts import registry
+from angon.contracts.registry import ContractError
+from angon.tasks.store import TaskError, all_meta, find_task, load_config, trunk_repos, write_meta
+
+STATE_REL = Path(".claude/angon/state/contracts.json")
+ENVRUN_REL = Path(".claude/angon/bin/envrun")
+FAILING = ("drift", "missing")  # binding statuses that make `contracts check` exit 1
+
+
+def base_branch(cfg: dict, repo: str) -> str:
+    """repos[].base_branch, else conventions.base_branch, else "main"."""
+    entry = next((r for r in cfg.get("repos", []) if r["name"] == repo), {})
+    return entry.get("base_branch") or cfg.get("conventions", {}).get("base_branch") or "main"
+
+
+def repo_dir(project_dir: Path, cfg: dict, repo: str) -> Path:
+    entry = next(r for r in cfg["repos"] if r["name"] == repo)
+    return Path(project_dir) / entry.get("path", entry["name"])
+
+
+def git(repo_path, *args):
+    return subprocess.run(["git", "-C", str(repo_path), *args], capture_output=True)
+
+
+def git_show(repo_path, ref: str, path: str) -> bytes | None:
+    """The bytes of `path` as committed on `ref`; None when the ref, the path or the repo is absent."""
+    proc = git(repo_path, "show", f"{ref}:{path}")
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def frozen_name(contract_id: str, source: str) -> str:
+    """'items', 'openapi.json' -> 'items.json' (the source's suffix; none when it has none)."""
+    return contract_id + PurePosixPath(source).suffix
+
+
+def frozen_path(project_dir: Path, contract, task: str) -> Path:
+    """tasks/<task>_*/contract/<id><source suffix> (ADR 0013 section 2); ContractError naming the expected path
+    when the file is missing."""
+    task = task.zfill(4)
+    dirs = sorted((Path(project_dir) / "tasks").glob(f"{task}_*"))
+    rel = f"tasks/{dirs[0].name if dirs else task + '_*'}/contract/{frozen_name(contract.id, contract.source)}"
+    if not (Path(project_dir) / rel).is_file():
+        raise ContractError(f"task {task} has no frozen copy of {contract.id}: {rel} is missing")
+    return Path(project_dir) / rel
+
+
+def frozen_hashes(metas: dict, contract_id: str) -> dict:
+    """{sha256: task id} of every task whose `contract.<id>` holds a hash (metas: {task id: meta})."""
+    return {h: tid for tid, m in sorted(metas.items()) if (h := (m.get("contract") or {}).get(contract_id))}
+
+
+def task_metas(project_dir: Path) -> dict:
+    tasks = Path(project_dir) / "tasks"
+    return all_meta(tasks) if tasks.is_dir() else {}
+
+
+def file_contracts(cfg: dict) -> list:
+    """The non-narrative contracts of the registry, sorted by id (ContractError when it is invalid)."""
+    return [c for _, c in sorted(registry.load(cfg).items()) if c.type != "narrative"]
+
+
+# --- binding check (ADR 0013 section 5) -------------------------------------------------------------------------
+
+def binding_status(copy: bytes | None, source: bytes | None, frozen: dict) -> str:
+    """ok | missing (either side absent on its base) | pending <task> (the differing side equals a frozen copy of
+    that contract task: a planned change half merged) | drift."""
+    if copy is None or source is None:
+        return "missing"
+    if copy == source:
+        return "ok"
+    for side in (copy, source):
+        if sha256(side) in frozen:
+            return f"pending {frozen[sha256(side)]}"
+    return "drift"
+
+
+def binding_check(project_dir: Path, cfg: dict, metas: dict | None = None) -> dict:
+    """{contract id: {consumer repo: status}}: each consumer's copy on its base branch against the provider's
+    source on its base branch. Hash reads only, no commands. metas: {task id: meta} (default: read tasks/)."""
+    metas = task_metas(project_dir) if metas is None else metas
+    out = {}
+    for c in file_contracts(cfg):
+        source = git_show(repo_dir(project_dir, cfg, c.provider), f"refs/heads/{base_branch(cfg, c.provider)}",
+                          c.source)
+        frozen = frozen_hashes(metas, c.id)
+        out[c.id] = {con.repo: binding_status(
+            git_show(repo_dir(project_dir, cfg, con.repo), f"refs/heads/{base_branch(cfg, con.repo)}", con.copy),
+            source, frozen) for con in c.consumers}
+    return out
+
+
+def base_shas(project_dir: Path, cfg: dict) -> dict:
+    """{repo: sha of its local base branch, or None} for every repo of a non-narrative contract."""
+    repos = sorted({r for c in file_contracts(cfg) for r in (c.provider, *(x.repo for x in c.consumers))})
+    out = {}
+    for repo in repos:
+        proc = git(repo_dir(project_dir, cfg, repo), "rev-parse", "--verify", "-q",
+                   f"refs/heads/{base_branch(cfg, repo)}")
+        out[repo] = proc.stdout.decode().strip() if proc.returncode == 0 else None
+    return out
+
+
+def write_state(project_dir: Path, cfg: dict, results: dict, now: float | None = None) -> Path:
+    """The one writer of .claude/angon/state/contracts.json (ADR 0012 convention: temp file + rename,
+    `written_at`): {written_at, base_shas: {repo: sha}, contracts: {id: {consumers: {repo: status}}}}.
+    results: the output of binding_check. Returns the path."""
+    path = Path(project_dir) / STATE_REL
+    path.parent.mkdir(parents=True, exist_ok=True)
+    state = {"written_at": time.time() if now is None else now, "base_shas": base_shas(project_dir, cfg),
+             "contracts": {cid: {"consumers": cons} for cid, cons in sorted(results.items())}}
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(state, indent=2) + "\n")
+    os.replace(tmp, path)
+    return path
+
+
+# --- task check (ADR 0013 section 4, the close table without closing) -------------------------------------------
+
+def task_branch(cfg: dict, meta: dict, repo: str) -> str:
+    """The branch a task's work in `repo` is on: the base branch for a trunk repo or a task without a branch."""
+    if repo in trunk_repos(cfg) or not meta.get("branch"):
+        return base_branch(cfg, repo)
+    return meta["branch"]
+
+
+def source_change(contract, old: bytes, new: bytes) -> str | None:
+    """None when the provider's source is unchanged, else the kind of change. Every change counts as "changed"
+    until classification (task #0081) separates additive from breaking ones."""
+    return None if old == new else "changed"
+
+
+def snapshot(path: Path) -> bytes:
+    return git(path, "status", "--porcelain").stdout + b"\0" + git(path, "diff").stdout
+
+
+def run_command(project_dir: Path, repo: str, path: Path, command: str):
+    """Run a project command in the repo through the instance's envrun (the repo's .env and .env.local over the
+    process env) when the env module ships it, else with the process env only."""
+    envrun = Path(project_dir) / ENVRUN_REL
+    argv = ["sh", "-c", command]
+    if envrun.is_file():
+        argv = [sys.executable, str(envrun), repo, "--", *argv]
+    return subprocess.run(argv, cwd=path, capture_output=True, text=True)
+
+
+def no_diff(project_dir: Path, repo: str, path: Path, command: str) -> tuple:
+    """(ok, detail): run `command` in the repo and compare `git status --porcelain` + `git diff` before and after.
+    The caller has checked that HEAD is the task branch."""
+    before = snapshot(path)
+    proc = run_command(project_dir, repo, path, command)
+    if proc.returncode != 0:
+        tail = (proc.stderr.strip().splitlines() or [""])[-1]
+        return False, f"`{command}` exited {proc.returncode}{': ' + tail if tail else ''}"
+    if snapshot(path) != before:
+        return False, f"`{command}` leaves a diff: commit its output"
+    return True, "no diff"
+
+
+def expected_source(project_dir: Path, cfg: dict, contract, ref: str | None, metas: dict) -> tuple:
+    """(bytes or None, label, problem or None) of what the task must match: the frozen copy of contract task
+    `ref`, or the provider's source on its base branch ("base" or no ref)."""
+    if ref and ref != "base":
+        if not (metas.get(ref, {}).get("contract") or {}).get(contract.id):
+            return None, f"frozen copy of {ref}", f"contract task {ref} has not frozen {contract.id} yet"
+        try:
+            return frozen_path(project_dir, contract, ref).read_bytes(), f"frozen copy of {ref}", None
+        except ContractError as exc:
+            return None, f"frozen copy of {ref}", str(exc)
+    base = base_branch(cfg, contract.provider)
+    data = git_show(repo_dir(project_dir, cfg, contract.provider), f"refs/heads/{base}", contract.source)
+    label = f"{contract.provider} {base}"
+    return data, label, None if data is not None else f"{contract.source} missing on {label}"
+
+
+def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = None) -> list:
+    """The checks `close` runs for this task (ADR 0013 section 4), as rows {contract, repo, check, ok, detail};
+    check is generate | source | copy | codegen. Commands run only after every repo that runs one has HEAD on the
+    task's branch, else ContractError "check out <branch>" and nothing runs."""
+    metas = task_metas(project_dir) if metas is None else metas
+    repos = set(meta.get("repos") or [])
+    held, refs = meta.get("contract") or {}, meta.get("contract_ref") or {}
+    plan = []  # (contract, repo, check, payload)
+    for c in file_contracts(cfg):
+        if c.provider in repos:
+            if c.generate:
+                plan.append((c, c.provider, "generate", c.generate))
+            if c.id not in held:
+                plan.append((c, c.provider, "source", None))
+        for con in c.consumers:
+            if con.repo in repos:
+                plan.append((c, con.repo, "copy", con.copy))
+                if con.codegen:
+                    plan.append((c, con.repo, "codegen", con.codegen))
+    for repo in sorted({repo for _, repo, check, _ in plan if check in ("generate", "codegen")}):
+        want = task_branch(cfg, meta, repo)
+        head = git(repo_dir(project_dir, cfg, repo), "symbolic-ref", "--quiet", "--short", "HEAD")
+        head = head.stdout.decode().strip() if head.returncode == 0 else "detached"
+        if head != want:
+            raise ContractError(f"{repo}: check out {want} (HEAD is {head})")
+    out = []
+    for c, repo, check, payload in plan:
+        path = repo_dir(project_dir, cfg, repo)
+        if check in ("generate", "codegen"):
+            ok, detail = no_diff(project_dir, repo, path, payload)
+        else:
+            branch = task_branch(cfg, meta, repo)
+            rel = c.source if check == "source" else payload
+            actual = git_show(path, f"refs/heads/{branch}", rel)
+            want, label, problem = expected_source(project_dir, cfg, c, refs.get(c.id), metas)
+            if problem:
+                ok, detail = False, problem
+            elif actual is None:
+                ok, detail = False, f"{rel} missing on {branch}"
+            elif check == "source":
+                change = source_change(c, want, actual)
+                ok, detail = change is None, f"equals {label}" if change is None else f"{change} vs {label}"
+            else:
+                ok = sha256(actual) == sha256(want)
+                detail = f"equals {label}" if ok else f"{rel} differs from {label}"
+        out.append({"contract": c.id, "repo": repo, "check": check, "ok": ok, "detail": detail})
+    return out
+
+
+# --- freeze (ADR 0013 section 2) ----------------------------------------------------------------------------------
+
+def freeze(project_dir, task_meta, contract_id):
+    """Write the frozen copy of contract_id for this contract task and store its hash in task.json; returns
+    (path of the copy, sha256 hex). Refuses (TaskError) a task without `contract.<id>`, an already frozen one
+    (immutable), a narrative contract, or a source missing on the branch. Called by `tasks.py close` (task #0084);
+    the caller holds task_lock."""
+    held = task_meta.get("contract") or {}
+    if contract_id not in held:
+        raise TaskError(f"task {task_meta['id']} has no contract.{contract_id}: it is not its contract task")
+    if held[contract_id]:
+        raise TaskError(f"contract.{contract_id} of task {task_meta['id']} is already frozen (immutable): "
+                        "a further change is a new contract task")
+    cfg = load_config(project_dir)
+    contract = registry.load(cfg)[contract_id]
+    path = repo_dir(project_dir, cfg, contract.provider)
+    ref = task_branch(cfg, task_meta, contract.provider)
+    data = git_show(path, f"refs/heads/{ref}", contract.source)
+    if data is None:
+        raise TaskError(f"cannot read {contract.source} on {ref} in {path}")
+    task_dir = find_task(Path(project_dir) / "tasks", task_meta["id"])
+    out = task_dir / "contract" / frozen_name(contract_id, contract.source)
+    out.parent.mkdir(exist_ok=True)
+    out.write_bytes(data)
+    digest = sha256(data)
+    write_meta(task_dir, {**task_meta, "contract": {**held, contract_id: digest}})
+    return out, digest
