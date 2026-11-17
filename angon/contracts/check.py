@@ -194,10 +194,12 @@ def expected_source(project_dir: Path, cfg: dict, contract, ref: str | None, met
     return data, label, None if data is not None else f"{contract.source} missing on {label}"
 
 
-def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = None) -> list:
+def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = None, skip=()) -> list:
     """The checks `close` runs for this task (ADR 0013 section 4), as rows {contract, repo, check, ok, detail};
-    check is generate | source | copy | codegen. Commands run only after every repo that runs one has HEAD on the
-    task's branch, else ContractError "check out <branch>" and nothing runs."""
+    check is generate | source | copy | codegen; a compared source row also has `change` (source_change). Commands
+    run only after every repo that runs one has HEAD on the task's branch, else ContractError "check out <branch>"
+    and nothing runs. skip: command checks (generate, codegen) not to run: their rows are ok with `skipped`, and
+    they need no HEAD."""
     metas = task_metas(project_dir) if metas is None else metas
     repos = set(meta.get("repos") or [])
     held, refs = meta.get("contract") or {}, meta.get("contract_ref") or {}
@@ -213,7 +215,8 @@ def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = No
                 plan.append((c, con.repo, "copy", con.copy))
                 if con.codegen:
                     plan.append((c, con.repo, "codegen", con.codegen))
-    for repo in sorted({repo for _, repo, check, _ in plan if check in ("generate", "codegen")}):
+    runs = {repo for _, repo, check, _ in plan if check in ("generate", "codegen") and check not in skip}
+    for repo in sorted(runs):
         want = task_branch(cfg, meta, repo)
         head = git(repo_dir(project_dir, cfg, repo), "symbolic-ref", "--quiet", "--short", "HEAD")
         head = head.stdout.decode().strip() if head.returncode == 0 else "detached"
@@ -221,25 +224,29 @@ def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = No
             raise ContractError(f"{repo}: check out {want} (HEAD is {head})")
     out = []
     for c, repo, check, payload in plan:
+        row = {"contract": c.id, "repo": repo, "check": check}
         path = repo_dir(project_dir, cfg, repo)
-        if check in ("generate", "codegen"):
-            ok, detail = no_diff(project_dir, repo, path, payload)
+        if check in skip:
+            row.update(ok=True, detail="skipped", skipped=True)
+        elif check in ("generate", "codegen"):
+            row["ok"], row["detail"] = no_diff(project_dir, repo, path, payload)
         else:
             branch = task_branch(cfg, meta, repo)
             rel = c.source if check == "source" else payload
             actual = git_show(path, f"refs/heads/{branch}", rel)
             want, label, problem = expected_source(project_dir, cfg, c, refs.get(c.id), metas)
             if problem:
-                ok, detail = False, problem
+                row.update(ok=False, detail=problem)
             elif actual is None:
-                ok, detail = False, f"{rel} missing on {branch}"
+                row.update(ok=False, detail=f"{rel} missing on {branch}")
             elif check == "source":
                 change = source_change(c, want, actual)
-                ok, detail = change is None, f"equals {label}" if change is None else f"{change} change vs {label}"
+                row.update(ok=change is None, change=change,
+                           detail=f"equals {label}" if change is None else f"{change} change vs {label}")
             else:
                 ok = sha256(actual) == sha256(want)
-                detail = f"equals {label}" if ok else f"{rel} differs from {label}"
-        out.append({"contract": c.id, "repo": repo, "check": check, "ok": ok, "detail": detail})
+                row.update(ok=ok, detail=f"equals {label}" if ok else f"{rel} differs from {label}")
+        out.append(row)
     return out
 
 

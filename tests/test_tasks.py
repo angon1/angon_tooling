@@ -48,7 +48,8 @@ def test_parallel_allocation_is_unique(proj):
 
 def test_update_status_touch_repos(proj):
     proj.tasks("new", "--slug", "x", "--repos", "api")
-    proj.tasks("update", "1", "--status", "done", "--touch", "a.py", "b.py", "--repos", "api,web")
+    proj.tasks("update", "1", "--touch", "a.py", "b.py", "--repos", "api,web")
+    proj.tasks("close", "1")
     proj.tasks("update", "0001", "--touch", "a.py")
     meta = json.loads(proj.read("tasks/0001_x/task.json"))
     assert meta["status"] == "done" and meta["touched"] == ["a.py", "b.py"] and meta["repos"] == ["api", "web"]
@@ -101,9 +102,9 @@ def test_next_respects_dependencies_parent_and_scope(proj):
     assert out["waiting"] == {"0003": ["0002"], "0004": ["0003"]}
     proj.tasks("update", "2", "--status", "in_progress")
     assert nxt()["next"] is None
-    proj.tasks("update", "2", "--status", "done")
+    proj.tasks("close", "2")
     assert nxt()["next"]["id"] == "0003"
-    proj.tasks("update", "3", "--status", "done")
+    proj.tasks("close", "3")
     assert nxt("--parent", "1")["next"] is None and nxt()["next"]["id"] == "0004"
 
 
@@ -328,11 +329,11 @@ def test_roadmap_milestones_and_inherited_dependencies(proj):
     assert out["waiting"] == {"0006": ["0005"], "0007": ["0002"]}  # 0007 inherits M2's dependency on M1
     assert nxt("--parent", "1")["next"]["id"] == "0005"  # scope = any descendant of the roadmap
     for t in ("5", "6", "2"):
-        proj.tasks("update", t, "--status", "done")
+        proj.tasks("close", t)
     out = nxt()
     assert out["next"]["id"] == "0007" and out["needs_planning"] == []
-    proj.tasks("update", "7", "--status", "done")
-    proj.tasks("update", "3", "--status", "done")
+    proj.tasks("close", "7")
+    proj.tasks("close", "3")
     assert nxt()["needs_planning"] == [{"id": "0004", "title": "m3 polish"}]
 
 
@@ -365,7 +366,7 @@ def test_parallel_set_uses_disjoint_repos(proj):
     assert [t["id"] for t in out["ready"]] == ["0001", "0002", "0003", "0004", "0005"]
     assert out["parallel"] == ["0001", "0003", "0004"]  # 0002 shares api, 0005 shares the coordinator slot
     assert out["waiting"] == {"0006": ["0001"]}
-    proj.tasks("update", "1", "--status", "done")
+    proj.tasks("close", "1")
     ready = {t["id"]: t["why"] for t in json.loads(proj.tasks("next").stdout)["ready"]}
     assert ready["0006"] == "dependencies done (0001); repos infra"
 
@@ -374,11 +375,11 @@ def test_closing_the_last_child_reports_the_parent_and_queue(proj):
     proj.tasks("new-batch", plan_file(proj, ROADMAP))
     proj.tasks("new-batch", plan_file(proj, {"parent_id": "2", "tasks": [
         {"ref": 1, "slug": "one", "type": "feature"}, {"ref": 2, "slug": "two", "type": "feature"}]}))
-    first = json.loads(proj.tasks("update", "5", "--status", "done").stdout)["after_close"]
+    first = json.loads(proj.tasks("close", "5").stdout)["after_close"]
     assert first["parent_complete"] is None and [t["id"] for t in first["ready"]] == ["0006"]
     last = json.loads(proj.tasks("update", "6", "--status", "abandoned").stdout)["after_close"]
     assert last["parent_complete"] == {"id": "0002", "title": "M1 skeleton", "type": "milestone"}
-    closed = json.loads(proj.tasks("update", "2", "--status", "done").stdout)["after_close"]
+    closed = json.loads(proj.tasks("close", "2").stdout)["after_close"]
     assert closed["parent_complete"] is None and closed["needs_planning"] == [{"id": "0003", "title": "m2 mvp"}]
     assert "after_close" not in json.loads(proj.tasks("update", "3", "--title", "M2").stdout)
 
@@ -423,7 +424,7 @@ def test_status_page(cfg_proj):
         {"ref": 1, "slug": "api-work", "title": "API work", "type": "feature", "repos": ["api"]},
         {"ref": 2, "slug": "later", "type": "feature", "depends_on": [1]}]}))
     cfg_proj.tasks("new", "--slug", "loose", "--title", "Loose end", "--type", "bugfix")
-    cfg_proj.tasks("update", "5", "--status", "done")
+    cfg_proj.tasks("close", "5")
     page = cfg_proj.read("docs/project/status.md")
     assert "do not edit by hand" in page and "✅ done 1 · 🔄 in progress 1 · ⬜ planned 1" in page
     assert "- ⬜ **0001** golden-thoughts roadmap — _roadmap_\n  - ⬜ **0002** M1 skeleton — _milestone_\n" in page
@@ -452,7 +453,7 @@ def test_cleanup_lists_candidates_and_deletes_nothing(cfg_proj):
     (root / "tasks/0001_done_one/logs/run.log").write_text("x" * (5 * 1024 * 1024 + 1))
     (root / "tasks/0002_open_one/logs/run.log").write_text("x" * (6 * 1024 * 1024))
     (root / "tasks/0002_open_one/tmp/dump.txt").write_text("x")
-    cfg_proj.tasks("update", "1", "--status", "done")
+    cfg_proj.tasks("close", "1")
     out = cfg_proj.tasks("cleanup").stdout
     assert "old_setup.sh — not part of the project layout" in out
     assert "envs/ — not part of the project layout (old env model" in out
@@ -593,7 +594,7 @@ def test_idea_child_does_not_block_parent_complete(proj):
     new(proj, "m1", "--type", "milestone", "--status", "planned")
     new(proj, "work", "--status", "planned", "--parent", "1")
     new(proj, "maybe", "--status", "idea", "--parent", "1")
-    closed = json.loads(proj.tasks("update", "2", "--status", "done").stdout)["after_close"]
+    closed = json.loads(proj.tasks("close", "2").stdout)["after_close"]
     assert closed["parent_complete"] == {"id": "0001", "title": "m1", "type": "milestone"}
 
 
@@ -685,7 +686,7 @@ def test_cleanup_logs_below_5mb_not_listed(cfg_proj):
     root = cfg_proj.root
     cfg_proj.tasks("new", "--slug", "done-one")
     (root / "tasks/0001_done_one/logs/run.log").write_text("x" * (4 * 1024 * 1024))
-    cfg_proj.tasks("update", "1", "--status", "done")
+    cfg_proj.tasks("close", "1")
     assert "logs" not in cfg_proj.tasks("cleanup").stdout
 
 
@@ -698,7 +699,7 @@ def test_cleanup_delete_removes_listed_candidates(cfg_proj):
     cfg_proj.tasks("new", "--slug", "done-one")
     (root / "tasks/0001_done_one/tmp/dump.txt").write_text("x")
     (root / "tasks/0001_done_one/logs/run.log").write_text("x" * (5 * 1024 * 1024 + 1))
-    cfg_proj.tasks("update", "1", "--status", "done")
+    cfg_proj.tasks("close", "1")
     out = cfg_proj.tasks("cleanup", "--delete", "stray.txt", "tasks/0001_done_one/tmp",
                          "tasks/0001_done_one/logs/", "notes/scratch/a.json").stdout
     assert out.count("removed") == 4

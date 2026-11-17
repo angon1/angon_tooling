@@ -13,15 +13,22 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
             --contract: ids of registered contracts this contract task freezes (ADR 0013);
             --contract-ref id=<contract task id | base>: what the task builds against; a task id is also added
             to depends_on; a task never holds both keys for one id)
-  tasks.py update 0002 [--status done] [--touch api/src/auth.py,web/x.py ... (repeatable)] [--description ...] [--branch ...]
+  tasks.py update 0002 [--status in_progress] [--touch api/src/auth.py,web/x.py ... (repeatable)] [--description ...] [--branch ...]
                        [--repos api,web | --repos ""] [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
                        [--contract items | --contract ""] [--contract-ref items=0007,docs=base | --contract-ref ""]
            (--repos replaces the list; the branch is derived when it needs one, cleared when it does not;
-            closing a task (done/abandoned) also reports a parent whose children (ideas aside) are all finished,
+            --status done is refused: use close; abandoning a task also reports a parent whose children
+            (ideas aside) are all finished,
             the queue, and `replan`: tasks whose dependency is abandoned or missing;
             --status in_progress also starts planned ancestors, listed in containers_started; idea/blocked
             ancestors stay as they are and are listed in containers_not_started;
             --contract / --contract-ref replace the key ('' removes it); a frozen contract hash cannot be removed)
+  tasks.py close 0002 [--additive items --reason "..."] [--skip generate|codegen --reason "..."]
+           the one way to done (ADR 0013): with a `contracts` registry it first runs the contract checks of a work
+           task (contracts.py check --task); red: exit 1 naming every failing check, nothing written. --additive
+           accepts an additive provider source change (agent decision line in the task's decisions.md; breaking
+           never passes); --skip does not run a command check (stored in close_skipped). Green: a contract task
+           freezes its contracts, the task is done (closed, after_close as above), the state file is rewritten
   tasks.py show 0002
   tasks.py list
   tasks.py new-batch plan.json    a parent feature task + planned children in one call (angon-plan-tasks):
@@ -39,9 +46,9 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                                   read-only process and outcome metrics (closed/code tasks, tests in memo, plan,
                                   decisions, user decisions with a quote, fix within 14 days, feedback per 10 tasks)
                                   from tasks/ and notes/angon_feedback.md; a date alone means end of that day;
-                                  a task is closed at its `closed` timestamp (set by update --status done; `updated`
+                                  a task is closed at its `closed` timestamp (set by close; `updated`
                                   for older tasks)
-Writers (new, new-batch, update) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
+Writers (new, new-batch, update, close) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
   tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done and that
                                   can start now, plus every ready task with a one-line reason (ready), the ready
                                   tasks that can start together (parallel: no repo of an in_progress task, no
@@ -126,6 +133,9 @@ def run(args, tasks_root, project_dir):
             depends_on=ids(args.depends_on), external_ref=args.external_ref,
             contract=[c.strip() for c in args.contract.split(",") if c.strip()] if args.contract is not None else None,
             contract_ref=contract_refs(args.contract_ref)))
+    elif args.cmd == "close":
+        dump(ops.close_task(tasks_root, project_dir, args.task, additive=args.additive or [], skip=args.skip or [],
+                            reason=args.reason))
     elif args.cmd == "show":
         print(json.dumps(ops.show_task(tasks_root, project_dir, args.task), indent=2))
     elif args.cmd == "list":
@@ -195,6 +205,14 @@ def main():
     u.add_argument("--contract", help="comma-separated contract ids, replaces the key ('' removes it)")
     u.add_argument("--contract-ref", help="comma-separated <contract id>=<task id | base>, replaces the key "
                                           "('' removes it)")
+
+    cl = sub.add_parser("close")
+    cl.add_argument("task", help="task id (e.g. 0002 or 2)")
+    cl.add_argument("--additive", action="append", metavar="CONTRACT",
+                    help="accept an additive provider source change of this contract (repeatable; needs --reason)")
+    cl.add_argument("--skip", action="append", choices=ops.SKIPPABLE,
+                    help="do not run this command check (repeatable; needs --reason; stored in close_skipped)")
+    cl.add_argument("--reason", help="why --additive / --skip")
 
     s = sub.add_parser("show")
     s.add_argument("task")
