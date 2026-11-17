@@ -28,7 +28,7 @@ Task dirs and files:
 
 Task metadata only through the script `python3 .claude/angon/bin/tasks.py`:
 - **Subcommands:** `new`, `new-batch <plan.json>`, `update <id> --status/--touch/--description/--repos`,
-  `show`, `list`, `next`, `build-map`, `cleanup`.
+  `close <id>` (the only way to `done`), `show`, `list`, `next`, `build-map`, `cleanup`.
 - **Repos** are names or aliases from the Repos table; they are stored as names. `update --repos` replaces
   the list. The branch is derived when the task gets a repo that takes task branches, and cleared when it has
   none. The memo header follows.
@@ -37,7 +37,7 @@ Task metadata only through the script `python3 .claude/angon/bin/tasks.py`:
     start now, every `ready` task with a reason, the `parallel` set (ready tasks that touch no repo of an
     `in_progress` task, share no repo and, with `contracts`, have no contract conflict: ADR 0013) and `held`
     (`{id: reason}` for the other ready tasks).
-  - `update <id> --status done` also prints `after_close`: a parent whose tasks are now all finished, and
+  - `close <id>` also prints `after_close`: a parent whose tasks are now all finished, and
     the queue.
   - `task.json` also holds `source`, `external_ref` (a tracker key) and, for contracts (ADR 0013),
     `contract` / `contract_ref` (`new|update --contract`, `--contract-ref <id>=<task|base>`; batch keys of the same

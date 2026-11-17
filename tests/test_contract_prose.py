@@ -80,3 +80,12 @@ def test_tasks_fragment_lists_every_contracts_command():
     for cmd in ("list", "show <id> [--path PREFIX] [--task NNNN]", "who-consumes <id>", "diff <id> [--task NNNN]",
                 "check [--task NNNN]"):
         assert cmd in text, cmd
+
+
+def test_no_instruction_sets_done_through_update():
+    """Task #0093: `tasks.py close` is the one way to done (ADR 0013 section 4); prose and the CLI help never tell
+    an agent to run `update --status done` (the help may only say it is refused)."""
+    texts = [*PROSE, TOOLING / "modules/tasks/bin/tasks.py"]
+    found = [f"{p.relative_to(TOOLING)}: {m.group(0)}" for p in texts
+             for m in re.finditer(r"--status done(?! is refused)", flat(p))]
+    assert found == []
