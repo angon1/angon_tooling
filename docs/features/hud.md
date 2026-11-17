@@ -80,6 +80,25 @@ Refs: ADR 0012 · task #0068
 - **WHEN** the status line runs
 - **THEN** the model line reads `Opus · ctx 34%` and nothing about usage
 
+### Requirement: Contract drift line
+With a `contracts` registry, the HUD SHALL print, after the model line, one line
+`contract drift: <id> → <consumer alias> <drift|missing>, ...` (label dim, each entry bold red) when the contracts
+state file records `drift` or `missing`. It SHALL read only the state file and never run the check. It SHALL print
+nothing when the file is absent, every status is `ok` or `pending <task>`, or the file is stale (a recorded base sha
+differs from the repo's current base sha: the next session start or `contracts.py check` refreshes it). Without
+`contracts` there is no line.
+Refs: ADR 0012 · ADR 0013 · task #0086
+
+#### Scenario: drift recorded
+- **GIVEN** a fresh state file with `items` → `web: drift`
+- **WHEN** the status line runs
+- **THEN** after the model line comes `contract drift: items → web drift`
+
+#### Scenario: no alarm
+- **GIVEN** a state file with only `ok` and `pending 0001`, or a stale one with `drift`
+- **WHEN** the status line runs
+- **THEN** no contract line is printed
+
 ### Requirement: PR lines
 The HUD SHALL print, after the git lines, one line per open pull request of all configured repos (not only those of the shown tasks) as
 `#N - url - title - status` (status `draft`, `open`, `mergeable` or `conflicts`; the URL is plain text), PRs on a shown

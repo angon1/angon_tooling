@@ -158,6 +158,42 @@ def test_base_sha_of_a_missing_repo_is_null(project):
     assert state["base_shas"]["web"] is None
 
 
+def test_refresh_state_runs_the_binding_check_and_writes_the_file(project):
+    (project / "web/api.json").write_text('{"broken": true}\n')
+    commit(project / "web")
+    assert ck.refresh_state(project, cfg_of(project)) == {"items": {"web": "drift"}}
+    assert ck.read_state(project, cfg_of(project)) == {"items": {"web": "drift"}}
+
+
+def test_read_state_absent_or_unreadable_is_none(project):
+    assert ck.read_state(project, cfg_of(project)) is None
+    path = project / ck.STATE_REL
+    path.parent.mkdir(parents=True)
+    path.write_text("{not json")
+    assert ck.read_state(project, cfg_of(project)) is None
+
+
+def test_read_state_is_stale_when_a_base_sha_moved(project):
+    ck.write_state(project, cfg_of(project), {"items": {"web": "drift"}})
+    (project / "web/new.txt").write_text("x")
+    commit(project / "web")  # web's main moved since the state was written
+    assert ck.read_state(project, cfg_of(project)) is None
+
+
+def test_read_state_ignores_a_moved_task_branch(project):
+    ck.write_state(project, cfg_of(project), {"items": {"web": "drift"}})
+    branch(project / "web", "feature/x")
+    (project / "web/new.txt").write_text("x")
+    commit(project / "web")
+    assert ck.read_state(project, cfg_of(project)) == {"items": {"web": "drift"}}
+
+
+def test_problems_lists_every_status_but_ok(project):
+    results = {"b": {"web": "drift", "api2": "ok"}, "a": {"web": "pending 0001", "x": "missing"}}
+    assert ck.problems(results) == [("a", "web", "pending 0001"), ("a", "x", "missing"), ("b", "web", "drift")]
+    assert ck.problems({}) == []
+
+
 # --- CLI: contracts check --------------------------------------------------------------------------------------
 
 def cli_run(project, *argv):

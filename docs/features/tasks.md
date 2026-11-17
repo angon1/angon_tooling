@@ -305,8 +305,9 @@ Refs: ADR 0013 · task #0082
 work task (planning containers and parents with work children do not hold repos; tasks without repos are never
 held this way), whatever `--parent` scope is asked. `parallel` is picked in id order: a task joins when it shares
 no repo with an earlier pick (tasks without repos share one coordinator slot). `next` SHALL be the first task of
-`parallel` (null when it is empty), and `held` SHALL give `{id: reason}` for every other ready task.
-Refs: ADR 0013 · task #0083
+`parallel` (null when it is empty), and `held` SHALL give `{id: reason}` for every other ready task. The session
+status queue line SHALL count them (`, N held (reasons: /angon-next)`).
+Refs: ADR 0013 · task #0083 · task #0086
 
 #### Scenario: busy repo
 - **GIVEN** task 0003 on api is `in_progress` and the ready tasks 0004 (api, web), 0005 (web), 0006 (web), 0007

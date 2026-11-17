@@ -7,7 +7,9 @@ import time
 import pytest
 
 from angon import hud, prs
+from angon.contracts import check
 from angon.tasks.current import in_progress, next_step
+from angon.tasks.store import load_config
 from conftest import ALL_MODULES, git_repo, run
 from test_prs import fake_gh, gh_prints, wait_for, GH_JSON
 
@@ -428,3 +430,58 @@ def test_render_no_color_text_unchanged(proj):
     cache(proj, {"angon_src": [pr(4, "mergeable", title="t", url="https://h/4")]})
     assert hud.render(STDIN, proj, 100, color=False) == [
         "0001 · Login · next: write the thing", "Opus · ctx 34%", "src feature/0001-t", "#4 - https://h/4 - t - mergeable"]
+
+
+# ---- contract drift (ADR 0013 section 5, task #0086)
+
+@pytest.fixture
+def cproj(tmp_path):
+    """api provides `items` (openapi.json), web keeps a copy api.json; in sync on main."""
+    cfg = {"repos": [{"name": "svc-api", "alias": "api", "path": "api"}, {"name": "web", "path": "web"}],
+           "contracts": {"items": {"type": "openapi", "provider": "api", "source": "openapi.json",
+                                   "consumers": [{"repo": "web", "copy": "api.json"}]}}}
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    git_repo(tmp_path / "api", {"openapi.json": "{}\n"})
+    git_repo(tmp_path / "web", {"api.json": "{}\n"})
+    return tmp_path
+
+
+def state(root, results):
+    check.write_state(root, load_config(root), results)
+
+
+def test_contract_line_only_on_drift_or_missing(cproj):
+    assert hud.render(STDIN, cproj, 100, color=False) == ["Opus · ctx 34%"]  # no state file
+    state(cproj, {"items": {"web": "ok"}})
+    assert hud.render(STDIN, cproj, 100, color=False) == ["Opus · ctx 34%"]
+    state(cproj, {"items": {"web": "pending 0001"}})  # a planned change half merged: no alarm
+    assert hud.render(STDIN, cproj, 100, color=False) == ["Opus · ctx 34%"]
+    state(cproj, {"items": {"web": "drift", "api2": "missing"}, "other": {"web": "ok"}})
+    assert hud.render(STDIN, cproj, 100, color=False) == [
+        "Opus · ctx 34%", "contract drift: items → api2 missing, items → web drift"]
+
+
+def test_contract_line_colours(cproj):
+    state(cproj, {"items": {"web": "drift"}})
+    assert hud.contract_line(cproj, load_config(cproj)) == (
+        "\033[2mcontract drift: \033[0m\033[1;31mitems → web drift\033[0m")
+
+
+def test_contract_line_hidden_when_the_state_file_is_stale(cproj):
+    state(cproj, {"items": {"web": "drift"}})
+    (cproj / "web/api.json").write_text("{\"x\": 1}\n")
+    run(["git", "-C", str(cproj / "web"), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "moved"])
+    assert hud.contract_line(cproj, load_config(cproj)) is None
+
+
+def test_contract_line_never_runs_the_check(cproj, monkeypatch):
+    monkeypatch.setattr(check, "binding_check", lambda *a, **k: 1 / 0)
+    state(cproj, {"items": {"web": "drift"}})
+    assert hud.render(STDIN, cproj, 100, color=False)[-1] == "contract drift: items → web drift"
+
+
+def test_no_contracts_no_line_and_no_state_file(proj):
+    state_file = proj / ".claude/angon/state/contracts.json"
+    assert hud.contract_line(proj, load_config(proj)) is None
+    assert not state_file.exists()
