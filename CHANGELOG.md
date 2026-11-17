@@ -10,6 +10,8 @@ version.
 - Task logic is the `angon.tasks` library (`angon/tasks/`); `tasks.py` is a thin CLI over it, with the same output and exit codes (behavior golden `tests/golden/tasks_cli.json`).
 - Session status reads tasks through `angon.tasks`; skills use `tasks.py show <id>`. A grep test keeps `task.json` reads inside `angon/tasks/` (`evals/` and `tests/` exempt).
 
+- Roadmap view: `.claude/angon/bin/roadmap.py` (milestones, one milestone, backlog, ideas; `--format box|md`) and `make roadmap [milestone=M2|backlog|ideas] [format=md]`, from `task.json` through `angon.tasks`. Existing Makefiles are project-owned and are not patched: add the `roadmap` target by hand or refresh the Makefile with /angon-ops-setup.
+
 ## [0.3.0] - 2026-11-16
 M1 Measurement: process metrics (`tasks.py stats`), recorded baselines, an offline fixture project, an eval runner
 with three scenarios, and Claude Code compatibility signals. Tested with Claude Code 2.1.325. The eval baseline of

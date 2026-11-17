@@ -15,7 +15,8 @@ maps and guards. It is rendered into a project directory from a config and never
   release (the release gate, ADR 0002).
 - `angon/` — the library (ADR 0010): importable stdlib-only Python, new code goes here; `python3 -m angon`
   (`cli.py`). Render copies it whole to `.claude/angon/lib/angon/` in every instance. `angon/tasks/` is the task
-  logic (`store`, `graph`, `mapfile`, `ops`, `stats`, `cleanup`); `modules/tasks/bin/tasks.py` is a thin CLI over
+  logic (`store`, `graph`, `mapfile`, `ops`, `stats`, `cleanup`, `roadmap` + `roadmap_render`); `modules/tasks/bin/tasks.py` and
+  `roadmap.py` are thin CLIs over
   it that finds `lib/` from its own path (ADR 0010). Other code moves in M5; the repo root must come first on
   `sys.path`, because `scripts/angon.py` is also importable as `angon`.
 - `modules/<module>/` — one directory per module: its `CLAUDE.md` fragment, skills, agents, rules, hooks,
