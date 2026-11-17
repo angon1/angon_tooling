@@ -11,6 +11,7 @@ version.
 - Session status reads tasks through `angon.tasks`; skills use `tasks.py show <id>`. A grep test keeps `task.json` reads inside `angon/tasks/` (`evals/` and `tests/` exempt).
 
 - Roadmap view: `.claude/angon/bin/roadmap.py` (milestones, one milestone, backlog, ideas; `--format box|md`) and `make roadmap [milestone=M2|backlog|ideas] [format=md]`, from `task.json` through `angon.tasks`. Existing Makefiles are project-owned and are not patched: add the `roadmap` target by hand or refresh the Makefile with /angon-ops-setup.
+- Roadmap view: the milestones view gets a `release` column, and `release` / goal come from the milestone table of the roadmap task's `roadmap.md` (columns `id`, `goal`, `release` by header name); without them the view falls back to the description's first sentence. Idea milestones sort last; Markdown output quotes the hint commands in backticks.
 
 ## [0.3.0] - 2026-11-16
 M1 Measurement: process metrics (`tasks.py stats`), recorded baselines, an offline fixture project, an eval runner

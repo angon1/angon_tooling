@@ -63,6 +63,18 @@ def test_order_topological_not_by_id(rm):
     assert rm.order == ["0002", "0003", "0005", "0004"]
 
 
+def test_idea_milestones_sort_last(root):
+    mk(root, "0006", "later", typ="milestone", status="idea", title="Later", parent="0001")
+    assert rmod.load(root).order == ["0002", "0003", "0005", "0004", "0006"]
+
+
+def test_render_md_escapes_pipes_and_quotes_footer(rm):
+    out = render_md(rmod.view(rm, None))
+    assert "`make roadmap milestone=<id|M2|backlog|ideas>`" in out
+    assert "| 0012 ⬜ | └─ Child task \\| with pipe" not in out  # sanity: other view
+    assert "Child task \\| with pipe" in render_md(rmod.view(rm, "M2"))
+
+
 def test_order_cycle_falls_back_to_id(root):
     # 0003 -> 0002 -> 0004 -> 0005 -> 0003 is a cycle: nothing is ready, id order
     mk(root, "0002", "m1", typ="milestone", status="done", title="M1 Start", depends_on=["0004"])
@@ -112,13 +124,13 @@ def test_resolve_ambiguous(root):
 def test_view_milestones_rows(rm):
     doc = rmod.view(rm, None)
     table = next(b for b in doc if b[0] == "table")
-    assert table[1] == ["milestone", "status", "done", "ideas", "covers"]
+    assert table[1] == ["milestone", "status", "done", "ideas", "release", "covers"]
     rows = table[2]
     assert [r[0] for r in rows] == ["0002 M1 Start", "0003 M2 Middle", "0005 M2.5 Between", "0004 M3 End"]
     assert rows[0][1:4] == ["✅ done", "0/0", "—"]
     assert rows[1][1:4] == ["🔄 in progress", "1/5", "1"]
-    assert rows[0][4] == "First milestone."
-    assert rows[1][4].endswith(" …") and len(rows[1][4]) <= 205
+    assert rows[0][4:] == ["—", "First milestone."]
+    assert rows[1][5].endswith(" …") and len(rows[1][5]) <= 205
     assert any(b[0] == "text" and "Backlog (open, no milestone): 1 · ideas: 2" in b[1] for b in doc)
 
 
@@ -165,8 +177,39 @@ def test_render_md_milestone(rm):
 
 def test_render_md_milestones_table(rm):
     out = render_md(rmod.view(rm, None)).splitlines()
-    assert "| milestone | status | done | ideas | covers |" in out
-    assert "| 0002 M1 Start | ✅ done | 0/0 | — | First milestone. |" in out
+    assert "| milestone | status | done | ideas | release | covers |" in out
+    assert "| 0002 M1 Start | ✅ done | 0/0 | — | — | First milestone. |" in out
+
+
+ROADMAP_MD = """# Roadmap
+| ID | Milestone | Goal | Depends on | Release | Status |
+|---|---|---|---|---|---|
+| 0002 | M1 Start | table goal one | — | v0.1.0 | whatever |
+| 0003 | M2 Middle | table goal two | 0002 | v0.2.0, v0.2.1 | whatever |
+"""
+
+
+def test_roadmap_md_fills_release_and_goal(root):
+    (root / "tasks/0001_road/roadmap.md").write_text(ROADMAP_MD)
+    rm = rmod.load(root)
+    rows = next(b for b in rmod.view(rm, None) if b[0] == "table")[2]
+    assert rows[0][4:] == ["v0.1.0", "table goal one"]
+    assert rows[1][4:] == ["v0.2.0, v0.2.1", "table goal two"]
+    assert rows[2][4] == "—" and rows[2][5] == ""  # 0005: no row -> description fallback (none here)
+    assert rows[1][1] == "🔄 in progress"  # status stays from task.json
+    out = render_md(rmod.view(rm, "M2"))
+    assert "**Release:** v0.2.0, v0.2.1\n**Goal:** table goal two" in out
+
+
+def test_roadmap_md_missing_column_falls_back(root):
+    (root / "tasks/0001_road/roadmap.md").write_text("| id | milestone |\n|---|---|\n| 0002 | M1 Start |\n")
+    rm = rmod.load(root)
+    assert (rm.release("0002"), rm.goal("0002")) == ("—", "First milestone.")
+
+
+def test_roadmap_md_absent_falls_back(rm):
+    assert (rm.release("0002"), rm.goal("0002")) == ("—", "First milestone.")
+    assert "**Release:**" not in render_md(rmod.view(rm, "M1"))
 
 
 @pytest.mark.parametrize("total", [80, 140])

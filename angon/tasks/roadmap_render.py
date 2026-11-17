@@ -79,7 +79,7 @@ def box(headers, rows, flex, maxw, total):
     widths[flex] = natural[flex]
     budget = total - (3 * n + 1)
     while sum(widths) > budget:  # shrink the flex column down to FLEX_MIN first, then the widest other one
-        others = [k for k in range(n) if k != flex and widths[k] > 8]
+        others = [k for k in range(n) if k != flex and widths[k] > max(8, width(headers[k]))]
         if widths[flex] > FLEX_MIN or not others:
             if widths[flex] <= 8:
                 break

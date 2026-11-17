@@ -8,7 +8,7 @@ import re
 
 from angon.tasks.graph import pending_deps
 from angon.tasks.mapfile import ICON
-from angon.tasks.store import PLANNING_TYPES, TaskError, all_meta, load_config
+from angon.tasks.store import PLANNING_TYPES, TaskError, all_meta, find_task, load_config
 
 OPEN = ("in_progress", "blocked", "planned")
 SECTIONS = (("done", "Done"), ("in_progress", "In progress"), ("blocked", "Blocked"), ("planned", "Planned"),
@@ -33,8 +33,10 @@ def first_sentence(text, limit=GOAL_MAX):
 class Roadmap:
     """Read-only model of the task tree for the views."""
 
-    def __init__(self, metas, cfg):
-        """metas = {id: task.json dict}; cfg = project config (repo aliases)."""
+    def __init__(self, metas, cfg, tasks_root=None):
+        """metas = {id: task.json dict}; cfg = project config (repo aliases); tasks_root = where roadmap.md lives."""
+        self.tasks_root = tasks_root
+        self._tables = {}
         self.tasks = {k: {**v, "id": k} for k, v in metas.items() if v.get("status")}
         self.alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
         self.kids = {}
@@ -45,7 +47,8 @@ class Roadmap:
         self.order = self._order()
 
     def _order(self):
-        ms = sorted(i for i, t in self.tasks.items() if t.get("type") == "milestone")
+        all_ms = sorted(i for i, t in self.tasks.items() if t.get("type") == "milestone")
+        ms = [i for i in all_ms if self.tasks[i]["status"] != "idea"]
         deps = {i: [d for d in self.tasks[i].get("depends_on") or [] if d in ms and d != i] for i in ms}
         out = []
         while len(out) < len(ms):
@@ -54,7 +57,36 @@ class Roadmap:
                 out += [i for i in ms if i not in out]
                 break
             out.append(ready[0])
-        return out
+        return out + [i for i in all_ms if i not in ms]
+
+    def table_row(self, mid):
+        """{column: cell} of the milestone's row in its roadmap task's roadmap.md table (matched by id); {} if none."""
+        parent = self.tasks[mid].get("parent")
+        if parent not in self._tables:
+            rows = {}
+            try:
+                lines = (find_task(self.tasks_root, parent or "") / "roadmap.md").read_text().splitlines()
+            except (TaskError, OSError):
+                lines = []
+            head = None
+            for ln in lines:
+                if not ln.startswith("|"):
+                    head = None
+                    continue
+                cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+                if head is None:
+                    head = [c.lower() for c in cells] if "id" in [c.lower() for c in cells] else None
+                elif len(cells) == len(head) and not set(ln) <= set("|-: "):
+                    rows[cells[head.index("id")]] = dict(zip(head, cells))
+            self._tables[parent] = rows
+        return self._tables[parent].get(mid, {})
+
+    def goal(self, mid):
+        """Goal from the roadmap.md table, else the first sentence of the description."""
+        return self.table_row(mid).get("goal") or first_sentence(self.tasks[mid].get("description"))
+
+    def release(self, mid):
+        return self.table_row(mid).get("release") or "—"
 
     def name(self, tid):
         return self.tasks.get(tid, {}).get("title") or tid
@@ -133,7 +165,8 @@ class Roadmap:
 
 def load(project_dir):
     """Roadmap of a project_dir: tasks/ through store.all_meta plus .claude/angon.config.json."""
-    return Roadmap(all_meta(project_dir / "tasks"), load_config(project_dir))
+    tasks_root = project_dir / "tasks"
+    return Roadmap(all_meta(tasks_root), load_config(project_dir), tasks_root)
 
 
 def backlog_tasks(rm):
@@ -163,14 +196,14 @@ def view_milestones(rm):
         done, total = rm.progress(mid)
         ideas = len(rm.ideas(mid))
         rows.append([f"{mid} {rm.name(mid)}", rm.status_text(mid), f"{done}/{total}", str(ideas) if ideas else "—",
-                     first_sentence(rm.tasks[mid].get("description"))])
+                     rm.release(mid), rm.goal(mid)])
     if not rows:
         return [("text", "No milestones (no milestone tasks).")]
     ideas = [t for t in rm.tasks.values() if t["status"] == "idea"]
-    return [("table", ["milestone", "status", "done", "ideas", "covers"], rows, 4, {0: 34, 1: 18}),
+    return [("table", ["milestone", "status", "done", "ideas", "release", "covers"], rows, 5, {0: 34, 1: 18, 4: 16}),
             ("text", ""),
             ("text", f"Backlog (open, no milestone): {len(backlog_tasks(rm))} · ideas: {len(ideas)}"),
-            ("text", "Details: make roadmap milestone=<id|M2> · milestone=backlog · milestone=ideas · format=md")]
+            ("text", "Details: `make roadmap milestone=<id|M2|backlog|ideas>` · `format=md`")]
 
 
 def view_milestone(rm, mid):
@@ -182,7 +215,9 @@ def view_milestone(rm, mid):
     deps = [f"{d} {rm.label(d) or rm.name(d)}" for d in t.get("depends_on") or []]
     if deps:
         doc.append(("field", "Depends on", ", ".join(deps)))
-    goal = first_sentence(t.get("description"))
+    if rm.release(mid) != "—":
+        doc.append(("field", "Release", rm.release(mid)))
+    goal = rm.goal(mid)
     if goal:
         doc.append(("field", "Goal", goal))
     work, ideas = rm.work(mid), rm.ideas(mid)
