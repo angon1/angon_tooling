@@ -168,7 +168,8 @@ def test_update_task_closes_and_reports(project):
     ops.new_task(root, project, slug="a", status="planned", parent="1")
     started = ops.update_task(root, project, "2", status="in_progress")
     assert started["containers_started"] == ["0001"]
-    done = ops.update_task(root, project, "2", status="done", touch=["x.py", "x.py"])
+    ops.update_task(root, project, "2", touch=["x.py", "x.py"])
+    done = ops.close_task(root, project, "2")
     assert done["closed"] and done["touched"] == ["x.py"]
     assert done["after_close"]["parent_complete"]["id"] == "0001"
     with pytest.raises(TaskError, match="not found"):

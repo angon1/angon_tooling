@@ -309,16 +309,41 @@
   }
  },
  {
-  "name": "update close last child",
+  "name": "update touch",
   "args": [
    "update",
    "0071",
-   "--status",
-   "done",
    "--touch",
    "a.py,b.py",
    "--touch",
    "a.py"
+  ],
+  "exit": 0,
+  "stdout": "{\n  \"id\": \"0071\",\n  \"slug\": \"feature_0071\",\n  \"title\": \"Trunk docs task\",\n  \"type\": \"feature\",\n  \"status\": \"in_progress\",\n  \"repos\": [\n    \"svc-docs\"\n  ],\n  \"branch\": null,\n  \"description\": \"Synthetic feature 0071.\",\n  \"touched\": [\n    \"a.py\",\n    \"b.py\"\n  ],\n  \"parent\": \"0069\",\n  \"depends_on\": [],\n  \"source\": \"chat\",\n  \"external_ref\": null,\n  \"created\": \"<TS>\",\n  \"updated\": \"<TS>\",\n  \"containers_not_started\": {\n    \"0069\": \"blocked\"\n  }\n}\n",
+  "stderr": "",
+  "changed": {
+   "tasks/0071_feature_0071/task.json": "8bfabc7600d7fed8cde51d3f0aad4e8ad158204787603cbb4e269e91fcdf1425",
+   "tasks/tasks_map.json": "b8ef941e310c59e636b6330012446f83fb19c37ac6b8e0d9e7b83438b9c79639"
+  }
+ },
+ {
+  "name": "update done refused",
+  "args": [
+   "update",
+   "0071",
+   "--status",
+   "done"
+  ],
+  "exit": 1,
+  "stdout": "",
+  "stderr": "tasks: error: done comes only from `tasks.py close <id>` (it runs the close checks, ADR 0013); update sets the other statuses\n",
+  "changed": {}
+ },
+ {
+  "name": "close last child",
+  "args": [
+   "close",
+   "0071"
   ],
   "exit": 0,
   "stdout": "{\n  \"id\": \"0071\",\n  \"slug\": \"feature_0071\",\n  \"title\": \"Trunk docs task\",\n  \"type\": \"feature\",\n  \"status\": \"done\",\n  \"repos\": [\n    \"svc-docs\"\n  ],\n  \"branch\": null,\n  \"description\": \"Synthetic feature 0071.\",\n  \"touched\": [\n    \"a.py\",\n    \"b.py\"\n  ],\n  \"parent\": \"0069\",\n  \"depends_on\": [],\n  \"source\": \"chat\",\n  \"external_ref\": null,\n  \"created\": \"<TS>\",\n  \"updated\": \"<TS>\",\n  \"closed\": \"<TS>\",\n  \"after_close\": {\n    \"parent_complete\": {\n      \"id\": \"0069\",\n      \"title\": \"Blocked milestone\",\n      \"type\": \"milestone\"\n    },\n    \"ready\": [\n      {\n        \"id\": \"0061\",\n        \"title\": \"Feature task 0061\",\n        \"type\": \"feature\",\n        \"repos\": [\n          \"svc-api\"\n        ],\n        \"why\": \"dependencies done (0057); repos api\"\n      },\n      {\n        \"id\": \"0063\",\n        \"title\": \"Web feature ready\",\n        \"type\": \"feature\",\n        \"repos\": [\n          \"svc-web\"\n        ],\n        \"why\": \"no dependencies; repos web\"\n      },\n      {\n        \"id\": \"0064\",\n        \"title\": \"Coordinator analysis\",\n        \"type\": \"analysis\",\n        \"repos\": [],\n        \"why\": \"no dependencies; no repo (coordinator work)\"\n      },\n      {\n        \"id\": \"0075\",\n        \"title\": \"Orphan\",\n        \"type\": \"feature\",\n        \"repos\": [\n          \"svc-api\"\n        ],\n        \"why\": \"no dependencies; repos api\"\n      },\n      {\n        \"id\": \"0080\",\n        \"title\": \"Contract\",\n        \"type\": \"feature\",\n        \"repos\": [\n          \"svc-api\"\n        ],\n        \"why\": \"no dependencies; repos api\"\n      }\n    ],\n    \"parallel\": [\n      \"0064\"\n    ],\n    \"held\": {\n      \"0061\": \"repo api busy (0059 in progress)\",\n      \"0063\": \"repo web busy (0074 in progress)\",\n      \"0075\": \"repo api busy (0059 in progress)\",\n      \"0080\": \"repo api busy (0059 in progress)\"\n    },\n    \"needs_planning\": [],\n    \"replan\": {\n      \"0065\": [\n        \"0022\"\n      ],\n      \"0066\": [\n        \"0099\"\n      ]\n    }\n  }\n}\n",
@@ -328,6 +353,32 @@
    "tasks/STATUS.md": "e95040dd0ab71ba37571fa6cd12adfe3c315fb47d0244e92e6ecd2e2143c59ea",
    "tasks/tasks_map.json": "68fd583c6998a564aab0f2248a0a87a5c9a95050ee66e074c8066b7898c3eb27"
   }
+ },
+ {
+  "name": "close container",
+  "args": [
+   "close",
+   "0069"
+  ],
+  "exit": 0,
+  "stdout": "{\n  \"id\": \"0069\",\n  \"slug\": \"milestone_0069\",\n  \"title\": \"Blocked milestone\",\n  \"type\": \"milestone\",\n  \"status\": \"done\",\n  \"repos\": [],\n  \"branch\": null,\n  \"description\": \"Synthetic milestone 0069.\",\n  \"touched\": [],\n  \"parent\": \"0001\",\n  \"depends_on\": [],\n  \"source\": \"chat\",\n  \"external_ref\": null,\n  \"created\": \"<TS>\",\n  \"updated\": \"<TS>\",\n  \"closed\": \"<TS>\",\n  \"after_close\": {\n    \"parent_complete\": null,\n    \"ready\": [\n      {\n        \"id\": \"0061\",\n        \"title\": \"Feature task 0061\",\n        \"type\": \"feature\",\n        \"repos\": [\n          \"svc-api\"\n        ],\n        \"why\": \"dependencies done (0057); repos api\"\n      },\n      {\n        \"id\": \"0063\",\n        \"title\": \"Web feature ready\",\n        \"type\": \"feature\",\n        \"repos\": [\n          \"svc-web\"\n        ],\n        \"why\": \"no dependencies; repos web\"\n      },\n      {\n        \"id\": \"0064\",\n        \"title\": \"Coordinator analysis\",\n        \"type\": \"analysis\",\n        \"repos\": [],\n        \"why\": \"no dependencies; no repo (coordinator work)\"\n      },\n      {\n        \"id\": \"0075\",\n        \"title\": \"Orphan\",\n        \"type\": \"feature\",\n        \"repos\": [\n          \"svc-api\"\n        ],\n        \"why\": \"no dependencies; repos api\"\n      },\n      {\n        \"id\": \"0080\",\n        \"title\": \"Contract\",\n        \"type\": \"feature\",\n        \"repos\": [\n          \"svc-api\"\n        ],\n        \"why\": \"no dependencies; repos api\"\n      }\n    ],\n    \"parallel\": [\n      \"0064\"\n    ],\n    \"held\": {\n      \"0061\": \"repo api busy (0059 in progress)\",\n      \"0063\": \"repo web busy (0074 in progress)\",\n      \"0075\": \"repo api busy (0059 in progress)\",\n      \"0080\": \"repo api busy (0059 in progress)\"\n    },\n    \"needs_planning\": [],\n    \"replan\": {\n      \"0065\": [\n        \"0022\"\n      ],\n      \"0066\": [\n        \"0099\"\n      ]\n    }\n  }\n}\n",
+  "stderr": "",
+  "changed": {
+   "tasks/0069_milestone_0069/task.json": "3a7c92f47edf6672a5acca94429f83b1ff05c3778454a33508baea07d6d987a5",
+   "tasks/STATUS.md": "f123b8cf64b6a9974f9df7efeca07e17e433360375ec287c2ac24dc2bad4b944",
+   "tasks/tasks_map.json": "c13fc103d9eadc799a6a6a582882217319e41f1067e9559c318a1a06e2047656"
+  }
+ },
+ {
+  "name": "close done again",
+  "args": [
+   "close",
+   "0071"
+  ],
+  "exit": 1,
+  "stdout": "",
+  "stderr": "tasks: error: task 0071 is already done\n",
+  "changed": {}
  },
  {
   "name": "update dependency cycle",
@@ -371,8 +422,8 @@
   "changed": {
    "tasks/0063_feature_0063/memo.md": "341ce0d1d3553973eeb5897819b2d539e070e830dfd62b235626968885f6ddd8",
    "tasks/0063_feature_0063/task.json": "cf466802b83ab8428227c61035bc36fbe268a9ff7183afa4e811779ba2ae7ba2",
-   "tasks/STATUS.md": "ef5d500b64c2aab55be1ccb040cc7ad0ff4d578a4a56a5879350cb997bd5f20e",
-   "tasks/tasks_map.json": "dfc5c332f187b5dbc89b11f548639b92ba4385ccff2f931dc8efbe70c6f223c4"
+   "tasks/STATUS.md": "ba5298b76df7e3d44844414383e1c097d2ef782188ee62d585a7b91c91a4cf56",
+   "tasks/tasks_map.json": "74fb143e4efbadde532440c90525d5e5b8e343028b79c16bacd4672b48747d99"
   }
  },
  {
@@ -389,8 +440,8 @@
   "changed": {
    "tasks/0063_feature_0063/memo.md": "99be13667bc75db6e12e92c1c73fb692c71dbd352a667320e4007adf2d3fa134",
    "tasks/0063_feature_0063/task.json": "8380836b1b47a7def22ba9a7420c25bf4497169fc67277e997e82915611e4132",
-   "tasks/STATUS.md": "089b302e31d7269dd287875fae5987c74b3d0f5ba6192289aff068a8f69c8e34",
-   "tasks/tasks_map.json": "f2b7564abb0624cd37124b0a3cf33537d73a8a20600da9830f9750f5adafb90a"
+   "tasks/STATUS.md": "63c723d8ccef6e1bd922a44e09321ccf8e2c23ce8ec9862c4f89db882623835d",
+   "tasks/tasks_map.json": "c8fa9f73feda8dc431f0b1501713ba4a3f41a24a0723d4ab7f1d99da8c72f237"
   }
  },
  {
@@ -406,8 +457,8 @@
   "stderr": "",
   "changed": {
    "tasks/0065_bugfix_0065/task.json": "8ec070f7bb1619125e9efcb0d14c8f089d1bd583b7fa0fd8420c75f3af8f37e3",
-   "tasks/STATUS.md": "ac3e7ae6d193b7b52fe7a41bbc8650162f5c16f095e0eb02cdde37cc2f69681f",
-   "tasks/tasks_map.json": "cfe442b7c57ab9866e401bdc52849b7ddb70f11b050df473a49ddd06bb659d93"
+   "tasks/STATUS.md": "65355c2c57933f0cdb183acd3c6d6372215db5edb47c33f9b92339c0e3aed40c",
+   "tasks/tasks_map.json": "e72cdb54232c39c7d609005c709cc6402210098668d841b5023445044fa7c304"
   }
  },
  {
@@ -425,8 +476,8 @@
   "stderr": "",
   "changed": {
    "tasks/0073_feature_0073/task.json": "5fc00cf68adec5da2735ceb4d4c4f0e4ac4196f31b3a00a3fbaee5d9156c5338",
-   "tasks/STATUS.md": "dd53c49f46994c0622d5bb3090fd4a798e9d7076131226c6bf14d24f7e0df829",
-   "tasks/tasks_map.json": "3290bc7e029265f2af294aaabfe82759edc6e4a52ee1f37e8b89e33368269910"
+   "tasks/STATUS.md": "0e78cf4cb37cf4b3f1ad239a929f427329cf3b0a8d3f2f1e1899f4759afd3777",
+   "tasks/tasks_map.json": "b8580de520cc07cfe23a35b4c064471b9be10be335bdbee3d55e3b5398f7e670"
   }
  },
  {
@@ -448,7 +499,18 @@
    "update",
    "9999",
    "--status",
-   "done"
+   "planned"
+  ],
+  "exit": 1,
+  "stdout": "",
+  "stderr": "tasks: error: task 9999 not found in <ROOT>/tasks\n",
+  "changed": {}
+ },
+ {
+  "name": "close missing",
+  "args": [
+   "close",
+   "9999"
   ],
   "exit": 1,
   "stdout": "",
@@ -501,7 +563,7 @@
    "list"
   ],
   "exit": 0,
-  "stdout": "0001_roadmap_0001                        in_progress  Roadmap task 0001\n0002_milestone_0002                      done         Milestone task 0002\n0003_milestone_0003                      done         Milestone task 0003\n0004_milestone_0004                      in_progress  Milestone task 0004  (after 0002, 0003)\n0005_milestone_0005                      planned      Milestone task 0005  (after 0004)\n0006_milestone_0006                      planned      Milestone task 0006  (after 0005)\n0007_milestone_0007                      planned      Milestone task 0007  (after 0006)\n0008_milestone_0008                      planned      Milestone task 0008  (after 0006)\n0009_milestone_0009                      planned      Milestone task 0009  (after 0007, 0008)\n0010_milestone_0010                      planned      Milestone task 0010  (after 0078)\n0011_milestone_0011                      planned      Milestone task 0011  (after 0010)\n0012_milestone_0012                      idea         Milestone task 0012\n0013_analysis_0013                       done         Analyse — guard gaps\n0014_bugfix_0014                         done         Bugfix task 0014  (after 0013)\n0015_bugfix_0015                         done         Bugfix task 0015  (after 0014)\n0016_bugfix_0016                         done         Bugfix task 0016  (after 0015)\n0017_feature_0017                        done         Feature task 0017  (after 0013)\n0018_bugfix_0018                         done         Bugfix task 0018\n0019_bugfix_0019                         done         Bugfix task 0019  (after 0016, 0045)\n0020_feature_0020                        done         Feature task 0020\n0021_feature_0021                        done         Feature task 0021  (after 0014, 0015, 0016, 0017, 0018, 0019, 0020, 0044, 0045)\n0022_analysis_0022                       abandoned    Analysis task 0022  (after 0021)\n0023_feature_0023                        done         Feature task 0023  (after 0021)\n0024_feature_0024                        done         Feature task 0024  (after 0023)\n0025_bugfix_0025                         done         Bugfix task 0025  (after 0021)\n0026_bugfix_0026                         done         Bugfix task 0026  (after 0025)\n0027_feature_0027                        done         Feature task 0027  (after 0026)\n0028_bugfix_0028                         done         Bugfix task 0028  (after 0021)\n0029_bugfix_0029                         done         Bugfix task 0029  (after 0021)\n0030_feature_0030                        done         Feature task 0030  (after 0050)\n0031_feature_0031                        done         Feature task 0031  (after 0021)\n0032_analysis_0032                       done         Analysis task 0032  (after 0031)\n0033_feature_0033                        done         Feature task 0033\n0034_feature_0034                        done         Feature task 0034  (after 0014)\n0035_analysis_0035                       done         Analysis task 0035\n0036_feature_0036                        done         Feature task 0036  (after 0033, 0035)\n0037_feature_0037                        done         Feature task 0037  (after 0036)\n0038_bugfix_0038                         done         Bugfix task 0038\n0039_feature_0039                        done         Feature task 0039  (after 0031, 0032, 0033, 0034, 0035, 0036, 0037, 0038, 0055)\n0040_feature_0040                        idea         Feature task 0040\n0041_feature_0041                        idea         Feature task 0041\n0042_feature_0042                        idea         Feature task 0042\n0043_bugfix_0043                         idea         Bugfix task 0043\n0044_analysis_0044                       done         Analysis task 0044\n0045_refactor_0045                       done         Refactor łatwy helper  (after 0017)\n0046_refactor_0046                       idea         Refactor task 0046\n0047_feature_0047                        idea         Feature task 0047\n0048_feature_0048                        done         Feature task 0048  (after 0028)\n0049_bugfix_0049                         done         Bugfix task 0049  (after 0048)\n0050_bugfix_0050                         done         Bugfix task 0050  (after 0023, 0024, 0025, 0026, 0027, 0028, 0029, 0048, 0049)\n0051_bugfix_0051                         done         Bugfix task 0051\n0052_feature_0052                        idea         Feature task 0052\n0053_feature_0053                        idea         Feature task 0053\n0054_analysis_0054                       idea         Analysis task 0054\n0055_bugfix_0055                         done         Bugfix task 0055\n0056_feature_0056                        idea         Feature task 0056\n0057_analysis_0057                       done         Analysis task 0057\n0058_feature_0058                        done         Skeleton – golden  (after 0057)\n0059_refactor_0059                       in_progress  Refactor task 0059  (after 0058)\n0060_refactor_0060                       planned      Refactor task 0060  (after 0059)\n0061_feature_0061                        planned      Feature task 0061  (after 0057)\n0062_milestone_0062                      in_progress  Milestone ready to plan\n0063_feature_0063                        planned      Renamed\n0064_analysis_0064                       planned      Coordinator analysis\n0065_bugfix_0065                         abandoned    Depends on abandoned  (after 0022)\n0066_feature_0066                        planned      Depends on missing  (after 0099)\n0067_feature_0067                        planned      Cycle A\n0068_feature_0068                        planned      Cycle B\n0069_milestone_0069                      blocked      Blocked milestone\n0070_feature_0070                        idea         Idea under blocked\n0071_feature_0071                        done         Trunk docs task\n0072_no_meta                             ?            \n0073_feature_0073                        planned      Done with tmp\n0074_feature_0074                        in_progress  Zażółć gęślą jaźń — ü\n0075_feature_0075                        planned      Orphan\n0076_golden_new                          in_progress  Golden New\n0077_child                               in_progress  child  (after 0061)\n0078_inserted                            planned      inserted  (after 0009)\n0079_batch_feature                       planned      Batch feature\n0080_contract                            planned      Contract\n0081_client                              planned      Client  (after 0080)\n0082_docs                                planned      Docs  (after 0061, 0080, 0081)\n",
+  "stdout": "0001_roadmap_0001                        in_progress  Roadmap task 0001\n0002_milestone_0002                      done         Milestone task 0002\n0003_milestone_0003                      done         Milestone task 0003\n0004_milestone_0004                      in_progress  Milestone task 0004  (after 0002, 0003)\n0005_milestone_0005                      planned      Milestone task 0005  (after 0004)\n0006_milestone_0006                      planned      Milestone task 0006  (after 0005)\n0007_milestone_0007                      planned      Milestone task 0007  (after 0006)\n0008_milestone_0008                      planned      Milestone task 0008  (after 0006)\n0009_milestone_0009                      planned      Milestone task 0009  (after 0007, 0008)\n0010_milestone_0010                      planned      Milestone task 0010  (after 0078)\n0011_milestone_0011                      planned      Milestone task 0011  (after 0010)\n0012_milestone_0012                      idea         Milestone task 0012\n0013_analysis_0013                       done         Analyse — guard gaps\n0014_bugfix_0014                         done         Bugfix task 0014  (after 0013)\n0015_bugfix_0015                         done         Bugfix task 0015  (after 0014)\n0016_bugfix_0016                         done         Bugfix task 0016  (after 0015)\n0017_feature_0017                        done         Feature task 0017  (after 0013)\n0018_bugfix_0018                         done         Bugfix task 0018\n0019_bugfix_0019                         done         Bugfix task 0019  (after 0016, 0045)\n0020_feature_0020                        done         Feature task 0020\n0021_feature_0021                        done         Feature task 0021  (after 0014, 0015, 0016, 0017, 0018, 0019, 0020, 0044, 0045)\n0022_analysis_0022                       abandoned    Analysis task 0022  (after 0021)\n0023_feature_0023                        done         Feature task 0023  (after 0021)\n0024_feature_0024                        done         Feature task 0024  (after 0023)\n0025_bugfix_0025                         done         Bugfix task 0025  (after 0021)\n0026_bugfix_0026                         done         Bugfix task 0026  (after 0025)\n0027_feature_0027                        done         Feature task 0027  (after 0026)\n0028_bugfix_0028                         done         Bugfix task 0028  (after 0021)\n0029_bugfix_0029                         done         Bugfix task 0029  (after 0021)\n0030_feature_0030                        done         Feature task 0030  (after 0050)\n0031_feature_0031                        done         Feature task 0031  (after 0021)\n0032_analysis_0032                       done         Analysis task 0032  (after 0031)\n0033_feature_0033                        done         Feature task 0033\n0034_feature_0034                        done         Feature task 0034  (after 0014)\n0035_analysis_0035                       done         Analysis task 0035\n0036_feature_0036                        done         Feature task 0036  (after 0033, 0035)\n0037_feature_0037                        done         Feature task 0037  (after 0036)\n0038_bugfix_0038                         done         Bugfix task 0038\n0039_feature_0039                        done         Feature task 0039  (after 0031, 0032, 0033, 0034, 0035, 0036, 0037, 0038, 0055)\n0040_feature_0040                        idea         Feature task 0040\n0041_feature_0041                        idea         Feature task 0041\n0042_feature_0042                        idea         Feature task 0042\n0043_bugfix_0043                         idea         Bugfix task 0043\n0044_analysis_0044                       done         Analysis task 0044\n0045_refactor_0045                       done         Refactor łatwy helper  (after 0017)\n0046_refactor_0046                       idea         Refactor task 0046\n0047_feature_0047                        idea         Feature task 0047\n0048_feature_0048                        done         Feature task 0048  (after 0028)\n0049_bugfix_0049                         done         Bugfix task 0049  (after 0048)\n0050_bugfix_0050                         done         Bugfix task 0050  (after 0023, 0024, 0025, 0026, 0027, 0028, 0029, 0048, 0049)\n0051_bugfix_0051                         done         Bugfix task 0051\n0052_feature_0052                        idea         Feature task 0052\n0053_feature_0053                        idea         Feature task 0053\n0054_analysis_0054                       idea         Analysis task 0054\n0055_bugfix_0055                         done         Bugfix task 0055\n0056_feature_0056                        idea         Feature task 0056\n0057_analysis_0057                       done         Analysis task 0057\n0058_feature_0058                        done         Skeleton – golden  (after 0057)\n0059_refactor_0059                       in_progress  Refactor task 0059  (after 0058)\n0060_refactor_0060                       planned      Refactor task 0060  (after 0059)\n0061_feature_0061                        planned      Feature task 0061  (after 0057)\n0062_milestone_0062                      in_progress  Milestone ready to plan\n0063_feature_0063                        planned      Renamed\n0064_analysis_0064                       planned      Coordinator analysis\n0065_bugfix_0065                         abandoned    Depends on abandoned  (after 0022)\n0066_feature_0066                        planned      Depends on missing  (after 0099)\n0067_feature_0067                        planned      Cycle A\n0068_feature_0068                        planned      Cycle B\n0069_milestone_0069                      done         Blocked milestone\n0070_feature_0070                        idea         Idea under blocked\n0071_feature_0071                        done         Trunk docs task\n0072_no_meta                             ?            \n0073_feature_0073                        planned      Done with tmp\n0074_feature_0074                        in_progress  Zażółć gęślą jaźń — ü\n0075_feature_0075                        planned      Orphan\n0076_golden_new                          in_progress  Golden New\n0077_child                               in_progress  child  (after 0061)\n0078_inserted                            planned      inserted  (after 0009)\n0079_batch_feature                       planned      Batch feature\n0080_contract                            planned      Contract\n0081_client                              planned      Client  (after 0080)\n0082_docs                                planned      Docs  (after 0061, 0080, 0081)\n",
   "stderr": "",
   "changed": {}
  },

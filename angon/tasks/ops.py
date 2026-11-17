@@ -1,10 +1,10 @@
-"""Task operations: create, batch-create, update (each holds task_lock for the whole operation, including the map
+"""Task operations: create, batch-create, update, close (each holds task_lock for the whole operation, including the map
 rebuild), plus the composed reads `next` and `show`. Each returns the dict the CLI prints; a refusal raises
 TaskError before anything is written."""
 import json
 import re
 
-from angon.contracts import registry
+from angon.contracts import check, registry
 from angon.tasks.graph import after_close, ancestors, check_contracts, check_links, queue
 from angon.tasks.mapfile import build_map
 from angon.tasks.store import (FINISHED, PLANNING_TYPES, SOURCES, TaskError, all_meta, check_type, create_task,
@@ -223,19 +223,19 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
     """Change one task. None leaves a field as it is; for parent and external_ref "" clears it; repos and
     depends_on replace the list ([] clears it); touch appends paths not yet listed. contract (ids) and
     contract_ref ({id: task id | "base"}) replace the key ([] / {} remove it): a frozen hash is kept and cannot be
-    removed; each referenced task is added to depends_on. Closing (done/abandoned)
-    adds after_close; in_progress starts planned ancestors."""
+    removed; each referenced task is added to depends_on. status done is refused (close_task);
+    abandoned adds after_close; in_progress starts planned ancestors."""
     with task_lock(tasks_root):
         d = find_task(tasks_root, task)
         meta = read_meta(d)
         if not meta:
             raise TaskError(f"{d}/task.json missing")
+        if status == "done":
+            raise TaskError("done comes only from `tasks.py close <id>` (it runs the close checks, ADR 0013); "
+                            "update sets the other statuses")
         if status:
             meta["status"] = status
-            if status == "done":
-                meta["closed"] = now()
-            else:
-                meta.pop("closed", None)
+            meta.pop("closed", None)
         if description is not None:
             meta["description"] = description
         if title:
@@ -326,3 +326,87 @@ def show_task(tasks_root, project_dir, task):
     """task.json of one task plus its task_dir (relative to project_dir)."""
     d = find_task(tasks_root, task)
     return {"task_dir": str(d.relative_to(project_dir)), **(read_meta(d) or {})}
+
+
+SKIPPABLE = ("generate", "codegen")  # the checks that run a project command; hash checks always run
+
+
+def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=None):
+    """`close`: the one way to `done` (ADR 0013 section 4). With a `contracts` registry, a work task first passes
+    the contract checks of check.task_check (red: TaskError naming every failing check, nothing written);
+    additive: contracts whose additive source change is accepted (recorded in the task's decisions.md); skip:
+    command checks not run (stored in close_skipped); both need reason. Then a contract task freezes its
+    contracts, the task becomes done (`closed`, after_close, like `update --status done` did) and the binding
+    check rewrites the state file. Without `contracts`, and for containers, no checks run. The checks run before
+    task_lock is taken: their commands can be slow."""
+    if (additive or skip) and not (reason or "").strip():
+        raise TaskError("--additive and --skip need --reason")
+    for name in skip:
+        if name not in SKIPPABLE:
+            raise TaskError(f"--skip {name}: only {' and '.join(SKIPPABLE)} can be skipped (the checks that run a "
+                            "command)")
+    d = find_task(tasks_root, task)
+    meta = read_meta(d)
+    if not meta:
+        raise TaskError(f"{d}/task.json missing")
+    if meta.get("status") == "done":
+        raise TaskError(f"task {meta['id']} is already done")
+    cfg = load_config(project_dir)
+    contracts = bool(cfg.get("contracts"))
+    rows = []
+    if contracts and meta.get("type") not in PLANNING_TYPES:
+        rows = _close_checks(project_dir, cfg, meta, additive, skip)
+    elif additive or skip:
+        raise TaskError(f"no contract checks apply to task {meta['id']}: drop --additive/--skip")
+    with task_lock(tasks_root):
+        meta = read_meta(d)
+        if contracts:
+            for cid, digest in (meta.get("contract") or {}).items():
+                if not digest:  # a rerun after a failed freeze keeps what is already frozen
+                    meta = {**meta, "contract": {**meta["contract"], cid: check.freeze(project_dir, meta, cid)[1]}}
+        stamp = now()
+        meta.update(status="done", closed=stamp)
+        if skip:
+            meta["close_skipped"] = meta.get("close_skipped", []) + [
+                {"check": name, "reason": reason, "at": stamp} for name in skip]
+        write_meta(d, meta)
+        refresh_memo_header(d, meta)
+        for r in rows:
+            if r.get("additive"):
+                with (d / "decisions.md").open("a") as f:
+                    f.write(f"- {stamp[:10]} Agent decision (tasks.py close --additive {r['contract']}): "
+                            f"{r['repo']} {r['detail']}; accepted without a new contract task. Reason: {reason}\n")
+        build_map(tasks_root, project_dir)
+        out = {**meta, "after_close": after_close(all_meta(tasks_root), cfg, meta)}
+    if rows:
+        out["checks"] = rows
+    if contracts:
+        check.write_state(project_dir, cfg, check.binding_check(project_dir, cfg))
+    return out
+
+
+def _close_checks(project_dir, cfg, meta, additive, skip):
+    """The task check rows with --additive and --skip applied; TaskError when a flag does not fit or a check fails."""
+    try:
+        rows = check.task_check(project_dir, cfg, meta, skip=skip)
+    except registry.ContractError as exc:
+        raise TaskError(f"close {meta['id']}: {exc}") from None
+    for cid in additive:
+        src = next((r for r in rows if r["contract"] == cid and r["check"] == "source"), None)
+        if src is None:
+            raise TaskError(f"--additive {cid}: task {meta['id']} has no source check of {cid}")
+        if src.get("change") != "additive":
+            kind = src.get("change") or ("no change" if src["ok"] else "not compared")
+            raise TaskError(f"--additive {cid}: the source change is {kind} ({src['detail']}); only an additive "
+                            "change passes, a breaking one needs a new contract task")
+        src.update(ok=True, additive=True)
+    for name in skip:
+        if not any(r["check"] == name for r in rows):
+            raise TaskError(f"--skip {name}: no {name} check applies to task {meta['id']}")
+    failed = [r for r in rows if not r["ok"]]
+    if failed:
+        raise TaskError(f"close {meta['id']} refused, failing checks:\n" + "\n".join(
+            f"  {r['contract']} {r['repo']} {r['check']}: {r['detail']}" for r in failed)
+            + ("\n  (an additive source change passes with --additive <contract> --reason \"...\")"
+               if any(r.get("change") == "additive" for r in failed) else ""))
+    return rows

@@ -185,14 +185,36 @@ Decided by: project owner, 2026-11-16, task #0027, task #0050
 - **THEN** it exits 1 saying top-level directories are decided by hand, and neither is deleted
 
 ### Requirement: closing a task records when
-`tasks.py update <id> --status done` SHALL write a `closed` timestamp (ISO, seconds) to `task.json`; any other
-`--status` SHALL remove it. Tasks closed before the field existed have none: readers fall back to `updated`.
-Refs: task #0031
+`tasks.py close <id>` SHALL write a `closed` timestamp (ISO, seconds) to `task.json`; a later `update --status`
+SHALL remove it. Tasks closed before the field existed have none: readers fall back to `updated`.
+Refs: task #0031 · task #0084
 
 #### Scenario: closed is set and cleared
 - **GIVEN** an in-progress task
-- **WHEN** `tasks.py update 1 --status done` runs, then `tasks.py update 1 --status in_progress`
+- **WHEN** `tasks.py close 1` runs, then `tasks.py update 1 --status in_progress`
 - **THEN** `task.json` has `closed` after the first call and no `closed` after the second
+
+### Requirement: close is the one way to done
+`tasks.py close <id>` SHALL be the only command that sets `done`: on green it writes `done` and `closed`, rebuilds
+the map and prints the task with `after_close`, the output `update --status done` had. `update --status done` SHALL
+be refused with a pointer to `close`; `abandoned` and every other status stay on `update`. Without a `contracts`
+registry, and for containers (roadmap, milestone), close runs no checks. A task that is already done is refused.
+Refs: ADR 0013 · task #0084
+
+#### Scenario: update done refused
+- **GIVEN** an in-progress task 0001
+- **WHEN** `tasks.py update 1 --status done` runs
+- **THEN** it exits 1 naming `tasks.py close`, and `task.json` is unchanged
+
+#### Scenario: close without contracts
+- **GIVEN** a config without `contracts` and task 0002, the last child of milestone 0001
+- **WHEN** `tasks.py close 2` runs
+- **THEN** 0002 is done with `closed`, `after_close.parent_complete` names 0001, and no state file is written
+
+#### Scenario: container
+- **GIVEN** an in-progress milestone in a project with a `contracts` registry
+- **WHEN** `tasks.py close` runs on it
+- **THEN** it is done and no contract check runs
 
 ### Requirement: stats report process metrics
 `tasks.py stats [--as-of DATE|DATETIME] [--json]` SHALL read `tasks/` without writing anything and report over

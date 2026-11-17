@@ -111,8 +111,9 @@ Refs: ADR 0013 · task #0080
 The binding check SHALL be written to `.claude/angon/state/contracts.json` as `{written_at, base_shas: {repo: sha},
 contracts: {id: {consumers: {repo: status}}}}` (`base_shas`: the local base sha of every repo of a non-narrative
 contract, `null` when unresolvable), atomically (temp file + rename), by the one function
-`angon.contracts.check.write_state`. `contracts.py check` writes it; `check --task` does not.
-Refs: ADR 0012 · ADR 0013 · task #0080
+`angon.contracts.check.write_state`. `contracts.py check` and every `tasks.py close` in a project with a `contracts`
+registry write it; `check --task` does not.
+Refs: ADR 0012 · ADR 0013 · task #0080 · task #0084
 
 #### Scenario: Check writes the state
 - **GIVEN** the shop fixture in sync
@@ -128,7 +129,7 @@ a row fails. Checks: `generate` (provider) and `codegen` (consumer) leave no dif
 `git diff`, run in the repo through `envrun` when the instance ships it; `source` (provider, not for its contract
 task) equals the frozen copy of the `contract_ref` task or, with `base` or no ref, the source on the provider's base
 (a difference fails and the detail names its classification, `additive change vs ...` or `breaking change vs
-...`; accepting an additive change is `close --additive`, task #0084); `copy` (consumer) has the same hash as that
+...`; accepting an additive change is `close --additive`); `copy` (consumer) has the same hash as that
 expected source. It SHALL refuse, running nothing, when a repo that runs a command does not have the task branch
 checked out. It runs project commands, so it stays on ask.
 Refs: ADR 0013 · task #0080 · task #0081
@@ -153,6 +154,55 @@ Refs: ADR 0013 · task #0080 · task #0081
 - **GIVEN** a task whose repo has HEAD on `main`, not the task branch
 - **WHEN** `contracts.py check --task NNNN` runs
 - **THEN** it exits 1 with "check out <branch>" on stderr and runs no command
+
+### Requirement: Close runs the contract checks
+In a project with a `contracts` registry, `tasks.py close <id>` of a work task SHALL first run the task contract
+check; when a row fails it SHALL exit 1 naming every failing check as `<contract> <repo> <check>: <detail>` and write
+nothing (no status, no freeze, no state file). The checks run before the tasks lock is taken. On green a contract
+task's contracts are frozen (`freeze`), the task becomes done and the binding check rewrites the state file.
+- `--additive <contract> --reason "..."` SHALL accept a failing `source` row only when its classification is
+  additive, and append an agent decision line (contract, repo, classification, reason) to the task's
+  `decisions.md`; a breaking, unchanged or uncompared source is refused (a breaking change needs a new contract
+  task).
+- `--skip generate|codegen --reason "..."` SHALL not run that command check (its repo then needs no HEAD check)
+  and append `{check, reason, at}` to `task.json` `close_skipped`, shown by `tasks.py show`. Hash checks (`source`,
+  `copy`) cannot be skipped; a skip that matches no check of the task is refused.
+Refs: ADR 0013 · task #0084
+
+#### Scenario: Broken consumer copy blocks done
+- **GIVEN** task 0001 on `web` whose branch commits a broken `api.json`
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it exits 1 with `items web copy: api.json differs from svc-api main` on stderr, and `task.json`, the
+  map and the state file are unchanged
+
+#### Scenario: Green consumer task
+- **GIVEN** task 0001 on `web` whose copy equals the provider's base source and whose `codegen` leaves no diff
+- **WHEN** `tasks.py close 1` runs
+- **THEN** 0001 is done with `closed`, `after_close` and the `checks` rows, and the state file says `items` →
+  `web: ok`
+
+#### Scenario: Contract task freezes on close
+- **GIVEN** contract task 0001 with `contract.items` whose branch commits a regenerated `openapi.json`
+- **WHEN** `tasks.py close 1` runs
+- **THEN** `tasks/0001_<slug>/contract/items.json` holds the committed source, `contract.items` its SHA-256, and
+  0001 is done; with a stale `openapi.json` the `generate` check fails and nothing is frozen
+
+#### Scenario: Additive change accepted
+- **GIVEN** provider task 0001 whose branch adds a path to `openapi.json`
+- **WHEN** `tasks.py close 1` runs, then `tasks.py close 1 --additive items --reason "new endpoint"`
+- **THEN** the first call fails naming the additive change; the second closes the task and `decisions.md` holds
+  an agent decision line with `items`, `additive` and the reason
+
+#### Scenario: Breaking change refused
+- **GIVEN** provider task 0001 whose branch removes an operation
+- **WHEN** `tasks.py close 1 --additive items --reason "..."` runs
+- **THEN** it exits 1 saying the change is breaking, and nothing is written
+
+#### Scenario: Skipped command check
+- **GIVEN** task 0001 on `web` whose `codegen` cannot run here
+- **WHEN** `tasks.py close 1 --skip codegen --reason "needs the dev server"` runs
+- **THEN** 0001 is done, `codegen` did not run, and `tasks.py show 1` lists `close_skipped` with the check, the
+  reason and the time
 
 ### Requirement: OpenAPI change classification
 The system SHALL classify a change of a contract source as `additive` or `breaking` (`angon.contracts.openapi.classify`
