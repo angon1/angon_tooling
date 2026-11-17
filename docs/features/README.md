@@ -10,6 +10,7 @@ as the behavior it describes.
 | evals | [evals.md](evals.md) | `scripts/run_evals.py` runs eval scenarios k times per arm with headless Claude Code on the fixture: rate, checks on artifacts and transcript, models, version and cost |
 | fixture | [fixture.md](fixture.md) | `scripts/make_fixture.py` builds the offline shop fixture project (api, web, worker) with a contract copy that equals its source |
 | git-guard | [git-guard.md](git-guard.md) | hook that enforces the git rules on the agent's Bash commands (plausible mistakes: no PR merges, no moves or pushes of the base branch, no switching off the pre-push or commit-msg hook), plus the git hooks render installs: pre-push (L2) and commit-msg (commit subject format) |
+| hud | [hud.md](hud.md) | optional statusLine module: in-progress task(s) with the next memo step (`hud.max_tasks`), model, context %, branch of the task's repos; never fails, fits `COLUMNS` |
 | permissions | [permissions.md](permissions.md) | rendered permission rules: allowlist, each repo's git level as ask/allow rules (ADR 0005), config passthrough |
 | render | [render.md](render.md) | `angon.py render`: manifest entries outside project_dir are ignored; the `angon/` library is copied to `.claude/angon/lib/` |
 | roadmap | [roadmap.md](roadmap.md) | `roadmap.py` / `make roadmap`: read-only milestone, backlog and ideas views over `task.json`, box text fitted to the terminal, Markdown, or the auto-refreshing `tasks/ROADMAP.html` written by `build-map` |
