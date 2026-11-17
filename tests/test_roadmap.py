@@ -301,6 +301,13 @@ def test_html_golden(root):
     assert page(root) == HTML_GOLDEN.read_text()
 
 
+def test_html_keeps_opened_sections_across_refresh(root):
+    text = page(root)
+    script = text[text.index("<script>"):]
+    assert '"toggle"' in script and "roadmap-open" in script and "querySelectorAll(\"details\")" in script
+    assert script.index("roadmap-open") < script.index("scrollTo")  # sections are re-applied before the scroll restore
+
+
 def test_html_self_contained_and_refreshing(root):
     text = page(root)
     assert '<meta http-equiv="refresh" content="30">' in text

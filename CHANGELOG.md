@@ -18,6 +18,7 @@ version.
 - HUD usage window (ADR 0012, task #0068): the `hud` module shows the 5h and weekly usage from the statusLine's `rate_limits` on the model line (`5h 72% ↻14:30 · 7d 31%`; yellow from 70, red from the warn level; nothing when absent). The statusLine writes the account-level `.claude/angon/state/usage.json` (library `angon/usage.py`). New `UserPromptSubmit` hook `usage_guard.py` warns once per session and 5h window at `hud.usage_warn_at` (default 90, or `hud.usage_warn_at_high_context`, default 85, when the context is above 200k tokens): no new subagents, save the memo, offer `/angon-handoff`. Config keys `hud.usage_warn_at`, `hud.usage_warn_at_high_context`.
 - The `hud` module now requires `handoff` as well as `tasks` (its usage guard offers `/angon-handoff`). Task #0073.
 - HUD PR lines show the open PRs of all configured repos (task-branch PRs first), also with no task in progress or no repo on the shown tasks; the refresher starts whatever the task repos. Task #0073.
+- ROADMAP.html keeps the sections the reader opened or closed across its 30 s refresh (ids in `sessionStorage`). Task #0073.
 
 ## [0.3.0] - 2026-11-16
 M1 Measurement: process metrics (`tasks.py stats`), recorded baselines, an offline fixture project, an eval runner
