@@ -3,9 +3,12 @@
 Doc = list of blocks, no layout, no width:
   ("title", text) | ("heading", text) | ("text", text) | ("field", label, value)
   | ("table", headers, rows, flex_col, maxw)      rows = list[list[str]]; maxw = {col: max width}
+  | ("toc", [(anchor, label)])                    links to the sections below (HTML only; text and Markdown skip it)
+  | ("details", anchor, summary, open, subdoc)    a collapsible section holding a Doc (text and Markdown: heading + subdoc)
 A task cell may start with a sub-task lead "  " * (depth - 1) + "└ "; Markdown writes it as "└─" * depth + " ".
 Nothing here knows about tasks.
 """
+import html
 import re
 import shutil
 import unicodedata
@@ -118,6 +121,8 @@ def render_text(doc, total=120):
         elif kind == "table":
             _, headers, rows, flex, maxw = block
             lines += box(headers, rows, flex, maxw, total)
+        elif kind == "details":
+            lines += ["", block[2], render_text(block[4], total)]
     return "\n".join(line.rstrip() for line in lines)
 
 
@@ -143,4 +148,84 @@ def render_md(doc):
             _, headers, rows, _flex, _maxw = block
             lines += ["| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)]
             lines += ["| " + " | ".join(md_cell(c) for c in r) + " |" for r in rows]
+        elif kind == "details":
+            lines += ["", f"## {block[2]}", render_md(block[4])]
     return "\n".join(line.rstrip() for line in lines)
+
+
+CSS = """
+:root { --bg:#fff; --fg:#1f2328; --muted:#656d76; --line:#d0d7de; --head:#f6f8fa; --accent:#0969da; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#0d1117; --fg:#e6edf3; --muted:#8b949e; --line:#30363d; --head:#161b22; --accent:#58a6ff; }
+}
+body { background:var(--bg); color:var(--fg); font:15px/1.5 system-ui, sans-serif; margin:0 auto; max-width:72rem;
+  padding:1rem 16px 3rem; }
+a { color:var(--accent); }
+nav a { margin-right:1rem; }
+details { border:1px solid var(--line); border-radius:6px; margin:1rem 0; padding:0 1rem; }
+summary { cursor:pointer; font-weight:600; padding:.6rem 0; }
+table { border-collapse:collapse; margin:.5rem 0 1rem; width:100%; }
+th, td { border:1px solid var(--line); padding:.3rem .6rem; text-align:left; vertical-align:top; }
+th { background:var(--head); }
+.wrap { overflow-x:auto; }
+footer { color:var(--muted); font-size:13px; margin-top:2rem; }
+"""
+SCRIPT = """
+try {
+  var k = "roadmap-scroll", y = sessionStorage.getItem(k);
+  if (y) window.scrollTo(0, +y);
+  window.addEventListener("scroll", function () { sessionStorage.setItem(k, window.scrollY); });
+} catch (e) {}
+"""
+REFRESH_SECONDS = 30
+
+
+def esc(text):
+    return html.escape(str(text), quote=True)
+
+
+def html_cell(cell):
+    """Escaped cell; a sub-task lead ('  └ ') becomes an indent."""
+    cell = str(cell)
+    m = LEAD_RE.match(cell)
+    if not m:
+        return esc(cell)
+    indent = len(m.group(1)) // 2 + 1
+    return f'<span style="margin-left:{indent * 1.2:g}em">└ </span>{esc(cell[m.end():])}'
+
+
+def html_blocks(doc, level=2):
+    out = []
+    for block in doc:
+        kind = block[0]
+        if kind == "title":
+            out.append(f"<h{level}>{esc(block[1])}</h{level}>")
+        elif kind == "heading":
+            out.append(f"<h{level + 1}>{esc(block[1])}</h{level + 1}>")
+        elif kind == "text":
+            if block[1].strip():
+                out.append(f"<p>{esc(block[1])}</p>")
+        elif kind == "field":
+            out.append(f"<p><b>{esc(block[1])}:</b> {esc(block[2])}</p>")
+        elif kind == "table":
+            _, headers, rows, _flex, _maxw = block
+            head = "".join(f"<th>{esc(h)}</th>" for h in headers)
+            body = "".join("<tr>" + "".join(f"<td>{html_cell(c)}</td>" for c in r) + "</tr>" for r in rows)
+            out.append(f'<div class="wrap"><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>')
+        elif kind == "toc":
+            out.append("<nav>" + "".join(f'<a href="#{esc(a)}">{esc(label)}</a>' for a, label in block[1]) + "</nav>")
+        elif kind == "details":
+            _, anchor, summary, is_open, sub = block
+            out.append(f'<details id="{esc(anchor)}"{" open" if is_open else ""}><summary>{esc(summary)}</summary>'
+                       + "".join(html_blocks(sub, level + 1)) + "</details>")
+    return out
+
+
+def render_html(doc, generated_at, title="Roadmap"):
+    """Doc -> one self-contained HTML page: inline style (light/dark), refresh every REFRESH_SECONDS, scroll position
+    kept in sessionStorage, every text escaped, footer 'generated at <generated_at>'."""
+    return (f'<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f'<meta http-equiv="refresh" content="{REFRESH_SECONDS}"><title>{esc(title)}</title>'
+            f"<style>{CSS}</style></head><body><h1>{esc(title)}</h1>\n" + "\n".join(html_blocks(doc))
+            + f"\n<footer>generated at {esc(generated_at)}</footer>\n<script>{SCRIPT}</script></body></html>\n")

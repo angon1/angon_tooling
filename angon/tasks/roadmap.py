@@ -1,4 +1,4 @@
-"""Roadmap views over tasks/ (read-only): milestones, one milestone, the backlog, the ideas.
+"""Roadmap views over tasks/ (read-only): milestones, one milestone, the backlog, the ideas, all of them for HTML.
 
 Source of truth is task.json (store.all_meta). A view returns a Doc (see roadmap_render): a plain list of blocks that
 roadmap_render turns into text or Markdown. Milestone order: topological by depends_on among milestones, ties by
@@ -282,3 +282,14 @@ def view(rm, ref):
     if ref.lower() == "ideas":
         return view_ideas(rm)
     return view_milestone(rm, rm.resolve(ref))
+
+
+def view_all(rm):
+    """Doc for the HTML page: milestones table, links, then every milestone, the backlog and the ideas as collapsible
+    sections (open for milestones in progress)."""
+    sections = [(f"m-{mid}", f"{rm.name(mid)} (task {mid})", rm.tasks[mid]["status"] == "in_progress",
+                 view_milestone(rm, mid)) for mid in rm.order]
+    sections += [("backlog", "Backlog", False, view_backlog(rm)), ("ideas", "Ideas", False, view_ideas(rm))]
+    head = [b for b in view_milestones(rm) if not (b[0] == "text" and b[1].startswith("Details:"))]  # CLI hint
+    return (head + [("toc", [(a, s) for a, s, _, _ in sections])]
+            + [("details", a, s, o, d) for a, s, o, d in sections])

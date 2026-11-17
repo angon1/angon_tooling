@@ -43,7 +43,8 @@ Writers (new, new-batch, update) hold an exclusive lock on tasks/.lock (fcntl, P
 Planning hierarchy (all in tasks/): roadmap -> milestone -> tasks (blueprint, angon-plan-tasks --roadmap), or
 story/feature parent -> tasks (one big story). roadmap/milestone are plan containers, never "next".
   tasks.py build-map             tasks/tasks_map.json + the human-readable status page (layout.status_page,
-                                  default tasks/STATUS.md)
+                                  default tasks/STATUS.md) + tasks/ROADMAP.html (config tasks.roadmap_html, default
+                                  true; false leaves an existing file alone)
   tasks.py cleanup [--delete PATH ...]
                                   list project_dir cleanup candidates; --delete removes the listed ones (paths as
                                   listed; any non-candidate refuses the whole call, nothing is deleted)

@@ -70,17 +70,55 @@ Refs: task #0064
 
 ### Requirement: Output formats
 `--format box` (default) SHALL print box-drawing tables fitted to the terminal width clamped to 80..140 columns with
-emoji counted as two columns; `--format md` SHALL print Markdown tables without wrapping and with `|` escaped, and the hint line with its commands in backticks.
-Refs: task #0064
+emoji counted as two columns; `--format md` SHALL print Markdown tables without wrapping and with `|` escaped, and the hint line with its commands in backticks; `--format html` SHALL print the whole page that `build-map` writes (all milestones, the backlog and the ideas; `--milestone` is ignored).
+Refs: task #0064, task #0065
 
 #### Scenario: narrow terminal
 - **GIVEN** a terminal of 80 columns
 - **WHEN** any view is printed as box text
 - **THEN** no line is wider than 80 display columns and the rows of a table have equal width
 
+### Requirement: HTML page from build-map
+`tasks.py build-map` SHALL write `tasks/ROADMAP.html`: the milestones table, links to the sections, and every milestone,
+the backlog and the ideas as `<details>` sections on one page, open for milestones in progress and closed for the
+rest. The file SHALL be written when the config key `tasks.roadmap_html` is true (default); when it is false build-map
+SHALL NOT write it and SHALL leave an existing file alone. The path is fixed.
+Refs: task #0065
+
+#### Scenario: written by build-map
+- **GIVEN** a project with milestones and no config key `tasks.roadmap_html`
+- **WHEN** `tasks.py build-map` runs
+- **THEN** `tasks/ROADMAP.html` exists, the in-progress milestone's section is `open` and the others are not
+
+#### Scenario: switched off by config
+- **GIVEN** `"tasks": {"roadmap_html": false}` in the config
+- **WHEN** `tasks.py build-map` runs
+- **THEN** no `tasks/ROADMAP.html` is written, and an existing one keeps its content
+
+### Requirement: Self-contained, auto-refreshing page
+The page SHALL be a single file with inline style (light and dark) and script and no external reference, SHALL reload
+itself every 30 seconds keeping the scroll position (`sessionStorage`, failures ignored), and SHALL end with
+`generated at YYYY-MM-DD HH:MM` in local time.
+Refs: task #0065
+
+#### Scenario: no external references
+- **GIVEN** any project
+- **WHEN** the page is generated
+- **THEN** it has `<meta http-equiv="refresh" content="30">`, the generated-at footer, and no `http://`, `https://`,
+  `src=`, `<link` or `@import`
+
+### Requirement: HTML escaping
+Every title, description and cell text on the page SHALL be HTML-escaped.
+Refs: task #0065
+
+#### Scenario: markup in a title
+- **GIVEN** a task titled `<b>Bold</b> & co`
+- **WHEN** the page is generated
+- **THEN** it contains `&lt;b&gt;Bold&lt;/b&gt; &amp; co` and no `<b>Bold</b>`
+
 ### Requirement: Read-only, through the library
-The view SHALL read tasks only through `angon.tasks` (`task.json` is the source, not `tasks_map.json`) and SHALL NOT
-write anything.
+The view SHALL read tasks only through `angon.tasks` (`task.json` is the source, not `tasks_map.json`) and `roadmap.py` SHALL NOT
+write anything (the page is written by `build-map`).
 Refs: ADR 0010 · task #0064
 
 #### Scenario: from another directory

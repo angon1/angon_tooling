@@ -6,19 +6,9 @@ import golden
 from conftest import TOOLING
 
 # every intended difference from the baseline (tests/golden/render_<case>.json), re-recorded at each milestone close
-EXPECTED = {
-    ".claude/angon/bin/roadmap.py": "added",
-    ".claude/angon/lib/angon/tasks/roadmap.py": "added",
-    ".claude/angon/lib/angon/tasks/roadmap_render.py": "added",
-}
+EXPECTED = {}
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}
-INPUTS = {
-    "playground": {
-        "Makefile": "changed",
-        ".claude/skills/angon-ops-setup/SKILL.md": "changed",
-        ".claude/skills/angon-ops/SKILL.md": "changed",
-    }
-}
+INPUTS = {}
 
 
 @pytest.mark.parametrize("case", golden.CASES)
