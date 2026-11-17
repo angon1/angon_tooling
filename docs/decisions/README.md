@@ -17,3 +17,4 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0010 | [Target structure and naming: `angon/` library, components, stacks, packages; M5 move order](0010-target-structure-and-naming.md) | accepted | 2026-11-16 |
 | 0011 | [The component.json schema: requires, templates; validator in `angon/components.py`](0011-component-json-schema.md) | accepted | 2026-11-17 |
 | 0012 | [Session HUD: statusLine module and state files](0012-session-hud-statusline-module-and-state-files.md) | accepted | 2026-11-17 |
+| 0013 | [Contract model: registry of existing files, frozen copy in the task, `next` gate, `tasks.py close`](0013-contract-model.md) | accepted | 2026-11-17 |

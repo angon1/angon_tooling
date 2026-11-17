@@ -54,3 +54,4 @@ replace upstream files at render.
 - [0010 Target structure and naming: `angon/` library, components, stacks, packages; M5 move order](decisions/0010-target-structure-and-naming.md)
 - [0011 The component.json schema: requires, templates](decisions/0011-component-json-schema.md)
 - [0012 Session HUD: statusLine module and state files](decisions/0012-session-hud-statusline-module-and-state-files.md)
+- [0013 Contract model: registry, frozen copy, `next` gate, `tasks.py close`](decisions/0013-contract-model.md)
