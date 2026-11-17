@@ -1,8 +1,10 @@
 """Queries over the task graph ({id: meta}): ancestors, inherited dependencies, link checks, the queue.
 
-Shapes: queue() -> {first, ready: [{id, title, type, repos, why}], parallel: [id], waiting: {id: [dep]},
-needs_planning: [{id, title}], ideas: [{id, title}], replan: {id: [dep]}}. Nothing here reads or writes files.
+Shapes: queue() -> {first, ready: [{id, title, type, repos, why}], parallel: [id], held: {id: reason},
+waiting: {id: [dep]}, needs_planning: [{id, title}], ideas: [{id, title}], replan: {id: [dep]}}. Nothing here
+reads or writes files.
 """
+from angon.contracts import registry
 from angon.tasks.store import FINISHED, PLANNING_TYPES, TaskError
 
 
@@ -91,15 +93,47 @@ def readiness(metas, tid, parents=None):
     return ("waiting", pending) if pending else ("ready", [])
 
 
+def held_reason(cfg, task, running, picked, metas, alias):
+    """Why a ready task cannot start now, or None: a repo busy with an in-progress work task (running, id order),
+    a contract conflict with one of them (ADR 0013 section 3; only when cfg has `contracts`), or, against the
+    tasks already picked for the parallel set, a shared repo, the one coordinator slot, a contract conflict."""
+    name = lambda r: alias.get(r, r)
+    repos = task.get("repos", [])
+    for other in running:
+        shared = [r for r in repos if r in other.get("repos", [])]
+        if shared:
+            return f"repo {name(shared[0])} busy ({other['id']} in progress)"
+    gated = bool(cfg.get("contracts"))
+    contract = lambda other: registry.conflicts(cfg, task, other, metas) if gated else []
+    for other in running + picked:
+        if other in picked:
+            shared = [r for r in repos if r in other.get("repos", [])]
+            if shared:
+                return f"shares repo {name(shared[0])} with {other['id']}"
+            if not repos and not other.get("repos"):
+                return f"coordinator slot taken by {other['id']}"
+        if ids := contract(other):
+            return f"contract {', '.join(ids)} with {other['id']} (no shared frozen ref)"
+    return None
+
+
 def queue(metas, scope=None, cfg=None):
-    """The planning queue (same rules as `next`): first ready task id, every ready task with a one-line reason,
-    a parallel set (ready tasks with pairwise disjoint repos; tasks without repos share the coordinator's
-    slot), what the rest wait on, ready milestones without tasks, ideas (not plannable work yet), and replan:
+    """The planning queue (same rules as `next`): every ready task with a one-line reason; the parallel set,
+    picked greedily in id order: ready tasks that touch no repo of an in-progress work task (1 agent per repo),
+    share no repo with each other (tasks without repos share the coordinator's slot) and, with `contracts` in
+    cfg, have no contract conflict with an in-progress or picked task (ADR 0013 section 3); first = the first
+    of that set; held: {id: reason} for every other ready task; what the rest wait on, ready milestones without tasks, ideas (not plannable work yet), and replan:
     unfinished tasks with a dependency that is abandoned or does not exist (never waited on, never unblocked).
     Each task's state comes from readiness()."""
     parents = work_parents(metas)
-    alias = {r["name"]: r.get("alias") or r["name"] for r in (cfg or {}).get("repos", [])}
-    first, waiting, needs_planning, ready, ideas, replan = None, {}, [], [], [], {}
+    cfg = cfg or {}
+    alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
+    if cfg.get("contracts"):
+        try:
+            registry.load(cfg)
+        except registry.ContractError as exc:
+            raise TaskError("contracts: the registry is invalid:\n  " + str(exc).replace("\n", "\n  ")) from None
+    waiting, needs_planning, ready, ideas, replan = {}, [], [], [], {}
     for tid, meta in sorted(metas.items()):
         if scope and scope not in ancestors(metas, tid):
             continue
@@ -119,21 +153,25 @@ def queue(metas, scope=None, cfg=None):
             why = (f"dependencies done ({', '.join(own)})" if own else "no dependencies") + \
                   (f"; repos {', '.join(alias.get(r, r) for r in repos)}" if repos else "; no repo (coordinator work)")
             ready.append({**entry, "type": meta.get("type"), "repos": repos, "why": why})
-            first = first or tid
-    parallel, used = [], set()
+    running = [m for tid, m in sorted(metas.items()) if m.get("status") == "in_progress"
+               and m.get("type") not in PLANNING_TYPES and tid not in parents]
+    parallel, held, picked = [], {}, []
     for t in ready:
-        lanes = set(t["repos"]) or {"(coordinator)"}
-        if not lanes & used:
+        why = held_reason(cfg, metas[t["id"]], running, picked, metas, alias)
+        if why:
+            held[t["id"]] = why
+        else:
             parallel.append(t["id"])
-            used |= lanes
-    return {"first": first, "ready": ready, "parallel": parallel, "waiting": waiting,
+            picked.append(metas[t["id"]])
+    first = parallel[0] if parallel else None
+    return {"first": first, "ready": ready, "parallel": parallel, "held": held, "waiting": waiting,
             "needs_planning": needs_planning, "ideas": ideas, "replan": replan}
 
 
 def after_close(metas, cfg, meta):
     """What closing this task unlocks: its parent when every child is finished (the coordinator checks the
     parent's exit criteria and closes it; ideas under it do not count), plus the queue
-    (ready/parallel/needs_planning) and replan: tasks whose dependency is abandoned or missing."""
+    (ready/parallel/held/needs_planning) and replan: tasks whose dependency is abandoned or missing."""
     out = {"parent_complete": None}
     parent = meta.get("parent")
     if parent and metas.get(parent, {}).get("status") not in FINISHED:
@@ -142,5 +180,5 @@ def after_close(metas, cfg, meta):
             p = metas[parent]
             out["parent_complete"] = {"id": parent, "title": p.get("title"), "type": p.get("type")}
     q = queue(metas, cfg=cfg)
-    out.update(ready=q["ready"], parallel=q["parallel"], needs_planning=q["needs_planning"], replan=q["replan"])
+    out.update(ready=q["ready"], parallel=q["parallel"], held=q["held"], needs_planning=q["needs_planning"], replan=q["replan"])
     return out
