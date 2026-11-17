@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SessionStart hook: print a compact project status, which Claude Code adds to the session context.
 
-Deterministic and cheap: reads config/manifest/task.json/maps and asks git. Never fails the session.
+Deterministic and cheap: reads config/manifest/the task store/maps and asks git. Never fails the session.
 """
 import hashlib
 import json
@@ -9,6 +9,11 @@ import os
 import re
 import subprocess
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] / "lib"))
+from angon.tasks.graph import queue  # noqa: E402
+from angon.tasks.store import all_meta, load_config, read_meta, task_dirs  # noqa: E402
 
 
 def git(repo_dir, *args):
@@ -53,42 +58,22 @@ def load_json(path):
 
 
 def all_tasks(project_dir):
-    tasks_root = os.path.join(project_dir, "tasks")
-    found = []
-    if not os.path.isdir(tasks_root):
-        return found
-    for name in sorted(os.listdir(tasks_root)):
-        meta = load_json(os.path.join(tasks_root, name, "task.json"))
-        if meta:
-            found.append((name, meta))
-    return found
-
-
-def tasks_module(project_dir):
-    """The project's tasks.py (same queue rules as `tasks.py next`), or None without the tasks module."""
-    path = os.path.join(project_dir, ".claude/angon/bin/tasks.py")
-    if not os.path.exists(path):
-        return None
-    from importlib.machinery import SourceFileLoader
-    from importlib.util import module_from_spec, spec_from_loader
-    loader = SourceFileLoader("angon_tasks", path)
-    module = module_from_spec(spec_from_loader("angon_tasks", loader))
-    loader.exec_module(module)
-    return module
+    tasks_root = Path(project_dir) / "tasks"
+    if not tasks_root.is_dir():
+        return []
+    return [(d.name, meta) for d in task_dirs(tasks_root) if (meta := read_meta(d))]
 
 
 def queue_summary(project_dir):
     """The queue: the ready tasks that can start now in parallel, how many wait, how many need replanning
     (a dependency abandoned or missing), milestones to plan."""
-    tasks = tasks_module(project_dir)
     root = os.path.join(project_dir, "tasks")
-    if tasks is None or not os.path.isdir(root):
+    if not os.path.isdir(root):
         return None
-    from pathlib import Path
-    metas = tasks.all_meta(Path(root))
-    cfg = tasks.load_config(Path(project_dir))
+    metas = all_meta(Path(root))
+    cfg = load_config(Path(project_dir))
     alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
-    q = tasks.queue(metas, cfg=cfg)
+    q = queue(metas, cfg=cfg)
     lines = []
     replan = q.get("replan") or {}
     if q["ready"] or q["waiting"] or replan:
