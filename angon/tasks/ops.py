@@ -308,8 +308,8 @@ def start_ancestors(tasks_root, meta):
 
 
 def next_report(tasks_root, project_dir, parent=None):
-    """`next`: the first planned work task (lowest id) whose dependencies (own + ancestors') are done, plus the
-    queue. Parents and planning items (roadmap, milestone) are never next; a ready milestone without tasks is
+    """`next`: the first planned work task (lowest id) whose dependencies (own + ancestors') are done and that can
+    start now (no busy repo, no contract conflict: graph.queue), plus the queue. Parents and planning items (roadmap, milestone) are never next; a ready milestone without tasks is
     in needs_planning. parent limits it to that task's descendants."""
     metas = all_meta(tasks_root) if tasks_root.exists() else {}
     q = queue(metas, task_id_of(parent) if parent else None, load_config(project_dir))
@@ -317,8 +317,8 @@ def next_report(tasks_root, project_dir, parent=None):
     if q["first"]:
         d = find_task(tasks_root, q["first"])
         nxt = {"task_dir": str(d.relative_to(project_dir)), **metas[q["first"]]}
-    # ready: everything startable now; parallel: the subset that can run at the same time (no shared repo)
-    return {"next": nxt, "ready": q["ready"], "parallel": q["parallel"], "waiting": q["waiting"],
+    # ready: dependencies done; parallel: the subset that can start now together (graph.queue); held: why the rest not
+    return {"next": nxt, "ready": q["ready"], "parallel": q["parallel"], "held": q["held"], "waiting": q["waiting"],
             "needs_planning": q["needs_planning"], "ideas": q["ideas"], "replan": q["replan"]}
 
 

@@ -7,6 +7,7 @@ import pytest
 
 from angon.tasks import graph, mapfile, ops, store
 from angon.tasks.store import TaskError
+from conftest import TOOLING
 
 
 def meta(tid, status="planned", parent=None, deps=(), repos=(), typ="feature", title=None):
@@ -118,7 +119,7 @@ def test_after_close_ignores_idea_children():
               meta("0003", "idea", parent="0001"))
     out = graph.after_close(m, {}, m["0002"])
     assert out["parent_complete"] == {"id": "0001", "title": "T0001", "type": "milestone"}
-    assert set(out) == {"parent_complete", "ready", "parallel", "needs_planning", "replan"}
+    assert set(out) == {"parent_complete", "ready", "parallel", "held", "needs_planning", "replan"}
 
 
 def test_status_page_marks_orphans_and_cycles():
@@ -288,3 +289,88 @@ def test_new_batch_contract_validation(cproject, tasks, error):
     with pytest.raises(TaskError, match=error):
         ops.new_batch(root, cproject, {"tasks": tasks})
     assert not root.exists() or store.task_dirs(root) == []
+
+
+# ---------------------------------------------------------------- next gate (ADR 0013 section 3, task #0083)
+
+SHOP = json.loads((TOOLING / "fixtures/shop/angon.config.json").read_text())  # items: api provides, web consumes
+
+
+def test_gate_provider_and_consumer_not_paired_without_a_done_contract_task():
+    m = metas(meta("0010", "in_progress", repos=["api"]) | {"contract": {"items": None}},
+              meta("0001", repos=["worker"]),
+              meta("0002", repos=["web"]) | {"contract_ref": {"items": "0010"}},  # waits on 0010 via depends_on
+              meta("0003", repos=["api"]), meta("0004", repos=["web"]))
+    m["0002"]["depends_on"] = ["0010"]
+    q = graph.queue(m, cfg=SHOP)
+    assert [t["id"] for t in q["ready"]] == ["0001", "0003", "0004"]
+    assert q["parallel"] == ["0001"] and q["first"] == "0001"
+    assert q["held"] == {"0003": "repo api busy (0010 in progress)",
+                         "0004": "contract items with 0010 (no shared frozen ref)"}
+    m["0010"].update(status="done", contract={"items": "ab12"})
+    q = graph.queue(m, cfg=SHOP)
+    assert q["parallel"] == ["0001", "0002"]  # 0002 builds on the frozen copy; 0003 has no ref: never paired
+    assert q["held"] == {"0003": "contract items with 0002 (no shared frozen ref)",
+                         "0004": "shares repo web with 0002"}
+    m["0003"]["contract_ref"] = {"items": "0010"}
+    assert graph.queue(m, cfg=SHOP)["parallel"] == ["0001", "0002", "0003"]
+
+
+@pytest.mark.parametrize("ref_api, ref_web, paired", [
+    ("0010", "0010", True), ("base", "base", True), ("0010", "base", False), (None, "0010", False),
+    ("0011", "0011", False),  # contract task not done: nothing frozen
+])
+def test_gate_pairs_only_on_a_shared_frozen_or_base_ref(ref_api, ref_web, paired):
+    m = metas(meta("0010", "done", repos=["api"]) | {"contract": {"items": "ab12"}},
+              meta("0011", "abandoned", repos=["api"]) | {"contract": {"items": None}},
+              meta("0001", repos=["api"]), meta("0002", repos=["web"]))
+    for tid, ref in (("0001", ref_api), ("0002", ref_web)):
+        if ref:
+            m[tid]["contract_ref"] = {"items": ref}
+    q = graph.queue(m, cfg=SHOP)
+    assert q["first"] == "0001"
+    assert q["parallel"] == (["0001", "0002"] if paired else ["0001"])
+    assert q["held"] == ({} if paired else {"0002": "contract items with 0001 (no shared frozen ref)"})
+
+
+def test_gate_api_and_worker_pair_two_consumers_pair_and_one_task_spans_both():
+    cfg = {**SHOP, "repos": SHOP["repos"] + [{"name": "admin"}],
+           "contracts": {"items": {**SHOP["contracts"]["items"],
+                                   "consumers": SHOP["contracts"]["items"]["consumers"] + [{"repo": "admin", "copy": "a.json"}]}}}
+    m = metas(meta("0001", repos=["api"]), meta("0002", repos=["worker"]))
+    assert graph.queue(m, cfg=cfg)["parallel"] == ["0001", "0002"]
+    m = metas(meta("0001", repos=["web"]), meta("0002", repos=["admin"]), meta("0003", repos=["worker"]))
+    assert graph.queue(m, cfg=cfg)["parallel"] == ["0001", "0002", "0003"]
+    m = metas(meta("0001", repos=["api", "web"]), meta("0002", repos=["worker"]))
+    q = graph.queue(m, cfg=cfg)
+    assert q["parallel"] == ["0001", "0002"] and q["held"] == {}
+
+
+def test_gate_contract_conflict_with_an_in_progress_task():
+    m = metas(meta("0001", "in_progress", repos=["web"]), meta("0002", repos=["api"]), meta("0003", repos=["worker"]))
+    q = graph.queue(m, cfg=SHOP)
+    assert q["first"] == "0003" and q["parallel"] == ["0003"]
+    assert q["held"] == {"0002": "contract items with 0001 (no shared frozen ref)"}
+
+
+def test_busy_repos_without_contracts():
+    m = metas(meta("0001", typ="roadmap", status="in_progress"),
+              meta("0002", "in_progress", typ="milestone", parent="0001"),
+              meta("0003", "in_progress", parent="0002", repos=["svc-api"]),
+              meta("0004", parent="0002", repos=["svc-api", "svc-web"]),
+              meta("0005", parent="0002", repos=["svc-web"]),
+              meta("0006", parent="0002", repos=["svc-web"]),
+              meta("0007"), meta("0008"),
+              meta("0009", "in_progress"))  # no repo: the coordinator slot is never busy
+    q = graph.queue(m, cfg={"repos": [{"name": "svc-api", "alias": "api"}, {"name": "svc-web", "alias": "web"}]})
+    assert [t["id"] for t in q["ready"]] == ["0004", "0005", "0006", "0007", "0008"]
+    assert q["first"] == "0005" and q["parallel"] == ["0005", "0007"]
+    assert q["held"] == {"0004": "repo api busy (0003 in progress)", "0006": "shares repo web with 0005",
+                         "0008": "coordinator slot taken by 0007"}
+    assert graph.queue(m, scope="0001")["parallel"] == ["0005"]  # busy repos ignore the scope
+    assert graph.after_close(m, {}, m["0003"])["held"]["0004"] == "repo svc-api busy (0003 in progress)"
+
+
+def test_gate_invalid_registry_is_a_task_error():
+    with pytest.raises(TaskError, match="contracts: the registry is invalid"):
+        graph.queue(metas(meta("0001", repos=["api"])), cfg={**SHOP, "contracts": {"items": {"type": "x"}}})

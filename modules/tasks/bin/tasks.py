@@ -42,9 +42,11 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                                   a task is closed at its `closed` timestamp (set by update --status done; `updated`
                                   for older tasks)
 Writers (new, new-batch, update) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
-  tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done,
-                                  plus every ready task with a one-line reason (ready), the ready tasks that can
-                                  run in parallel (parallel: no shared repo), what the rest wait on (waiting),
+  tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done and that
+                                  can start now, plus every ready task with a one-line reason (ready), the ready
+                                  tasks that can start together (parallel: no repo of an in_progress task, no
+                                  shared repo, no contract conflict, ADR 0013), why the other ready tasks wait
+                                  (held: {id: reason}), what the rest wait on (waiting),
                                   ready milestones that have no tasks yet (needs_planning), and unfinished tasks
                                   with an abandoned or missing dependency (replan: remove or repoint it)
 Planning hierarchy (all in tasks/): roadmap -> milestone -> tasks (blueprint, angon-plan-tasks --roadmap), or

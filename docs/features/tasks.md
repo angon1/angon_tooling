@@ -18,7 +18,7 @@ Refs: ADR 0010, task #0059
 - **GIVEN** the golden tasks project `tests/golden/tasks_project/`, rendered
 - **WHEN** the steps of `scripts/golden.py` `TASK_STEPS` run with the instance's `tasks.py`
 - **THEN** stdout, stderr, exit code and the files each step changed equal `tests/golden/tasks_cli.json`,
-  recorded before `tasks.py` became a thin CLI
+  recorded before `tasks.py` became a thin CLI (re-recorded by task #0083 for the busy-repo rule and `held`)
 
 #### Scenario: library refusal
 - **GIVEN** a plan whose third task has an unknown type
@@ -277,3 +277,46 @@ Refs: ADR 0013 · task #0082
 - **GIVEN** a task whose `contract.items` holds a hash
 - **WHEN** `tasks.py update <id> --contract ''` runs
 - **THEN** it exits 1 (frozen, immutable) and the hash is unchanged
+
+### Requirement: One agent per repo in the queue
+`next` and `after_close` SHALL keep out of `parallel` every ready task that touches a repo of an `in_progress`
+work task (planning containers and parents with work children do not hold repos; tasks without repos are never
+held this way), whatever `--parent` scope is asked. `parallel` is picked in id order: a task joins when it shares
+no repo with an earlier pick (tasks without repos share one coordinator slot). `next` SHALL be the first task of
+`parallel` (null when it is empty), and `held` SHALL give `{id: reason}` for every other ready task.
+Refs: ADR 0013 · task #0083
+
+#### Scenario: busy repo
+- **GIVEN** task 0003 on api is `in_progress` and the ready tasks 0004 (api, web), 0005 (web), 0006 (web), 0007
+  and 0008 (no repo)
+- **WHEN** `tasks.py next` runs
+- **THEN** `next` is 0005, `parallel` is `["0005", "0007"]` and `held` is
+  `{"0004": "repo api busy (0003 in progress)", "0006": "shares repo web with 0005",
+  "0008": "coordinator slot taken by 0007"}`
+
+### Requirement: Provider and consumer tasks pair only on a frozen contract
+With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a non-narrative contract when one
+touches its provider repo and the other a consumer repo. They SHALL run together only when both hold the same
+`contract_ref.<id>` and it is `"base"` or a `done` task whose `contract.<id>` holds a hash; a missing ref never
+pairs. Two consumers never conflict, and one task spanning provider and consumer is one lane. A held task's
+reason is `contract <id>[, <id>] with <task> (no shared frozen ref)`. Without the `contracts` key nothing is
+checked. An invalid registry makes `next` fail with `contracts: the registry is invalid`.
+Refs: ADR 0013 · task #0083
+
+#### Scenario: no done contract task
+- **GIVEN** the shop registry (`items`: api provides, web consumes), contract task 0010 on api `in_progress`
+  with `contract.items` unset, and ready tasks 0001 (worker), 0003 (api) and 0004 (web)
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001"]` and `held` is `{"0003": "repo api busy (0010 in progress)",
+  "0004": "contract items with 0010 (no shared frozen ref)"}`
+
+#### Scenario: both tasks on the frozen copy
+- **GIVEN** 0010 is `done` with a hash in `contract.items`, and ready tasks 0001 (api) and 0002 (web) both have
+  `contract_ref.items` = `"0010"` (or both `"base"`)
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001", "0002"]`; with refs `"0010"` and `"base"`, or one ref missing, 0002 is held
+
+#### Scenario: no shared contract
+- **GIVEN** the shop registry and ready tasks on api and on worker
+- **WHEN** `tasks.py next` runs
+- **THEN** both are in `parallel`
