@@ -4,7 +4,7 @@
 An optional status line for the coordinator session: the in-progress task(s) with the next step, the model, the context
 use, the branch of the task's repos and their open pull requests. The module `hud` (off by default) renders a `statusLine` entry in
 `.claude/settings.json` and `.claude/angon/bin/statusline.py`; the logic is `angon/hud.py`, the task data comes from
-`angon/tasks/current.py`, the PR cache is `angon/prs.py`. Decided by: project owner, 2026-11-17, tasks #0066, #0067. Refs: ADR 0012.
+`angon/tasks/current.py`, the PR cache is `angon/prs.py`. Decided by: project owner, 2026-11-17, tasks #0066, #0067, #0068. Refs: ADR 0012.
 
 ## Requirements
 
@@ -61,6 +61,23 @@ Refs: ADR 0012 · task #0066
 - **WHEN** the status line runs
 - **THEN** the git line reads `src main ≠ feature/0001-t`
 
+### Requirement: Usage line
+The HUD SHALL append the usage of the 5h and the weekly window to the model/context line as `5h 72% ↻14:30 · 7d 31%`
+(`↻` is the local time the 5h window resets), from the `rate_limits` of the statusLine input. Each window SHALL be coloured
+like the context: yellow from 70 %, red from `hud.usage_warn_at` (default 90); no colour with `NO_COLOR`. It SHALL show nothing
+for a window that is absent (API-key users, before the first API response) or whose `resets_at` has passed.
+Refs: ADR 0012 · task #0068
+
+#### Scenario: both windows
+- **GIVEN** `rate_limits` with `five_hour` 72 % and `seven_day` 31 %
+- **WHEN** the status line runs
+- **THEN** the model line reads `Opus · ctx 34% · 5h 72% ↻<local HH:MM> · 7d 31%`
+
+#### Scenario: no rate limits
+- **GIVEN** stdin without `rate_limits`
+- **WHEN** the status line runs
+- **THEN** the model line reads `Opus · ctx 34%` and nothing about usage
+
 ### Requirement: PR lines
 The HUD SHALL print, after the git lines, one line per open pull request of the repos of the shown tasks as
 `#N - url - title - status` (status `draft`, `open`, `mergeable` or `conflicts`; the URL is plain text), PRs on a shown
@@ -100,6 +117,54 @@ Refs: ADR 0012 · task #0067
 - **GIVEN** `gh` exits with an error or is not installed
 - **WHEN** the refresher has run and the status line runs
 - **THEN** there are no PR lines and the status line does not fail
+
+### Requirement: Usage state
+The status line SHALL write the rate limits and a context block (`session_id`, used %, tokens, window size) atomically to
+the account-level `.claude/angon/state/usage.json` on every run, and SHALL NOT fail when it cannot. When the input has no
+`rate_limits` the earlier windows SHALL stay with the time they were last received. A reader SHALL drop windows whose
+`resets_at` has passed or that were last received more than 900 s ago, and SHALL treat a file written more than 900 s ago, a
+missing file or a broken file as no data. Only the context block is tagged with a session (the last writer wins).
+Refs: ADR 0012 · task #0068
+
+#### Scenario: carried windows age out
+- **GIVEN** rate limits received once, then only status line runs without `rate_limits` for more than 900 s
+- **WHEN** a reader asks for the usage
+- **THEN** it gets the context block and no windows
+
+#### Scenario: stale state
+- **GIVEN** a `usage.json` written 901 s ago
+- **WHEN** a reader asks for the usage
+- **THEN** it gets no data
+
+#### Scenario: expired window
+- **GIVEN** a state whose 5h `resets_at` is in the past and whose 7d window is still running
+- **WHEN** a reader asks for the usage
+- **THEN** only the 7d window is returned
+
+### Requirement: Stop before the limit
+The `hud` module SHALL register a `UserPromptSubmit` hook (`usage_guard.py`, next to the handoff context monitor) that, when
+the 5h `used_percentage` is at or above `hud.usage_warn_at` (default 90), or `hud.usage_warn_at_high_context` (default 85)
+when this session's context is above 200k tokens, injects one message: start no new subagents, save the task memo now, offer
+`/angon-handoff`. The message names how the context size was found (tokens from the statusLine, derived from used % and window
+size, or unknown). It SHALL warn once per session and 5h `resets_at` (state `.claude/angon/state/usage_warned_<session_id>.json`),
+SHALL be re-armed by a new `resets_at`, SHALL ignore the weekly window, and SHALL print nothing on missing, stale or broken data
+(fail open).
+Refs: ADR 0012 · task #0068
+
+#### Scenario: at the threshold
+- **GIVEN** a fresh state with the 5h window at 90 %
+- **WHEN** the user submits a prompt
+- **THEN** the hook prints one `[angon usage]` message; below 90 % it prints nothing
+
+#### Scenario: high context
+- **GIVEN** the 5h window at 87 % and this session's context at 250k tokens
+- **WHEN** the user submits a prompt
+- **THEN** the hook warns at the 85 % level
+
+#### Scenario: once per window
+- **GIVEN** the hook has warned for the current 5h `resets_at`
+- **WHEN** the user submits another prompt, and later the window has a new `resets_at` at 90 % or more
+- **THEN** the first prompt gets no message and the one in the new window does
 
 ### Requirement: Never fails, fits the width
 The status line command SHALL exit 0 for any input (empty, invalid, `{}`) and on any internal error print one short

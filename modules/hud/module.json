@@ -1,4 +1,4 @@
 {
-  "description": "Optional statusLine HUD: current in-progress task(s) with the next step, model, context %, branch and open PRs (cached gh state) of the task's repos. Off by default.",
+  "description": "Optional statusLine HUD: current in-progress task(s) with the next step, model, context %, 5h/weekly usage (+ a hook that warns before the 5h limit), branch and open PRs (cached gh state) of the task's repos. Off by default.",
   "requires": ["tasks"]
 }

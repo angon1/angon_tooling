@@ -4,6 +4,8 @@ Input is the statusLine stdin JSON (all fields optional: model.display_name, wor
 context_window.used_percentage, null early in a session) plus the project's tasks; output is up to a few plain lines:
     0066 · title · next: step          one per in-progress task (config hud.max_tasks, default 2), then "+N more"
     Opus · ctx 34%                     context yellow from 70, red from 85 (no colour with NO_COLOR)
+    Opus · ctx 34% · 5h 72% ↻14:30 · 7d 31%   usage from angon.usage (only when Claude Code sent rate_limits): yellow
+                                       from 70, red from hud.usage_warn_at (default 90)
     src feature/0066-x*                branch (* = uncommitted changes) of the task's repos, max 2; a wrong branch is marked
     #43 - https://... - title - draft  open PRs of those repos from the cache angon.prs (never waits for gh), max 3, then "+N PRs"
 Nothing here raises for bad input: main() prints one short line and returns 0.
@@ -11,9 +13,10 @@ Nothing here raises for bad input: main() prints one short line and returns 0.
 import json
 import re
 import subprocess
+import time
 from pathlib import Path
 
-from angon import prs
+from angon import prs, usage
 from angon.tasks.current import in_progress
 from angon.tasks.store import load_config
 
@@ -60,13 +63,32 @@ def context_text(pct, color=True):
     return f"\033[{'31' if pct >= RED_AT else '33'}m{text}\033[0m"
 
 
-def model_ctx_line(data, color=True):
-    """`Opus · ctx 34%` from the stdin dict."""
+def usage_text(state, warn_at, color=True):
+    """`5h 72% ↻14:30 · 7d 31%` (local time of the 5h reset) from angon.usage.read; "" without windows. Yellow from 70,
+    red from `warn_at`."""
+    windows = (state or {}).get("rate_limits") or {}
+    parts = []
+    for key, label in (("five_hour", "5h"), ("seven_day", "7d")):
+        w = windows.get(key)
+        if not w:
+            continue
+        pct = w["used_percentage"]
+        text = f"{label} {round(pct)}%"
+        if key == "five_hour":
+            text += f" ↻{time.strftime('%H:%M', time.localtime(w['resets_at']))}"
+        if color and pct >= YELLOW_AT:
+            text = f"\033[{'31' if pct >= warn_at else '33'}m{text}\033[0m"
+        parts.append(text)
+    return SEP.join(parts)
+
+
+def model_ctx_line(data, color=True, usage_part=""):
+    """`Opus · ctx 34%` from the stdin dict, followed by the usage text when there is one."""
     model = data.get("model") if isinstance(data.get("model"), dict) else {}
     name = model.get("display_name") or model.get("id")
     window = data.get("context_window") if isinstance(data.get("context_window"), dict) else {}
     ctx = context_text(window.get("used_percentage"), color)
-    return SEP.join([str(name), ctx] if name else [ctx])
+    return SEP.join(([str(name), ctx] if name else [ctx]) + ([usage_part] if usage_part else []))
 
 
 def branch_state(repo_dir):
@@ -166,7 +188,10 @@ def render(data, project_dir, columns=DEFAULT_COLUMNS, color=True):
     lines = [task_line(meta, step) for meta, step in shown]
     if len(tasks) > limit:
         lines.append(f"+{len(tasks) - limit} more")
-    lines.append(model_ctx_line(data, color))
+    usage.update(project_dir, data)
+    state = usage.read(project_dir)
+    warn_at = usage.warn_at(load_config(project_dir), False)
+    lines.append(model_ctx_line(data, color, usage_text(state, warn_at, color)))
     workspace = data.get("workspace") if isinstance(data.get("workspace"), dict) else {}
     cwd = workspace.get("current_dir") or data.get("cwd")
     lines += git_lines(project_dir, shown, cwd if isinstance(cwd, str) else None)

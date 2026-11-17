@@ -3,5 +3,17 @@
     "type": "command",
     "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/angon/bin/statusline.py\"",
     "refreshInterval": 30
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/angon/hooks/usage_guard.py\""
+          }
+        ]
+      }
+    ]
   }
 }
