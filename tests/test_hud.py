@@ -310,10 +310,11 @@ def test_module_renders_settings_and_script(rendered):
     assert rendered.exists(".claude/angon/lib/angon/hud.py")
 
 
-def test_hud_requires_tasks(project):
+def test_hud_requires_tasks_and_handoff(project):
     project.config(modules=["core", "hud"], repos=[])
     project.angon("render")
     assert project.exists(".claude/angon/bin/statusline.py") and project.exists(".claude/angon/bin/tasks.py")
+    assert project.exists(".claude/skills/angon-handoff/SKILL.md")
 
 
 def test_script_prints_hud(rendered):

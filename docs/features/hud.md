@@ -9,7 +9,7 @@ use, the branch of the task's repos and their open pull requests. The module `hu
 ## Requirements
 
 ### Requirement: Optional module
-The `hud` module SHALL be off unless enabled in the config, SHALL require `tasks`, and when enabled SHALL render the
+The `hud` module SHALL be off unless enabled in the config, SHALL require `tasks` and `handoff` (the usage guard tells the agent to offer `/angon-handoff`), and when enabled SHALL render the
 `statusLine` settings entry (`refreshInterval` 30) and `.claude/angon/bin/statusline.py`.
 Refs: ADR 0012 · task #0066
 
