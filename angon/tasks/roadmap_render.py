@@ -172,6 +172,11 @@ footer { color:var(--muted); font-size:13px; margin-top:2rem; }
 """
 SCRIPT = """
 try {
+  var o = "roadmap-open", s = JSON.parse(sessionStorage.getItem(o) || "{}");
+  document.querySelectorAll("details").forEach(function (d) {
+    if (d.id in s) d.open = s[d.id];
+    d.addEventListener("toggle", function () { s[d.id] = d.open; sessionStorage.setItem(o, JSON.stringify(s)); });
+  });
   var k = "roadmap-scroll", y = sessionStorage.getItem(k);
   if (y) window.scrollTo(0, +y);
   window.addEventListener("scroll", function () { sessionStorage.setItem(k, window.scrollY); });

@@ -240,18 +240,33 @@ def test_render_pr_rows_task_branch_first_and_overflow(proj):
     cache(proj, {"angon_src": [pr(1), pr(2), pr(3), pr(4, branch="feature/0001-t", status="mergeable"), pr(5)], "other": [pr(9)]})
     lines = hud.render(STDIN, proj, 100)
     assert lines[-4:] == ["#4 - https://h/pr/4 - title - mergeable", "#1 - https://h/pr/1 - title - open",
-                          "#2 - https://h/pr/2 - title - open", "+2 PRs"]
-    assert not any("#9" in line for line in lines)
+                          "#2 - https://h/pr/2 - title - open", "+3 PRs"]
 
 
-def test_render_pr_rows_not_shown_when_too_old_or_no_task_repos(proj):
+def test_render_pr_rows_of_all_repos(proj):
+    make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
+    cache(proj, {"angon_src": [pr(1)], "other": [pr(9)]})
+    assert hud.render(STDIN, proj, 100)[-2:] == ["#1 - https://h/pr/1 - title - open", "#9 - https://h/pr/9 - title - open"]
+
+
+def test_render_pr_rows_without_task_or_task_repos(proj):
+    cache(proj, {"angon_src": [pr(1)]})
+    assert hud.render(STDIN, proj, 100)[-1] == "#1 - https://h/pr/1 - title - open"  # no task in progress
+    make_task(proj, "0002")
+    assert hud.render(STDIN, proj, 100)[-1] == "#1 - https://h/pr/1 - title - open"  # the shown task has no repo
+
+
+def test_render_pr_rows_not_shown_when_too_old(proj):
     make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
     cache(proj, {"angon_src": [pr(1)]}, now=time.time() - prs.SHOW_MAX_AGE - 5)
     assert not any("#1" in line for line in hud.render(STDIN, proj, 100))
-    cache(proj, {"angon_src": [pr(1)]})
-    (proj / "tasks/0001_t0001/task.json").unlink()
-    make_task(proj, "0002")
-    assert not any("#1" in line for line in hud.render(STDIN, proj, 100))
+
+
+def test_render_starts_refresh_without_task_repos(proj, tmp_path, monkeypatch):
+    called = []
+    monkeypatch.setattr(prs, "ensure_fresh", lambda *a, **k: called.append(a))
+    hud.render(STDIN, proj, 100)
+    assert called
 
 
 def test_render_ignores_malformed_cache_entries(proj):
@@ -310,10 +325,11 @@ def test_module_renders_settings_and_script(rendered):
     assert rendered.exists(".claude/angon/lib/angon/hud.py")
 
 
-def test_hud_requires_tasks(project):
+def test_hud_requires_tasks_and_handoff(project):
     project.config(modules=["core", "hud"], repos=[])
     project.angon("render")
     assert project.exists(".claude/angon/bin/statusline.py") and project.exists(".claude/angon/bin/tasks.py")
+    assert project.exists(".claude/skills/angon-handoff/SKILL.md")
 
 
 def test_script_prints_hud(rendered):

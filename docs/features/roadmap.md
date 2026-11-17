@@ -97,9 +97,14 @@ Refs: task #0065
 
 ### Requirement: Self-contained, auto-refreshing page
 The page SHALL be a single file with inline style (light and dark) and script and no external reference, SHALL reload
-itself every 30 seconds keeping the scroll position (`sessionStorage`, failures ignored), and SHALL end with
+itself every 30 seconds keeping the scroll position and the sections the reader opened or closed (`sessionStorage`, failures ignored; the sections are re-applied before the scroll is restored), and SHALL end with
 `generated at YYYY-MM-DD HH:MM` in local time.
-Refs: task #0065
+Refs: task #0065, #0073
+
+#### Scenario: opened section survives the refresh
+- **GIVEN** the reader opened a closed section (or closed an open one)
+- **WHEN** the page reloads itself
+- **THEN** the section has the state the reader left it in and the scroll position is restored
 
 #### Scenario: no external references
 - **GIVEN** any project

@@ -9,7 +9,7 @@ use, the branch of the task's repos and their open pull requests. The module `hu
 ## Requirements
 
 ### Requirement: Optional module
-The `hud` module SHALL be off unless enabled in the config, SHALL require `tasks`, and when enabled SHALL render the
+The `hud` module SHALL be off unless enabled in the config, SHALL require `tasks` and `handoff` (the usage guard tells the agent to offer `/angon-handoff`), and when enabled SHALL render the
 `statusLine` settings entry (`refreshInterval` 30) and `.claude/angon/bin/statusline.py`.
 Refs: ADR 0012 · task #0066
 
@@ -79,20 +79,25 @@ Refs: ADR 0012 · task #0068
 - **THEN** the model line reads `Opus · ctx 34%` and nothing about usage
 
 ### Requirement: PR lines
-The HUD SHALL print, after the git lines, one line per open pull request of the repos of the shown tasks as
+The HUD SHALL print, after the git lines, one line per open pull request of all configured repos (not only those of the shown tasks) as
 `#N - url - title - status` (status `draft`, `open`, `mergeable` or `conflicts`; the URL is plain text), PRs on a shown
 task's branch first, at most 3 lines and then `+N PRs`. It SHALL shorten the title before anything else so that the status
-stays visible. It SHALL show nothing when no shown task has a repo, when there is no data, or when the data is older than
-300 s.
-Refs: ADR 0012 · task #0067
+stays visible. It SHALL show the lines also when no task is in progress or no shown task has a repo, and nothing when there
+is no data or the data is older than 300 s.
+Refs: ADR 0012 · task #0067, #0073
 
 #### Scenario: PRs of the task's repo
 - **GIVEN** task `0001` with repo `src` on branch `feature/0001-t` and a fresh cache with a draft PR #1 and a PR #2 on `feature/0001-t`
 - **WHEN** the status line runs
 - **THEN** after the git line come `#2 - <url> - <title> - open` and `#1 - <url> - <title> - draft`
 
+#### Scenario: PRs of other repos and without a task
+- **GIVEN** a fresh cache with open PRs of a repo no shown task uses, and no task in progress or a shown task without a repo
+- **WHEN** the status line runs
+- **THEN** those PRs are printed after the git lines
+
 #### Scenario: more than three PRs
-- **GIVEN** five open PRs in the task's repo
+- **GIVEN** five open PRs in the cache
 - **WHEN** the status line runs
 - **THEN** three PR lines and `+2 PRs` are printed
 
@@ -104,12 +109,12 @@ Refs: ADR 0012 · task #0067
 ### Requirement: Background PR refresh
 The PR cache `.claude/angon/state/prs.json` SHALL be written only by a detached refresher (`python3 -m angon.prs <project_dir>`),
 atomically, and the status line SHALL only read it and never wait for `gh`. When the cache is missing or older than 60 s the
-status line SHALL start one refresher, and SHALL NOT start another while the marker `.claude/angon/state/prs.started` is younger
+status line SHALL start one refresher (whatever the repos of the shown tasks), and SHALL NOT start another while the marker `.claude/angon/state/prs.started` is younger
 than 30 s. A repo for which `gh` is missing, fails or prints invalid JSON SHALL have no PRs.
-Refs: ADR 0012 · task #0067
+Refs: ADR 0012 · task #0067, #0073
 
 #### Scenario: stale cache
-- **GIVEN** no `prs.json` and a task with a repo
+- **GIVEN** no `prs.json` (with or without a task or its repo)
 - **WHEN** the status line runs twice within 30 s
 - **THEN** the first run returns at once without PR lines, `gh` is called once in the background, and a later run shows the PRs
 
