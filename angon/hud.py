@@ -1,13 +1,13 @@
 """Session HUD: the lines the statusLine command prints (ADR 0012).
 
 Input is the statusLine stdin JSON (all fields optional: model.display_name, workspace.current_dir / cwd,
-context_window.used_percentage, null early in a session) plus the project's tasks; output is up to a few plain lines:
-    0066 · title · next: step          one per in-progress task (config hud.max_tasks, default 2), then "+N more"
+context_window.used_percentage, null early in a session) plus the project's tasks; output is up to a few lines (ANSI colours, none with NO_COLOR):
+    0066 · title · next: step          id bold cyan, next dim; one per in-progress task (config hud.max_tasks, default 2), then "+N more"
     Opus · ctx 34%                     context yellow from 70, red from 85 (no colour with NO_COLOR)
     Opus · ctx 34% · 5h 72% ↻14:30 · 7d 31%   usage from angon.usage (only when Claude Code sent rate_limits): yellow
                                        from 70, red from hud.usage_warn_at (default 90)
-    src feature/0066-x*                branch (* = uncommitted changes) of the task's repos, max 2; a wrong branch is marked
-    #43 - https://... - title - draft  open PRs of those repos from the cache angon.prs (never waits for gh), max 3, then "+N PRs"
+    src feature/0066-x*                branch green (* yellow = uncommitted changes) of the task's repos, max 2; a wrong branch red
+    #43 - https://... - title - draft  open PRs of all configured repos from the cache angon.prs (never waits for gh), max 3, then "+N PRs"
 Nothing here raises for bad input: main() prints one short line and returns 0.
 """
 import json
