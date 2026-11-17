@@ -35,11 +35,11 @@ def test_next_step_none(memo):
     assert next_step(memo) is None
 
 
-def make_task(root, tid, status="in_progress", title=None, repos=(), branch=None, memo=MEMO):
+def make_task(root, tid, status="in_progress", title=None, repos=(), branch=None, memo=MEMO, typ="feature"):
     d = root / "tasks" / f"{tid}_t{tid}"
     d.mkdir(parents=True)
     (d / "task.json").write_text(json.dumps({"id": tid, "slug": f"t{tid}", "title": title or f"Task {tid}", "status": status,
-                                             "repos": list(repos), "branch": branch}))
+                                             "repos": list(repos), "branch": branch, "type": typ}))
     if memo is not None:
         (d / "memo.md").write_text(memo)
 
@@ -50,6 +50,14 @@ def test_in_progress_lists_only_in_progress_by_id(tmp_path):
     make_task(tmp_path, "0002", status="done")
     got = in_progress(tmp_path / "tasks")
     assert [(m["id"], s) for m, s in got] == [("0001", None), ("0003", "write the thing")]
+
+
+def test_in_progress_skips_plan_containers_and_hud_shows_no_more(tmp_path):
+    make_task(tmp_path, "0001", typ="roadmap")
+    make_task(tmp_path, "0002", typ="milestone")
+    make_task(tmp_path, "0003")
+    assert [m["id"] for m, _ in in_progress(tmp_path / "tasks")] == ["0003"]
+    assert hud.render(STDIN, tmp_path, 100) == ["0003 · Task 0003 · next: write the thing", "Opus · ctx 34%"]
 
 
 def test_in_progress_without_tasks_dir(tmp_path):

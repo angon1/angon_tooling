@@ -5,7 +5,7 @@ unchecked item of the memo's `## Plan` section, None when there is none (or only
 """
 import re
 
-from angon.tasks.store import read_meta, task_dirs
+from angon.tasks.store import PLANNING_TYPES, read_meta, task_dirs
 
 UNCHECKED_RE = re.compile(r"^\s*[-*]\s+\[ \]\s+(.*\S)\s*$")
 PLACEHOLDER = "..."
@@ -25,13 +25,13 @@ def next_step(memo_text):
 
 
 def in_progress(tasks_root):
-    """[(meta, next_step)] of every task with status in_progress, lowest id first."""
+    """[(meta, next_step)] of every work task with status in_progress (plan containers are skipped), lowest id first."""
     out = []
     if not tasks_root.is_dir():
         return out
     for d in task_dirs(tasks_root):
         meta = read_meta(d)
-        if not meta or meta.get("status") != "in_progress":
+        if not meta or meta.get("status") != "in_progress" or meta.get("type") in PLANNING_TYPES:
             continue
         try:
             step = next_step((d / "memo.md").read_text())
