@@ -51,4 +51,4 @@ replace upstream files at render.
 - [0008 Narrowings of ADR 0005, 0006 and 0007 after the v0.2.0 review](decisions/0008-narrowings-after-the-v0-2-0-review.md)
 - [0009 Evals run on an own headless runner, not `claude plugin eval`](decisions/0009-evals-run-on-an-own-headless-runner.md)
 - [0010 Target structure and naming: `angon/` library, components, stacks, packages; M5 move order](decisions/0010-target-structure-and-naming.md)
-- [0011 The component.json schema: requires, optional_uses, templates (proposed)](decisions/0011-component-json-schema.md)
+- [0011 The component.json schema: requires, templates](decisions/0011-component-json-schema.md)

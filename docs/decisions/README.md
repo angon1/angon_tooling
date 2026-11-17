@@ -15,4 +15,4 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0008 | [Narrowings of ADR 0005, 0006 and 0007 after the v0.2.0 review](0008-narrowings-after-the-v0-2-0-review.md) | accepted | 2026-11-16 |
 | 0009 | [Evals run on an own headless runner, not `claude plugin eval`](0009-evals-run-on-an-own-headless-runner.md) | accepted | 2026-11-16 |
 | 0010 | [Target structure and naming: `angon/` library, components, stacks, packages; M5 move order](0010-target-structure-and-naming.md) | accepted | 2026-11-16 |
-| 0011 | [The component.json schema: requires, optional_uses, templates; validator in `angon/components.py`](0011-component-json-schema.md) | proposed | 2026-11-17 |
+| 0011 | [The component.json schema: requires, templates; validator in `angon/components.py`](0011-component-json-schema.md) | accepted | 2026-11-17 |
