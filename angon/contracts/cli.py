@@ -37,11 +37,7 @@ def show(project_dir, cfg, c, path_prefix, task):
     head = f"{c.id} ({c.type}) {where}"
     if c.type == "file":
         return [head, f"sha256 {hashlib.sha256(data).hexdigest()}", f"size {len(data)}"]
-    try:
-        rows = openapi.operations(json.loads(data))
-    except ValueError as exc:
-        raise ContractError(f"{where}: not valid JSON ({exc})")
-    rows = [r for r in rows if r["path"].startswith(path_prefix or "")]
+    rows = [r for r in openapi.operations(openapi.parse(data, where)) if r["path"].startswith(path_prefix or "")]
     return [head, openapi.table(rows)]
 
 
