@@ -245,3 +245,59 @@ def test_hook_fails_open(rendered):
     usage.state_path(rendered.root).parent.mkdir(parents=True, exist_ok=True)
     usage.state_path(rendered.root).write_text('{"written_at": "x", "rate_limits": 5}')
     assert prompt(rendered).stdout == ""
+
+
+def post_tool(project, sid="s1", **kw):
+    return project.hook("usage_guard.py", {"session_id": sid, "hook_event_name": "PostToolUse", "tool_name": "Bash", **kw})
+
+
+def test_hook_registered_on_post_tool_use_for_all_tools(rendered):
+    groups = json.loads(rendered.read(".claude/settings.json"))["hooks"]["PostToolUse"]
+    assert any("usage_guard.py" in h["command"] for g in groups for h in g["hooks"])
+    assert all("matcher" not in g for g in groups if any("usage_guard.py" in h["command"] for h in g["hooks"]))
+
+
+def test_post_tool_use_warns_with_additional_context_json(rendered):
+    write_state(rendered, 91)
+    proc = post_tool(rendered)
+    assert proc.returncode == 0
+    out = json.loads(proc.stdout)
+    assert out["hookSpecificOutput"]["hookEventName"] == "PostToolUse"
+    ctx = out["hookSpecificOutput"]["additionalContext"]
+    assert ctx.startswith("[angon usage] ") and "/angon-handoff" in ctx
+    assert ctx == usage_message(91)
+
+
+def usage_message(pct):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("usage_guard", os.path.join(os.path.dirname(__file__), "..", "modules/hud/hooks/usage_guard.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.message(pct, 90, None, "")
+
+
+def test_post_tool_use_below_level_is_silent(rendered):
+    write_state(rendered, 80)
+    assert post_tool(rendered).stdout == ""
+
+
+def test_post_tool_use_in_subagent_prints_nothing_and_writes_no_state(rendered):
+    write_state(rendered, 95)
+    assert post_tool(rendered, agent_id="a1", agent_type="Explore").stdout == ""
+    assert not rendered.exists(".claude/angon/state/usage_warned_s1.json")
+    assert json.loads(post_tool(rendered).stdout)["hookSpecificOutput"]["additionalContext"].startswith("[angon usage]")
+
+
+def test_post_tool_use_and_prompt_share_once_per_window(rendered):
+    write_state(rendered, 95)
+    assert post_tool(rendered).stdout != ""
+    assert post_tool(rendered).stdout == "" and prompt(rendered).stdout == ""
+    write_state(rendered, 95, sid="s2")
+    assert prompt(rendered, "s2").stdout.startswith("[angon usage]")
+    assert post_tool(rendered, "s2").stdout == ""
+
+
+def test_user_prompt_submit_event_name_stays_plain_text(rendered):
+    write_state(rendered, 95)
+    out = rendered.hook("usage_guard.py", {"session_id": "s1", "hook_event_name": "UserPromptSubmit", "prompt": "hi"}).stdout
+    assert out.startswith("[angon usage] ")

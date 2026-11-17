@@ -147,14 +147,17 @@ Refs: ADR 0012 · task #0068
 - **THEN** only the 7d window is returned
 
 ### Requirement: Stop before the limit
-The `hud` module SHALL register a `UserPromptSubmit` hook (`usage_guard.py`, next to the handoff context monitor) that, when
+The `hud` module SHALL register a `UserPromptSubmit` and a `PostToolUse` (all tools) hook (`usage_guard.py`, next to the handoff context monitor on `UserPromptSubmit`) that, when
 the 5h `used_percentage` is at or above `hud.usage_warn_at` (default 90), or `hud.usage_warn_at_high_context` (default 85)
 when this session's context is above 200k tokens, injects one message: start no new subagents, save the task memo now, offer
 `/angon-handoff`. The message names how the context size was found (tokens from the statusLine, derived from used % and window
-size, or unknown). It SHALL warn once per session and 5h `resets_at` (state `.claude/angon/state/usage_warned_<session_id>.json`),
+size, or unknown). On `UserPromptSubmit` the message is plain stdout; on `PostToolUse` it is a JSON `hookSpecificOutput.additionalContext`
+(plain stdout does not reach the model there), so a long turn is warned mid-turn. A `PostToolUse` event with `agent_id` (a
+tool call inside a subagent) SHALL print nothing and write no state; the main agent is warned on its next tool call. It SHALL
+warn once per session and 5h `resets_at` (state `.claude/angon/state/usage_warned_<session_id>.json`, shared by both events),
 SHALL be re-armed by a new `resets_at`, SHALL ignore the weekly window, and SHALL print nothing on missing, stale or broken data
 (fail open).
-Refs: ADR 0012 · task #0068
+Refs: ADR 0012 · task #0068 · task #0074
 
 #### Scenario: at the threshold
 - **GIVEN** a fresh state with the 5h window at 90 %
@@ -170,6 +173,21 @@ Refs: ADR 0012 · task #0068
 - **GIVEN** the hook has warned for the current 5h `resets_at`
 - **WHEN** the user submits another prompt, and later the window has a new `resets_at` at 90 % or more
 - **THEN** the first prompt gets no message and the one in the new window does
+
+#### Scenario: mid-turn warning
+- **GIVEN** the 5h window at 90 % or more and no warning yet for this `resets_at`
+- **WHEN** the main agent finishes a tool call
+- **THEN** the hook prints one JSON object with `additionalContext` holding the `[angon usage]` message
+
+#### Scenario: subagent tool call skipped
+- **GIVEN** the 5h window at 90 % or more and no warning yet
+- **WHEN** a tool call inside a subagent finishes (the event has `agent_id`)
+- **THEN** the hook prints nothing and writes no state, so the main agent still gets the warning on its next tool call
+
+#### Scenario: shared once per window
+- **GIVEN** the hook has warned on a `PostToolUse` event for the current `resets_at`
+- **WHEN** the user submits a prompt (or the reverse order)
+- **THEN** the second event stays silent
 
 ### Requirement: Never fails, fits the width
 The status line command SHALL exit 0 for any input (empty, invalid, `{}`) and on any internal error print one short

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""UserPromptSubmit hook: warn once per 5h window when the usage nears the limit (task #0068, ADR 0012).
+"""UserPromptSubmit and PostToolUse hook: warn once per 5h window when the usage nears the limit (task #0068, ADR 0012).
 
 Hooks get no rate_limits; the statusLine writes them to .claude/angon/state/usage.json (angon/usage.py). Only the 5h
 window warns. The level is hud.usage_warn_at (90 %), or hud.usage_warn_at_high_context (85 %) when this session's context
-is above 200k tokens. One message per (session, 5h resets_at); state in state/usage_warned_<session_id>.json.
-Fails open: any problem prints nothing.
+is above 200k tokens. One message per (session, 5h resets_at); state in state/usage_warned_<session_id>.json, shared by
+both events: whichever fires first warns. UserPromptSubmit prints plain text; PostToolUse (all tools, so a long turn is
+covered, task #0074) prints hookSpecificOutput.additionalContext JSON, since plain stdout does not reach the model there.
+A PostToolUse inside a subagent (event has agent_id) prints nothing and writes no state: the main agent warns on its next
+tool call. Fails open: any problem prints nothing.
 """
 import json
 import os
@@ -49,8 +52,14 @@ def main():
     try:
         event = json.load(sys.stdin)
         project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
-        text = check(event if isinstance(event, dict) else {}, project_dir)
-        if text:
+        event = event if isinstance(event, dict) else {}
+        post_tool = event.get("hook_event_name") == "PostToolUse"
+        if post_tool and event.get("agent_id"):
+            return
+        text = check(event, project_dir)
+        if text and post_tool:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}))
+        elif text:
             print(text)
     except Exception:
         pass
