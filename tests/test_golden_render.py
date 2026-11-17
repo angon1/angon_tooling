@@ -6,9 +6,17 @@ import golden
 from conftest import TOOLING
 
 # every intended difference from the baseline (tests/golden/render_<case>.json), re-recorded at each milestone close
-EXPECTED = {}
+EXPECTED = {
+    ".claude/angon/lib/angon/contracts/freeze.py": "added",
+    ".claude/angon/lib/angon/tasks/graph.py": "changed",
+    ".claude/angon/lib/angon/tasks/ops.py": "changed",
+    ".claude/angon/lib/angon/tasks/store.py": "changed",
+    ".claude/skills/angon-plan-tasks/SKILL.md": "changed",
+    "CLAUDE.md": "changed",
+}
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}
-INPUTS = {}
+# (task #0082: tasks.py changed upstream; playground keeps its angon_local override, so only shop differs)
+INPUTS = {"shop": {".claude/angon/bin/tasks.py": "changed"}}
 
 
 @pytest.mark.parametrize("case", golden.CASES)

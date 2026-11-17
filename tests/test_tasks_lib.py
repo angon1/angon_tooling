@@ -201,3 +201,90 @@ def test_write_ops_take_the_lock_parallel_touch_loses_nothing(project):
     for t in threads:
         t.join()
     assert sorted(ops.show_task(root, project, "1")["touched"]) == [f"p{i}" for i in range(8)]
+
+
+CONTRACTS = {"items": {"type": "openapi", "provider": "api", "source": "openapi.json",
+                       "consumers": [{"repo": "web", "copy": "openapi/items.json"}]},
+             "notes": {"type": "narrative", "provider": "api", "consumers": [{"repo": "web"}]}}
+
+
+@pytest.fixture
+def cproject(project):
+    cfg = json.loads((project / ".claude/angon.config.json").read_text())
+    (project / ".claude/angon.config.json").write_text(json.dumps({**cfg, "contracts": CONTRACTS}))
+    return project
+
+
+def test_contract_keys_stored_and_ref_adds_depends_on(cproject):
+    root = cproject / "tasks"
+    ops.new_task(root, cproject, slug="other", status="planned")
+    c = ops.new_task(root, cproject, slug="items-contract", type="feature", repos=["api"], status="planned",
+                     contract=["items"])
+    assert c["contract"] == {"items": None}
+    impl = ops.new_task(root, cproject, slug="web-items", repos=["web"], status="planned", depends_on=["1"],
+                        contract_ref={"items": "2"})
+    assert impl["contract_ref"] == {"items": "0002"} and impl["depends_on"] == ["0001", "0002"]
+    assert ops.show_task(root, cproject, "3")["contract_ref"] == {"items": "0002"}
+    plain = ops.new_task(root, cproject, slug="plain", status="planned")
+    assert "contract" not in plain and "contract_ref" not in plain  # optional keys: absent unless set
+    up = ops.update_task(root, cproject, "4", contract_ref={"items": "0002"})
+    assert up["depends_on"] == ["0002"] and up["contract_ref"] == {"items": "0002"}
+    assert "contract_ref" not in ops.update_task(root, cproject, "4", contract_ref={})
+
+
+@pytest.mark.parametrize("kwargs, error", [
+    ({"contract": ["nope"]}, "unknown contract 'nope'"),
+    ({"contract": ["notes"]}, "narrative"),
+    ({"contract_ref": {"nope": "base"}}, "unknown contract 'nope'"),
+    ({"contract_ref": {"items": "1"}}, "task 0001 has no contract.items"),
+    ({"contract_ref": {"items": "0099"}}, "task 0099 not found"),
+    ({"contract_ref": {"items": "later"}}, "invalid task id"),
+    ({"contract": ["items"], "contract_ref": {"items": "base"}}, "both contract.items and contract_ref.items"),
+])
+def test_contract_keys_validation_creates_nothing(cproject, kwargs, error):
+    root = cproject / "tasks"
+    ops.new_task(root, cproject, slug="plain", status="planned")
+    with pytest.raises(TaskError, match=error):
+        ops.new_task(root, cproject, slug="bad", status="planned", **kwargs)
+    assert len(store.task_dirs(root)) == 1
+
+
+def test_update_contract_keeps_and_protects_frozen_hash(cproject):
+    root = cproject / "tasks"
+    ops.new_task(root, cproject, slug="c", repos=["api"], status="planned", contract=["items"])
+    d = store.find_task(root, "1")
+    store.write_meta(d, {**store.read_meta(d), "contract": {"items": "ab" * 32}})
+    assert ops.update_task(root, cproject, "1", contract=["items"])["contract"] == {"items": "ab" * 32}
+    with pytest.raises(TaskError, match="frozen"):
+        ops.update_task(root, cproject, "1", contract=[])
+    with pytest.raises(TaskError, match="both"):
+        ops.update_task(root, cproject, "1", contract_ref={"items": "base"})
+
+
+def test_new_batch_contract_refs(cproject):
+    root = cproject / "tasks"
+    ops.new_task(root, cproject, slug="old-contract", repos=["api"], status="planned", contract=["items"])
+    out = ops.new_batch(root, cproject, {"tasks": [
+        {"ref": 1, "slug": "contract", "type": "feature", "repos": ["api"], "contract": ["items"]},
+        {"ref": 2, "slug": "web", "type": "feature", "repos": ["web"], "contract_ref": {"items": 1}},
+        {"ref": 3, "slug": "web2", "type": "feature", "repos": ["web"], "contract_ref": {"items": "0001"}},
+        {"ref": 4, "slug": "web3", "type": "feature", "repos": ["web"], "contract_ref": {"items": "base"}}]})
+    assert [t["depends_on"] for t in out["tasks"]] == [[], ["0002"], ["0001"], []]
+    metas = store.all_meta(root)
+    assert metas["0002"]["contract"] == {"items": None}
+    assert [metas[t]["contract_ref"] for t in ("0003", "0004", "0005")] == [{"items": "0002"}, {"items": "0001"},
+                                                                          {"items": "base"}]
+
+
+@pytest.mark.parametrize("tasks, error", [
+    ([{"ref": 1, "slug": "a", "contract_ref": {"items": 2}},
+      {"ref": 2, "slug": "b", "contract": ["items"]}], "earlier task"),
+    ([{"ref": 1, "slug": "a"}, {"ref": 2, "slug": "b", "contract_ref": {"items": 1}}], "no contract.items"),
+    ([{"ref": 1, "slug": "a", "contract": "items"}], "'contract' must be a list"),
+    ([{"ref": 1, "slug": "a", "contract_ref": {"items": "7"}}], "contract_ref"),
+])
+def test_new_batch_contract_validation(cproject, tasks, error):
+    root = cproject / "tasks"
+    with pytest.raises(TaskError, match=error):
+        ops.new_batch(root, cproject, {"tasks": tasks})
+    assert not root.exists() or store.task_dirs(root) == []
