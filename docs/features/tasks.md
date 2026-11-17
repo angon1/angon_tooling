@@ -67,6 +67,23 @@ Refs: task #0025
 - **WHEN** 0002 is set `done`
 - **THEN** `after_close.parent_complete` names 0001
 
+### Requirement: A milestone whose children are all ideas needs planning
+`next` SHALL list a planned milestone with no pending dependencies in `needs_planning` when none of its children
+is planned work (children with status `idea` do not count), and a task whose only children are ideas SHALL be
+work, not a container. One function, `angon.tasks.graph.readiness`, decides every task's state for `next` and
+for the roadmap.
+Refs: task #0076
+
+#### Scenario: idea-only milestone
+- **GIVEN** milestone 0002 is done, milestone 0003 depends on it and has only the idea children 0004 and 0005
+- **WHEN** `tasks.py next` runs
+- **THEN** `needs_planning` lists 0003 and nothing is ready
+
+#### Scenario: task with an idea under it
+- **GIVEN** planned task 0001 with no dependencies and an idea 0002 under it
+- **WHEN** `tasks.py next` runs
+- **THEN** 0001 is ready
+
 ### Requirement: Starting a task starts its containers
 Setting a task `in_progress` (by `update`, or `new` under a parent) SHALL set its `planned` ancestors to
 `in_progress` and list them, nearest first, in `containers_started`. Ancestors in any other status are left

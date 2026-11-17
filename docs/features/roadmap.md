@@ -60,13 +60,20 @@ Refs: task #0064
 ### Requirement: Progress and sections
 A milestone's progress SHALL count its descendant work tasks that are not abandoned (no ideas, no planning
 containers), and its tasks SHALL be grouped by status (done, in progress, blocked, planned, abandoned) with
-sub-tasks marked `└` and a planned task's unfinished dependencies in the `after` column.
-Refs: task #0064
+sub-tasks marked `└` and a planned task's unfinished dependencies in the `after` column. The `after` column
+SHALL say `ready` exactly for the tasks `next` lists as ready (both use `angon.tasks.graph.readiness`).
+Refs: task #0064 · task #0076
 
 #### Scenario: abandoned task
 - **GIVEN** a milestone with one done, four open and one abandoned task
 - **WHEN** its progress is computed
 - **THEN** it is 1 of 5
+
+#### Scenario: same ready set as next
+- **GIVEN** a milestone with a ready task, a waiting task, a story with a planned child and a task with a dead
+  dependency
+- **WHEN** the roadmap's `after` column is computed and `tasks.py next` runs
+- **THEN** the tasks marked `ready` are exactly the ready tasks of `next` (the story shows `—`, its child `ready`)
 
 ### Requirement: Output formats
 `--format box` (default) SHALL print box-drawing tables fitted to the terminal width clamped to 80..140 columns with

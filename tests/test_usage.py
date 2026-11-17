@@ -108,9 +108,12 @@ def test_usage_text_and_colors(tmp_path):
     state = {"rate_limits": rl(72, 31, reset5=NOW)}
     local = __import__("time").strftime("%H:%M", __import__("time").localtime(NOW))
     assert hud.usage_text(state, 90, color=False) == f"5h 72% ↻{local} · 7d 31%"
-    assert "\033[33m5h 72%" in hud.usage_text(state, 90)
-    assert "\033[31m5h 95%" in hud.usage_text({"rate_limits": rl(95)}, 90)
-    assert "\033[" not in hud.usage_text({"rate_limits": rl(40, 50)}, 90)
+    D, R = "\033[2m", "\033[0m"
+    assert hud.usage_text(state, 90) == (f"{D}5h {R}\033[33m72%{R}{D} ↻{local}{R}{D} · {R}{D}7d {R}{D}31%{R}")
+    assert f"{D}5h {R}\033[1;31m95%{R}" in hud.usage_text({"rate_limits": rl(95)}, 90)
+    calm = hud.usage_text({"rate_limits": rl(40, 50)}, 90)
+    assert "\033[32m40%" in calm and f"{D}7d {R}{D}50%{R}" in calm
+    assert f"{D}7d {R}\033[33m75%{R}" in hud.usage_text({"rate_limits": rl(40, 75)}, 90)
 
 
 @pytest.mark.parametrize("state", [None, {}, {"rate_limits": {}}])

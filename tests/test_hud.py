@@ -87,9 +87,15 @@ def test_task_line():
 
 
 @pytest.mark.parametrize("pct,expected", [(34, "ctx 34%"), (34.6, "ctx 35%"), (None, "ctx -"), ("x", "ctx -"),
-                                          (70, "\033[33mctx 70%\033[0m"), (85, "\033[31mctx 85%\033[0m")])
+                                          (70, "\033[2mctx \033[0m\033[33m70%\033[0m"),
+                                          (85, "\033[2mctx \033[0m\033[1;31m85%\033[0m")])
 def test_context_text(pct, expected):
-    assert hud.context_text(pct) == expected
+    assert hud.context_text(pct, color="\033" in expected) == expected
+
+
+def test_context_text_colors_green_below_yellow():
+    assert hud.context_text(34) == "\033[2mctx \033[0m\033[32m34%\033[0m"
+    assert hud.context_text(None) == "\033[2mctx \033[0m-"
 
 
 def test_context_text_no_color():
@@ -97,10 +103,10 @@ def test_context_text_no_color():
 
 
 def test_model_ctx_line_missing_fields():
-    assert hud.model_ctx_line({"model": {"display_name": "Opus"}, "context_window": {"used_percentage": 34}}) == "Opus · ctx 34%"
-    assert hud.model_ctx_line({"model": {"display_name": "Opus"}, "context_window": {"used_percentage": None}}) == "Opus · ctx -"
-    assert hud.model_ctx_line({}) == "ctx -"
-    assert hud.model_ctx_line({"model": "x", "context_window": 3}) == "ctx -"
+    assert hud.model_ctx_line({"model": {"display_name": "Opus"}, "context_window": {"used_percentage": 34}}, color=False) == "Opus · ctx 34%"
+    assert hud.model_ctx_line({"model": {"display_name": "Opus"}, "context_window": {"used_percentage": None}}, color=False) == "Opus · ctx -"
+    assert hud.model_ctx_line({}, color=False) == "ctx -"
+    assert hud.model_ctx_line({"model": "x", "context_window": 3}, color=False) == "ctx -"
 
 
 def test_fit_truncates_with_ellipsis_and_ignores_ansi():
@@ -160,7 +166,7 @@ def test_render_one_task(proj):
 def test_render_wrong_branch_and_dirty(proj):
     make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-other")
     (proj / "angon_src/a").write_text("2")
-    assert hud.render(STDIN, proj, 100, color=False)[-1] == "src feature/0001-t* ≠ feature/0001-other"
+    assert hud.render(STDIN, proj, 100, color=False)[-1] == "src feature/0001-t* ≠ task branch feature/0001-other"
 
 
 def test_render_more_tasks_than_max(proj):
@@ -203,7 +209,7 @@ def test_render_truncates_to_columns(proj):
 def test_main_columns_and_no_color(proj, capsys):
     STD = json.dumps({"model": {"display_name": "Opus"}, "context_window": {"used_percentage": 90}})
     assert hud.main(STD, proj, {"COLUMNS": "abc"}) == 0
-    assert "\033[31mctx 90%" in capsys.readouterr().out
+    assert "\033[1;31m90%" in capsys.readouterr().out
     assert hud.main(STD, proj, {"NO_COLOR": "1", "COLUMNS": "0"}) == 0
     assert "\033" not in capsys.readouterr().out
 
@@ -342,38 +348,44 @@ def test_script_prints_hud(rendered):
 def test_script_tolerates_bad_stdin(rendered, stdin):
     proc = subprocess.run([sys.executable, str(rendered.root / ".claude/angon/bin/statusline.py")], input=stdin,
                           capture_output=True, text=True, env={"CLAUDE_PROJECT_DIR": str(rendered.root)})
-    assert proc.returncode == 0 and "ctx -" in proc.stdout and proc.stderr == ""
+    assert proc.returncode == 0 and "ctx -" in hud.ANSI_RE.sub("", proc.stdout) and proc.stderr == ""
 
 
 # ---- colours (task #0075)
 
 def test_task_line_colors():
     meta = {"id": "0066", "title": "hud"}
-    assert hud.task_line(meta, "do x") == "\033[1;36m0066\033[0m · hud · \033[2mnext: do x\033[0m"
-    assert hud.task_line(meta, None) == "\033[1;36m0066\033[0m · hud"
+    dot = "\033[2m · \033[0m"
+    assert hud.task_line(meta, "do x") == f"\033[1;36m0066\033[0m{dot}hud{dot}\033[2mnext: \033[0mdo x"
+    assert hud.task_line(meta, None) == f"\033[1;36m0066\033[0m{dot}hud"
 
 
 def test_git_lines_colors(proj):
     make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-other")
     (proj / "angon_src/a").write_text("2")
     line = hud.render(STDIN, proj, 100)[-1]
-    assert line == "src \033[32mfeature/0001-t\033[0m\033[33m*\033[0m \033[31m≠ feature/0001-other\033[0m"
+    assert line == ("\033[2msrc \033[0m\033[1;31mfeature/0001-t\033[0m\033[33m*\033[0m"
+                    "\033[2m ≠ task branch \033[0mfeature/0001-other")
 
 
 def test_git_lines_clean_right_branch_only_green(proj):
     make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
-    assert hud.render(STDIN, proj, 100)[-1] == "src \033[32mfeature/0001-t\033[0m"
+    assert hud.render(STDIN, proj, 100)[-1] == "\033[2msrc \033[0m\033[32mfeature/0001-t\033[0m"
+
+
+DASH = "\033[2m - \033[0m"
 
 
 @pytest.mark.parametrize("status,code", [("mergeable", "32"), ("conflicts", "31"), ("draft", "2")])
 def test_pr_text_status_colors(status, code):
     text = hud.pr_text(pr(7, status, title="t", url="https://h/7"), 100)
-    assert text == f"\033[36m#7\033[0m - https://h/7 - t - \033[{code}m{status}\033[0m"
+    assert text == f"\033[36m#7\033[0m{DASH}\033[94mhttps://h/7\033[0m{DASH}t{DASH}\033[{code}m{status}\033[0m"
 
 
 def test_pr_text_open_is_plain_and_title_shortening_keeps_status():
     p = pr(7, "conflicts", title="a long title here", url="https://h/7")
-    assert hud.pr_text(pr(7, "open", title="t", url="https://h/7"), 100) == "\033[36m#7\033[0m - https://h/7 - t - open"
+    assert hud.pr_text(pr(7, "open", title="t", url="https://h/7"), 100) == \
+        f"\033[36m#7\033[0m{DASH}\033[94mhttps://h/7\033[0m{DASH}t{DASH}open"
     text = hud.pr_text(p, 38)
     assert len(hud.ANSI_RE.sub("", text)) == 38 and text.endswith("\033[31mconflicts\033[0m")
 
@@ -404,3 +416,15 @@ def test_render_cut_inside_dim_part_closes_colour(proj):
     make_task(proj, "0001", title="T", repos=["angon_src"], branch="feature/0001-t")
     line = hud.render(STDIN, proj, 15)[0]  # cut inside the dim `next:` part
     assert hud.ANSI_RE.sub("", line) == "0001 · T · nex…" and hud.ANSI_RE.findall(line)[-1] == "\033[0m"
+
+
+def test_model_line_colors():
+    line = hud.model_ctx_line({"model": {"display_name": "Opus"}, "context_window": {"used_percentage": 34}})
+    assert line == "\033[1;32mOpus\033[0m\033[2m · \033[0m\033[2mctx \033[0m\033[32m34%\033[0m"
+
+
+def test_render_no_color_text_unchanged(proj):
+    make_task(proj, "0001", title="Login", repos=["angon_src"], branch="feature/0001-t")
+    cache(proj, {"angon_src": [pr(4, "mergeable", title="t", url="https://h/4")]})
+    assert hud.render(STDIN, proj, 100, color=False) == [
+        "0001 · Login · next: write the thing", "Opus · ctx 34%", "src feature/0001-t", "#4 - https://h/4 - t - mergeable"]

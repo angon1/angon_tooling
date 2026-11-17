@@ -45,11 +45,12 @@ Refs: task #0066
 - **THEN** two task lines and `+2 more` are printed
 
 ### Requirement: Model, context and branch
-The HUD SHALL print the model name and the context use (`Opus · ctx 34%`, yellow from 70 %, red from 85 %, no colour
-with `NO_COLOR`), `ctx -` when the use is unknown, and the branch (`*` when tracked files changed) of each repo of the
-shown tasks, at most two, marking a repo that is on another branch than its task's (`src main ≠ feature/0066-x`). With no
+The HUD SHALL print the model name and the context use (`Opus · ctx 34%`, green below 70 %, yellow from 70 %, bold red
+from 85 %, no colour with `NO_COLOR`), `ctx -` when the use is unknown, and the branch (`*` when tracked files changed) of
+each repo of the shown tasks, at most two, marking a repo that is on another branch than its task's
+(`src main ≠ task branch feature/0066-x`). With no
 task it SHALL show the branch of the working directory's repo. Git SHALL be called once per repo with a 1 s timeout.
-Refs: ADR 0012 · task #0066
+Refs: ADR 0012 · task #0066 · task #0076
 
 #### Scenario: context not known yet
 - **GIVEN** stdin with `"used_percentage": null`
@@ -59,12 +60,13 @@ Refs: ADR 0012 · task #0066
 #### Scenario: wrong branch
 - **GIVEN** task `0001` expects `feature/0001-t` and its repo is on `main`
 - **WHEN** the status line runs
-- **THEN** the git line reads `src main ≠ feature/0001-t`
+- **THEN** the git line reads `src main ≠ task branch feature/0001-t`
 
 ### Requirement: Usage line
 The HUD SHALL append the usage of the 5h and the weekly window to the model/context line as `5h 72% ↻14:30 · 7d 31%`
-(`↻` is the local time the 5h window resets), from the `rate_limits` of the statusLine input. Each window SHALL be coloured
-like the context: yellow from 70 %, red from `hud.usage_warn_at` (default 90); no colour with `NO_COLOR`. It SHALL show nothing
+(`↻` is the local time the 5h window resets), from the `rate_limits` of the statusLine input. Each window's value SHALL be
+coloured yellow from 70 % and bold red from `hud.usage_warn_at` (default 90); below 70 % the 5h value is green and the 7d
+value dim; no colour with `NO_COLOR`. It SHALL show nothing
 for a window that is absent (API-key users, before the first API response) or whose `resets_at` has passed.
 Refs: ADR 0012 · task #0068
 
@@ -190,16 +192,20 @@ Refs: ADR 0012 · task #0068 · task #0074
 - **THEN** the second event stays silent
 
 ### Requirement: Colours
-The HUD SHALL colour its lines when `NO_COLOR` is not set: the task id bold cyan and the `next: <step>` part dim; the
-branch name green, the dirty `*` yellow and the `≠ <branch>` part red; a PR's `#N` cyan and its status `mergeable`
-green, `conflicts` red, `draft` dim (`open` plain). Every coloured span SHALL be closed, also when `fit` cuts a line
-inside it, and the cut SHALL count visible characters only. With `NO_COLOR` the output SHALL contain no escape codes.
-Refs: task #0075
+The HUD SHALL colour its lines when `NO_COLOR` is not set. Labels and separators are dim: ` · `, ` - `, `next: `,
+`ctx `, `5h `, `7d `, the `↻HH:MM` reset time, the repo label and ` ≠ task branch `. Content: the task id bold cyan
+(title and step plain); the model name bold green; the ctx/usage values coloured by level (see above); the branch name
+green, bold red when it is not the task's branch (the expected branch plain), the dirty `*` yellow; a PR's `#N` cyan,
+its URL bright blue (ANSI 94), the title plain and its status `mergeable` green, `conflicts` red, `draft` dim (`open`
+plain). Every coloured span SHALL be closed, also when `fit` cuts a line inside it, and the cut SHALL count visible
+characters only. With `NO_COLOR` the output SHALL contain no escape codes.
+Refs: task #0075 · task #0076
 
 #### Scenario: coloured line
 - **GIVEN** a task `0066` with a next step on a wrong, dirty branch, and an open PR with conflicts
 - **WHEN** the status line runs
-- **THEN** the id is bold cyan, `next: ...` dim, the branch green, `*` yellow, `≠ ...` red, `#N` cyan and `conflicts` red
+- **THEN** the id is bold cyan, `next: ` dim and the step plain, the branch bold red, `*` yellow, ` ≠ task branch `
+  dim and the expected branch plain, `#N` cyan, the URL bright blue and `conflicts` red
 
 #### Scenario: NO_COLOR
 - **GIVEN** `NO_COLOR` is set

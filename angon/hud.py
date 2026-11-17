@@ -1,13 +1,17 @@
 """Session HUD: the lines the statusLine command prints (ADR 0012).
 
 Input is the statusLine stdin JSON (all fields optional: model.display_name, workspace.current_dir / cwd,
-context_window.used_percentage, null early in a session) plus the project's tasks; output is up to a few lines (ANSI colours, none with NO_COLOR):
-    0066 · title · next: step          id bold cyan, next dim; one per in-progress task (config hud.max_tasks, default 2), then "+N more"
-    Opus · ctx 34%                     context yellow from 70, red from 85 (no colour with NO_COLOR)
-    Opus · ctx 34% · 5h 72% ↻14:30 · 7d 31%   usage from angon.usage (only when Claude Code sent rate_limits): yellow
-                                       from 70, red from hud.usage_warn_at (default 90)
-    src feature/0066-x*                branch green (* yellow = uncommitted changes) of the task's repos, max 2; a wrong branch red
-    #43 - https://... - title - draft  open PRs of all configured repos from the cache angon.prs (never waits for gh), max 3, then "+N PRs"
+context_window.used_percentage, null early in a session) plus the project's tasks; output is up to a few lines (ANSI colours, none with NO_COLOR).
+Labels, separators (` · `, ` - `) and the 5h reset time are dim; the content is coloured:
+    0066 · title · next: step          id bold cyan, title and step plain; one per in-progress task (config hud.max_tasks,
+                                       default 2), then "+N more"
+    Opus · ctx 34%                     model bold green; context value green, yellow from 70, bold red from 85
+    Opus · ctx 34% · 5h 72% ↻14:30 · 7d 31%   usage from angon.usage (only when Claude Code sent rate_limits): 5h value
+                                       green, 7d value dim, both yellow from 70, bold red from hud.usage_warn_at (default 90)
+    src feature/0066-x*                branch green (* yellow = uncommitted changes) of the task's repos, max 2;
+    src main ≠ task branch feature/..  a wrong branch bold red, the expected one plain
+    #43 - https://... - title - draft  open PRs of all configured repos from the cache angon.prs (never waits for gh), max 3,
+                                       then "+N PRs"; #N cyan, URL bright blue, status mergeable green / conflicts red / draft dim
 Nothing here raises for bad input: main() prints one short line and returns 0.
 """
 import json
@@ -37,6 +41,15 @@ def paint(text, code, color=True):
     return f"\033[{code}m{text}{RESET}" if color else text
 
 
+def dim(text, color=True):
+    return paint(text, "2", color)
+
+
+def level(pct, red_at, calm="32"):
+    """SGR code of a percentage: `calm` below YELLOW_AT, yellow from it, bold red from `red_at`."""
+    return "1;31" if pct >= red_at else "33" if pct >= YELLOW_AT else calm
+
+
 def parse_input(text):
     """The statusLine stdin as a dict; {} for empty, invalid or non-object input."""
     try:
@@ -53,26 +66,23 @@ def max_tasks(project_dir):
 
 
 def task_line(meta, step, color=True):
-    """`0066 · title · next: step` (no next step: `0066 · title`); the id bold cyan, the next part dim."""
+    """`0066 · title · next: step` (no next step: `0066 · title`); the id bold cyan, separators and `next:` dim."""
     parts = [paint(meta.get("id", "?"), "1;36", color), meta.get("title") or meta.get("slug", "")]
     if step:
-        parts.append(paint(f"next: {step}", "2", color))
-    return SEP.join(parts)
+        parts.append(dim("next: ", color) + step)
+    return dim(SEP, color).join(parts)
 
 
 def context_text(pct, color=True):
-    """`ctx 34%`, coloured by level; `ctx -` when the percentage is unknown (null or not a number)."""
+    """`ctx 34%`, the value coloured by level; `ctx -` when the percentage is unknown (null or not a number)."""
     if isinstance(pct, bool) or not isinstance(pct, (int, float)):
-        return "ctx -"
-    text = f"ctx {round(pct)}%"
-    if not color or pct < YELLOW_AT:
-        return text
-    return f"\033[{'31' if pct >= RED_AT else '33'}m{text}\033[0m"
+        return dim("ctx ", color) + "-"
+    return dim("ctx ", color) + paint(f"{round(pct)}%", level(pct, RED_AT), color)
 
 
 def usage_text(state, warn_at, color=True):
-    """`5h 72% ↻14:30 · 7d 31%` (local time of the 5h reset) from angon.usage.read; "" without windows. Yellow from 70,
-    red from `warn_at`."""
+    """`5h 72% ↻14:30 · 7d 31%` (local time of the 5h reset) from angon.usage.read; "" without windows. Values yellow from
+    70, bold red from `warn_at`; below 70 the 5h value is green, the 7d value dim."""
     windows = (state or {}).get("rate_limits") or {}
     parts = []
     for key, label in (("five_hour", "5h"), ("seven_day", "7d")):
@@ -80,22 +90,22 @@ def usage_text(state, warn_at, color=True):
         if not w:
             continue
         pct = w["used_percentage"]
-        text = f"{label} {round(pct)}%"
+        calm = "32" if key == "five_hour" else "2"
+        text = dim(f"{label} ", color) + paint(f"{round(pct)}%", level(pct, warn_at, calm), color)
         if key == "five_hour":
-            text += f" ↻{time.strftime('%H:%M', time.localtime(w['resets_at']))}"
-        if color and pct >= YELLOW_AT:
-            text = f"\033[{'31' if pct >= warn_at else '33'}m{text}\033[0m"
+            text += dim(f" ↻{time.strftime('%H:%M', time.localtime(w['resets_at']))}", color)
         parts.append(text)
-    return SEP.join(parts)
+    return dim(SEP, color).join(parts)
 
 
 def model_ctx_line(data, color=True, usage_part=""):
-    """`Opus · ctx 34%` from the stdin dict, followed by the usage text when there is one."""
+    """`Opus · ctx 34%` from the stdin dict (model bold green), followed by the usage text when there is one."""
     model = data.get("model") if isinstance(data.get("model"), dict) else {}
     name = model.get("display_name") or model.get("id")
     window = data.get("context_window") if isinstance(data.get("context_window"), dict) else {}
     ctx = context_text(window.get("used_percentage"), color)
-    return SEP.join(([str(name), ctx] if name else [ctx]) + ([usage_part] if usage_part else []))
+    parts = ([paint(str(name), "1;32", color), ctx] if name else [ctx]) + ([usage_part] if usage_part else [])
+    return dim(SEP, color).join(parts)
 
 
 def branch_state(repo_dir):
@@ -124,8 +134,8 @@ def repo_labels(project_dir):
 
 def git_lines(project_dir, tasks, cwd, color=True):
     """One line per repo (max 2): the repos of the shown in-progress tasks with the branch the task expects, or the
-    cwd repo when there is no task. `src feature/0066-x*`; a branch other than the task's: `src main* ≠ feature/0066-x`.
-    Branch green, `*` yellow, the `≠` part red."""
+    cwd repo when there is no task. `src feature/0066-x*`; a branch other than the task's:
+    `src main* ≠ task branch feature/0066-x`. Label dim, branch green (bold red when wrong), `*` yellow."""
     wanted = {}  # repo name -> expected branch (first task wins)
     for meta, _ in tasks:
         for repo in meta.get("repos") or []:
@@ -140,24 +150,26 @@ def git_lines(project_dir, tasks, cwd, color=True):
         if state is None:
             continue
         branch, dirty = state
-        text = f"{label} {paint(branch, '32', color)}{paint('*', '33', color) if dirty else ''}"
-        if expected and expected != branch:
-            text += " " + paint(f"≠ {expected}", "31", color)
+        wrong = expected and expected != branch
+        text = dim(f"{label} ", color) + paint(branch, "1;31" if wrong else "32", color)
+        text += paint("*", "33", color) if dirty else ""
+        if wrong:
+            text += dim(" ≠ task branch ", color) + expected
         out.append(text)
     return out
 
 
 def pr_text(pr, columns, color=True):
     """`#43 - url - title - status`; the title is shortened (or left out) first so that the status stays visible.
-    `#N` cyan; status mergeable green, conflicts red, draft dim, open plain."""
-    number, rest, status = f"#{pr['number']}", f" - {pr['url']}", str(pr["status"])
-    room = columns - len(number + rest) - len(f" - {status}") - len(" - ")
-    head = paint(number, "36", color) + rest
-    tail = " - " + (paint(status, PR_STATUS_COLOR[status], color) if status in PR_STATUS_COLOR else status)
+    `#N` cyan, URL bright blue, ` - ` dim; status mergeable green, conflicts red, draft dim, open plain."""
+    number, url, status, dash = f"#{pr['number']}", str(pr["url"]), str(pr["status"]), dim(" - ", color)
+    room = columns - len(f"{number} - {url} - {status} - ")
+    head = paint(number, "36", color) + dash + paint(url, "94", color)
+    tail = dash + (paint(status, PR_STATUS_COLOR[status], color) if status in PR_STATUS_COLOR else status)
     title = pr.get("title") or ""
     if room < 1 or not title:
         return head + tail
-    return f"{head} - {title if len(title) <= room else title[:max(room - 1, 0)] + '…'}{tail}"
+    return head + dash + (title if len(title) <= room else title[:max(room - 1, 0)] + "…") + tail
 
 
 def valid_pr(pr):
