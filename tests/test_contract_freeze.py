@@ -1,11 +1,11 @@
-"""Freezing a planned contract (ADR 0013 section 2): angon.contracts.freeze over a real git repo."""
+"""Freezing a planned contract (ADR 0013 section 2): angon.contracts.check.freeze over a real git repo."""
 import hashlib
 import json
 
 import pytest
 
 from conftest import run
-from angon.contracts import freeze as fz
+from angon.contracts import check as fz
 from angon.tasks import ops, store
 from angon.tasks.store import TaskError
 

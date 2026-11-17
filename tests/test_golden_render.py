@@ -7,10 +7,13 @@ from conftest import TOOLING
 
 # every intended difference from the baseline (tests/golden/render_<case>.json), re-recorded at each milestone close
 EXPECTED = {
-    ".claude/angon/lib/angon/contracts/freeze.py": "added",
+    ".claude/angon/bin/contracts.py": "changed",
+    ".claude/angon/lib/angon/contracts/check.py": "added",
+    ".claude/angon/lib/angon/contracts/cli.py": "changed",
     ".claude/angon/lib/angon/tasks/graph.py": "changed",
     ".claude/angon/lib/angon/tasks/ops.py": "changed",
     ".claude/angon/lib/angon/tasks/store.py": "changed",
+    ".claude/settings.json": "changed",
     ".claude/skills/angon-plan-tasks/SKILL.md": "changed",
     "CLAUDE.md": "changed",
 }

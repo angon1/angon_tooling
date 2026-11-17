@@ -6,7 +6,7 @@ as the behavior it describes.
 | capability | file | one line |
 |---|---|---|
 | claude-code-compat | [claude-code-compat.md](claude-code-compat.md) | session status warns when Claude Code is outside the tested version range; the context monitor says once when it cannot read token usage from a large transcript |
-| contracts | [contracts.md](contracts.md) | config key `contracts`: the registry of contract files (provider source, consumer copies), validated with every finding at once, read through `angon.contracts.registry`; `contracts.py list/show/who-consumes` |
+| contracts | [contracts.md](contracts.md) | config key `contracts`: the registry of contract files (provider source, consumer copies), validated with every finding at once, read through `angon.contracts.registry`; `contracts.py list/show/who-consumes`; freeze; `contracts.py check [--task]` and the state file `.claude/angon/state/contracts.json` |
 | env-guard | [env-guard.md](env-guard.md) | hook that keeps env values out of context: env files (also `.envrc`, `/proc/*/environ`), dumps (also `compose config`), repo `.env` names under envrun; env access modes per repo (allowed / local / forbidden) |
 | evals | [evals.md](evals.md) | `scripts/run_evals.py` runs eval scenarios k times per arm with headless Claude Code on the fixture: rate, checks on artifacts and transcript, models, version and cost |
 | fixture | [fixture.md](fixture.md) | `scripts/make_fixture.py` builds the offline shop fixture project (api, web, worker) with a contract copy that equals its source |

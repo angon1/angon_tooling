@@ -144,6 +144,22 @@ def test_file_and_narrative_show(tmp_path):
 
 def test_contracts_commands_in_rendered_allowlist(shop):
     allow = json.loads((shop["project_dir"] / ".claude/settings.json").read_text())["permissions"]["allow"]
-    for cmd in ("list", "show *", "who-consumes *"):
+    for cmd in ("list", "show *", "who-consumes *", "check"):
         assert f"Bash(python3 .claude/angon/bin/contracts.py {cmd})" in allow
-    assert not any("contracts.py check" in a or "contracts.py diff" in a for a in allow)
+    # `check --task` runs project commands: it stays on ask (an exact `check` rule does not match it)
+    assert not any("contracts.py check " in a or "contracts.py diff" in a for a in allow)
+
+
+def test_check_on_the_fixture_in_sync_then_broken_copy(shop):
+    r = contracts(shop, "check")
+    assert (r.returncode, r.stdout) == (0, "items  web  ok\n")
+    state = json.loads((shop["project_dir"] / ".claude/angon/state/contracts.json").read_text())
+    assert state["contracts"] == {"items": {"consumers": {"web": "ok"}}} and set(state["base_shas"]) == {"api", "web"}
+    web = shop["repos"]["web"]
+    (web / "openapi/api.openapi.json").write_text('{"broken": true}\n')
+    run(["git", "-C", str(web), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "[0001] break the copy"])
+    try:
+        r = contracts(shop, "check", check=False)
+        assert (r.returncode, r.stdout) == (1, "items  web  drift\n")
+    finally:
+        run(["git", "-C", str(web), "reset", "-q", "--hard", "HEAD~1"])
