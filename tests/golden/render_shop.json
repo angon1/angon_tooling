@@ -7,7 +7,7 @@
  ".claude/angon/bin/check_maps.py": "48965e5c1cba8be34673eea0c16dba8ade297c1713a9158257904a23c31daaf8",
  ".claude/angon/bin/fresh_main.py": "ad775a9cac6cdbc67632442e242000ae41dec349678185145d8910e339e1c821",
  ".claude/angon/bin/prchecks": "6ebdab47fb97ee059be50338a27711e7d0430717431c274a22af3afed2251756",
- ".claude/angon/bin/roadmap.py": "2ad79ebb1851aea1a9ce777c47ee9e7a78ae428af2b58587fab5400ce4e4d7b2",
+ ".claude/angon/bin/roadmap.py": "77300c76e8de025d4a0d8e57967ca7490e7a6696703e9cb89f2f15606dd5a335",
  ".claude/angon/bin/tasks.py": "d55538698fa0d1b3c3f888d6d6b6d61e7e814d678c5a92950a7b7740abd2f497",
  ".claude/angon/hooks/context_monitor.py": "cea8ea1daa73fcbe9d03d1e5f17259a6342b48d78931c9e592c3bb57dc34ddab",
  ".claude/angon/hooks/git_guard.py": "1a55a24c3df817e390f3079fbeba071fddee2b9a313ef4c6b9f92a4398d04d0a",

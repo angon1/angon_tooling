@@ -17,7 +17,7 @@ help: ## list targets
 fresh-main: ## repos on a fresh base branch (repos="api web" to limit)
 	./angon-get-fresh-main.sh $(repos)
 
-roadmap: ## roadmap view (milestone=M2|<id>|backlog|ideas, format=md)
+roadmap: ## roadmap view (milestone=M2|<id>|backlog|ideas, format=md|html; html writes tasks/ROADMAP.html)
 	@python3 .claude/angon/bin/roadmap.py $(if $(milestone),--milestone $(milestone)) $(if $(format),--format $(format))
 
 up down restart logs logs-follow ps status test: ## not configured yet

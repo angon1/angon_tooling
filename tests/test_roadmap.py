@@ -353,4 +353,6 @@ def test_write_roadmap_html_stamp_is_injectable(root):
 
 def test_cli_format_html(root):
     out = run([sys.executable, str(ROADMAP_PY), "--project-dir", str(root), "--format", "html"])
-    assert out.stdout.startswith("<!doctype html>") and "generated at" in out.stdout
+    assert out.stdout == "Roadmap generated in: tasks/ROADMAP.html\n"
+    page = (root / "tasks" / "ROADMAP.html").read_text()
+    assert page.startswith("<!doctype html>") and "generated at" in page

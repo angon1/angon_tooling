@@ -70,8 +70,8 @@ Refs: task #0064
 
 ### Requirement: Output formats
 `--format box` (default) SHALL print box-drawing tables fitted to the terminal width clamped to 80..140 columns with
-emoji counted as two columns; `--format md` SHALL print Markdown tables without wrapping and with `|` escaped, and the hint line with its commands in backticks; `--format html` SHALL print the whole page that `build-map` writes (all milestones, the backlog and the ideas; `--milestone` is ignored).
-Refs: task #0064, task #0065
+emoji counted as two columns; `--format md` SHALL print Markdown tables without wrapping and with `|` escaped, and the hint line with its commands in backticks; `--format html` SHALL write the whole page that `build-map` writes to `tasks/ROADMAP.html` (all milestones, the backlog and the ideas; `--milestone` is ignored) and print `Roadmap generated in: tasks/ROADMAP.html`, the path relative to the project root.
+Refs: task #0064, task #0065, task #0070
 
 #### Scenario: narrow terminal
 - **GIVEN** a terminal of 80 columns
@@ -118,7 +118,7 @@ Refs: task #0065
 
 ### Requirement: Read-only, through the library
 The view SHALL read tasks only through `angon.tasks` (`task.json` is the source, not `tasks_map.json`) and `roadmap.py` SHALL NOT
-write anything (the page is written by `build-map`).
+write anything except `tasks/ROADMAP.html` with `--format html` (the page `build-map` also writes).
 Refs: ADR 0010 · task #0064
 
 #### Scenario: from another directory
