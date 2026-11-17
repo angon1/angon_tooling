@@ -12,7 +12,13 @@ EXPECTED = {
     ".claude/angon/lib/angon/tasks/roadmap_render.py": "added",
 }
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}
-INPUTS = {"playground": {"Makefile": "changed"}}
+INPUTS = {
+    "playground": {
+        "Makefile": "changed",
+        ".claude/skills/angon-ops-setup/SKILL.md": "changed",
+        ".claude/skills/angon-ops/SKILL.md": "changed",
+    }
+}
 
 
 @pytest.mark.parametrize("case", golden.CASES)

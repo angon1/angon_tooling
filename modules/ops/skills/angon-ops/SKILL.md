@@ -19,6 +19,7 @@ Everything goes through the project `Makefile` (`make help` lists the targets). 
 | logs | `make logs s=<service> n=<lines>` — see below |
 | all tests | `make test` |
 | fresh base branch | `make fresh-main repos="<alias> ..."` (or `./angon-get-fresh-main.sh`) |
+| roadmap view | `make roadmap` (`milestone=M2.5`, `format=md`) |
 
 ## Logs — summarize, never dump
 - Never run `make logs-follow` (it never ends) and never print hundreds of log lines into the conversation.
