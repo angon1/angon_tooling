@@ -59,3 +59,22 @@ Refs: ADR 0013 · task #0079
 - **GIVEN** a registry without `nope`
 - **WHEN** `contracts.py show nope` or `who-consumes nope` runs
 - **THEN** it exits 1 with `contracts: error: unknown contract 'nope'` and the known ids on stderr
+
+### Requirement: Freezing a planned contract
+`angon.contracts.freeze.freeze(project_dir, task_meta, contract_id)` SHALL write the provider's `source` as
+committed on the contract task's branch (trunk repos: the base branch; never the working tree) to
+`tasks/NNNN_slug/contract/<id><source suffix>`, store its SHA-256 in `contract.<id>` and return the path and hash.
+It SHALL refuse a task without `contract.<id>`, an already frozen contract (immutable: a change is a new contract
+task) and a source missing on the branch. `tasks.py close` calls it (task #0084); there is no freeze command.
+Refs: ADR 0013 · task #0082
+
+#### Scenario: freeze reads the committed branch
+- **GIVEN** contract task 0001 with `contract.items`, `openapi.json` changed and committed on its branch and edited
+  again without a commit
+- **WHEN** `freeze` runs for `items`
+- **THEN** `tasks/0001_<slug>/contract/items.json` holds the committed bytes and `contract.items` their SHA-256
+
+#### Scenario: second freeze refused
+- **GIVEN** a contract task whose `contract.items` already holds a hash
+- **WHEN** `freeze` runs for `items` again
+- **THEN** it raises an error saying the contract is already frozen, and nothing is written
