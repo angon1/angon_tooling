@@ -144,10 +144,10 @@ def test_file_and_narrative_show(tmp_path):
 
 def test_contracts_commands_in_rendered_allowlist(shop):
     allow = json.loads((shop["project_dir"] / ".claude/settings.json").read_text())["permissions"]["allow"]
-    for cmd in ("list", "show *", "who-consumes *", "check"):
+    for cmd in ("list", "show *", "who-consumes *", "diff *", "check"):
         assert f"Bash(python3 .claude/angon/bin/contracts.py {cmd})" in allow
     # `check --task` runs project commands: it stays on ask (an exact `check` rule does not match it)
-    assert not any("contracts.py check " in a or "contracts.py diff" in a for a in allow)
+    assert not any("contracts.py check " in a for a in allow)
 
 
 def test_check_on_the_fixture_in_sync_then_broken_copy(shop):
@@ -163,3 +163,75 @@ def test_check_on_the_fixture_in_sync_then_broken_copy(shop):
         assert (r.returncode, r.stdout) == (1, "items  web  drift\n")
     finally:
         run(["git", "-C", str(web), "reset", "-q", "--hard", "HEAD~1"])
+
+
+# --- diff (ADR 0013 section 5) ----------------------------------------------------------------------------------
+
+def git_api(shop, *args):
+    return run(["git", "-C", str(shop["repos"]["api"]), "-c", "user.email=t@t", "-c", "user.name=t", *args])
+
+
+def test_diff_on_the_base_branch_is_no_change(shop):
+    r = contracts(shop, "diff", "items")
+    assert (r.returncode, r.stdout) == (0, "items (openapi) api:openapi.json main -> main\nno change\n")
+
+
+def test_diff_vs_the_providers_current_branch(shop):
+    src = shop["repos"]["api"] / "openapi.json"
+    spec = json.loads(src.read_text())
+    spec["paths"]["/items/{id}"]["delete"] = spec["paths"]["/items/{id}"].pop("get")
+    spec["components"]["schemas"]["NewItem"]["required"].append("sku")
+    git_api(shop, "checkout", "-qb", "feature/0090-items-v2")
+    try:
+        src.write_text(json.dumps(spec, indent=2) + "\n")
+        git_api(shop, "commit", "-qam", "[0090] items v2")
+        src.write_text("{}\n")  # the working tree is never read
+        r = contracts(shop, "diff", "items")
+    finally:
+        git_api(shop, "checkout", "-qf", "main")
+        git_api(shop, "branch", "-qD", "feature/0090-items-v2")
+    assert r.returncode == 0  # informational: breaking is not an error
+    assert r.stdout.splitlines() == [
+        "items (openapi) api:openapi.json main -> feature/0090-items-v2",
+        "breaking",
+        "  additive  operation DELETE /items/{id} added",
+        "  breaking  operation GET /items/{id} removed",
+        "  breaking  NewItem.sku: new required property (request)",
+    ]
+
+
+def test_diff_task_reads_the_frozen_copy(shop):
+    spec = json.loads((shop["repos"]["api"] / "openapi.json").read_text())
+    spec["paths"]["/tags"] = {"get": {"operationId": "list_tags", "responses": {"200": {}}}}
+    spec["components"]["schemas"]["Item"]["required"].append("sku")
+    frozen = shop["project_dir"] / "tasks/0091_tags/contract/items.json"
+    frozen.parent.mkdir(parents=True)
+    frozen.write_text(json.dumps(spec))
+    assert contracts(shop, "diff", "items", "--task", "91").stdout.splitlines() == [
+        "items (openapi) api:openapi.json main -> tasks/0091_tags/contract/items.json",
+        "additive",
+        "  additive  operation GET /tags added",
+        "  additive  Item.sku: new required property (response only)",
+    ]
+
+
+def test_diff_file_any_change_is_breaking_and_narrative_refuses(tmp_path):
+    from conftest import git_repo
+    git_repo(tmp_path / "api", {"corpus.yaml": "a: 1\n"})
+    (tmp_path / "tasks/0005_corpus/contract").mkdir(parents=True)
+    (tmp_path / "tasks/0005_corpus/contract/corpus.yaml").write_text("a: 2\n")
+    cfg = {"repos": [{"name": "api"}],
+           "contracts": {"corpus": {"type": "file", "provider": "api", "source": "corpus.yaml"},
+                         "proxy": {"type": "narrative", "provider": "api"}}}
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    from contextlib import redirect_stderr, redirect_stdout
+    from io import StringIO
+    out, err = StringIO(), StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
+        assert cli.main(["diff", "corpus", "--task", "5"], project_dir=tmp_path) == 0
+        assert cli.main(["diff", "proxy"], project_dir=tmp_path) == 1
+    lines = out.getvalue().splitlines()
+    assert lines[:2] == ["corpus (file) api:corpus.yaml main -> tasks/0005_corpus/contract/corpus.yaml", "breaking"]
+    assert lines[2].startswith("  breaking  corpus.yaml changed (sha256 ") and len(lines) == 3
+    assert err.getvalue() == "contracts: error: proxy is narrative: it has no source to diff\n"
