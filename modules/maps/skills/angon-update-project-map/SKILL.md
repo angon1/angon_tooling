@@ -1,6 +1,6 @@
 ---
 name: angon-update-project-map
-description: Regenerate the project map (docs/project-map.md), cross-service contracts (docs/api-contracts.md) and cross-repo change recipes (docs/change-recipes.md) — services, ports, request flow, who calls whom. Use after service interactions change, after repo maps were refreshed, or when asked to map the project.
+description: Regenerate the project map (docs/project-map.md), the cross-service rules and narrative contracts (docs/api-contracts.md) and cross-repo change recipes (docs/change-recipes.md) — services, ports, request flow, who calls whom. Use after service interactions change, after repo maps were refreshed, or when asked to map the project.
 argument-hint: "[optional focus, e.g. a service or a flow]"
 ---
 
@@ -12,6 +12,9 @@ Refresh the project-level maps. Optional focus: `$ARGUMENTS`.
 - The repo maps in `docs/repos/*.md`. If any look stale compared to their repo's
   `git rev-parse --short HEAD`, run `/angon-update-repo-map` for those repos first, or ask the user.
 - The code, but only to verify cross-service edges. Don't re-map repos here.
+- The contract registry: `python3 .claude/angon/bin/contracts.py list` (config `contracts`).
+- This skill never reads or writes `tasks/`: a planned contract lives only in its task dir, and a map describes
+  the base branches.
 
 ## Steps
 1. From the repo maps, build the services table: service, path, stack, port, state (db / queue / stateless),
@@ -19,10 +22,14 @@ Refresh the project-level maps. Optional focus: `$ARGUMENTS`.
 2. Map the **service interactions**. Delegate to **angon-code-searcher** to locate, per service, the outbound calls
    (HTTP clients, base-URL env vars, queue producers) and the routes they hit. Match each outbound call to the
    route that serves it.
-3. Update `docs/api-contracts.md`. It holds the **current rules per boundary**, rewritten each time, never an
-   append log:
-   - one section per caller → callee pair, with the defining and consuming file + symbol;
-   - a table of endpoint/message, method, request shape, response shape and purpose;
+3. Update `docs/api-contracts.md`. It holds the **current rules per boundary** in prose, rewritten each time,
+   never an append log, and never the shapes of a registered contract (`contracts.py show <id>` has them):
+   - its first lines point to `contracts.py list` / `show <id>` for shapes;
+   - one section per caller → callee pair, with the contract id (or "narrative") and the defining and consuming
+     file + symbol;
+   - common rules (errors, pagination, naming) and the `narrative` contracts;
+   - a boundary with no registered contract: its endpoints/messages with their purpose, one line each, and a
+     note that registering it (config `contracts`) gives agents its shapes;
    - **mismatches** between caller and callee (wrong path, missing field) listed in a `## ⚠ Mismatches`
      section. Never silently "fix" them in the doc;
    - **name the enforcer:** every behaviour a contract states (a filter or param, validation, a limit, "nothing

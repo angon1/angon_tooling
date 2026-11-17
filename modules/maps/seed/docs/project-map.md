@@ -19,4 +19,4 @@
 
 ## Details
 - Per-repo maps: `docs/repos/<alias>.md`
-- Cross-service contracts: `docs/api-contracts.md`
+- Contract shapes: `.claude/angon/bin/contracts.py list` / `show <id>`; rules across services: `docs/api-contracts.md`

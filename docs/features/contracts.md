@@ -216,3 +216,37 @@ Refs: ADR 0013 · task #0081
 - **GIVEN** the provider on its base branch
 - **WHEN** `contracts.py diff items` runs
 - **THEN** it prints `no change`
+
+### Requirement: Where agents read contracts
+The rendered prose SHALL send agents to `contracts.py show <id>` for the shape of a registered contract and keep
+`docs/api-contracts.md` for what no spec file holds (common rules, enforcers, proxies, mismatches, narrative
+contracts); no skill, CLAUDE.md fragment, seed or stack profile tells a plan or a task to write shapes into
+`docs/api-contracts.md`, and `/angon-update-project-map` never reads or writes `tasks/` (F10).
+Refs: ADR 0013 · task #0085
+
+#### Scenario: No contradicting sentence
+- **GIVEN** the prose under `modules/` and `profiles/`
+- **WHEN** it is searched for the sentences ADR 0013 section 6 replaces
+- **THEN** none is found
+
+#### Scenario: Map refresh leaves a planned contract untouched
+- **GIVEN** a rendered project with a task dir holding a frozen contract copy and `contract` in its `task.json`
+- **WHEN** the map lint `check_maps.py` runs, and the map module's prose is searched for `tasks/`
+- **THEN** the task dir is byte-identical, and every mention of `tasks/` in the map module forbids touching it
+
+### Requirement: Briefs carry the contract
+`/angon-new-task` SHALL give every brief of a task with `contract_ref.<id> = <T>` the frozen path and the output of
+`contracts.py show <id> --task <T>` (with `"base"`: `contracts.py show <id>`), and a task whose repos hold the
+provider and a consumer of one contract SHALL run the specialists in sequence, provider first, unless the task
+has `contract_ref` for that contract.
+Refs: ADR 0013 · task #0085
+
+#### Scenario: Brief of a task building against a frozen contract
+- **GIVEN** task 0091 with `contract_ref` `{"items": "0090"}`
+- **WHEN** the coordinator briefs its specialist
+- **THEN** the brief holds `tasks/0090_*/contract/items.json` and the output of `contracts.py show items --task 0090`
+
+#### Scenario: One task spans provider and consumer
+- **GIVEN** a task on `api` and `web` that changes the `items` contract and has no `contract_ref.items`
+- **WHEN** it is implemented
+- **THEN** the `api` specialist runs first and the `web` specialist starts after it, from the committed source

@@ -18,7 +18,17 @@ EXPECTED = {
     ".claude/skills/angon-new-task/SKILL.md": "changed",
     ".claude/skills/angon-next/SKILL.md": "changed",
     ".claude/skills/angon-plan-tasks/SKILL.md": "changed",
+    ".claude/skills/angon-update-project-map/SKILL.md": "changed",
     "CLAUDE.md": "changed",
+}
+# intended render differences whose paths depend on the case (specialists per repo, seeds under the docs home)
+SPECIALISTS = ("api", "web")
+SEEDS = ("docs/api-contracts.md", "docs/change-recipes.md", "docs/project-map.md")
+PER_CASE = {
+    "shop": {**{f".claude/agents/angon-{a}-specialist.md": "changed" for a in (*SPECIALISTS, "worker")},
+             **{s: "changed" for s in SEEDS}},
+    "playground": {**{f".claude/agents/angon-{a}-specialist.md": "changed" for a in (*SPECIALISTS, "docs")},
+                   **{f"pg-docs/{s}": "changed" for s in SEEDS}},
 }
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}
 # (task #0082: tasks.py changed upstream; playground keeps its angon_local override, so only shop differs)
@@ -29,7 +39,7 @@ INPUTS = {"shop": {".claude/angon/bin/tasks.py": "changed"}}
 def test_render_differs_from_baseline_only_as_expected(case, tmp_path):
     baseline = json.loads((golden.GOLDEN / f"render_{case}.json").read_text())
     now = golden.snapshot(golden.render_case(case, tmp_path / "p"))
-    assert golden.diff(baseline, now) == {**EXPECTED, **INPUTS.get(case, {})}
+    assert golden.diff(baseline, now) == {**EXPECTED, **PER_CASE.get(case, {}), **INPUTS.get(case, {})}
 
 
 def test_snapshot_does_not_depend_on_the_render_date(tmp_path):

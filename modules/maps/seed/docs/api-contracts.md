@@ -1,13 +1,15 @@
 # {{project_name}} — Cross-Service Contracts
 
-> Maintained by `/angon-update-project-map`. Verify against the code before relying on a shape.
+> Maintained by `/angon-update-project-map`. Shapes of a registered contract: `.claude/angon/bin/contracts.py
+> list` / `show <id>`, never copied here. This file holds the rest: common rules, enforcers, proxies, mismatches,
+> narrative contracts.
 > Updated: {{rendered_at}} (seed — no contracts mapped yet).
 
-## Flow recap
+## Common rules
 (none yet)
 
 <!-- One section per caller → callee pair:
-## N. <caller> → <callee> (<protocol>) — defined in `<path>`, consumed in `<path>`
-| endpoint / message | method | request | response | purpose |
-|---|---|---|---|---|
-Changing a shape here requires coordinating both sides in the same task. -->
+## N. <caller> → <callee> (<protocol>) — contract `<id>` | narrative; defined in `<path>`, consumed in `<path>`
+- Enforcer: <rule> — <service> `<file>` `<symbol>`; the other side passes it through.
+- Hops: <property> holds at <hop>, <hop> (proxies included).
+## ⚠ Mismatches -->

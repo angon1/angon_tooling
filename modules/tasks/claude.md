@@ -43,7 +43,9 @@ Task metadata only through the script `python3 .claude/angon/bin/tasks.py`:
     `contract` / `contract_ref` (`new|update --contract`, `--contract-ref <id>=<task|base>`; batch keys of the same
     name; a ref is added to `depends_on`).
 - **Contracts** (config `contracts`): read a contract's shape with `python3 .claude/angon/bin/contracts.py
-  list | show <id> [--path PREFIX] [--task NNNN] | who-consumes <id>` instead of the other repo's code.
+  list | show <id> [--path PREFIX] [--task NNNN] | who-consumes <id>` instead of the other repo's code;
+  `diff <id> [--task NNNN]` classifies a change (additive, breaking), `check [--task NNNN]` compares copies with
+  their source (`--task`: the close checks).
 - **Ideas:** a suggestion that is not decided, or needs planning before anyone can start it ("later we could
   …", a follow-up from a report): `new --status idea`. `next` lists it under `ideas` and never as ready;
   `update <id> --status planned` turns it into work once it is decided and clear enough.
