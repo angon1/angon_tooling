@@ -27,7 +27,7 @@ If there is no way to run the services yet (empty repos), say so and keep only `
 `test` working — the rest keeps the "not configured yet" message.
 
 ## 2. Write the Makefile
-Keep the seeded header, `help` and `fresh-main`. Targets (each with a `## description` for `make help`):
+Keep the seeded header, `help`, `fresh-main` and `roadmap`. Targets (each with a `## description` for `make help`):
 - `up` — start everything detached (`docker compose ... up -d --build` or the stack's equivalent);
 - `down` — stop and remove containers, **keep volumes** (never `-v` here);
 - `restart` — `s=<service>` restarts one service, empty restarts all (rebuild when the image is built
