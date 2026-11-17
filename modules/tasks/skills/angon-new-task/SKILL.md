@@ -11,10 +11,11 @@ Start and drive a task. Arguments: `$ARGUMENTS`
 ## 1. Parse
 **Planned task** — `$ARGUMENTS` is a task id (`7`, `0007`, `0007_slug`), several ids, or `next`:
 - `next`: run `python3 .claude/angon/bin/tasks.py next` and use the returned task. If `next` is null, show
-  what the planned tasks are waiting on (`waiting`). If `needs_planning` lists a milestone, say so and run
+  why ready tasks are `held` (busy repo, contract) and what the planned tasks are waiting on (`waiting`). If `needs_planning` lists a milestone, say so and run
   `/angon-plan-tasks --milestone <id>` yourself (it asks for approval before creating anything). Then stop.
 - **Several ids (a parallel set):** they must not share a repo, and none may depend on another (check them
-  against `tasks.py next` → `parallel`). If two collide, say which and start them one after another instead.
+  against `tasks.py next` → `parallel`; `held` says why a task is not in it). If two collide, say which and start
+  them one after another instead.
   - Run steps 1–4 for each task. Show the plans together and get one approval.
   - Implement them in parallel, one specialist per repo (step 5).
   - Test, close and report each task on its own.
