@@ -1,0 +1,243 @@
+"""The session HUD: angon.hud by import, angon.tasks.current, and the rendered statusline.py by subprocess."""
+import json
+import subprocess
+import sys
+
+import pytest
+
+from angon import hud
+from angon.tasks.current import in_progress, next_step
+from conftest import ALL_MODULES, git_repo, run
+
+MEMO = """# 0001 — t
+
+## Goal
+- [ ] not in plan
+
+## Plan
+- [x] done one
+- [ ] ...
+- [ ] write the thing
+- [ ] later
+
+## Tests
+- [ ] not in plan either
+"""
+
+
+def test_next_step_first_unchecked_of_plan():
+    assert next_step(MEMO) == "write the thing"
+
+
+@pytest.mark.parametrize("memo", ["", "## Plan\n- [ ] ...\n", "## Plan\n- [x] a\n", "## Plan\nSee implementation_plan.md.\n",
+                                  "## Goal\n- [ ] x\n"])
+def test_next_step_none(memo):
+    assert next_step(memo) is None
+
+
+def make_task(root, tid, status="in_progress", title=None, repos=(), branch=None, memo=MEMO):
+    d = root / "tasks" / f"{tid}_t{tid}"
+    d.mkdir(parents=True)
+    (d / "task.json").write_text(json.dumps({"id": tid, "slug": f"t{tid}", "title": title or f"Task {tid}", "status": status,
+                                             "repos": list(repos), "branch": branch}))
+    if memo is not None:
+        (d / "memo.md").write_text(memo)
+
+
+def test_in_progress_lists_only_in_progress_by_id(tmp_path):
+    make_task(tmp_path, "0003")
+    make_task(tmp_path, "0001", memo=None)
+    make_task(tmp_path, "0002", status="done")
+    got = in_progress(tmp_path / "tasks")
+    assert [(m["id"], s) for m, s in got] == [("0001", None), ("0003", "write the thing")]
+
+
+def test_in_progress_without_tasks_dir(tmp_path):
+    assert in_progress(tmp_path / "tasks") == []
+
+
+# ---- pieces
+
+def test_parse_input_tolerates_garbage():
+    assert hud.parse_input("") == {} and hud.parse_input("nope") == {} and hud.parse_input("[1]") == {}
+    assert hud.parse_input('{"a": 1}') == {"a": 1}
+
+
+def test_task_line():
+    assert hud.task_line({"id": "0066", "title": "hud"}, "do x") == "0066 · hud · next: do x"
+    assert hud.task_line({"id": "0066", "title": "hud"}, None) == "0066 · hud"
+
+
+@pytest.mark.parametrize("pct,expected", [(34, "ctx 34%"), (34.6, "ctx 35%"), (None, "ctx -"), ("x", "ctx -"),
+                                          (70, "\033[33mctx 70%\033[0m"), (85, "\033[31mctx 85%\033[0m")])
+def test_context_text(pct, expected):
+    assert hud.context_text(pct) == expected
+
+
+def test_context_text_no_color():
+    assert hud.context_text(90, color=False) == "ctx 90%"
+
+
+def test_model_ctx_line_missing_fields():
+    assert hud.model_ctx_line({"model": {"display_name": "Opus"}, "context_window": {"used_percentage": 34}}) == "Opus · ctx 34%"
+    assert hud.model_ctx_line({"model": {"display_name": "Opus"}, "context_window": {"used_percentage": None}}) == "Opus · ctx -"
+    assert hud.model_ctx_line({}) == "ctx -"
+    assert hud.model_ctx_line({"model": "x", "context_window": 3}) == "ctx -"
+
+
+def test_fit_truncates_with_ellipsis_and_ignores_ansi():
+    assert hud.fit("abcdefghij", 6) == "abcde…"
+    assert hud.fit("abc", 3) == "abc"
+    assert hud.fit("\033[31mabc\033[0m", 3) == "\033[31mabc\033[0m"
+
+
+def test_branch_state_clean_dirty_untracked_and_not_a_repo(tmp_path):
+    repo = git_repo(tmp_path / "r", {"a.txt": "1"}, branch="feature/x")
+    assert hud.branch_state(repo) == ("feature/x", False)
+    (repo / "new.txt").write_text("u")
+    assert hud.branch_state(repo) == ("feature/x", False)  # untracked files are not counted
+    (repo / "a.txt").write_text("2")
+    assert hud.branch_state(repo) == ("feature/x", True)
+    assert hud.branch_state(tmp_path) is None
+
+
+def test_branch_state_upstream_and_detached(tmp_path):
+    repo = git_repo(tmp_path / "r", {"a.txt": "1"})
+    run(["git", "-C", str(repo), "checkout", "-q", "--detach"])
+    assert hud.branch_state(repo) == ("(detached)", False)
+
+
+def test_branch_state_empty_repo(tmp_path):
+    repo = git_repo(tmp_path / "r", branch="main")
+    assert hud.branch_state(repo) == ("main", False)
+
+
+def test_max_tasks_config(tmp_path):
+    cfg = tmp_path / ".claude/angon.config.json"
+    cfg.parent.mkdir()
+    assert hud.max_tasks(tmp_path) == 2
+    for value, expected in [(5, 5), (0, 2), (-1, 2), ("3", 2), (True, 2), (1.5, 2)]:
+        cfg.write_text(json.dumps({"hud": {"max_tasks": value}}))
+        assert hud.max_tasks(tmp_path) == expected
+
+
+# ---- render
+
+STDIN = {"model": {"display_name": "Opus"}, "context_window": {"used_percentage": 34}}
+
+
+@pytest.fixture
+def proj(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude/angon.config.json").write_text(json.dumps({"repos": [{"name": "angon_src", "alias": "src"}]}))
+    git_repo(tmp_path / "angon_src", {"a": "1"}, branch="feature/0001-t")
+    return tmp_path
+
+
+def test_render_one_task(proj):
+    make_task(proj, "0001", title="Login", repos=["angon_src"], branch="feature/0001-t")
+    assert hud.render(STDIN, proj, 100) == ["0001 · Login · next: write the thing", "Opus · ctx 34%", "src feature/0001-t"]
+
+
+def test_render_wrong_branch_and_dirty(proj):
+    make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-other")
+    (proj / "angon_src/a").write_text("2")
+    assert hud.render(STDIN, proj, 100)[-1] == "src feature/0001-t* ≠ feature/0001-other"
+
+
+def test_render_more_tasks_than_max(proj):
+    for n in ("0001", "0002", "0003", "0004"):
+        make_task(proj, n)
+    lines = hud.render(STDIN, proj, 100)
+    assert lines == ["0001 · Task 0001 · next: write the thing", "0002 · Task 0002 · next: write the thing", "+2 more",
+                     "Opus · ctx 34%"]
+
+
+def test_render_max_tasks_from_config(proj):
+    cfg = json.loads((proj / ".claude/angon.config.json").read_text())
+    (proj / ".claude/angon.config.json").write_text(json.dumps({**cfg, "hud": {"max_tasks": 3}}))
+    for n in ("0001", "0002", "0003", "0004"):
+        make_task(proj, n)
+    lines = hud.render(STDIN, proj, 100)
+    assert len(lines) == 3 + 1 + 1 and lines[3] == "+1 more"
+
+
+def test_render_two_repos_max_and_no_task_uses_cwd(proj):
+    git_repo(proj / "other", {"a": "1"}, branch="main")
+    git_repo(proj / "third", {"a": "1"}, branch="main")
+    make_task(proj, "0001", repos=["angon_src", "other", "third"], branch="feature/0001-t")
+    assert len(hud.render(STDIN, proj, 100)) == 1 + 1 + 2
+    (proj / "tasks/0001_t0001/task.json").unlink()
+    assert hud.render({**STDIN, "workspace": {"current_dir": str(proj / "other")}}, proj, 100)[-1] == "other main"
+    assert hud.render({**STDIN, "cwd": str(proj / "other")}, proj, 100)[-1] == "other main"
+
+
+def test_render_empty_stdin_and_no_tasks(tmp_path):
+    assert hud.render({}, tmp_path, 100) == ["ctx -"]
+
+
+def test_render_truncates_to_columns(proj):
+    make_task(proj, "0001", title="x" * 80, repos=["angon_src"], branch="feature/0001-t")
+    lines = hud.render(STDIN, proj, 40)
+    assert all(len(line) <= 40 for line in lines) and lines[0].endswith("…")
+
+
+def test_main_columns_and_no_color(proj, capsys):
+    STD = json.dumps({"model": {"display_name": "Opus"}, "context_window": {"used_percentage": 90}})
+    assert hud.main(STD, proj, {"COLUMNS": "abc"}) == 0
+    assert "\033[31mctx 90%" in capsys.readouterr().out
+    assert hud.main(STD, proj, {"NO_COLOR": "1", "COLUMNS": "0"}) == 0
+    assert "\033" not in capsys.readouterr().out
+
+
+def test_main_never_fails(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(hud, "render", lambda *a, **k: 1 / 0)
+    assert hud.main("{}", tmp_path, {}) == 0
+    assert capsys.readouterr().out.strip() == "angon hud: ZeroDivisionError"
+
+
+# ---- the module
+
+@pytest.fixture
+def rendered(project):
+    project.config(modules=ALL_MODULES + ["hud"], repos=[])
+    project.angon("render")
+    return project
+
+
+def statusline(project, stdin, env=None):
+    return run([sys.executable, str(project.root / ".claude/angon/bin/statusline.py")], stdin=stdin,
+               env={"CLAUDE_PROJECT_DIR": str(project.root), "COLUMNS": "80", **(env or {})})
+
+
+def test_module_off_by_default(project):
+    project.config(modules=ALL_MODULES, repos=[])
+    project.angon("render")
+    assert not project.exists(".claude/angon/bin/statusline.py")
+    assert "statusLine" not in json.loads(project.read(".claude/settings.json"))
+
+
+def test_module_renders_settings_and_script(rendered):
+    sl = json.loads(rendered.read(".claude/settings.json"))["statusLine"]
+    assert sl == {"type": "command", "command": 'python3 "$CLAUDE_PROJECT_DIR/.claude/angon/bin/statusline.py"',
+                  "refreshInterval": 30}
+    assert rendered.exists(".claude/angon/lib/angon/hud.py")
+
+
+def test_hud_requires_tasks(project):
+    project.config(modules=["core", "hud"], repos=[])
+    project.angon("render")
+    assert project.exists(".claude/angon/bin/statusline.py") and project.exists(".claude/angon/bin/tasks.py")
+
+
+def test_script_prints_hud(rendered):
+    make_task(rendered.root, "0001", title="Login")
+    out = statusline(rendered, json.dumps(STDIN)).stdout
+    assert out == "0001 · Login · next: write the thing\nOpus · ctx 34%\n"
+
+
+@pytest.mark.parametrize("stdin", ["", "not json", "{}", '{"context_window": {"used_percentage": null}}'])
+def test_script_tolerates_bad_stdin(rendered, stdin):
+    proc = subprocess.run([sys.executable, str(rendered.root / ".claude/angon/bin/statusline.py")], input=stdin,
+                          capture_output=True, text=True, env={"CLAUDE_PROJECT_DIR": str(rendered.root)})
+    assert proc.returncode == 0 and "ctx -" in proc.stdout and proc.stderr == ""
