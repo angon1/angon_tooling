@@ -86,6 +86,22 @@ Refs: ADR 0009, task #0036
 - **WHEN** the runner runs
 - **THEN** the bare arm's workspace has no `.claude/` and its result row has no `ANGON_ONLY` check
 
+### Requirement: An arm per fixture overlay
+Each dir `fixtures/shop/overlays/<name>/` SHALL give an arm `angon-<name>` that runs on a fixture rendered with that
+overlay, in its own workspace `<ws-root>/angon-<name>`; `--arm both` SHALL stay angon + bare, and a scenario whose
+`ARMS` names an unknown arm SHALL stop the runner with exit 1 before any run.
+Refs: ADR 0009, task #0053
+
+#### Scenario: overlay arm
+- **GIVEN** an overlay dir `demo` and `--arm angon-demo`
+- **WHEN** the runner runs
+- **THEN** claude runs in `<ws-root>/angon-demo` on a rendered fixture that holds the overlay's files
+
+#### Scenario: unknown arm in a scenario
+- **GIVEN** a scenario with `ARMS = ("angon", "angon-nope")` and no overlay `nope`
+- **WHEN** the runner starts
+- **THEN** it exits 1 naming the arm and writes nothing
+
 ### Requirement: Shop scenarios
 The repo SHALL ship eval scenarios for a contract change across api and web (drift of the contract copy and the
 generated types, and whether the web specialist reads the api repo), for the format and truthfulness of a

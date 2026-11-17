@@ -7,7 +7,7 @@ Evals cost real model usage: they are started by hand and are never part of the 
 ```
 python3 scripts/run_evals.py trial_web_tests --out ~/code/angon_evals/2026-11-17_trial_web_tests --runs 3
 ```
-Options: `--arm angon|bare|both` (default: the scenario's `ARMS`), `--model M` (default: the fixture config's
+Options: `--arm angon|bare|angon-<overlay>|both` (`both` = angon + bare; default: the scenario's `ARMS`), `--model M` (default: the fixture config's
 models), `--budget USD` per run (default 1), `--max-total-usd` (default 10: later runs are skipped and counted),
 `--timeout S` per run (default 600), `--ws-root DIR` (default `~/angon_evals_ws`).
 A run that ends on an API error (a 429 at the usage limit) is not scored: the runner skips the rest and exits 1.
@@ -17,12 +17,18 @@ dir, so the runner refuses to start until it is trusted):
 ```
 mkdir -p ~/angon_evals_ws/angon && cd ~/angon_evals_ws/angon && claude   # accept the dialog, /exit
 ```
-The same for `~/angon_evals_ws/bare` before a baseline run. The `--ws-root` must not lie under a trusted dir: an
+The same for `~/angon_evals_ws/bare` before a baseline run, and for `~/angon_evals_ws/angon-<name>` before a run of
+an overlay arm. The `--ws-root` must not lie under a trusted dir: an
 interactive session inherits a parent's trust and shows no dialog, but `claude -p` checks the exact path only
 (Claude Code 2.1.325). `--out` and `--ws-root` must lie outside any dir with `CLAUDE.md`
 or `.claude/` (Claude Code would load it into every run); `--out` must be absent or empty. Runs are sequential.
 
-Each run: the fixture is rebuilt in `<ws-root>/<arm>` (`--render` for `angon`, `--bare` for `bare`), `claude -p` runs
+Arms: `angon` (the rendered fixture), `bare` (repos only) and `angon-<name>` for every overlay dir
+`fixtures/shop/overlays/<name>/` (rendered with `--overlay <name>`; `angon-mapped` starts with committed maps, a
+mature instance; `fixtures/README.md`). A scenario's `ARMS` may name any of them; an unknown arm stops the runner.
+
+Each run: the fixture is rebuilt in `<ws-root>/<arm>` (`--render` for `angon`, `--bare` for `bare`, `--render
+--overlay <name>` for `angon-<name>`), `claude -p` runs
 there with `--setting-sources project,local --strict-mcp-config --permission-mode acceptEdits`, without the
 calling session's `CLAUDE_*` env and without auto-memory, then the checks run and the workspace moves into the
 result dir. The runner deletes an existing `<ws-root>/<arm>` before each build, but only when
