@@ -111,15 +111,45 @@ Refs: ADR 0013 · task #0080
 The binding check SHALL be written to `.claude/angon/state/contracts.json` as `{written_at, base_shas: {repo: sha},
 contracts: {id: {consumers: {repo: status}}}}` (`base_shas`: the local base sha of every repo of a non-narrative
 contract, `null` when unresolvable), atomically (temp file + rename), by the one function
-`angon.contracts.check.write_state`. `contracts.py check` and every `tasks.py close` in a project with a `contracts`
-registry write it; `check --task` does not.
-Refs: ADR 0012 · ADR 0013 · task #0080 · task #0084
+`angon.contracts.check.write_state`. `contracts.py check`, every `tasks.py close` and the session-status hook in a
+project with a `contracts` registry write it; `check --task` does not. A reader (`angon.contracts.check.read_state`)
+SHALL treat the file as absent when a recorded base sha differs from the repo's current local base sha (stale).
+Refs: ADR 0012 · ADR 0013 · task #0080 · task #0084 · task #0086
 
 #### Scenario: Check writes the state
 - **GIVEN** the shop fixture in sync
 - **WHEN** `contracts.py check` runs
 - **THEN** the state file holds `written_at`, the base shas of `api` and `web`, and `items` → `web: ok`, with no
   temp file left beside it
+
+#### Scenario: Stale state
+- **GIVEN** a state file written before a consumer's base branch got a new commit
+- **WHEN** a reader reads it
+- **THEN** it gets nothing (stale); a commit on a task branch does not make it stale
+
+### Requirement: Drift alert at session start
+With a `contracts` registry, the session-status hook SHALL run the binding check at session start (hash reads only),
+write the state file, and print a `Contracts` block with one line per contract and consumer that is not `ok`:
+`<id> → <consumer alias>: drift | missing (<why>)`; `pending <task>` is printed as informative (a planned change
+half merged), not as drift. When every consumer is `ok` it prints nothing. Without `contracts` it runs no check, prints
+nothing and writes no state file. A failing check gives one `Contracts unavailable` line, never a failed status.
+Refs: ADR 0013 · task #0086
+
+#### Scenario: Drift named at session start
+- **GIVEN** a registry where `web`'s copy of `items` differs from the provider's source on the base branches
+- **WHEN** a session starts
+- **THEN** `[angon status]` holds `  - items → web: drift (the consumer's copy differs from the provider's source)`
+  and the state file says `drift`
+
+#### Scenario: Pending is informative
+- **GIVEN** the copy equals the frozen copy of contract task 0001
+- **WHEN** a session starts
+- **THEN** the line is `  - items → web: pending 0001 (a planned contract change, half merged; informative)`
+
+#### Scenario: No registry
+- **GIVEN** a config without `contracts`
+- **WHEN** a session starts
+- **THEN** no `Contracts` line is printed and no state file is written
 
 ### Requirement: Task contract check
 `contracts.py check --task NNNN` SHALL run the close checks of ADR 0013 section 4 for every non-narrative contract
