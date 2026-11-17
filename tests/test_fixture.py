@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -126,3 +127,68 @@ def test_bare_with_render_is_rejected(tmp_path, capsys):
     with pytest.raises(SystemExit) as e:
         mf.main([str(tmp_path / "b"), "--bare", "--render"])
     assert e.value.code == 2
+
+
+# --- overlays (named variants copied over project_dir) ---------------------------------------------------------
+
+@pytest.fixture
+def overlay(tmp_path, monkeypatch, isolated_git):
+    """A temporary overlay `demo` (two maps) in a monkeypatched overlays dir, independent of the shipped ones."""
+    root = tmp_path / "overlays"
+    demo = root / "demo"
+    (demo / "docs/repos").mkdir(parents=True)
+    (demo / "docs/repos/api.md").write_text("# api — repo map\n\nMapped at commit: `abc1234` (main)\n")
+    (demo / "docs/project-map.md").write_text("# demo project map\n")
+    monkeypatch.setattr(mf, "OVERLAYS", root)
+    return demo
+
+
+def overlay_files(root):
+    return sorted(p.relative_to(root) for p in root.rglob("*") if p.is_file())
+
+
+def test_overlay_names(overlay, monkeypatch, tmp_path):
+    (overlay.parent / "other").mkdir()
+    (overlay.parent / "README.txt").write_text("not an overlay")
+    assert mf.overlays() == ["demo", "other"]
+    monkeypatch.setattr(mf, "OVERLAYS", tmp_path / "missing")
+    assert mf.overlays() == []
+
+
+def test_overlay_files_land_and_survive_render(built, overlay, tmp_path):
+    p = mf.make_fixture(tmp_path / "p", render=True, overlay="demo")
+    root = p["project_dir"]
+    for rel in overlay_files(overlay):
+        assert (root / rel).read_bytes() == (overlay / rel).read_bytes(), rel
+    assert (root / "docs/repos/web.md").exists()  # the rest is seeded by render as usual
+    out = run([sys.executable, str(TOOLING / "scripts/angon.py"), "--project-dir", str(root), "render"]).stdout
+    assert "0 written/updated, 0 removed" in out
+    for rel in overlay_files(overlay):
+        assert (root / rel).read_bytes() == (overlay / rel).read_bytes(), rel
+    sha = lambda d: run(["git", "-C", str(d), "rev-parse", "HEAD"]).stdout
+    for name in REPOS:
+        assert sha(p["repos"][name]) == sha(built["repos"][name])
+
+
+def test_unknown_overlay_is_rejected_before_writing(overlay, tmp_path, capsys):
+    with pytest.raises(ValueError, match="nope"):
+        mf.make_fixture(tmp_path / "a", render=True, overlay="nope")
+    assert not (tmp_path / "a").exists()
+    with pytest.raises(SystemExit) as e:
+        mf.main([str(tmp_path / "b"), "--render", "--overlay", "nope"])
+    assert e.value.code == 2 and not (tmp_path / "b").exists()
+
+
+def test_overlay_cli_flag(overlay, tmp_path):
+    assert mf.main([str(tmp_path / "p"), "--render", "--overlay", "demo"]) == 0
+    assert (tmp_path / "p/docs/project-map.md").read_bytes() == (overlay / "docs/project-map.md").read_bytes()
+
+
+def test_overlay_may_replace_the_config(overlay, tmp_path):
+    cfg = json.loads((mf.SOURCE / "angon.config.json").read_text())
+    cfg["project_description"] = "Overlay replaced the config."
+    (overlay / ".claude").mkdir()
+    (overlay / ".claude/angon.config.json").write_text(json.dumps(cfg, indent=2))
+    root = mf.make_fixture(tmp_path / "p", render=True, overlay="demo")["project_dir"]
+    assert json.loads((root / ".claude/angon.config.json").read_text()) == cfg
+    assert "Overlay replaced the config." in (root / "CLAUDE.md").read_text()

@@ -220,14 +220,19 @@ def test_summarize():
 
 # --- end to end with a fake claude ----------------------------------------------------------------------------
 
+def trust(home, ws_root):
+    """~/.claude.json trusting <ws_root>/<arm> for every arm known now."""
+    projects = {str(ws_root / arm): {"hasTrustDialogAccepted": True} for arm in ev.arms()}
+    (home / ".claude.json").write_text(json.dumps({"projects": projects}))
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     """A trusted ws root, a fake claude first on PATH, a home with ~/.claude.json, and a scenario file."""
     home = tmp_path / "home"
     home.mkdir()
     ws_root = tmp_path / "evals_ws"
-    trust = {str(ws_root / arm): {"hasTrustDialogAccepted": True} for arm in ev.ARMS}
-    (home / ".claude.json").write_text(json.dumps({"projects": trust}))
+    trust(home, ws_root)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "claude").write_text(FAKE_CLAUDE)
@@ -363,3 +368,58 @@ def test_run_once_refuses_without_the_marker_and_reuses_with_it(env):
     ev.run_once(scen, "angon", 1, stray, env.out / "r1", None, 1.0, 60)
     assert not (env.out / "r1" / "workspace" / "precious.txt").exists()
     assert (env.ws_root / ev.WS_MARKER).is_file()
+
+
+# --- arms per overlay -------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def demo_overlay(tmp_path, monkeypatch):
+    """Overlay `demo` (arm angon-demo) in a monkeypatched overlays dir."""
+    root = tmp_path / "overlays"
+    (root / "demo/docs/repos").mkdir(parents=True)
+    (root / "demo/docs/repos/api.md").write_text("# api — demo map\n")
+    monkeypatch.setattr(ev.mf, "OVERLAYS", root)
+    return root / "demo"
+
+
+def test_arms_without_overlays(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev.mf, "OVERLAYS", tmp_path / "missing")
+    assert ev.arms() == ("angon", "bare")
+
+
+def test_arms_per_overlay_and_fixture_args(demo_overlay):
+    assert ev.arms() == ("angon", "bare", "angon-demo")
+    assert ev.fixture_args("angon") == {"render": True}
+    assert ev.fixture_args("bare") == {"bare": True}
+    assert ev.fixture_args("angon-demo") == {"render": True, "overlay": "demo"}
+    with pytest.raises(ev.RunnerError, match="angon-nope"):
+        ev.fixture_args("angon-nope")
+
+
+def test_end_to_end_overlay_arm(env, demo_overlay):
+    trust(env.home, env.ws_root)
+    assert ev.main([*env.args, "--runs", "1", "--arm", "angon-demo"]) == 0
+    row = json.loads((env.out / "result.json").read_text())["results"][0]
+    assert row["arm"] == "angon-demo" and row["runs"] == 1
+    ws = env.out / "scen" / "angon-demo" / "run-1" / "workspace"
+    assert (ws / "docs/repos/api.md").read_text() == "# api — demo map\n"
+    assert (ws / "CLAUDE.md").exists()
+    assert [Path(c["cwd"]).name for c in env.calls()] == ["angon-demo"]
+
+
+def test_both_stays_angon_and_bare(env, demo_overlay):
+    trust(env.home, env.ws_root)
+    assert ev.main([*env.args, "--runs", "1", "--arm", "both"]) == 0
+    assert [r["arm"] for r in json.loads((env.out / "result.json").read_text())["results"]] == ["angon", "bare"]
+
+
+def test_unknown_arm_on_the_cli_is_rejected(env):
+    with pytest.raises(SystemExit) as e:
+        ev.main([*env.args, "--arm", "angon-nope"])
+    assert e.value.code == 2
+
+
+def test_unknown_arm_in_a_scenario_exits_1(env, capsys):
+    env.scenario.write_text(SCENARIO + '\nARMS = ("angon", "angon-nope")\n')
+    assert ev.main(env.args) == 1
+    assert "angon-nope" in capsys.readouterr().err and not env.out.exists()

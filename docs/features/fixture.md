@@ -40,6 +40,28 @@ Refs: ADR 0009, task #0036
 - **WHEN** `make_fixture.py <target> --bare` runs
 - **THEN** the target holds only `api`, `web` and `worker`, with the same commit shas as a full build
 
+### Requirement: Overlay variants
+`make_fixture.py <target> --overlay <name>` SHALL copy the tree `fixtures/shop/overlays/<name>/` over the project dir
+after `install.sh` and before render, keep its files byte for byte through render, and leave the repo commit shas as
+in a build without it; an unknown name SHALL be rejected before anything is written. An overlay MAY replace
+`.claude/angon.config.json`.
+Refs: task #0053
+
+#### Scenario: overlay survives render
+- **GIVEN** an overlay with map files and a fixture built with `--render --overlay <name>`
+- **WHEN** `angon.py render` runs again
+- **THEN** it reports 0 written/updated, 0 removed, the overlay's files are unchanged and the repo shas equal a plain build
+
+#### Scenario: unknown overlay
+- **GIVEN** no dir `fixtures/shop/overlays/nope/`
+- **WHEN** `make_fixture.py <target> --overlay nope` runs
+- **THEN** it exits 2 and the target is not created
+
+#### Scenario: overlay replaces the config
+- **GIVEN** an overlay that carries `.claude/angon.config.json`
+- **WHEN** the fixture is built with it and `--render`
+- **THEN** the project's config is the overlay's and the render follows it
+
 ### Requirement: Contract copy equals its source
 In a fresh fixture `web/openapi/api.openapi.json` SHALL equal `api/openapi.json` byte for byte, `web`'s types SHALL be
 generated from the copy, and the `--check` commands SHALL exit 1 on drift.
