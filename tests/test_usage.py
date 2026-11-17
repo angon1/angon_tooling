@@ -63,6 +63,14 @@ def test_update_without_rate_limits_keeps_earlier_windows(tmp_path):
     assert state["rate_limits"]["five_hour"]["used_percentage"] == 50 and state["context"]["session_id"] == "s2"
 
 
+def test_carried_windows_age_from_their_own_time(tmp_path):
+    usage.update(tmp_path, stdin(50, 20, reset5=NOW + 10_000, reset7=NOW + 100_000), now=NOW)
+    usage.update(tmp_path, {"session_id": "s2"}, now=NOW + usage.MAX_AGE)
+    usage.update(tmp_path, {"session_id": "s2"}, now=NOW + usage.MAX_AGE + 1)
+    state = usage.read(tmp_path, now=NOW + usage.MAX_AGE + 1)
+    assert state["rate_limits"] == {} and state["context"]["session_id"] == "s2"
+
+
 def test_update_never_raises(tmp_path):
     (tmp_path / ".claude").write_text("a file where a dir should be")
     usage.update(tmp_path, stdin(50), now=NOW)

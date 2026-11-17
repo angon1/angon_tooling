@@ -68,15 +68,18 @@ def load(project_dir):
 
 def update(project_dir, data, now=None):
     """Write the rate limits and the context block of one statusLine call; never raises. When the input carries no
-    rate_limits the earlier windows stay (they expire by their resets_at)."""
+    rate_limits the earlier windows stay with their own time `rate_limits_at`, so they age out after MAX_AGE."""
     try:
         now = time.time() if now is None else now
         windows = clean_windows(data.get("rate_limits"))
         if not windows and not data.get("session_id"):
             return
         previous = load(project_dir)
-        state = {"written_at": now, "rate_limits": windows or clean_windows(previous.get("rate_limits")),
-                 "context": context_block(data)}
+        if windows:
+            limits_at = now
+        else:
+            windows, limits_at = clean_windows(previous.get("rate_limits")), previous.get("rate_limits_at")
+        state = {"written_at": now, "rate_limits": windows, "rate_limits_at": limits_at, "context": context_block(data)}
         path = state_path(project_dir)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(f"usage.json.{os.getpid()}.tmp")
@@ -87,14 +90,16 @@ def update(project_dir, data, now=None):
 
 
 def read(project_dir, now=None):
-    """{"rate_limits": {window: {...}}, "context": {...}} with expired windows dropped; None when the file is missing,
-    broken or older than MAX_AGE seconds."""
+    """{"rate_limits": {window: {...}}, "context": {...}} with expired windows dropped (and all windows when they were
+    last received more than MAX_AGE seconds ago); None when the file is missing, broken or older than MAX_AGE seconds."""
     data = load(project_dir)
     now = time.time() if now is None else now
     written = data.get("written_at")
     if not number(written) or not 0 <= now - written <= MAX_AGE:
         return None
-    windows = {k: w for k, w in clean_windows(data.get("rate_limits")).items() if w["resets_at"] > now}
+    limits_at = data.get("rate_limits_at")
+    fresh = number(limits_at) and now - limits_at <= MAX_AGE
+    windows = {k: w for k, w in clean_windows(data.get("rate_limits")).items() if fresh and w["resets_at"] > now}
     context = data.get("context") if isinstance(data.get("context"), dict) else {}
     return {"rate_limits": windows, "context": context}
 

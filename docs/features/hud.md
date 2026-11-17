@@ -121,10 +121,15 @@ Refs: ADR 0012 · task #0067
 ### Requirement: Usage state
 The status line SHALL write the rate limits and a context block (`session_id`, used %, tokens, window size) atomically to
 the account-level `.claude/angon/state/usage.json` on every run, and SHALL NOT fail when it cannot. When the input has no
-`rate_limits` the earlier windows SHALL stay. A reader SHALL drop windows whose `resets_at` has passed and treat data written
-more than 900 s ago, a missing file or a broken file as no data. Only the context block is tagged with a session (the last
-writer wins).
+`rate_limits` the earlier windows SHALL stay with the time they were last received. A reader SHALL drop windows whose
+`resets_at` has passed or that were last received more than 900 s ago, and SHALL treat a file written more than 900 s ago, a
+missing file or a broken file as no data. Only the context block is tagged with a session (the last writer wins).
 Refs: ADR 0012 · task #0068
+
+#### Scenario: carried windows age out
+- **GIVEN** rate limits received once, then only status line runs without `rate_limits` for more than 900 s
+- **WHEN** a reader asks for the usage
+- **THEN** it gets the context block and no windows
 
 #### Scenario: stale state
 - **GIVEN** a `usage.json` written 901 s ago
