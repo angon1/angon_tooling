@@ -2,12 +2,22 @@
 import json
 import subprocess
 import sys
+import time
 
 import pytest
 
-from angon import hud
+from angon import hud, prs
 from angon.tasks.current import in_progress, next_step
 from conftest import ALL_MODULES, git_repo, run
+from test_prs import fake_gh, gh_prints, wait_for, GH_JSON
+
+REAL_ENSURE_FRESH = prs.ensure_fresh
+
+
+@pytest.fixture(autouse=True)
+def no_spawn(monkeypatch):
+    """Unit tests never start a real refresher; the PR tests below call REAL_ENSURE_FRESH on purpose."""
+    monkeypatch.setattr(prs, "ensure_fresh", lambda *a, **k: False)
 
 MEMO = """# 0001 — t
 
@@ -202,6 +212,74 @@ def test_main_never_fails(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(hud, "render", lambda *a, **k: 1 / 0)
     assert hud.main("{}", tmp_path, {}) == 0
     assert capsys.readouterr().out.strip() == "angon hud: ZeroDivisionError"
+
+
+# ---- PR lines
+
+def cache(root, repos, now=None):
+    path = prs.state_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"written_at": time.time() if now is None else now, "repos": repos}))
+
+
+def pr(n, status="open", branch="x", title="title", url=None):
+    return {"number": n, "title": title, "url": url or f"https://h/pr/{n}", "status": status, "branch": branch}
+
+
+def test_pr_text_shortens_title_before_status():
+    p = pr(7, "draft", title="a long title here", url="https://h/7")
+    assert hud.pr_text(p, 100) == "#7 - https://h/7 - a long title here - draft"
+    assert hud.pr_text(p, 38) == "#7 - https://h/7 - a long tit… - draft"
+    assert len(hud.pr_text(p, 38)) == 38
+    assert hud.pr_text(p, 10) == "#7 - https://h/7 - draft"
+    assert hud.pr_text(pr(7, title=""), 100) == "#7 - https://h/pr/7 - open"
+
+
+def test_render_pr_rows_task_branch_first_and_overflow(proj):
+    make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
+    cache(proj, {"angon_src": [pr(1), pr(2), pr(3), pr(4, branch="feature/0001-t", status="mergeable"), pr(5)], "other": [pr(9)]})
+    lines = hud.render(STDIN, proj, 100)
+    assert lines[-4:] == ["#4 - https://h/pr/4 - title - mergeable", "#1 - https://h/pr/1 - title - open",
+                          "#2 - https://h/pr/2 - title - open", "+2 PRs"]
+    assert not any("#9" in line for line in lines)
+
+
+def test_render_pr_rows_not_shown_when_too_old_or_no_task_repos(proj):
+    make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
+    cache(proj, {"angon_src": [pr(1)]}, now=time.time() - prs.SHOW_MAX_AGE - 5)
+    assert not any("#1" in line for line in hud.render(STDIN, proj, 100))
+    cache(proj, {"angon_src": [pr(1)]})
+    (proj / "tasks/0001_t0001/task.json").unlink()
+    make_task(proj, "0002")
+    assert not any("#1" in line for line in hud.render(STDIN, proj, 100))
+
+
+def test_render_ignores_malformed_cache_entries(proj):
+    make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
+    cache(proj, {"angon_src": [{"number": 1}, "x", pr(2)]})
+    assert hud.render(STDIN, proj, 100)[-1] == "#2 - https://h/pr/2 - title - open"
+
+
+def test_render_starts_refresh_and_does_not_wait_for_gh(proj, tmp_path, monkeypatch):
+    monkeypatch.setattr(prs, "ensure_fresh", REAL_ENSURE_FRESH)
+    log = fake_gh(tmp_path, monkeypatch, "sleep 3\n" + gh_prints(GH_JSON[2:3]))
+    make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
+    t0 = time.time()
+    first = hud.render(STDIN, proj, 100)
+    assert time.time() - t0 < 2.5 and not any("#3" in line for line in first)
+    hud.render(STDIN, proj, 100)  # inside GUARD: no second spawn
+    assert wait_for(prs.state_path(proj), 20)
+    assert log.read_text().count("pr list") == 1
+    assert hud.render(STDIN, proj, 100)[-1] == "#3 - https://x/3 - fine - mergeable"
+
+
+def test_render_with_failing_gh_has_no_rows(proj, tmp_path, monkeypatch):
+    monkeypatch.setattr(prs, "ensure_fresh", REAL_ENSURE_FRESH)
+    fake_gh(tmp_path, monkeypatch, "exit 1")
+    make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
+    hud.render(STDIN, proj, 100)
+    assert wait_for(prs.state_path(proj), 20)
+    assert hud.render(STDIN, proj, 100) == ["0001 · Task 0001 · next: write the thing", "Opus · ctx 34%", "src feature/0001-t"]
 
 
 # ---- the module

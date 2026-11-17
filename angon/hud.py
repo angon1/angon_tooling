@@ -5,6 +5,7 @@ context_window.used_percentage, null early in a session) plus the project's task
     0066 · title · next: step          one per in-progress task (config hud.max_tasks, default 2), then "+N more"
     Opus · ctx 34%                     context yellow from 70, red from 85 (no colour with NO_COLOR)
     src feature/0066-x*                branch (* = uncommitted changes) of the task's repos, max 2; a wrong branch is marked
+    #43 - https://... - title - draft  open PRs of those repos from the cache angon.prs (never waits for gh), max 3, then "+N PRs"
 Nothing here raises for bad input: main() prints one short line and returns 0.
 """
 import json
@@ -12,12 +13,14 @@ import re
 import subprocess
 from pathlib import Path
 
+from angon import prs
 from angon.tasks.current import in_progress
 from angon.tasks.store import load_config
 
 DEFAULT_COLUMNS = 100
 DEFAULT_MAX_TASKS = 2
 MAX_GIT_REPOS = 2
+MAX_PR_LINES = 3
 GIT_TIMEOUT = 1
 YELLOW_AT, RED_AT = 70, 85
 ANSI_RE = re.compile(r"\033\[[0-9;]*m")
@@ -114,6 +117,38 @@ def git_lines(project_dir, tasks, cwd):
     return out
 
 
+def pr_text(pr, columns):
+    """`#43 - url - title - status`; the title is shortened (or left out) first so that the status stays visible."""
+    head, tail = f"#{pr['number']} - {pr['url']}", f" - {pr['status']}"
+    room = columns - len(head) - len(tail) - len(" - ")
+    title = pr.get("title") or ""
+    if room < 1 or not title:
+        return head + tail
+    return f"{head} - {title if len(title) <= room else title[:max(room - 1, 0)] + '…'}{tail}"
+
+
+def valid_pr(pr):
+    return isinstance(pr, dict) and all(isinstance(pr.get(k), (str, int)) for k in ("number", "url", "status"))
+
+
+def pr_lines(project_dir, tasks, columns):
+    """PR rows for the repos of the shown tasks: PRs on a task's branch first, max 3, then `+N PRs`. Reads the cache and
+    starts a detached refresh when it is stale; empty without task repos or data."""
+    repos = [repo for meta, _ in tasks for repo in meta.get("repos") or []]
+    repos = list(dict.fromkeys(repos))
+    if not repos:
+        return []
+    prs.ensure_fresh(project_dir)
+    cached = prs.read(project_dir)
+    branches = {meta.get("branch") for meta, _ in tasks if meta.get("branch")}
+    rows = [pr for repo in repos for pr in cached.get(repo) or [] if valid_pr(pr)]
+    rows.sort(key=lambda pr: pr.get("branch") not in branches)  # stable: task-branch PRs first
+    out = [pr_text(pr, columns) for pr in rows[:MAX_PR_LINES]]
+    if len(rows) > MAX_PR_LINES:
+        out.append(f"+{len(rows) - MAX_PR_LINES} PRs")
+    return out
+
+
 def fit(line, columns):
     """The line cut to `columns` visible characters (ellipsis at the end); ANSI colours do not count."""
     plain = ANSI_RE.sub("", line)
@@ -135,6 +170,7 @@ def render(data, project_dir, columns=DEFAULT_COLUMNS, color=True):
     workspace = data.get("workspace") if isinstance(data.get("workspace"), dict) else {}
     cwd = workspace.get("current_dir") or data.get("cwd")
     lines += git_lines(project_dir, shown, cwd if isinstance(cwd, str) else None)
+    lines += pr_lines(project_dir, shown, columns)
     return [fit(line, columns) for line in lines]
 
 
