@@ -154,16 +154,12 @@ def valid_pr(pr):
 
 
 def pr_lines(project_dir, tasks, columns):
-    """PR rows for the repos of the shown tasks: PRs on a task's branch first, max 3, then `+N PRs`. Reads the cache and
-    starts a detached refresh when it is stale; empty without task repos or data."""
-    repos = [repo for meta, _ in tasks for repo in meta.get("repos") or []]
-    repos = list(dict.fromkeys(repos))
-    if not repos:
-        return []
+    """PR rows for all cached (configured) repos: PRs on a shown task's branch first, max 3, then `+N PRs`. Reads the
+    cache and starts a detached refresh when it is stale; empty without data."""
     prs.ensure_fresh(project_dir)
     cached = prs.read(project_dir)
     branches = {meta.get("branch") for meta, _ in tasks if meta.get("branch")}
-    rows = [pr for repo in repos for pr in cached.get(repo) or [] if valid_pr(pr)]
+    rows = [pr for repo_prs in cached.values() if isinstance(repo_prs, list) for pr in repo_prs if valid_pr(pr)]
     rows.sort(key=lambda pr: pr.get("branch") not in branches)  # stable: task-branch PRs first
     out = [pr_text(pr, columns) for pr in rows[:MAX_PR_LINES]]
     if len(rows) > MAX_PR_LINES:
