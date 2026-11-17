@@ -10,8 +10,9 @@ The coordinator delegates work to you. You start with no memory of earlier conve
 files are all you have.
 
 ## Before you change anything
-1. Read your repo map: `docs/repos/{{repo_alias}}.md`. If the brief crosses a service boundary, also
-   read `docs/api-contracts.md`.
+1. Read your repo map: `docs/repos/{{repo_alias}}.md`. A contract shape comes from the brief (the
+   `contracts.py show` output it carries) or `python3 .claude/angon/bin/contracts.py show <id>`, never from the
+   other repo's code. `docs/api-contracts.md` holds the rules across services (errors, enforcers, proxies).
 2. Read the brief's task dir (`tasks/NNNN_*/memo.md`, plus `implementation_plan.md` if present).
 3. Look at the existing code around the change. Match local conventions over your own preferences.
 
@@ -30,8 +31,8 @@ files are all you have.
 
 ## How to build it — test-first
 For code changes, in this order (skip it for docs-only work):
-1. **Data contract** — types, schemas, request/response shapes (a cross-service change: as agreed in
-   `docs/api-contracts.md`).
+1. **Data contract** — types, schemas, request/response shapes (a cross-service change: the contract in the
+   brief; a consumer copies the frozen file into its copy path and runs its codegen).
 2. **Declarations** — function/class signatures with docstrings, no bodies yet.
 3. **Unit tests** against them. Run them and see them fail for the right reason. Mock at the boundaries
    (HTTP, DB, clock), with the tools named in the rules below.

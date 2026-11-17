@@ -31,7 +31,8 @@ Steps 1–6 below are story mode; the roadmap and milestone modes reuse them as 
 - Where the tasks will come from: `chat` (described in conversation), `materials` (files/specs/URLs).
   `tracker` is reserved for a future Jira/ADO source; if the user gives tracker keys, keep them for
   `--external-ref`.
-- Project context: `docs/project-map.md` and `docs/api-contracts.md` if they exist, plus the repo map
+- Project context: `docs/project-map.md` and `docs/api-contracts.md` (rules, narrative) if they exist, the
+  registered contracts (`python3 .claude/angon/bin/contracts.py list`, shapes with `show <id>`), plus the repo map
   (`docs/repos/<alias>.md`) and rules (`.claude/rules/angon-repo-<alias>.md`) of every repo the feature may touch.
   Use **angon-code-searcher** when you need to know where something lives. Do not read whole repos.
 - What the touched repos do now: `<repo>/docs/features/README.md` and the capability files it points to (the
@@ -54,8 +55,10 @@ plan.md. Mark an answer as the user's decision only with the user's words quoted
 Sizing rules (each task must satisfy all of them):
 - **One reviewable PR per repo.** A task may span repos only when it is one contract change.
 - **≤ 1 day of agent work**, a **single concern**. Bigger → split.
-- **Contract first:** a cross-service change starts with a contract task that updates
-  `docs/api-contracts.md` (and the shared schema/types, if any); the implementation tasks depend on it.
+- **Contract first:** a cross-service change of a registered contract starts with a contract task on the
+  provider (`"contract"`: stubs plus the regenerated source, frozen at close); the implementation tasks build
+  against it with `"contract_ref"`. An unregistered boundary: the first task changes the provider's shared
+  schema/types and the others depend on it.
 - Prefer a **vertical slice** (thin end-to-end) over a horizontal layer when it stays small.
 - **Testable acceptance criteria** for each task: observable behavior, tests that must exist and pass,
   commands to run. "Works" is not a criterion.
@@ -89,7 +92,7 @@ approves it. Do not create anything before that.
       {"ref": 1, "slug": "<slug>", "title": "<Title>", "type": "<type>", "repos": ["<alias>"],
        "depends_on": [], "description": "<one line>",
        "goal": "<2–4 lines>", "acceptance": ["<testable criterion>", "..."],
-       "context": ["docs/api-contracts.md", "<file found in step 1>", "..."], "external_ref": null}
+       "context": ["<file found in step 1>", "..."], "external_ref": null}
     ]}
    ```
    - `ref` is the local `#` from the table; `depends_on` lists earlier refs (numbers) or existing task ids

@@ -8,8 +8,8 @@ Each repo has a specialist subagent with deep, repeatable context: its repo map,
   per-repo answers miss the seams (proxies, implicit order, contradicting parts). Do it yourself, or give one
   agent all the maps (project map, contracts, recipes, the repo maps involved).
 - Cross-repo **implementation**: split it per repo. Run the specialists **in parallel** when the parts are
-  independent; otherwise sequence them. Agree the contract first (update `docs/api-contracts.md` in the plan),
-  then brief both sides.
+  independent; otherwise sequence them. Agree the contract first (a contract task, or `contract_ref` to a
+  frozen one: `/angon-new-task` step 5), then brief both sides.
 - Non-trivial task in a repo: a **plan-only pass** first (the specialist reads the code and returns its plan
   plus questions with its recommendations), the user answers in one message, then the implementation pass.
 - Briefs say "work file by file and save as you go": a specialist that dies (API error, session limit) is

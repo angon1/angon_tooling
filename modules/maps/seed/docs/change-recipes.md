@@ -3,8 +3,8 @@
 > Read before one of the changes below. Maintained by `/angon-update-project-map`; each `/angon-update-repo-map`
 > re-verifies its repo's steps. Updated: {{rendered_at}} (seed — no recipes yet).
 
-Each step: repo + file + symbol, in the order the repos must change. A contract change updates
-`docs/api-contracts.md` before the code. 3–6 recipes for the changes that recur (a new field end to end, a new
+Each step: repo + file + symbol, in the order the repos must change. A contract change starts at the
+provider's source (a contract task when it is registered). 3–6 recipes for the changes that recur (a new field end to end, a new
 endpoint, a new env var, a migration, a new integration).
 
 <!--

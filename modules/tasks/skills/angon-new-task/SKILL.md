@@ -83,7 +83,7 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
 3. For anything bigger than a small fix, write `implementation_plan.md`: steps, files, risks, test strategy.
    Show the plan to the user and wait for approval before implementing.
    Plan code changes **test-first**, in this order:
-   1. the data contract (types, schemas, API shapes; `docs/api-contracts.md` when it crosses a service);
+   1. the data contract (types, schemas, API shapes; across services: the registered contract, step 5);
    2. function and class declarations (signatures, docstrings, no bodies);
    3. unit tests against them, which fail first;
    4. the implementation, until the tests pass.
@@ -108,6 +108,13 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
 ## 5. Implement
 - Delegate repo work to the right specialist subagent if one exists; otherwise do it directly.
   Different repos can be worked on in parallel. Briefs repeat the test-first order from step 4.
+- **Contracts** (config `contracts`): a brief for a task with `contract_ref` carries the contract: for
+  `{"<id>": "<T>"}` the frozen path (`tasks/<T>_*/contract/...`) and the output of
+  `python3 .claude/angon/bin/contracts.py show <id> --task <T>`; for `"base"` the output of
+  `python3 .claude/angon/bin/contracts.py show <id>`. The specialist reads shapes there, never in the other repo.
+- **Barrier:** a task whose repos hold the provider and a consumer of one contract runs the specialists in
+  sequence, provider first (its committed source is what the consumer copies), unless the task has
+  `contract_ref` for that contract.
 - Keep all scratch work in the task dir (`scripts/`, `logs/`, `tmp/`).
 - Log progress briefly in `memo.md`. As you go, record what you touch:
   `python3 .claude/angon/bin/tasks.py update <id> --touch <repo/path> ...`
