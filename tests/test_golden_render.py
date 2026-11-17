@@ -19,6 +19,7 @@ EXPECTED = {
     LIB + "tasks/stats.py": "added",
     LIB + "tasks/store.py": "added",
     ".claude/angon/bin/tasks.py": "changed",
+    ".claude/angon/hooks/session_status.py": "changed",
 }
 # changed inputs of one case (not render output): the playground's override of tasks.py follows upstream (#0059)
 INPUTS = {"playground": {"angon_local/modules/tasks/bin/tasks.py": "changed"}}

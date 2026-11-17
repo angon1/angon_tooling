@@ -64,9 +64,6 @@ sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] / "lib"))
 from angon.tasks import cleanup, ops, stats  # noqa: E402
 from angon.tasks.mapfile import build_map  # noqa: E402
 from angon.tasks.store import NEW_STATUSES, SOURCES, STATUSES, TaskError, read_meta, task_dirs  # noqa: E402
-# session_status.py loads this file by path and calls these three until task #0060 moves it to the library
-from angon.tasks.graph import queue  # noqa: E402,F401
-from angon.tasks.store import all_meta, load_config  # noqa: E402,F401
 
 
 def default_project_dir():
