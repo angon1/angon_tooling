@@ -19,11 +19,11 @@ Start and drive a task. Arguments: `$ARGUMENTS`
   - Implement them in parallel, one specialist per repo (step 5).
   - Test, close and report each task on its own.
 - A `roadmap` or `milestone` is a plan container, not work: never start one. Offer to plan it instead.
-- Read its `task.json` and `memo.md`, plus the parent's `plan.md` if it has a `parent` (for a task under a
+- Run `python3 .claude/angon/bin/tasks.py show <id>` and read its `memo.md`, plus the parent's `plan.md` if it has a `parent` (for a task under a
   milestone also the roadmap's `roadmap.md`).
 - It must be `planned` (otherwise say so and stop) and every id in `depends_on` must be `done`. If a
   dependency is not done, tell the user which one and ask whether to start anyway.
-- Type, slug, repos and branch come from `task.json`. Skip the rest of this step, and in step 3 use the
+- Type, slug, repos and branch come from `tasks.py show`. Skip the rest of this step, and in step 3 use the
   "start a planned task" path.
 
 **Ad-hoc task** — extract the following from `$ARGUMENTS`. Do not split naively by spaces.
