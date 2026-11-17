@@ -28,6 +28,13 @@ GIT_TIMEOUT = 1
 YELLOW_AT, RED_AT = 70, 85
 ANSI_RE = re.compile(r"\033\[[0-9;]*m")
 SEP = " · "
+RESET = "\033[0m"
+PR_STATUS_COLOR = {"mergeable": "32", "conflicts": "31", "draft": "2"}
+
+
+def paint(text, code, color=True):
+    """`text` wrapped in the ANSI SGR `code` and a reset; unchanged without colour."""
+    return f"\033[{code}m{text}{RESET}" if color else text
 
 
 def parse_input(text):
@@ -45,11 +52,11 @@ def max_tasks(project_dir):
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 1 else DEFAULT_MAX_TASKS
 
 
-def task_line(meta, step):
-    """`0066 · title · next: step` (no next step: `0066 · title`)."""
-    parts = [meta.get("id", "?"), meta.get("title") or meta.get("slug", "")]
+def task_line(meta, step, color=True):
+    """`0066 · title · next: step` (no next step: `0066 · title`); the id bold cyan, the next part dim."""
+    parts = [paint(meta.get("id", "?"), "1;36", color), meta.get("title") or meta.get("slug", "")]
     if step:
-        parts.append(f"next: {step}")
+        parts.append(paint(f"next: {step}", "2", color))
     return SEP.join(parts)
 
 
@@ -115,9 +122,10 @@ def repo_labels(project_dir):
     return {r["name"]: r.get("alias") or r["name"] for r in load_config(project_dir).get("repos", []) if "name" in r}
 
 
-def git_lines(project_dir, tasks, cwd):
+def git_lines(project_dir, tasks, cwd, color=True):
     """One line per repo (max 2): the repos of the shown in-progress tasks with the branch the task expects, or the
-    cwd repo when there is no task. `src feature/0066-x*`; a branch other than the task's: `src main* ≠ feature/0066-x`."""
+    cwd repo when there is no task. `src feature/0066-x*`; a branch other than the task's: `src main* ≠ feature/0066-x`.
+    Branch green, `*` yellow, the `≠` part red."""
     wanted = {}  # repo name -> expected branch (first task wins)
     for meta, _ in tasks:
         for repo in meta.get("repos") or []:
@@ -132,17 +140,20 @@ def git_lines(project_dir, tasks, cwd):
         if state is None:
             continue
         branch, dirty = state
-        text = f"{label} {branch}{'*' if dirty else ''}"
+        text = f"{label} {paint(branch, '32', color)}{paint('*', '33', color) if dirty else ''}"
         if expected and expected != branch:
-            text += f" ≠ {expected}"
+            text += " " + paint(f"≠ {expected}", "31", color)
         out.append(text)
     return out
 
 
-def pr_text(pr, columns):
-    """`#43 - url - title - status`; the title is shortened (or left out) first so that the status stays visible."""
-    head, tail = f"#{pr['number']} - {pr['url']}", f" - {pr['status']}"
-    room = columns - len(head) - len(tail) - len(" - ")
+def pr_text(pr, columns, color=True):
+    """`#43 - url - title - status`; the title is shortened (or left out) first so that the status stays visible.
+    `#N` cyan; status mergeable green, conflicts red, draft dim, open plain."""
+    number, rest, status = f"#{pr['number']}", f" - {pr['url']}", str(pr["status"])
+    room = columns - len(number + rest) - len(f" - {status}") - len(" - ")
+    head = paint(number, "36", color) + rest
+    tail = " - " + (paint(status, PR_STATUS_COLOR[status], color) if status in PR_STATUS_COLOR else status)
     title = pr.get("title") or ""
     if room < 1 or not title:
         return head + tail
@@ -153,7 +164,7 @@ def valid_pr(pr):
     return isinstance(pr, dict) and all(isinstance(pr.get(k), (str, int)) for k in ("number", "url", "status"))
 
 
-def pr_lines(project_dir, tasks, columns):
+def pr_lines(project_dir, tasks, columns, color=True):
     """PR rows for all cached (configured) repos: PRs on a shown task's branch first, max 3, then `+N PRs`. Reads the
     cache and starts a detached refresh when it is stale; empty without data."""
     prs.ensure_fresh(project_dir)
@@ -161,18 +172,26 @@ def pr_lines(project_dir, tasks, columns):
     branches = {meta.get("branch") for meta, _ in tasks if meta.get("branch")}
     rows = [pr for repo_prs in cached.values() if isinstance(repo_prs, list) for pr in repo_prs if valid_pr(pr)]
     rows.sort(key=lambda pr: pr.get("branch") not in branches)  # stable: task-branch PRs first
-    out = [pr_text(pr, columns) for pr in rows[:MAX_PR_LINES]]
+    out = [pr_text(pr, columns, color) for pr in rows[:MAX_PR_LINES]]
     if len(rows) > MAX_PR_LINES:
         out.append(f"+{len(rows) - MAX_PR_LINES} PRs")
     return out
 
 
 def fit(line, columns):
-    """The line cut to `columns` visible characters (ellipsis at the end); ANSI colours do not count."""
-    plain = ANSI_RE.sub("", line)
-    if len(plain) <= columns:
+    """The line cut to `columns` visible characters (ellipsis at the end); ANSI colours do not count. A cut inside a
+    coloured span gets a reset after the ellipsis."""
+    if len(ANSI_RE.sub("", line)) <= columns:
         return line
-    return plain[:max(columns - 1, 1)] + "…"
+    left, out, is_open = max(columns - 1, 1), [], False
+    for tok in re.split(f"({ANSI_RE.pattern})", line):
+        if ANSI_RE.fullmatch(tok):
+            out.append(tok)
+            is_open = tok != RESET
+        elif left > 0:
+            out.append(tok[:left])
+            left -= len(tok[:left])
+    return "".join(out) + "…" + (RESET if is_open else "")
 
 
 def render(data, project_dir, columns=DEFAULT_COLUMNS, color=True):
@@ -181,7 +200,7 @@ def render(data, project_dir, columns=DEFAULT_COLUMNS, color=True):
     limit = max_tasks(project_dir)
     tasks = in_progress(project_dir / "tasks")
     shown = tasks[:limit]
-    lines = [task_line(meta, step) for meta, step in shown]
+    lines = [task_line(meta, step, color) for meta, step in shown]
     if len(tasks) > limit:
         lines.append(f"+{len(tasks) - limit} more")
     usage.update(project_dir, data)
@@ -190,8 +209,8 @@ def render(data, project_dir, columns=DEFAULT_COLUMNS, color=True):
     lines.append(model_ctx_line(data, color, usage_text(state, warn_at, color)))
     workspace = data.get("workspace") if isinstance(data.get("workspace"), dict) else {}
     cwd = workspace.get("current_dir") or data.get("cwd")
-    lines += git_lines(project_dir, shown, cwd if isinstance(cwd, str) else None)
-    lines += pr_lines(project_dir, shown, columns)
+    lines += git_lines(project_dir, shown, cwd if isinstance(cwd, str) else None, color)
+    lines += pr_lines(project_dir, shown, columns, color)
     return [fit(line, columns) for line in lines]
 
 

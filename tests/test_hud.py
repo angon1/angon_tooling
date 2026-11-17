@@ -67,7 +67,7 @@ def test_in_progress_skips_plan_containers_and_hud_shows_no_more(tmp_path):
     make_task(tmp_path, "0002", typ="milestone")
     make_task(tmp_path, "0003")
     assert [m["id"] for m, _ in in_progress(tmp_path / "tasks")] == ["0003"]
-    assert hud.render(STDIN, tmp_path, 100) == ["0003 · Task 0003 · next: write the thing", "Opus · ctx 34%"]
+    assert hud.render(STDIN, tmp_path, 100, color=False) == ["0003 · Task 0003 · next: write the thing", "Opus · ctx 34%"]
 
 
 def test_in_progress_without_tasks_dir(tmp_path):
@@ -82,8 +82,8 @@ def test_parse_input_tolerates_garbage():
 
 
 def test_task_line():
-    assert hud.task_line({"id": "0066", "title": "hud"}, "do x") == "0066 · hud · next: do x"
-    assert hud.task_line({"id": "0066", "title": "hud"}, None) == "0066 · hud"
+    assert hud.task_line({"id": "0066", "title": "hud"}, "do x", color=False) == "0066 · hud · next: do x"
+    assert hud.task_line({"id": "0066", "title": "hud"}, None, color=False) == "0066 · hud"
 
 
 @pytest.mark.parametrize("pct,expected", [(34, "ctx 34%"), (34.6, "ctx 35%"), (None, "ctx -"), ("x", "ctx -"),
@@ -154,19 +154,19 @@ def proj(tmp_path):
 
 def test_render_one_task(proj):
     make_task(proj, "0001", title="Login", repos=["angon_src"], branch="feature/0001-t")
-    assert hud.render(STDIN, proj, 100) == ["0001 · Login · next: write the thing", "Opus · ctx 34%", "src feature/0001-t"]
+    assert hud.render(STDIN, proj, 100, color=False) == ["0001 · Login · next: write the thing", "Opus · ctx 34%", "src feature/0001-t"]
 
 
 def test_render_wrong_branch_and_dirty(proj):
     make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-other")
     (proj / "angon_src/a").write_text("2")
-    assert hud.render(STDIN, proj, 100)[-1] == "src feature/0001-t* ≠ feature/0001-other"
+    assert hud.render(STDIN, proj, 100, color=False)[-1] == "src feature/0001-t* ≠ feature/0001-other"
 
 
 def test_render_more_tasks_than_max(proj):
     for n in ("0001", "0002", "0003", "0004"):
         make_task(proj, n)
-    lines = hud.render(STDIN, proj, 100)
+    lines = hud.render(STDIN, proj, 100, color=False)
     assert lines == ["0001 · Task 0001 · next: write the thing", "0002 · Task 0002 · next: write the thing", "+2 more",
                      "Opus · ctx 34%"]
 
@@ -176,7 +176,7 @@ def test_render_max_tasks_from_config(proj):
     (proj / ".claude/angon.config.json").write_text(json.dumps({**cfg, "hud": {"max_tasks": 3}}))
     for n in ("0001", "0002", "0003", "0004"):
         make_task(proj, n)
-    lines = hud.render(STDIN, proj, 100)
+    lines = hud.render(STDIN, proj, 100, color=False)
     assert len(lines) == 3 + 1 + 1 and lines[3] == "+1 more"
 
 
@@ -184,19 +184,19 @@ def test_render_two_repos_max_and_no_task_uses_cwd(proj):
     git_repo(proj / "other", {"a": "1"}, branch="main")
     git_repo(proj / "third", {"a": "1"}, branch="main")
     make_task(proj, "0001", repos=["angon_src", "other", "third"], branch="feature/0001-t")
-    assert len(hud.render(STDIN, proj, 100)) == 1 + 1 + 2
+    assert len(hud.render(STDIN, proj, 100, color=False)) == 1 + 1 + 2
     (proj / "tasks/0001_t0001/task.json").unlink()
-    assert hud.render({**STDIN, "workspace": {"current_dir": str(proj / "other")}}, proj, 100)[-1] == "other main"
-    assert hud.render({**STDIN, "cwd": str(proj / "other")}, proj, 100)[-1] == "other main"
+    assert hud.render({**STDIN, "workspace": {"current_dir": str(proj / "other")}}, proj, 100, color=False)[-1] == "other main"
+    assert hud.render({**STDIN, "cwd": str(proj / "other")}, proj, 100, color=False)[-1] == "other main"
 
 
 def test_render_empty_stdin_and_no_tasks(tmp_path):
-    assert hud.render({}, tmp_path, 100) == ["ctx -"]
+    assert hud.render({}, tmp_path, 100, color=False) == ["ctx -"]
 
 
 def test_render_truncates_to_columns(proj):
     make_task(proj, "0001", title="x" * 80, repos=["angon_src"], branch="feature/0001-t")
-    lines = hud.render(STDIN, proj, 40)
+    lines = hud.render(STDIN, proj, 40, color=False)
     assert all(len(line) <= 40 for line in lines) and lines[0].endswith("…")
 
 
@@ -228,17 +228,17 @@ def pr(n, status="open", branch="x", title="title", url=None):
 
 def test_pr_text_shortens_title_before_status():
     p = pr(7, "draft", title="a long title here", url="https://h/7")
-    assert hud.pr_text(p, 100) == "#7 - https://h/7 - a long title here - draft"
-    assert hud.pr_text(p, 38) == "#7 - https://h/7 - a long tit… - draft"
-    assert len(hud.pr_text(p, 38)) == 38
-    assert hud.pr_text(p, 10) == "#7 - https://h/7 - draft"
-    assert hud.pr_text(pr(7, title=""), 100) == "#7 - https://h/pr/7 - open"
+    assert hud.pr_text(p, 100, color=False) == "#7 - https://h/7 - a long title here - draft"
+    assert hud.pr_text(p, 38, color=False) == "#7 - https://h/7 - a long tit… - draft"
+    assert len(hud.pr_text(p, 38, color=False)) == 38
+    assert hud.pr_text(p, 10, color=False) == "#7 - https://h/7 - draft"
+    assert hud.pr_text(pr(7, title=""), 100, color=False) == "#7 - https://h/pr/7 - open"
 
 
 def test_render_pr_rows_task_branch_first_and_overflow(proj):
     make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
     cache(proj, {"angon_src": [pr(1), pr(2), pr(3), pr(4, branch="feature/0001-t", status="mergeable"), pr(5)], "other": [pr(9)]})
-    lines = hud.render(STDIN, proj, 100)
+    lines = hud.render(STDIN, proj, 100, color=False)
     assert lines[-4:] == ["#4 - https://h/pr/4 - title - mergeable", "#1 - https://h/pr/1 - title - open",
                           "#2 - https://h/pr/2 - title - open", "+3 PRs"]
 
@@ -246,33 +246,33 @@ def test_render_pr_rows_task_branch_first_and_overflow(proj):
 def test_render_pr_rows_of_all_repos(proj):
     make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
     cache(proj, {"angon_src": [pr(1)], "other": [pr(9)]})
-    assert hud.render(STDIN, proj, 100)[-2:] == ["#1 - https://h/pr/1 - title - open", "#9 - https://h/pr/9 - title - open"]
+    assert hud.render(STDIN, proj, 100, color=False)[-2:] == ["#1 - https://h/pr/1 - title - open", "#9 - https://h/pr/9 - title - open"]
 
 
 def test_render_pr_rows_without_task_or_task_repos(proj):
     cache(proj, {"angon_src": [pr(1)]})
-    assert hud.render(STDIN, proj, 100)[-1] == "#1 - https://h/pr/1 - title - open"  # no task in progress
+    assert hud.render(STDIN, proj, 100, color=False)[-1] == "#1 - https://h/pr/1 - title - open"  # no task in progress
     make_task(proj, "0002")
-    assert hud.render(STDIN, proj, 100)[-1] == "#1 - https://h/pr/1 - title - open"  # the shown task has no repo
+    assert hud.render(STDIN, proj, 100, color=False)[-1] == "#1 - https://h/pr/1 - title - open"  # the shown task has no repo
 
 
 def test_render_pr_rows_not_shown_when_too_old(proj):
     make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
     cache(proj, {"angon_src": [pr(1)]}, now=time.time() - prs.SHOW_MAX_AGE - 5)
-    assert not any("#1" in line for line in hud.render(STDIN, proj, 100))
+    assert not any("#1" in line for line in hud.render(STDIN, proj, 100, color=False))
 
 
 def test_render_starts_refresh_without_task_repos(proj, tmp_path, monkeypatch):
     called = []
     monkeypatch.setattr(prs, "ensure_fresh", lambda *a, **k: called.append(a))
-    hud.render(STDIN, proj, 100)
+    hud.render(STDIN, proj, 100, color=False)
     assert called
 
 
 def test_render_ignores_malformed_cache_entries(proj):
     make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
     cache(proj, {"angon_src": [{"number": 1}, "x", pr(2)]})
-    assert hud.render(STDIN, proj, 100)[-1] == "#2 - https://h/pr/2 - title - open"
+    assert hud.render(STDIN, proj, 100, color=False)[-1] == "#2 - https://h/pr/2 - title - open"
 
 
 def test_render_starts_refresh_and_does_not_wait_for_gh(proj, tmp_path, monkeypatch):
@@ -280,21 +280,21 @@ def test_render_starts_refresh_and_does_not_wait_for_gh(proj, tmp_path, monkeypa
     log = fake_gh(tmp_path, monkeypatch, "sleep 3\n" + gh_prints(GH_JSON[2:3]))
     make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
     t0 = time.time()
-    first = hud.render(STDIN, proj, 100)
+    first = hud.render(STDIN, proj, 100, color=False)
     assert time.time() - t0 < 2.5 and not any("#3" in line for line in first)
-    hud.render(STDIN, proj, 100)  # inside GUARD: no second spawn
+    hud.render(STDIN, proj, 100, color=False)  # inside GUARD: no second spawn
     assert wait_for(prs.state_path(proj), 20)
     assert log.read_text().count("pr list") == 1
-    assert hud.render(STDIN, proj, 100)[-1] == "#3 - https://x/3 - fine - mergeable"
+    assert hud.render(STDIN, proj, 100, color=False)[-1] == "#3 - https://x/3 - fine - mergeable"
 
 
 def test_render_with_failing_gh_has_no_rows(proj, tmp_path, monkeypatch):
     monkeypatch.setattr(prs, "ensure_fresh", REAL_ENSURE_FRESH)
     fake_gh(tmp_path, monkeypatch, "exit 1")
     make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
-    hud.render(STDIN, proj, 100)
+    hud.render(STDIN, proj, 100, color=False)
     assert wait_for(prs.state_path(proj), 20)
-    assert hud.render(STDIN, proj, 100) == ["0001 · Task 0001 · next: write the thing", "Opus · ctx 34%", "src feature/0001-t"]
+    assert hud.render(STDIN, proj, 100, color=False) == ["0001 · Task 0001 · next: write the thing", "Opus · ctx 34%", "src feature/0001-t"]
 
 
 # ---- the module
@@ -334,7 +334,7 @@ def test_hud_requires_tasks_and_handoff(project):
 
 def test_script_prints_hud(rendered):
     make_task(rendered.root, "0001", title="Login")
-    out = statusline(rendered, json.dumps(STDIN)).stdout
+    out = statusline(rendered, json.dumps(STDIN), {"NO_COLOR": "1"}).stdout
     assert out == "0001 · Login · next: write the thing\nOpus · ctx 34%\n"
 
 
@@ -343,3 +343,64 @@ def test_script_tolerates_bad_stdin(rendered, stdin):
     proc = subprocess.run([sys.executable, str(rendered.root / ".claude/angon/bin/statusline.py")], input=stdin,
                           capture_output=True, text=True, env={"CLAUDE_PROJECT_DIR": str(rendered.root)})
     assert proc.returncode == 0 and "ctx -" in proc.stdout and proc.stderr == ""
+
+
+# ---- colours (task #0075)
+
+def test_task_line_colors():
+    meta = {"id": "0066", "title": "hud"}
+    assert hud.task_line(meta, "do x") == "\033[1;36m0066\033[0m · hud · \033[2mnext: do x\033[0m"
+    assert hud.task_line(meta, None) == "\033[1;36m0066\033[0m · hud"
+
+
+def test_git_lines_colors(proj):
+    make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-other")
+    (proj / "angon_src/a").write_text("2")
+    line = hud.render(STDIN, proj, 100)[-1]
+    assert line == "src \033[32mfeature/0001-t\033[0m\033[33m*\033[0m \033[31m≠ feature/0001-other\033[0m"
+
+
+def test_git_lines_clean_right_branch_only_green(proj):
+    make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
+    assert hud.render(STDIN, proj, 100)[-1] == "src \033[32mfeature/0001-t\033[0m"
+
+
+@pytest.mark.parametrize("status,code", [("mergeable", "32"), ("conflicts", "31"), ("draft", "2")])
+def test_pr_text_status_colors(status, code):
+    text = hud.pr_text(pr(7, status, title="t", url="https://h/7"), 100)
+    assert text == f"\033[36m#7\033[0m - https://h/7 - t - \033[{code}m{status}\033[0m"
+
+
+def test_pr_text_open_is_plain_and_title_shortening_keeps_status():
+    p = pr(7, "conflicts", title="a long title here", url="https://h/7")
+    assert hud.pr_text(pr(7, "open", title="t", url="https://h/7"), 100) == "\033[36m#7\033[0m - https://h/7 - t - open"
+    text = hud.pr_text(p, 38)
+    assert len(hud.ANSI_RE.sub("", text)) == 38 and text.endswith("\033[31mconflicts\033[0m")
+
+
+def test_render_no_color_is_plain(proj):
+    make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-other")
+    cache(proj, {"angon_src": [pr(1, "mergeable")]})
+    assert "\033" not in "".join(hud.render(STDIN, proj, 100, color=False))
+    assert hud.render(STDIN, proj, 100, color=False)[0] == "0001 · Task 0001 · next: write the thing"
+
+
+def test_fit_cuts_by_visible_width_and_closes_colour():
+    line = "\033[1;36m0066\033[0m · \033[2mnext: a long step here\033[0m"
+    cut = hud.fit(line, 11)
+    assert hud.ANSI_RE.sub("", cut) == "0066 · nex…"
+    assert hud.ANSI_RE.findall(cut)[-1] == "\033[0m" and cut.startswith("\033[1;36m0066")
+    assert hud.fit("abcdefghij", 6) == "abcde…"  # no colour: no reset added
+
+
+def test_render_narrow_columns_with_colors(proj):
+    make_task(proj, "0001", title="x" * 80, repos=["angon_src"], branch="feature/0001-t")
+    lines = hud.render(STDIN, proj, 40)
+    assert all(len(hud.ANSI_RE.sub("", line)) <= 40 for line in lines)
+    assert hud.ANSI_RE.sub("", lines[0]).endswith("…")
+
+
+def test_render_cut_inside_dim_part_closes_colour(proj):
+    make_task(proj, "0001", title="T", repos=["angon_src"], branch="feature/0001-t")
+    line = hud.render(STDIN, proj, 15)[0]  # cut inside the dim `next:` part
+    assert hud.ANSI_RE.sub("", line) == "0001 · T · nex…" and hud.ANSI_RE.findall(line)[-1] == "\033[0m"

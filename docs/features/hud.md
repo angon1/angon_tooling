@@ -189,6 +189,23 @@ Refs: ADR 0012 · task #0068 · task #0074
 - **WHEN** the user submits a prompt (or the reverse order)
 - **THEN** the second event stays silent
 
+### Requirement: Colours
+The HUD SHALL colour its lines when `NO_COLOR` is not set: the task id bold cyan and the `next: <step>` part dim; the
+branch name green, the dirty `*` yellow and the `≠ <branch>` part red; a PR's `#N` cyan and its status `mergeable`
+green, `conflicts` red, `draft` dim (`open` plain). Every coloured span SHALL be closed, also when `fit` cuts a line
+inside it, and the cut SHALL count visible characters only. With `NO_COLOR` the output SHALL contain no escape codes.
+Refs: task #0075
+
+#### Scenario: coloured line
+- **GIVEN** a task `0066` with a next step on a wrong, dirty branch, and an open PR with conflicts
+- **WHEN** the status line runs
+- **THEN** the id is bold cyan, `next: ...` dim, the branch green, `*` yellow, `≠ ...` red, `#N` cyan and `conflicts` red
+
+#### Scenario: NO_COLOR
+- **GIVEN** `NO_COLOR` is set
+- **WHEN** the status line runs
+- **THEN** the output has no escape codes and equals the uncoloured text
+
 ### Requirement: Never fails, fits the width
 The status line command SHALL exit 0 for any input (empty, invalid, `{}`) and on any internal error print one short
 line, and SHALL cut every line to `COLUMNS` (default 100) with an ellipsis. Neither a missing `gh` nor a broken cache file SHALL change that.
