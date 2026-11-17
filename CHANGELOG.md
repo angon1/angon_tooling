@@ -12,6 +12,7 @@ version.
 
 - Roadmap view: `.claude/angon/bin/roadmap.py` (milestones, one milestone, backlog, ideas; `--format box|md`) and `make roadmap [milestone=M2|backlog|ideas] [format=md]`, from `task.json` through `angon.tasks`. Existing Makefiles are project-owned and are not patched: add the `roadmap` target by hand or refresh the Makefile with /angon-ops-setup.
 - Roadmap view: the milestones view gets a `release` column, and `release` / goal come from the milestone table of the roadmap task's `roadmap.md` (columns `id`, `goal`, `release` by header name); without them the view falls back to the description's first sentence. Idea milestones sort last; Markdown output quotes the hint commands in backticks.
+- Roadmap page: `tasks.py build-map` also writes `tasks/ROADMAP.html` (milestones, backlog, ideas on one page, in-progress milestones open, refreshes itself every 30 s, no external references); `roadmap.py --format html` prints it. Config key `tasks.roadmap_html` (default `true`; `false` stops writing and leaves an existing file alone).
 
 ## [0.3.0] - 2026-11-16
 M1 Measurement: process metrics (`tasks.py stats`), recorded baselines, an offline fixture project, an eval runner

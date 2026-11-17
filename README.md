@@ -73,7 +73,7 @@ runs it to clone angon_tooling + all repos, get the project config and names-onl
 ## Who owns what
 | class | files | render | checks |
 |---|---|---|---|
-| generated | `CLAUDE.md`, `.claude/**`, status page, `tasks_map.json`, `docs/db/README.md`, `angon-get-fresh-main.sh` | overwrites; removes what is no longer produced | session start: instance older than tooling / config / `angon_local/` |
+| generated | `CLAUDE.md`, `.claude/**`, status page, `tasks_map.json`, `tasks/ROADMAP.html`, `docs/db/README.md`, `angon-get-fresh-main.sh` | overwrites; removes what is no longer produced | session start: instance older than tooling / config / `angon_local/` |
 | maps (tooling-maintained, project-owned) | `docs/project-map.md`, `docs/repos/*.md`, `docs/api-contracts.md`, `docs/change-recipes.md`, `docs/db/<db>/schema.*` | seeds once, never overwrites | session start: map behind the code; `check_maps.py` lint. Format changes come as a lint, never as a re-render |
 | project-owned | seeded `Makefile`, `setup_<project>.sh`, `CLAUDE.local.md`, `.claude/settings.local.json`, `angon_local/**`, `layout.keep_in_project_dir` entries | seeds once, never touches again | none: no age, freshness or location checks |
 | project data | `tasks/`, `notes/`, other `docs/` | dirs / symlinks only | `tasks.py cleanup` lists candidates by convention |
@@ -104,6 +104,7 @@ Project knobs (all optional):
   `git commit|push` (never allowed: they run in any directory), so Claude Code prompts even in auto or bypass
   mode (ADR 0005, 0008). Not time-boxed: change it when the
   project phase changes.
+- `tasks: {"roadmap_html": true | false}` (default `true`) — whether `tasks.py build-map` writes `tasks/ROADMAP.html`; `false` stops writing it and leaves an existing file alone.
 - `env: {"access": "forbidden" | "local" | "allowed"}` (default `forbidden`) and `repos[].env_access` (per-repo
   override) — what the env guard opens (ADR 0007): nothing (`forbidden`); only the repo's top-level gitignored
   `.env.local`, which `envrun` loads over `.env` (`local`); or the repo's env files, dumps and names (`allowed`).
@@ -140,7 +141,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | module | provides |
 |---|---|
 | `core` | coordinator `CLAUDE.md` (Layout rendered from `layout`), `angon-code-searcher` agent (helper model), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos), `angon-get-setup-script` (shareable `setup_<project>.sh` for teammates) — always on |
-| `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./angon-get-fresh-main.sh` (repos on a fresh base branch), `bin/prchecks` (waits for a PR's CI checks), `tasks.py` (task.json, generated `tasks/tasks_map.json` + status page, `cleanup` candidates, read-only `stats` metrics), `roadmap.py` (read-only roadmap view: milestones, one milestone, backlog, ideas; box or md), memo template |
+| `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./angon-get-fresh-main.sh` (repos on a fresh base branch), `bin/prchecks` (waits for a PR's CI checks), `tasks.py` (task.json, generated `tasks/tasks_map.json` + status page, `cleanup` candidates, read-only `stats` metrics), `roadmap.py` (read-only roadmap view: milestones, one milestone, backlog, ideas; box, md or html), generated `tasks/ROADMAP.html` (one auto-refreshing page, written by `build-map`), memo template |
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
 | `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md`, `docs/change-recipes.md` + `angon-update-repo-map` / `angon-update-project-map` skills; `check_maps.py` lint (structure only, no history, `file` + `symbol` pointers, size budgets) |
