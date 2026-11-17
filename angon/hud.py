@@ -8,6 +8,8 @@ Labels, separators (` · `, ` - `) and the 5h reset time are dim; the content is
     Opus · ctx 34%                     model bold green; context value green, yellow from 70, bold red from 85
     Opus · ctx 34% · 5h 72% ↻14:30 · 7d 31%   usage from angon.usage (only when Claude Code sent rate_limits): 5h value
                                        green, 7d value dim, both yellow from 70, bold red from hud.usage_warn_at (default 90)
+    contract drift: items → web drift  only when the contracts state file (angon.contracts.check, not stale) has drift
+                                       or missing; label dim, each row bold red
     src feature/0066-x*                branch green (* yellow = uncommitted changes) of the task's repos, max 2;
     src main ≠ task branch feature/..  a wrong branch bold red, the expected one plain
     #43 - https://... - title - draft  open PRs of all configured repos from the cache angon.prs (never waits for gh), max 3,
@@ -21,6 +23,7 @@ import time
 from pathlib import Path
 
 from angon import prs, usage
+from angon.contracts import check
 from angon.tasks.current import in_progress
 from angon.tasks.store import load_config
 
@@ -206,6 +209,21 @@ def fit(line, columns):
     return "".join(out) + "…" + (RESET if is_open else "")
 
 
+def contract_line(project_dir, cfg, color=True):
+    """`contract drift: items → web drift, ...` from the contracts state file (ADR 0013 section 5): drift and
+    missing only (pending is a planned change, no alarm); None without `contracts` in the config, without
+    problems, or when the file is absent or stale. Reads the file, never runs the check."""
+    if not cfg.get("contracts"):
+        return None
+    rows = [(cid, repo, st) for cid, repo, st in check.problems(check.read_state(project_dir, cfg) or {})
+            if st in check.FAILING]
+    if not rows:
+        return None
+    labels = repo_labels(project_dir)
+    return dim("contract drift: ", color) + dim(", ", color).join(
+        paint(f"{cid} → {labels.get(repo, repo)} {st}", "1;31", color) for cid, repo, st in rows)
+
+
 def render(data, project_dir, columns=DEFAULT_COLUMNS, color=True):
     """The HUD lines for one statusLine call."""
     project_dir = Path(project_dir)
@@ -217,8 +235,12 @@ def render(data, project_dir, columns=DEFAULT_COLUMNS, color=True):
         lines.append(f"+{len(tasks) - limit} more")
     usage.update(project_dir, data)
     state = usage.read(project_dir)
-    warn_at = usage.warn_at(load_config(project_dir), False)
+    cfg = load_config(project_dir)
+    warn_at = usage.warn_at(cfg, False)
     lines.append(model_ctx_line(data, color, usage_text(state, warn_at, color)))
+    drift = contract_line(project_dir, cfg, color)
+    if drift:
+        lines.append(drift)
     workspace = data.get("workspace") if isinstance(data.get("workspace"), dict) else {}
     cwd = workspace.get("current_dir") or data.get("cwd")
     lines += git_lines(project_dir, shown, cwd if isinstance(cwd, str) else None, color)

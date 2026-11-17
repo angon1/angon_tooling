@@ -130,6 +130,31 @@ def write_state(project_dir: Path, cfg: dict, results: dict, now: float | None =
     return path
 
 
+def refresh_state(project_dir: Path, cfg: dict) -> dict:
+    """Run the binding check and write the state file (the session-status hook at session start); returns the
+    binding_check results."""
+    results = binding_check(project_dir, cfg)
+    write_state(project_dir, cfg, results)
+    return results
+
+
+def read_state(project_dir: Path, cfg: dict) -> dict | None:
+    """The recorded results {contract id: {consumer repo: status}} of the state file; None when it is absent,
+    unreadable, or stale (a recorded base sha differs from the repo's current base sha). Never runs the check."""
+    try:
+        state = json.loads((Path(project_dir) / STATE_REL).read_text())
+        if state["base_shas"] != base_shas(project_dir, cfg):
+            return None
+        return {cid: entry["consumers"] for cid, entry in state["contracts"].items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def problems(results: dict) -> list:
+    """[(contract id, consumer repo, status)] of every status but ok, sorted."""
+    return sorted((cid, repo, st) for cid, cons in results.items() for repo, st in cons.items() if st != "ok")
+
+
 # --- task check (ADR 0013 section 4, the close table without closing) -------------------------------------------
 
 def task_branch(cfg: dict, meta: dict, repo: str) -> str:

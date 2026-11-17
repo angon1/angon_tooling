@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] / "lib"))
+from angon.contracts import check as contracts_check  # noqa: E402
 from angon.tasks.graph import queue  # noqa: E402
 from angon.tasks.store import all_meta, load_config, read_meta, task_dirs  # noqa: E402
 
@@ -82,6 +83,7 @@ def queue_summary(project_dir):
                         for i in q["parallel"])
         lines.append(f"Queue: {len(q['ready'])} ready, {len(q['waiting'])} waiting on dependencies"
                      + (f", {len(replan)} need replan" if replan else "")
+                     + (f", {len(q['held'])} held (reasons: /angon-next)" if q.get("held") else "")
                      + (f"; can start now (in parallel): {now}" if now else ""))
     if q["needs_planning"]:
         def planned(m):
@@ -96,6 +98,26 @@ def queue_summary(project_dir):
         lines.append("When the user asks what is next (or where we are), use /angon-next; \"ok, do it\" starts "
                      "the proposed task(s) with /angon-new-task.")
     return "\n".join(lines) or None
+
+
+CONTRACT_NOTE = {"drift": "the consumer's copy differs from the provider's source",
+                 "missing": "the copy or the source is absent on its base branch"}
+
+
+def contract_lines(project_dir, cfg):
+    """Run the binding check (hash reads only), write the state file, and name every contract and consumer that is
+    not ok; pending is informative. [] without `contracts` in the config (no check, no state file)."""
+    if not cfg.get("contracts"):
+        return []
+    rows = contracts_check.problems(contracts_check.refresh_state(Path(project_dir), cfg))
+    if not rows:
+        return []
+    alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
+    out = ["Contracts (binding check on the base branches; details: contracts.py check):"]
+    for cid, repo, st in rows:
+        note = CONTRACT_NOTE.get(st, "a planned contract change, half merged; informative")
+        out.append(f"  - {cid} → {alias.get(repo, repo)}: {st} ({note})")
+    return out
 
 
 def newest_handoff(project_dir, name):
@@ -268,6 +290,10 @@ def status(project_dir):
         planned = f"Queue unavailable: {exc}"
     if planned:
         lines.append(planned)
+    try:
+        lines += contract_lines(project_dir, cfg)
+    except Exception as exc:  # a broken registry or git must not hide the rest of the status
+        lines.append(f"Contracts unavailable: {exc}")
 
     repo_lines, map_lines, spec_lines = [], [], []
     for repo in cfg.get("repos", []):
