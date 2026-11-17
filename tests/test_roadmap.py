@@ -278,9 +278,9 @@ def test_makefile_seed_has_roadmap_target():
     seed = TOOLING / "modules/ops/seed/Makefile"
     text = seed.read_text()
     assert "roadmap: ## " in text and "milestone" in text and "format" in text
-    out = run(["make", "-n", "-f", str(seed), "roadmap", "milestone=M2", "format=md"])
+    out = run(["make", "--no-print-directory", "-n", "-f", str(seed), "roadmap", "milestone=M2", "format=md"])
     assert "roadmap.py --milestone M2 --format md" in out.stdout
-    assert run(["make", "-n", "-f", str(seed), "roadmap"]).stdout.strip().endswith("roadmap.py")
+    assert run(["make", "--no-print-directory", "-n", "-f", str(seed), "roadmap"]).stdout.strip().endswith("roadmap.py")
 
 
 # ---------------------------------------------------------------- HTML page (task 0065)
