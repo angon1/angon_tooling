@@ -156,8 +156,12 @@ PR. A user's "ask me first" wins.
    A behavior change is done only with its features: the delivered requirements and scenarios are in
    `docs/features/` (and its README index), or the OpenSpec change of this task (see the memo) is closed with
    `/angon-openspec close <id>` first.
-2. Run `python3 .claude/angon/bin/tasks.py update <id> --status done --description "<final one-line summary of what changed>"`.
-   Use `abandoned` or `blocked` instead of `done` where that fits. The output ends with `after_close`.
+2. Run `python3 .claude/angon/bin/tasks.py update <id> --description "<final one-line summary of what changed>"`,
+   then `python3 .claude/angon/bin/tasks.py close <id>`. Close is the only way to `done`; with contracts it runs
+   their checks first. Red (exit 1, nothing written): fix the failing check and close again. Pass
+   `--additive <contract> --reason "..."` only for an additive provider source change, and
+   `--skip generate|codegen --reason "..."` only when that command cannot run here. A breaking change needs a new
+   contract task. `abandoned` or `blocked` stay on `update <id> --status ...`. The output ends with `after_close`.
    `after_close.replan` lists the tasks that depend on an abandoned or missing task. Never leave one: for
    each, ask the user whether to remove the dependency (the work is dropped for good) or repoint it to the
    task that replaces it, then `tasks.py update <dependent> --depends-on <new list>`.
@@ -168,8 +172,8 @@ PR. A user's "ask me first" wins.
    record the removals in the memo's Progress log. If it refuses a path, analyse what that path is and
    suggest to the user what to do with it.
 4. **Parent complete** (`after_close.parent_complete` is set):
-   - For a milestone: check its exit criteria (memo) and record the evidence. Then set it `done` with
-     `tasks.py update <id> --status done`.
+   - For a milestone: check its exit criteria (memo) and record the evidence. Then close it with
+     `tasks.py close <id>`.
    - If the roadmap's `roadmap.md` has a status column, update that milestone's row.
    - Repeat one level up: the roadmap is done when all its milestones are.
 5. **What's next.** Don't wait to be asked:
