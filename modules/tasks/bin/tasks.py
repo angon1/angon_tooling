@@ -6,28 +6,35 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
 
   tasks.py new --slug add-login --title "Add login" --type feature --repos api,web [--description ...]
                [--status planned|idea] [--parent 0001] [--depends-on 0002,0003] [--source materials]
-               [--external-ref PROJ-12] [--insert-before 0012]
+               [--external-ref PROJ-12] [--insert-before 0012] [--contract items] [--contract-ref items=0007|base]
            (--insert-before: the new task takes 0012's place in the chain — it inherits 0012's depends_on
             unless given, and 0012 then depends on the new task instead of the dependencies it carries;
-            e.g. a milestone inserted into a roadmap)
+            e.g. a milestone inserted into a roadmap;
+            --contract: ids of registered contracts this contract task freezes (ADR 0013);
+            --contract-ref id=<contract task id | base>: what the task builds against; a task id is also added
+            to depends_on; a task never holds both keys for one id)
   tasks.py update 0002 [--status done] [--touch api/src/auth.py,web/x.py ... (repeatable)] [--description ...] [--branch ...]
                        [--repos api,web | --repos ""] [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
+                       [--contract items | --contract ""] [--contract-ref items=0007,docs=base | --contract-ref ""]
            (--repos replaces the list; the branch is derived when it needs one, cleared when it does not;
             closing a task (done/abandoned) also reports a parent whose children (ideas aside) are all finished,
             the queue, and `replan`: tasks whose dependency is abandoned or missing;
             --status in_progress also starts planned ancestors, listed in containers_started; idea/blocked
-            ancestors stay as they are and are listed in containers_not_started)
+            ancestors stay as they are and are listed in containers_not_started;
+            --contract / --contract-ref replace the key ('' removes it); a frozen contract hash cannot be removed)
   tasks.py show 0002
   tasks.py list
   tasks.py new-batch plan.json    a parent feature task + planned children in one call (angon-plan-tasks):
            {"source": "materials", "parent": {"slug": ..., "title": ..., "description": ...},
             "tasks": [{"ref": 1, "slug": ..., "title": ..., "type": "feature", "repos": ["api"],
                        "depends_on": [<earlier ref> | "<existing id>"], "description": ...,
-                       "goal": ..., "acceptance": [...], "context": [...], "external_ref": ...}]}
+                       "goal": ..., "acceptance": [...], "context": [...], "external_ref": ...,
+                       "contract": ["<contract id>"], "contract_ref": {"<contract id>": <earlier ref> | "<id>" | "base"}}]}
            ("parent_id": "0007" instead of "parent" adds children to an existing task)
            Contract: ref is an int; depends_on is a list of ints (earlier refs) and 4-digit strings (existing
            ids, "0007"; "7" is rejected); type (optional, no branch without it) is one of conventions.task_types
-           or roadmap/milestone. The whole plan is validated before the first task is created.
+           or roadmap/milestone; contract_ref refs follow the depends_on rule and are added to depends_on. The whole
+           plan is validated before the first task is created.
   tasks.py stats [--as-of DATE|DATETIME] [--json]
                                   read-only process and outcome metrics (closed/code tasks, tests in memo, plan,
                                   decisions, user decisions with a quote, fix within 14 days, feedback per 10 tasks)
@@ -81,13 +88,27 @@ def ids(csv):
     return csv.split(",") if csv is not None else None
 
 
+def contract_refs(text):
+    """--contract-ref text 'items=0007,docs=base' -> {"items": "0007", "docs": "base"} (None when absent)."""
+    if text is None:
+        return None
+    out = {}
+    for pair in (p.strip() for p in text.split(",") if p.strip()):
+        cid, sep, ref = pair.partition("=")
+        if not sep or not cid.strip() or not ref.strip():
+            raise TaskError(f"--contract-ref {pair!r}: use <contract id>=<task id | base>")
+        out[cid.strip()] = ref.strip()
+    return out
+
+
 def run(args, tasks_root, project_dir):
     if args.cmd == "new":
         dump(ops.new_task(
             tasks_root, project_dir, slug=args.slug, title=args.title, type=args.type,
             repos=[r for r in (args.repos or "").split(",") if r], branch=args.branch, description=args.description,
             status=args.status, parent=args.parent, depends_on=ids(args.depends_on or None),
-            insert_before=args.insert_before, source=args.source, external_ref=args.external_ref))
+            insert_before=args.insert_before, source=args.source, external_ref=args.external_ref,
+            contract=ids(args.contract or None), contract_ref=contract_refs(args.contract_ref)))
     elif args.cmd == "new-batch":
         try:
             plan = json.loads(Path(args.file).read_text())
@@ -100,7 +121,9 @@ def run(args, tasks_root, project_dir):
             branch=args.branch,
             repos=[r.strip() for r in args.repos.split(",") if r.strip()] if args.repos is not None else None,
             touch=[x.strip() for v in args.touch or [] for x in v.split(",")], parent=args.parent,
-            depends_on=ids(args.depends_on), external_ref=args.external_ref))
+            depends_on=ids(args.depends_on), external_ref=args.external_ref,
+            contract=[c.strip() for c in args.contract.split(",") if c.strip()] if args.contract is not None else None,
+            contract_ref=contract_refs(args.contract_ref)))
     elif args.cmd == "show":
         print(json.dumps(ops.show_task(tasks_root, project_dir, args.task), indent=2))
     elif args.cmd == "list":
@@ -152,6 +175,8 @@ def main():
                                            "(inherits its depends_on unless given; that task then depends on it)")
     n.add_argument("--source", choices=SOURCES, default="chat")
     n.add_argument("--external-ref", help="tracker key (e.g. a Jira/ADO id)")
+    n.add_argument("--contract", help="comma-separated contract ids this contract task freezes")
+    n.add_argument("--contract-ref", help="comma-separated <contract id>=<contract task id | base>")
 
     u = sub.add_parser("update")
     u.add_argument("task", help="task id (e.g. 0002 or 2)")
@@ -165,6 +190,9 @@ def main():
     u.add_argument("--parent", help="parent task id ('' clears it)")
     u.add_argument("--depends-on", help="comma-separated ids, replaces the list ('' clears it)")
     u.add_argument("--external-ref", help="tracker key ('' clears it)")
+    u.add_argument("--contract", help="comma-separated contract ids, replaces the key ('' removes it)")
+    u.add_argument("--contract-ref", help="comma-separated <contract id>=<task id | base>, replaces the key "
+                                          "('' removes it)")
 
     s = sub.add_parser("show")
     s.add_argument("task")

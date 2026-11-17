@@ -43,6 +43,24 @@ def check_links(metas, task_id, parent, depends_on):
             stack.extend(metas.get(t, {}).get("depends_on", []))
 
 
+def check_contracts(contracts, metas, contract, contract_ref):
+    """TaskError unless a task's contract keys are valid (ADR 0013 section 2): every id is in the registry
+    (contracts: {id: Contract}), a `contract` id is not narrative (nothing to freeze), no id is in both keys, and each
+    `contract_ref` value is "base" or a task in metas (any key: ids, or plan refs in a batch) whose `contract`
+    holds that id."""
+    for cid in list(contract) + list(contract_ref):
+        if cid not in contracts:
+            raise TaskError(f"unknown contract {cid!r} (registry: {', '.join(sorted(contracts)) or 'empty'})")
+    for cid in contract:
+        if contracts[cid].type == "narrative":
+            raise TaskError(f"contract {cid!r} is narrative: it has no file to freeze, so no contract task")
+        if cid in contract_ref:
+            raise TaskError(f"a task cannot hold both contract.{cid} and contract_ref.{cid}")
+    for cid, ref in contract_ref.items():
+        if ref != "base" and cid not in (metas.get(ref, {}).get("contract") or {}):
+            raise TaskError(f"contract_ref.{cid}: task {ref} has no contract.{cid} (not a contract task for it)")
+
+
 def work_parents(metas):
     """Ids that have at least one child that is not an idea (ideas are not planned work)."""
     return {m.get("parent") for m in metas.values() if m.get("status") != "idea"}

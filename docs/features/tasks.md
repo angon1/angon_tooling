@@ -245,3 +245,35 @@ Refs: task #0031
 #### Scenario: not available
 - **WHEN** `tasks.py stats` runs
 - **THEN** two lines say `not available yet`
+
+### Requirement: Contract tasks and contract refs
+A task MAY hold `contract` (`{"<contract id>": null | "<sha256>"}`, a contract task) and `contract_ref`
+(`{"<contract id>": "<contract task id>" | "base"}`), set by `tasks.py new|update --contract <id>[,<id>]` and
+`--contract-ref <id>=<task|base>[,...]` or the new-batch keys `"contract": ["<id>"]` and
+`"contract_ref": {"<id>": <earlier ref> | "<id>" | "base"}`. The system SHALL accept only registered contract ids
+(no narrative one in `contract`), refuse a task holding both keys for one id, refuse a ref to a task without
+`contract.<id>`, add each referenced task to `depends_on`, and write neither key when it is unset (no migration).
+`update` replaces a key (`''` removes it) and SHALL refuse to remove a frozen hash.
+Refs: ADR 0013 · task #0082
+
+#### Scenario: a ref adds the dependency
+- **GIVEN** contract task 0001 with `contract.items`
+- **WHEN** `tasks.py new --slug w --repos web --contract-ref items=1` runs
+- **THEN** the new task has `contract_ref: {"items": "0001"}` and `depends_on: ["0001"]`
+
+#### Scenario: invalid contract keys create nothing
+- **GIVEN** a registry with `items` and task 0001 without `contract`
+- **WHEN** `tasks.py new` gets `--contract nope`, or `--contract-ref items=1`, or both `--contract items` and
+  `--contract-ref items=base`
+- **THEN** it exits 1 naming the problem and no task dir is created
+
+#### Scenario: batch refs become real ids
+- **GIVEN** a plan whose ref 1 has `"contract": ["items"]` and ref 2 has `"contract_ref": {"items": 1}`
+- **WHEN** `tasks.py new-batch` runs
+- **THEN** task 2 stores `contract_ref.items` as task 1's real id and depends on it; a ref to a later task or to
+  a task without `contract.items` refuses the whole plan
+
+#### Scenario: a frozen hash stays
+- **GIVEN** a task whose `contract.items` holds a hash
+- **WHEN** `tasks.py update <id> --contract ''` runs
+- **THEN** it exits 1 (frozen, immutable) and the hash is unchanged

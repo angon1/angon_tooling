@@ -94,6 +94,8 @@ approves it. Do not create anything before that.
    ```
    - `ref` is the local `#` from the table; `depends_on` lists earlier refs (numbers) or existing task ids
      (strings like `"0007"`). List the tasks in dependency order.
+   - Optional contract keys: `"contract": ["<contract id>"]` marks a contract task; `"contract_ref":
+     {"<contract id>": <earlier ref> | "<id>" | "base"}` says what a task builds against (a ref joins `depends_on`).
    - To add tasks under an existing feature task, use `"parent_id": "<id>"` instead of `"parent"`.
 2. Run `python3 .claude/angon/bin/tasks.py new-batch notes/scratch/plan_<feature-slug>.json`. It validates the
    whole plan before creating anything, then creates the parent (status `planned`, no branch) and the planned

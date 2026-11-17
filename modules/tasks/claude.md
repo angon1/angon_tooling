@@ -37,7 +37,9 @@ Task metadata only through the script `python3 .claude/angon/bin/tasks.py`:
     `ready` task with a reason, and the `parallel` set (ready tasks with no shared repo).
   - `update <id> --status done` also prints `after_close`: a parent whose tasks are now all finished, and
     the queue.
-  - `task.json` also holds `source` and `external_ref` (a tracker key).
+  - `task.json` also holds `source`, `external_ref` (a tracker key) and, for contracts (ADR 0013),
+    `contract` / `contract_ref` (`new|update --contract`, `--contract-ref <id>=<task|base>`; batch keys of the same
+    name; a ref is added to `depends_on`).
 - **Contracts** (config `contracts`): read a contract's shape with `python3 .claude/angon/bin/contracts.py
   list | show <id> [--path PREFIX] [--task NNNN] | who-consumes <id>` instead of the other repo's code.
 - **Ideas:** a suggestion that is not decided, or needs planning before anyone can start it ("later we could

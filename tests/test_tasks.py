@@ -731,3 +731,24 @@ def test_cleanup_delete_refuses_top_level_directories(cfg_proj):
     assert (root / "newrepo/f.txt").exists() and (root / "stray.txt").exists()
     assert cfg_proj.tasks("cleanup", "--delete", "envs", check=False).returncode == 1 and (root / "envs/x").exists()
     assert "removed stray.txt" in cfg_proj.tasks("cleanup", "--delete", "stray.txt").stdout
+
+
+def test_contract_flags_new_update_show(project):
+    project.config(modules=["core", "tasks"], repos=[
+        {"name": "svc-api", "alias": "api", "path": "svc-api"}, {"name": "svc-web", "alias": "web", "path": "svc-web"}],
+        contracts={"items": {"type": "openapi", "provider": "api", "source": "openapi.json",
+                             "consumers": [{"repo": "web", "copy": "items.json"}]}})
+    project.angon("render")
+    c = json.loads(project.tasks("new", "--slug", "c", "--repos", "api", "--status", "planned",
+                                 "--contract", "items").stdout)
+    assert c["contract"] == {"items": None}
+    w = json.loads(project.tasks("new", "--slug", "w", "--repos", "web", "--contract-ref", "items=1").stdout)
+    assert w["contract_ref"] == {"items": "0001"} and w["depends_on"] == ["0001"]
+    u = json.loads(project.tasks("update", "2", "--contract-ref", "items=base").stdout)
+    assert u["contract_ref"] == {"items": "base"} and u["depends_on"] == ["0001"]
+    assert "contract_ref" not in json.loads(project.tasks("update", "2", "--contract-ref", "").stdout)
+    assert json.loads(project.tasks("show", "1").stdout)["contract"] == {"items": None}
+    err = project.tasks("update", "1", "--contract-ref", "items", check=False)
+    assert err.returncode == 1 and "use <contract id>=<task id | base>" in err.stderr
+    err = project.tasks("update", "1", "--contract-ref", "items=base", check=False)
+    assert err.returncode == 1 and "both contract.items and contract_ref.items" in err.stderr

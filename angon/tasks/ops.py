@@ -4,41 +4,70 @@ TaskError before anything is written."""
 import json
 import re
 
-from angon.tasks.graph import after_close, ancestors, check_links, queue
+from angon.contracts import registry
+from angon.tasks.graph import after_close, ancestors, check_contracts, check_links, queue
 from angon.tasks.mapfile import build_map
 from angon.tasks.store import (FINISHED, PLANNING_TYPES, SOURCES, TaskError, all_meta, check_type, create_task,
                                derive_branch, find_task, load_config, normalize_repos, now, read_meta,
                                refresh_memo_header, resolve_ids, slugify, task_id_of, task_lock, write_meta)
 
 BATCH_KEYS = {"ref", "slug", "title", "type", "repos", "depends_on", "description", "goal", "acceptance",
-              "context", "external_ref"}
+              "context", "external_ref", "contract", "contract_ref"}
+
+
+def contract_registry(cfg):
+    """{id: Contract} of the config; an invalid registry is a TaskError."""
+    try:
+        return registry.load(cfg)
+    except registry.ContractError as exc:
+        raise TaskError("contracts: the registry is invalid:\n  " + str(exc).replace("\n", "\n  ")) from None
+
+
+def resolve_refs(tasks_root, contract_ref):
+    """{contract id: "base" | task id in any form} -> {contract id: "base" | "NNNN"} of existing tasks."""
+    return {cid: ref if ref == "base" else task_id_of(find_task(tasks_root, ref).name)
+            for cid, ref in contract_ref.items()}
+
+
+def ref_tasks(contract_ref):
+    """The task ids a contract_ref points at: setting a ref adds them to depends_on (ADR 0013 section 2)."""
+    return {ref for ref in contract_ref.values() if ref != "base"}
 
 
 def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), branch=None, description=None,
              status="in_progress", parent=None, depends_on=None, insert_before=None, source="chat",
-             external_ref=None):
+             external_ref=None, contract=None, contract_ref=None):
     """Create one task. repos: names or aliases; depends_on: ids in any form. insert_before: the new task takes
     that task's place in the dependency chain (inherits its depends_on unless given; that task then depends on
-    the new one)."""
+    the new one). contract: contract ids this contract task freezes; contract_ref: {contract id: task id |
+    "base"}, each referenced task is added to depends_on."""
     with task_lock(tasks_root):
         tasks_root.mkdir(exist_ok=True)
         if parent:
             find_task(tasks_root, parent)
         deps = resolve_ids(tasks_root, depends_on or [])  # fail before allocating a number
+        cfg = load_config(project_dir)
+        contract = dict.fromkeys(contract or [])
+        refs = resolve_refs(tasks_root, contract_ref or {})
+        if contract or refs:
+            check_contracts(contract_registry(cfg), all_meta(tasks_root), contract, refs)
         before = None
         if insert_before:
             before = find_task(tasks_root, insert_before)
             if not depends_on:  # take the place of <before> in the chain
                 deps = read_meta(before).get("depends_on", [])
+        deps = sorted(set(deps) | ref_tasks(refs))
+        if insert_before:
             # <before> will depend on the new task
             check_links(all_meta(tasks_root), task_id_of(before.name), None, deps)
-        check_type(load_config(project_dir), type)
+        check_type(cfg, type)
         if type in PLANNING_TYPES and repos:
             raise TaskError(f"a {type} is a plan container: it has no repos (its tasks do)")
         d, meta = create_task(tasks_root, project_dir, {
             "slug": slug, "title": title, "type": type, "status": status, "repos": list(repos), "branch": branch,
             "description": description, "parent": task_id_of(parent) if parent else None,
-            "depends_on": deps, "source": source, "external_ref": external_ref})
+            "depends_on": deps, "source": source, "external_ref": external_ref, "contract": contract,
+            "contract_ref": refs})
         out = {"task_dir": str(d.relative_to(project_dir)), **meta}
         started, not_started = start_ancestors(tasks_root, meta)
         if started:
@@ -86,6 +115,7 @@ def _validate_batch(tasks_root, cfg, plan, children):
     elif plan.get("parent_id"):
         find_task(tasks_root, str(plan["parent_id"]))
     refs = set()
+    holders = all_meta(tasks_root)  # tasks a contract_ref may point at; plan refs join as they are checked
     for i, t in enumerate(children):
         where = f"tasks[{i}]"
         unknown = set(t) - BATCH_KEYS
@@ -114,7 +144,32 @@ def _validate_batch(tasks_root, cfg, plan, children):
         if not isinstance(t.get("repos", []), list) or not isinstance(t.get("acceptance", []), list):
             raise TaskError(f"{where}: 'repos' and 'acceptance' must be lists")
         normalize_repos(cfg, t.get("repos", []))
+        _validate_batch_contracts(tasks_root, cfg, t, where, refs, holders)
         refs.add(t["ref"])
+        holders[t["ref"]] = {"contract": dict.fromkeys(t.get("contract", []))}
+
+
+def _validate_batch_contracts(tasks_root, cfg, t, where, refs, holders):
+    """`contract` is a list of ids; `contract_ref` maps an id to an earlier ref, an existing "NNNN" or "base"."""
+    contract, cref = t.get("contract", []), t.get("contract_ref", {})
+    if not isinstance(contract, list) or not all(isinstance(c, str) for c in contract):
+        raise TaskError(f"{where}: 'contract' must be a list of contract ids")
+    if not isinstance(cref, dict):
+        raise TaskError(f'{where}: \'contract_ref\' must be a map {{"<contract id>": <ref> | "0001" | "base"}}')
+    for cid, ref in cref.items():
+        if isinstance(ref, int) and not isinstance(ref, bool):
+            if ref not in refs:
+                raise TaskError(f"{where}: contract_ref.{cid} ref {ref} must be an earlier task in the list")
+        elif isinstance(ref, str) and re.fullmatch(r"\d{4}", ref):
+            find_task(tasks_root, ref)
+        elif ref != "base":
+            raise TaskError(f'{where}: contract_ref.{cid} {ref!r}: use 1 for a batch ref, "0001" for an existing '
+                            'task or "base"')
+    if contract or cref:
+        try:
+            check_contracts(contract_registry(cfg), holders, dict.fromkeys(contract), cref)
+        except TaskError as exc:
+            raise TaskError(f"{where}: {exc}") from None
 
 
 def new_batch(tasks_root, project_dir, plan):
@@ -141,9 +196,11 @@ def new_batch(tasks_root, project_dir, plan):
             parent_id = task_id_of(parent_dir.name)
         ids, rows = {}, []
         for t in children:
-            deps = sorted({ids[d] if isinstance(d, int) else d for d in t.get("depends_on", [])})
-            d, meta = create_task(tasks_root, project_dir, {**t, "status": "planned", "parent": parent_id,
-                                                             "depends_on": deps, "source": source})
+            cref = {cid: ids[r] if isinstance(r, int) else r for cid, r in t.get("contract_ref", {}).items()}
+            deps = sorted({ids[d] if isinstance(d, int) else d for d in t.get("depends_on", [])} | ref_tasks(cref))
+            d, meta = create_task(tasks_root, project_dir, {
+                **t, "status": "planned", "parent": parent_id, "depends_on": deps, "source": source,
+                "contract": dict.fromkeys(t.get("contract", [])), "contract_ref": cref})
             ids[t["ref"]] = meta["id"]
             rows.append({"ref": t["ref"], "id": meta["id"], "task_dir": str(d.relative_to(project_dir)),
                          "title": meta["title"], "branch": meta["branch"], "depends_on": deps})
@@ -161,9 +218,12 @@ def new_batch(tasks_root, project_dir, plan):
 
 
 def update_task(tasks_root, project_dir, task, *, status=None, title=None, description=None, branch=None,
-                repos=None, touch=None, parent=None, depends_on=None, external_ref=None):
+                repos=None, touch=None, parent=None, depends_on=None, external_ref=None, contract=None,
+                contract_ref=None):
     """Change one task. None leaves a field as it is; for parent and external_ref "" clears it; repos and
-    depends_on replace the list ([] clears it); touch appends paths not yet listed. Closing (done/abandoned)
+    depends_on replace the list ([] clears it); touch appends paths not yet listed. contract (ids) and
+    contract_ref ({id: task id | "base"}) replace the key ([] / {} remove it): a frozen hash is kept and cannot be
+    removed; each referenced task is added to depends_on. Closing (done/abandoned)
     adds after_close; in_progress starts planned ancestors."""
     with task_lock(tasks_root):
         d = find_task(tasks_root, task)
@@ -195,6 +255,8 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
             meta["depends_on"] = resolve_ids(tasks_root, depends_on)
         if external_ref is not None:
             meta["external_ref"] = external_ref or None
+        if contract is not None or contract_ref is not None:
+            _update_contract_keys(tasks_root, cfg, meta, contract, contract_ref)
         check_links(all_meta(tasks_root), meta["id"], meta.get("parent"), meta.get("depends_on", []))
         for t in touch or []:
             if t and t not in meta["touched"]:
@@ -211,6 +273,24 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
         if status in FINISHED:
             out["after_close"] = after_close(all_meta(tasks_root), load_config(project_dir), meta)
     return out
+
+
+def _update_contract_keys(tasks_root, cfg, meta, contract, contract_ref):
+    """Set contract / contract_ref on meta (in place) and validate the result."""
+    if contract is not None:
+        old = meta.get("contract") or {}
+        frozen = [cid for cid, sha in old.items() if sha and cid not in contract]
+        if frozen:
+            raise TaskError(f"contract.{frozen[0]} is frozen (immutable): a further change is a new contract task")
+        meta["contract"] = {cid: old.get(cid) for cid in contract}
+    if contract_ref is not None:
+        meta["contract_ref"] = resolve_refs(tasks_root, contract_ref)
+        meta["depends_on"] = sorted(set(meta.get("depends_on", [])) | ref_tasks(meta["contract_ref"]))
+    for key in ("contract", "contract_ref"):
+        if not meta.get(key):
+            meta.pop(key, None)
+    check_contracts(contract_registry(cfg), all_meta(tasks_root), meta.get("contract") or {},
+                    meta.get("contract_ref") or {})
 
 
 def start_ancestors(tasks_root, meta):

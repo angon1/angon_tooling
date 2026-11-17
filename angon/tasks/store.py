@@ -2,7 +2,9 @@
 
 Data shapes (plain dicts, no classes):
 - meta (tasks/NNNN_slug/task.json): id, slug, title, type, status, repos, branch, description, touched, parent,
-  depends_on, source, external_ref, created, updated, closed (only while done).
+  depends_on, source, external_ref, created, updated, closed (only while done); optional (ADR 0013, absent unless
+  set, no migration): contract {contract id: sha256 | null} (a contract task; the hash once frozen),
+  contract_ref {contract id: contract task id | "base"}, close_skipped [{check, reason, at}].
 - metas: {id: meta} (all_meta).
 A refused operation raises TaskError; the CLI prints it as `tasks: error: <message>` and exits 1.
 """
@@ -201,7 +203,8 @@ def allocate_dir(tasks_root, slug):
 def create_task(tasks_root, project_dir, spec):
     """Create one task dir with task.json and memo; returns (dir, meta). The caller holds task_lock.
     spec: slug, title, type, status, repos (list), branch, description, parent, depends_on (normalized ids),
-    source, external_ref, and optionally goal / acceptance / context for the memo."""
+    source, external_ref, and optionally contract ({id: None}) / contract_ref ({id: id | "base"}, validated) and
+    goal / acceptance / context for the memo."""
     slug = slugify(spec["slug"])
     cfg = load_config(project_dir)
     repos = normalize_repos(cfg, spec.get("repos") or [])
@@ -222,8 +225,11 @@ def create_task(tasks_root, project_dir, spec):
         "depends_on": spec.get("depends_on") or [],
         "source": spec.get("source") or "chat",
         "external_ref": spec.get("external_ref"),  # reserved for a tracker key (Jira/ADO); null for now
-        "created": now(),
     }
+    for key in ("contract", "contract_ref"):  # optional: written only when set
+        if spec.get(key):
+            meta[key] = dict(spec[key])
+    meta["created"] = now()
     write_meta(d, meta)
 
     template = project_dir / ".claude/angon/templates/memo.md"
