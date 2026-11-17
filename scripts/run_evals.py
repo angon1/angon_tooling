@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Run eval scenarios against the shop fixture with headless Claude Code (`claude -p`), k runs per arm.
 
-    python3 scripts/run_evals.py <scenario> [...] --out DIR [--runs 3] [--arm angon|bare|both]
+    python3 scripts/run_evals.py <scenario> [...] --out DIR [--runs 3] [--arm angon|bare|angon-<overlay>|both]
             [--model M] [--budget 1.0] [--max-total-usd 10] [--timeout 600] [--ws-root DIR]
 
 A scenario is `evals/<name>.py` (or a path): `PROMPT` and `CHECKS` (functions `check(run) -> bool`), optional
-`ARMS`, `ALLOWED_TOOLS`, `BUDGET_USD`, `TIMEOUT_S`, `ANGON_ONLY`. Each run rebuilds the fixture in the arm's fixed
+`ARMS`, `ALLOWED_TOOLS`, `BUDGET_USD`, `TIMEOUT_S`, `ANGON_ONLY`. Arms: `angon` (rendered fixture), `bare` (repos
+only) and `angon-<name>` for every overlay dir `fixtures/shop/overlays/<name>/` (rendered with it). Each run rebuilds the fixture in the arm's fixed
 workspace (`<ws-root>/<arm>`, trusted once by hand), runs `claude -p` there, scores the checks, then moves the
 workspace into `<out>/<scenario>/<arm>/run-<n>/`. Results: `run.json` per run, `<out>/result.json`. Manual only:
 every run costs real model usage. Exit 1 on a runner error (bad scenario, out dir, untrusted workspace).
@@ -26,11 +27,10 @@ from pathlib import Path
 TOOLING = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLING / "scripts"))
 sys.path.insert(0, str(TOOLING))  # first: `angon` is the library package, not scripts/angon.py
-from make_fixture import make_fixture  # noqa: E402
+import make_fixture as mf  # noqa: E402
 
 EVALS = TOOLING / "evals"
 sys.path.insert(0, str(EVALS))  # scenarios import shared helpers (evals/_shop.py)
-ARMS = ("angon", "bare")
 PERMISSION_MODE = "acceptEdits"
 FILE_TOOLS = ("Read", "Edit", "Write", "MultiEdit", "NotebookEdit")
 GIT_IDENTITY = {"GIT_AUTHOR_NAME": "eval", "GIT_AUTHOR_EMAIL": "eval@example.invalid",
@@ -73,6 +73,22 @@ class Run:
         return files_used(self.calls, self.workspace, tools)
 
 
+def arms():
+    """Known arms: angon, bare, then angon-<overlay> for each fixture overlay."""
+    return ("angon", "bare", *(f"angon-{name}" for name in mf.overlays()))
+
+
+def fixture_args(arm):
+    """make_fixture keyword arguments that build `arm`."""
+    if arm not in arms():
+        raise RunnerError(f"unknown arm {arm!r} (known: {', '.join(arms())})")
+    if arm == "bare":
+        return {"bare": True}
+    if arm == "angon":
+        return {"render": True}
+    return {"render": True, "overlay": arm.removeprefix("angon-")}
+
+
 def load_scenario(ref):
     """Import a scenario by name (`evals/<name>.py`) or path; it must define PROMPT and CHECKS."""
     path = Path(ref) if ref.endswith(".py") or os.sep in ref else EVALS / f"{ref}.py"
@@ -89,6 +105,9 @@ def load_scenario(ref):
                           ("ANGON_ONLY", set())):
         if not hasattr(mod, name):
             setattr(mod, name, default)
+    unknown = [a for a in mod.ARMS if a not in arms()]
+    if unknown:
+        raise RunnerError(f"{path}: unknown arm(s) in ARMS: {', '.join(unknown)} (known: {', '.join(arms())})")
     return mod
 
 
@@ -244,7 +263,7 @@ def run_once(scenario, arm, index, workspace, run_dir, model, budget, timeout):
     check_own_workspace(workspace)
     if workspace.exists():
         shutil.rmtree(workspace)
-    make_fixture(workspace, render=arm == "angon", bare=arm == "bare")
+    mf.make_fixture(workspace, **fixture_args(arm))
     (workspace.parent / WS_MARKER).write_text("workspaces of scripts/run_evals.py; created by it, deleted by it\n")
     run_dir.mkdir(parents=True)
     transcript = run_dir / "transcript.jsonl"
@@ -315,7 +334,7 @@ def main(argv=None):
     ap.add_argument("scenarios", nargs="+", help="evals/<name>.py by name, or a path")
     ap.add_argument("--out", required=True, help="results dir: absent or empty, outside any project")
     ap.add_argument("--runs", type=int, default=3, help="runs per arm (default 3)")
-    ap.add_argument("--arm", choices=("angon", "bare", "both"), help="default: the scenario's ARMS")
+    ap.add_argument("--arm", choices=(*arms(), "both"), help="both = angon + bare; default: the scenario's ARMS")
     ap.add_argument("--model", help="--model for claude; default: the fixture config's models")
     ap.add_argument("--budget", type=float, default=1.0, help="USD cap per run (scenario BUDGET_USD wins)")
     ap.add_argument("--max-total-usd", type=float, default=10.0, help="skip the remaining runs past this total")
@@ -328,7 +347,7 @@ def main(argv=None):
     try:
         scenarios = [load_scenario(ref) for ref in args.scenarios]
         plan = [(s, a) for s in scenarios
-                for a in (ARMS if args.arm == "both" else (args.arm,) if args.arm else s.ARMS)]
+                for a in (("angon", "bare") if args.arm == "both" else (args.arm,) if args.arm else s.ARMS)]
         check_out_dir(out)
         check_clean_ancestry(ws_root)
         if not shutil.which("claude"):
@@ -361,7 +380,7 @@ def main(argv=None):
         row = summarize(scenario.NAME, arm, runs, skipped, api_errors)
         rows.append(row)
         rate = "-" if row["rate"] is None else f"{row['rate']:.2f}"
-        print(f"{row['scenario']:<28} {arm:<6} {row['runs_passed']}/{row['runs']} rate {rate}  "
+        print(f"{row['scenario']:<28} {arm:<12} {row['runs_passed']}/{row['runs']} rate {rate}  "
               f"cost {row['cost_usd'] or 0:.3f} USD" + (f"  skipped {skipped}" if skipped else ""))
     result = {"schema": 1, "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "tooling": tooling_state(), "claude_code_version": claude_version(records),

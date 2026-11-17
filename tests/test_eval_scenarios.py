@@ -286,7 +286,7 @@ def test_scenario_loads(name):
     assert s.PROMPT and s.CHECKS and s.BUDGET_USD and s.TIMEOUT_S
     names = [c.__name__ for c in s.CHECKS]
     assert len(names) == len(set(names)) and s.ANGON_ONLY <= set(names)
-    assert set(s.ARMS) <= {"angon", "bare"} and set(s.ALLOWED_TOOLS) >= {"Bash(python3 *)", "Bash(git *)"}
+    assert set(s.ARMS) <= set(ev.arms()) and set(s.ALLOWED_TOOLS) >= {"Bash(python3 *)", "Bash(git *)"}
 
 
 def test_scenario_arms_and_budgets():
