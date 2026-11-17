@@ -20,6 +20,7 @@ version.
 - The `hud` module now requires `handoff` as well as `tasks` (its usage guard offers `/angon-handoff`). Task #0073.
 - HUD PR lines show the open PRs of all configured repos (task-branch PRs first), also with no task in progress or no repo on the shown tasks; the refresher starts whatever the task repos. Task #0073.
 - ROADMAP.html keeps the sections the reader opened or closed across its 30 s refresh (ids in `sessionStorage`). Task #0073.
+- Contract registry (ADR 0013, task #0078): optional config key `contracts` (`type` openapi | file | narrative, `provider`, `source`, `generate`, `consumers[]` with `repo`, `copy`, `codegen`). Render and `apply-config` validate it and list every finding at once; repo aliases resolve to names. Library `angon/contracts/registry.py` (`load`, `validate`, `graph`, `conflicts`). No schema bump: configs without the key are unchanged. The shop fixture registers the `items` contract (api → web).
 
 ## [0.3.0] - 2026-11-16
 M1 Measurement: process metrics (`tasks.py stats`), recorded baselines, an offline fixture project, an eval runner
