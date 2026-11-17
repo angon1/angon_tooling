@@ -1,4 +1,5 @@
-"""Generated views of tasks/: tasks/tasks_map.json and the status page (layout.status_page)."""
+"""Generated views of tasks/: tasks/tasks_map.json, the status page (layout.status_page) and tasks/ROADMAP.html."""
+import datetime
 import json
 import os
 
@@ -6,10 +7,11 @@ from angon.tasks.store import PLANNING_TYPES, load_config, read_meta, task_dirs
 
 ICON = {"done": "✅", "in_progress": "🔄", "planned": "⬜", "idea": "💡", "blocked": "⛔", "abandoned": "✖"}
 DEFAULT_STATUS_PAGE = "tasks/STATUS.md"
+ROADMAP_HTML = "ROADMAP.html"
 
 
 def build_map(tasks_root, project_dir):
-    """Write tasks/tasks_map.json and the status page; returns the task dirs without a task.json."""
+    """Write tasks/tasks_map.json, the status page and (unless tasks.roadmap_html is false) tasks/ROADMAP.html; returns the task dirs without a task.json."""
     out, missing = {}, []
     for d in task_dirs(tasks_root):
         meta = read_meta(d)
@@ -37,6 +39,8 @@ def build_map(tasks_root, project_dir):
     tmp.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n")
     tmp.replace(tasks_root / "tasks_map.json")
     write_status_page(tasks_root, project_dir, out)
+    if (load_config(project_dir).get("tasks") or {}).get("roadmap_html", True):
+        write_roadmap_html(tasks_root, project_dir)
     return missing
 
 
@@ -97,3 +101,14 @@ def write_status_page(tasks_root, project_dir, tmap):
     if not path.exists() or path.read_text() != text:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
+
+
+def write_roadmap_html(tasks_root, project_dir, now=None):
+    """Write tasks/ROADMAP.html (atomically: a reader never sees half a page); `now` = datetime, default local time."""
+    from angon.tasks import roadmap  # roadmap imports ICON from here
+    from angon.tasks.roadmap_render import render_html
+    stamp = (now or datetime.datetime.now()).strftime("%Y-%m-%d %H:%M")
+    text = render_html(roadmap.view_all(roadmap.load(project_dir)), stamp)
+    tmp = tasks_root / f".ROADMAP.html.{os.getpid()}"
+    tmp.write_text(text)
+    tmp.replace(tasks_root / ROADMAP_HTML)

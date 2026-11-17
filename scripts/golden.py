@@ -25,6 +25,7 @@ GOLDEN = ROOT / "tests" / "golden"
 CASES = ("shop", "playground")
 # files whose content holds timestamps, commits or the machine's paths: only their presence is compared
 VOLATILE = {".claude/angon/manifest.json"}
+VOLATILE_NAMES = {"ROADMAP.html"}  # holds a generated-at stamp, wherever the tasks dir lives
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 
 
@@ -71,7 +72,7 @@ def snapshot(project_dir, today=None):
         for name in filenames:
             rel = (rel_dir / name).as_posix()
             data = (project_dir / rel).read_bytes()
-            if rel in VOLATILE:
+            if rel in VOLATILE or name in VOLATILE_NAMES:
                 data = b""
             data = data.replace(str(project_dir).encode(), b"<ROOT>").replace(today, b"<TODAY>")
             out[rel] = hashlib.sha256(data).hexdigest()
@@ -158,7 +159,8 @@ def _data_files(project_dir):
         dirnames[:] = [d for d in dirnames if d not in (".claude", "angon_tooling", "__pycache__")]
         for name in filenames:
             rel = (rel_dir / name).as_posix()
-            out[rel] = hashlib.sha256(normalise((project_dir / rel).read_bytes(), project_dir)).hexdigest()
+            data = b"" if name in VOLATILE_NAMES else normalise((project_dir / rel).read_bytes(), project_dir)
+            out[rel] = hashlib.sha256(data).hexdigest()
     return out
 
 

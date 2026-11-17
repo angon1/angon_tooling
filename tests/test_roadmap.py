@@ -281,3 +281,76 @@ def test_makefile_seed_has_roadmap_target():
     out = run(["make", "-n", "-f", str(seed), "roadmap", "milestone=M2", "format=md"])
     assert "roadmap.py --milestone M2 --format md" in out.stdout
     assert run(["make", "-n", "-f", str(seed), "roadmap"]).stdout.strip().endswith("roadmap.py")
+
+
+# ---------------------------------------------------------------- HTML page (task 0065)
+from angon.tasks import mapfile  # noqa: E402
+from angon.tasks.roadmap_render import render_html  # noqa: E402
+
+STAMP = "2026-11-17 12:00"
+HTML_GOLDEN = TOOLING / "tests" / "golden" / "roadmap.html"
+
+
+def page(root):
+    return render_html(rmod.view_all(rmod.load(root)), STAMP)
+
+
+def test_html_golden(root):
+    if not HTML_GOLDEN.exists():  # record once: delete the file to re-record
+        HTML_GOLDEN.write_text(page(root))
+    assert page(root) == HTML_GOLDEN.read_text()
+
+
+def test_html_self_contained_and_refreshing(root):
+    text = page(root)
+    assert '<meta http-equiv="refresh" content="30">' in text
+    assert "sessionStorage" in text and "try {" in text
+    assert f"generated at {STAMP}" in text
+    for ref in ("http://", "https://", "src=", "<link", "@import"):
+        assert ref not in text
+
+
+def test_html_open_only_for_in_progress_milestones(root):
+    text = page(root)
+    assert '<details id="m-0003" open>' in text
+    assert '<details id="m-0002">' in text
+    assert 'href="#m-0003"' in text and 'id="backlog"' in text and 'id="ideas"' in text
+
+
+def test_html_escapes_titles(root):
+    mk(root, "0020", "x", status="planned", parent="0003", title="<b>Bold</b> & co")
+    text = page(root)
+    assert "&lt;b&gt;Bold&lt;/b&gt; &amp; co" in text
+    assert "<b>Bold</b>" not in text
+
+
+def test_html_sub_task_lead_becomes_indent(root):
+    text = page(root)
+    assert '<span style="margin-left:1.2em">└ </span>Child task | with pipe' in text
+
+
+def test_build_map_writes_roadmap_html(root):
+    mapfile.build_map(root / "tasks", root)
+    assert "generated at" in (root / "tasks" / "ROADMAP.html").read_text()
+
+
+def test_build_map_roadmap_html_off_leaves_existing_file(root):
+    cfg = json.loads((root / ".claude/angon.config.json").read_text())
+    cfg["tasks"] = {"roadmap_html": False}
+    (root / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    mapfile.build_map(root / "tasks", root)
+    assert not (root / "tasks" / "ROADMAP.html").exists()
+    (root / "tasks" / "ROADMAP.html").write_text("old")
+    mapfile.build_map(root / "tasks", root)
+    assert (root / "tasks" / "ROADMAP.html").read_text() == "old"
+
+
+def test_write_roadmap_html_stamp_is_injectable(root):
+    import datetime
+    mapfile.write_roadmap_html(root / "tasks", root, now=datetime.datetime(2030, 1, 2, 3, 4))
+    assert "generated at 2030-01-02 03:04" in (root / "tasks" / "ROADMAP.html").read_text()
+
+
+def test_cli_format_html(root):
+    out = run([sys.executable, str(ROADMAP_PY), "--project-dir", str(root), "--format", "html"])
+    assert out.stdout.startswith("<!doctype html>") and "generated at" in out.stdout
