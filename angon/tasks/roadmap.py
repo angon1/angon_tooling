@@ -6,7 +6,7 @@ id, a cycle falls back to id order. Nothing here reads or writes files except lo
 """
 import re
 
-from angon.tasks.graph import pending_deps
+from angon.tasks.graph import readiness, work_parents
 from angon.tasks.mapfile import ICON
 from angon.tasks.store import PLANNING_TYPES, TaskError, all_meta, find_task, load_config
 
@@ -44,6 +44,7 @@ class Roadmap:
             self.kids.setdefault(t.get("parent"), []).append(t)
         for v in self.kids.values():
             v.sort(key=lambda t: t["id"])
+        self.parents = work_parents(self.tasks)
         self.order = self._order()
 
     def _order(self):
@@ -153,10 +154,12 @@ class Roadmap:
         return ", ".join(self.alias.get(r, r) for r in t.get("repos") or []) or "—"
 
     def after(self, t):
-        """Unfinished dependencies (own and inherited) of a planned task, 'ready' when none; '—' otherwise."""
+        """'ready' exactly when `next` lists the task as ready (graph.readiness); else, for a planned task, what it
+        waits on (unfinished or dead dependencies); '—' otherwise."""
         if t["status"] != "planned":
             return "—"
-        return ", ".join(pending_deps(self.tasks, t["id"])) or "ready"
+        state, deps = readiness(self.tasks, t["id"], self.parents)
+        return "ready" if state == "ready" else ", ".join(deps) or "—"
 
     def status_text(self, tid):
         status = self.tasks[tid]["status"]

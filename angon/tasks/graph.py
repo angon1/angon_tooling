@@ -43,40 +43,65 @@ def check_links(metas, task_id, parent, depends_on):
             stack.extend(metas.get(t, {}).get("depends_on", []))
 
 
+def work_parents(metas):
+    """Ids that have at least one child that is not an idea (ideas are not planned work)."""
+    return {m.get("parent") for m in metas.values() if m.get("status") != "idea"}
+
+
+def readiness(metas, tid, parents=None):
+    """Where one task stands, as (state, deps): the one rule `queue` (`next`) and the roadmap's `after` column share.
+
+    States, checked in this order: replan (unfinished, deps = its dead dependencies: abandoned or missing), idea,
+    not_planned (any other status), needs_planning (a planned milestone without work children and nothing
+    pending), container (a planning container or a task with work children; deps = pending), waiting (deps =
+    pending, own and inherited), ready. `parents` is work_parents(metas), passed when asking for many tasks."""
+    meta = metas[tid]
+    status = meta.get("status")
+    dead = [d for d in meta.get("depends_on") or [] if d not in metas or metas[d].get("status") == "abandoned"]
+    if dead and status not in FINISHED:
+        return "replan", dead
+    if status == "idea":
+        return "idea", []
+    if status != "planned":
+        return "not_planned", []
+    pending = pending_deps(metas, tid)
+    has_work = tid in (work_parents(metas) if parents is None else parents)
+    if meta.get("type") in PLANNING_TYPES or has_work:
+        if meta.get("type") == "milestone" and not has_work and not pending:
+            return "needs_planning", []
+        return "container", pending
+    return ("waiting", pending) if pending else ("ready", [])
+
+
 def queue(metas, scope=None, cfg=None):
     """The planning queue (same rules as `next`): first ready task id, every ready task with a one-line reason,
     a parallel set (ready tasks with pairwise disjoint repos; tasks without repos share the coordinator's
     slot), what the rest wait on, ready milestones without tasks, ideas (not plannable work yet), and replan:
-    unfinished tasks with a dependency that is abandoned or does not exist (never waited on, never unblocked)."""
-    parents = {m.get("parent") for m in metas.values()}
+    unfinished tasks with a dependency that is abandoned or does not exist (never waited on, never unblocked).
+    Each task's state comes from readiness()."""
+    parents = work_parents(metas)
+    alias = {r["name"]: r.get("alias") or r["name"] for r in (cfg or {}).get("repos", [])}
     first, waiting, needs_planning, ready, ideas, replan = None, {}, [], [], [], {}
     for tid, meta in sorted(metas.items()):
         if scope and scope not in ancestors(metas, tid):
             continue
-        dead = [d for d in meta.get("depends_on") or [] if d not in metas or metas[d].get("status") == "abandoned"]
-        if dead and meta.get("status") not in FINISHED:
-            replan[tid] = dead
-            continue
-        if meta.get("status") == "idea":
-            ideas.append({"id": tid, "title": meta.get("title")})
-            continue
-        if meta.get("status") != "planned":
-            continue
-        pending = pending_deps(metas, tid)
-        if meta.get("type") in PLANNING_TYPES or tid in parents:
-            if meta.get("type") == "milestone" and tid not in parents and not pending:
-                needs_planning.append({"id": tid, "title": meta.get("title")})
-            continue
-        if pending:
-            waiting[tid] = pending
-            continue
-        deps = meta.get("depends_on") or []
-        repos = meta.get("repos", [])
-        alias = {r["name"]: r.get("alias") or r["name"] for r in (cfg or {}).get("repos", [])}
-        why = (f"dependencies done ({', '.join(deps)})" if deps else "no dependencies") + \
-              (f"; repos {', '.join(alias.get(r, r) for r in repos)}" if repos else "; no repo (coordinator work)")
-        ready.append({"id": tid, "title": meta.get("title"), "type": meta.get("type"), "repos": repos, "why": why})
-        first = first or tid
+        state, deps = readiness(metas, tid, parents)
+        entry = {"id": tid, "title": meta.get("title")}
+        if state == "replan":
+            replan[tid] = deps
+        elif state == "idea":
+            ideas.append(entry)
+        elif state == "needs_planning":
+            needs_planning.append(entry)
+        elif state == "waiting":
+            waiting[tid] = deps
+        elif state == "ready":
+            own = meta.get("depends_on") or []
+            repos = meta.get("repos", [])
+            why = (f"dependencies done ({', '.join(own)})" if own else "no dependencies") + \
+                  (f"; repos {', '.join(alias.get(r, r) for r in repos)}" if repos else "; no repo (coordinator work)")
+            ready.append({**entry, "type": meta.get("type"), "repos": repos, "why": why})
+            first = first or tid
     parallel, used = [], set()
     for t in ready:
         lanes = set(t["repos"]) or {"(coordinator)"}

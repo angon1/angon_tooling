@@ -58,6 +58,42 @@ def test_queue_replan_ideas_needs_planning_and_scope():
     assert graph.queue(m, scope="0012")["ready"] == []
 
 
+def test_queue_milestone_with_only_idea_children_needs_planning():
+    m = metas(meta("0001", typ="roadmap", status="in_progress"),
+              meta("0002", "done", typ="milestone", parent="0001"),
+              meta("0003", typ="milestone", parent="0001", deps=["0002"]),
+              meta("0004", "idea", parent="0003"), meta("0005", "idea", parent="0003"))
+    q = graph.queue(m)
+    assert q["needs_planning"] == [{"id": "0003", "title": "T0003"}]
+    assert q["first"] is None and q["ready"] == []
+
+
+def test_task_with_only_idea_children_is_ready_work():
+    m = metas(meta("0001"), meta("0002", "idea", parent="0001"))
+    assert [t["id"] for t in graph.queue(m)["ready"]] == ["0001"]
+
+
+def test_roadmap_after_and_queue_share_one_ready_set():
+    from angon.tasks.roadmap import Roadmap
+    m = metas(meta("0001", typ="roadmap", status="in_progress"),
+              meta("0002", "in_progress", typ="milestone", parent="0001"),
+              meta("0003", parent="0002"),                      # ready
+              meta("0004", parent="0002", deps=["0003"]),       # waiting
+              meta("0005", parent="0002"), meta("0006", parent="0005"),  # 0005 is a story: container, 0006 ready
+              meta("0007", parent="0002", deps=["0099"]),       # replan (missing dependency)
+              meta("0008", typ="milestone", parent="0001"),     # needs planning
+              meta("0009", "idea", parent="0008"),
+              meta("0010", typ="milestone", parent="0001", deps=["0002"]),  # waits on 0002
+              meta("0011", parent="0010"),                      # inherits the wait
+              meta("0012"), meta("0013", "idea", parent="0012"))  # backlog task with an idea under it: ready
+    rm = Roadmap(m, {})
+    from_roadmap = sorted(tid for tid, t in rm.tasks.items() if rm.after(t) == "ready")
+    q = graph.queue(m)
+    assert from_roadmap == [t["id"] for t in q["ready"]] == ["0003", "0006", "0012"]
+    assert rm.after(rm.tasks["0004"]) == "0003" and rm.after(rm.tasks["0011"]) == "0002"
+    assert rm.after(rm.tasks["0005"]) == "—" and rm.after(rm.tasks["0008"]) == "—"
+
+
 def test_ancestors_and_inherited_pending_deps():
     m = metas(meta("0001", typ="roadmap"), meta("0002", "planned", typ="milestone", parent="0001", deps=["0005"]),
               meta("0003", parent="0002"), meta("0005", "in_progress"))
