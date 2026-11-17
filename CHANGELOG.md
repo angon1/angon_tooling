@@ -248,3 +248,4 @@ Initial release (early beta), commit `9fb3982`.
 [0.2.0]: https://github.com/angon1/angon_tooling/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/angon1/angon_tooling/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/angon1/angon_tooling/releases/tag/v0.1.0
+- HUD colours (task #0075): task id bold cyan, `next:` dim; branch green, `*` yellow, `≠ <branch>` red; PR `#N` cyan, status `mergeable` green / `conflicts` red / `draft` dim. Off with `NO_COLOR`; `fit` cuts by visible width and closes an open colour. No config keys.
