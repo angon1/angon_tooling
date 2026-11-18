@@ -10,6 +10,7 @@ project and date; never mix two projects in one file. Produced by `tasks.py stat
 | [2026-11-16_dogfooding.md](2026-11-16_dogfooding.md) | angon_tooling dogfooding project | v0.2.0 (8da1b78) | 2.1.325 |
 | [2026-11-16_evals.md](2026-11-16_evals.md) | eval scenarios on the shop fixture (`run_evals.py`); reference of v0.3.0 | v0.2.0 (b054805) | 2.1.325 |
 | [2026-11-18_evals.md](2026-11-18_evals.md) | S1/S2 eval scenarios after M3 on the shop fixture | v0.3.0 (49f9ce6) | 2.1.327 |
+| [2026-11-18_map_eval_smoke.md](2026-11-18_map_eval_smoke.md) | map eval smoke (k=1, four map arms) on the shop fixture | v0.3.0 (49f9ce6) | 2.1.327 |
 
 How to read the numbers:
 - Closed = status `done`, milestones and roadmaps excluded. Tasks closed before the `closed` field existed are

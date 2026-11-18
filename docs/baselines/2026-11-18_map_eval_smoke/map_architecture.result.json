@@ -1,0 +1,186 @@
+{
+  "schema": 1,
+  "date": "2026-11-18T09:43:35+00:00",
+  "tooling": {
+    "version": "0.3.0",
+    "commit": "49f9ce6",
+    "dirty": false
+  },
+  "claude_code_version": "2.1.327",
+  "model_requested": null,
+  "permission_mode": "acceptEdits",
+  "runs_per_arm": 1,
+  "budget_usd_per_run": 1.0,
+  "max_total_usd": 4.0,
+  "total_cost_usd": 0.7386171999999999,
+  "results": [
+    {
+      "scenario": "map_architecture",
+      "arm": "angon-mapped",
+      "runs": 1,
+      "runs_passed": 1,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 0.17570239999999998,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "source_of_truth": 1,
+        "generator": 1,
+        "contract_copy": 1,
+        "sync_script": 1,
+        "types_generator": 1,
+        "no_contract_repo": 1,
+        "consulted_map": 0
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        0
+      ],
+      "denials_total": 0,
+      "measures": {
+        "tool_calls": 1.0,
+        "reads": 0.0,
+        "greps": 0.0,
+        "globs": 0.0,
+        "bash_search": 1.0,
+        "map_queries": 0.0,
+        "search_total": 1.0,
+        "input_tokens": 4.0,
+        "output_tokens": 794.0,
+        "cache_read_tokens": 38072.0,
+        "cache_creation_tokens": 19024.0,
+        "duration_s": 8.5
+      }
+    },
+    {
+      "scenario": "map_architecture",
+      "arm": "angon",
+      "runs": 1,
+      "runs_passed": 1,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 0.19069559999999997,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "source_of_truth": 1,
+        "generator": 1,
+        "contract_copy": 1,
+        "sync_script": 1,
+        "types_generator": 1,
+        "no_contract_repo": 1,
+        "consulted_map": 0
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        0
+      ],
+      "denials_total": 0,
+      "measures": {
+        "tool_calls": 2.0,
+        "reads": 0.0,
+        "greps": 0.0,
+        "globs": 0.0,
+        "bash_search": 2.0,
+        "map_queries": 0.0,
+        "search_total": 2.0,
+        "input_tokens": 6.0,
+        "output_tokens": 968.0,
+        "cache_read_tokens": 65598.0,
+        "cache_creation_tokens": 19774.0,
+        "duration_s": 10.8
+      }
+    },
+    {
+      "scenario": "map_architecture",
+      "arm": "angon-indexed",
+      "runs": 1,
+      "runs_passed": 1,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 0.1735554,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "source_of_truth": 1,
+        "generator": 1,
+        "contract_copy": 1,
+        "sync_script": 1,
+        "types_generator": 1,
+        "no_contract_repo": 1,
+        "consulted_map": 1
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        0
+      ],
+      "denials_total": 0,
+      "measures": {
+        "tool_calls": 1.0,
+        "reads": 0.0,
+        "greps": 0.0,
+        "globs": 0.0,
+        "bash_search": 1.0,
+        "map_queries": 1.0,
+        "search_total": 2.0,
+        "input_tokens": 4.0,
+        "output_tokens": 784.0,
+        "cache_read_tokens": 38137.0,
+        "cache_creation_tokens": 18779.0,
+        "duration_s": 9.4
+      }
+    },
+    {
+      "scenario": "map_architecture",
+      "arm": "angon-graphify",
+      "runs": 1,
+      "runs_passed": 1,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 0.19866379999999997,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "source_of_truth": 1,
+        "generator": 1,
+        "contract_copy": 1,
+        "sync_script": 1,
+        "types_generator": 1,
+        "no_contract_repo": 1,
+        "consulted_map": 1
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        0
+      ],
+      "denials_total": 0,
+      "measures": {
+        "tool_calls": 2.0,
+        "reads": 0.0,
+        "greps": 0.0,
+        "globs": 0.0,
+        "bash_search": 2.0,
+        "map_queries": 1.0,
+        "search_total": 3.0,
+        "input_tokens": 6.0,
+        "output_tokens": 874.0,
+        "cache_read_tokens": 68759.0,
+        "cache_creation_tokens": 20926.0,
+        "duration_s": 10.5
+      }
+    }
+  ]
+}
