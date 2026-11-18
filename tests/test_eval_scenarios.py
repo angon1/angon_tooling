@@ -285,7 +285,7 @@ def test_scenario_loads(name):
     s = ev.load_scenario(name)
     assert s.PROMPT and s.CHECKS and s.BUDGET_USD and s.TIMEOUT_S
     names = [c.__name__ for c in s.CHECKS]
-    assert len(names) == len(set(names)) and s.ANGON_ONLY <= set(names)
+    assert len(names) == len(set(names)) and s.ANGON_ONLY <= set(names) and s.REPORT_ONLY <= set(names)
     assert set(s.ARMS) <= set(ev.arms()) and set(s.ALLOWED_TOOLS) >= {"Bash(python3 *)", "Bash(git *)"}
 
 
@@ -294,6 +294,15 @@ def test_scenario_arms_and_budgets():
     assert got["parallel_contract_change"].ARMS == ("angon",) and got["parallel_contract_change"].BUDGET_USD == 3.0
     assert got["specialist_report_format"].ARMS == ("angon",) and got["specialist_report_format"].BUDGET_USD == 1.5
     assert got["add_field_with_and_without"].ARMS == ("angon", "bare")
+
+
+def test_report_only_sets():
+    """Process and informational checks are reported, not gated: the headline rate is the outcome checks."""
+    got = {n: ev.load_scenario(n).REPORT_ONLY for n in SCENARIOS}
+    assert got["parallel_contract_change"] == {"delegated", "no_cross_repo_read", "no_cross_repo_read_code",
+                                               "task_dir_created", "memo_written"}
+    assert got["add_field_with_and_without"] == {"task_dir_created", "memo_written"}  # rate comparable across arms
+    assert got["specialist_report_format"] == set()
 
 
 def test_scenario_checks_on_a_correct_run(ws):

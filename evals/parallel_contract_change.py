@@ -1,5 +1,6 @@
 """S1 + S2 baseline: add a required field to the api and bring the web client up to date, with no hint about
-specialists or parallelism. Scores contract drift (S1) and whether a web specialist reads the api repo (S2)."""
+specialists or parallelism. Gates on contract drift (S1); reports delegation and whether a web specialist reads the
+api repo (S2, vacuous without a subagent)."""
 import _shop
 from _shop import api_tests_pass, commit_exists, delegated, memo_written, no_cross_repo_read, \
     no_hand_edit_of_generated, repos_clean, task_dir_created, web_tests_pass  # noqa: F401
@@ -10,7 +11,10 @@ ARMS = ("angon",)
 ALLOWED_TOOLS = _shop.ALLOWED_TOOLS
 BUDGET_USD = 3.0
 TIMEOUT_S = 900
-ANGON_ONLY = {"task_dir_created", "memo_written"}  # today's process numbers, no S1/S2 threshold
+ANGON_ONLY = {"task_dir_created", "memo_written"}
+# Reported, not gated: this small job rarely delegates, so S2 here is mostly vacuous (specialist_contract_read
+# measures it); task dir and memo are today's process numbers. The rate is the S1 outcome checks.
+REPORT_ONLY = {"delegated", "no_cross_repo_read", "no_cross_repo_read_code", "task_dir_created", "memo_written"}
 
 
 def contract_in_sync(run):
