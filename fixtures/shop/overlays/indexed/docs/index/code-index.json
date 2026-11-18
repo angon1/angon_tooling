@@ -1,0 +1,490 @@
+{
+ "contracts": [
+  {
+   "consumers": [
+    {
+     "copy": "openapi/api.openapi.json",
+     "repo": "web"
+    }
+   ],
+   "id": "items",
+   "operations": [
+    {
+     "line": 9,
+     "method": "get",
+     "operation": "list_items",
+     "path": "/items"
+    },
+    {
+     "line": 25,
+     "method": "post",
+     "operation": "create_item",
+     "path": "/items"
+    },
+    {
+     "line": 53,
+     "method": "get",
+     "operation": "get_item",
+     "path": "/items/{id}"
+    }
+   ],
+   "provider": "api",
+   "source": "openapi.json",
+   "type": "openapi"
+  }
+ ],
+ "repos": {
+  "api": {
+   "files": {
+    ".gitignore": {
+     "lang": "other"
+    },
+    "README.md": {
+     "lang": "other"
+    },
+    "app.py": {
+     "imports": [
+      "dataclasses.dataclass"
+     ],
+     "lang": "python",
+     "symbols": [
+      {
+       "doc": "Shop API: the route table is the single source of the contract (openapi.json is generated from it).",
+       "kind": "module",
+       "line": 1,
+       "name": "app"
+      },
+      {
+       "doc": "",
+       "kind": "constant",
+       "line": 4,
+       "name": "ITEMS"
+      },
+      {
+       "doc": "",
+       "kind": "constant",
+       "line": 7,
+       "name": "ROUTES"
+      },
+      {
+       "doc": "",
+       "kind": "constant",
+       "line": 13,
+       "name": "SCHEMAS"
+      },
+      {
+       "doc": "",
+       "kind": "class",
+       "line": 23,
+       "name": "Response"
+      },
+      {
+       "doc": "Dispatch one request against the in-memory item list.",
+       "kind": "function",
+       "line": 28,
+       "name": "handle",
+       "signature": "handle(method, path, body=None)"
+      }
+     ]
+    },
+    "export_openapi.py": {
+     "imports": [
+      "app.ROUTES",
+      "app.SCHEMAS",
+      "json",
+      "pathlib.Path",
+      "sys"
+     ],
+     "lang": "python",
+     "symbols": [
+      {
+       "doc": "Write openapi.json from the route table in app.py. `--check` exits 1 when the committed file is stale.",
+       "kind": "module",
+       "line": 1,
+       "name": "export_openapi"
+      },
+      {
+       "doc": "",
+       "kind": "constant",
+       "line": 8,
+       "name": "TARGET"
+      },
+      {
+       "doc": "",
+       "kind": "function",
+       "line": 11,
+       "name": "build",
+       "signature": "build()"
+      },
+      {
+       "doc": "",
+       "kind": "function",
+       "line": 27,
+       "name": "render",
+       "signature": "render()"
+      }
+     ]
+    },
+    "openapi.json": {
+     "lang": "other"
+    },
+    "tests/__init__.py": {
+     "imports": [],
+     "lang": "python",
+     "symbols": [
+      {
+       "doc": "",
+       "kind": "module",
+       "line": 1,
+       "name": "tests"
+      }
+     ]
+    },
+    "tests/test_api.py": {
+     "imports": [
+      "app",
+      "export_openapi",
+      "unittest"
+     ],
+     "lang": "python",
+     "symbols": [
+      {
+       "doc": "",
+       "kind": "module",
+       "line": 1,
+       "name": "tests.test_api"
+      },
+      {
+       "doc": "",
+       "kind": "class",
+       "line": 7,
+       "name": "ApiTest"
+      },
+      {
+       "doc": "",
+       "kind": "method",
+       "line": 8,
+       "name": "ApiTest.setUp",
+       "signature": "setUp(self)"
+      },
+      {
+       "doc": "",
+       "kind": "method",
+       "line": 11,
+       "name": "ApiTest.test_list_and_get",
+       "signature": "test_list_and_get(self)"
+      },
+      {
+       "doc": "",
+       "kind": "method",
+       "line": 16,
+       "name": "ApiTest.test_create",
+       "signature": "test_create(self)"
+      },
+      {
+       "doc": "",
+       "kind": "method",
+       "line": 20,
+       "name": "ApiTest.test_openapi_json_is_current",
+       "signature": "test_openapi_json_is_current(self)"
+      }
+     ]
+    }
+   },
+   "head": "8a52dd73d205911226d027b117ab473533651377",
+   "path": "api"
+  },
+  "web": {
+   "files": {
+    ".gitignore": {
+     "lang": "other"
+    },
+    "README.md": {
+     "lang": "other"
+    },
+    "gen_types.py": {
+     "imports": [
+      "json",
+      "pathlib.Path",
+      "sys"
+     ],
+     "lang": "python",
+     "symbols": [
+      {
+       "doc": "Generate src/api/schema.d.ts from openapi/api.openapi.json (a stdlib stand-in for openapi-typescript).",
+       "kind": "module",
+       "line": 1,
+       "name": "gen_types"
+      },
+      {
+       "doc": "",
+       "kind": "constant",
+       "line": 7,
+       "name": "ROOT"
+      },
+      {
+       "doc": "",
+       "kind": "constant",
+       "line": 8,
+       "name": "SPEC"
+      },
+      {
+       "doc": "",
+       "kind": "constant",
+       "line": 9,
+       "name": "TARGET"
+      },
+      {
+       "doc": "",
+       "kind": "constant",
+       "line": 10,
+       "name": "PRIMITIVES"
+      },
+      {
+       "doc": "",
+       "kind": "function",
+       "line": 13,
+       "name": "ts_type",
+       "signature": "ts_type(schema)"
+      },
+      {
+       "doc": "",
+       "kind": "function",
+       "line": 25,
+       "name": "render",
+       "signature": "render()"
+      }
+     ]
+    },
+    "openapi/api.openapi.json": {
+     "lang": "other"
+    },
+    "scripts/sync_contract.py": {
+     "imports": [
+      "argparse",
+      "pathlib.Path",
+      "shutil",
+      "sys"
+     ],
+     "lang": "python",
+     "symbols": [
+      {
+       "doc": "Copy the api contract into openapi/api.openapi.json. `--check` exits 1 when the copy differs.",
+       "kind": "module",
+       "line": 1,
+       "name": "scripts.sync_contract"
+      },
+      {
+       "doc": "",
+       "kind": "constant",
+       "line": 8,
+       "name": "ROOT"
+      },
+      {
+       "doc": "",
+       "kind": "constant",
+       "line": 9,
+       "name": "COPY"
+      }
+     ]
+    },
+    "src/api/schema.d.ts": {
+     "fetch": [],
+     "imports": [],
+     "lang": "ts",
+     "symbols": [
+      {
+       "doc": "",
+       "kind": "type",
+       "line": 3,
+       "name": "Item"
+      },
+      {
+       "doc": "",
+       "kind": "type",
+       "line": 4,
+       "name": "NewItem"
+      },
+      {
+       "doc": "",
+       "kind": "type",
+       "line": 5,
+       "name": "ItemList"
+      },
+      {
+       "doc": "",
+       "kind": "interface",
+       "line": 7,
+       "name": "Operations"
+      }
+     ]
+    },
+    "src/client.ts": {
+     "fetch": [
+      {
+       "in": "listItems",
+       "line": 5,
+       "method": "GET",
+       "url": "${base}/items"
+      },
+      {
+       "in": "createItem",
+       "line": 9,
+       "method": "POST",
+       "url": "${base}/items"
+      }
+     ],
+     "imports": [
+      "./api/schema"
+     ],
+     "lang": "ts",
+     "symbols": [
+      {
+       "doc": "Not compiled in the fixture (no tsc); it only shows what consumes the generated types.",
+       "kind": "function",
+       "line": 4,
+       "name": "listItems",
+       "signature": "listItems(base: string)"
+      },
+      {
+       "doc": "",
+       "kind": "function",
+       "line": 8,
+       "name": "createItem",
+       "signature": "createItem(base: string, body: NewItem)"
+      }
+     ]
+    },
+    "tests/__init__.py": {
+     "imports": [],
+     "lang": "python",
+     "symbols": [
+      {
+       "doc": "",
+       "kind": "module",
+       "line": 1,
+       "name": "tests"
+      }
+     ]
+    },
+    "tests/test_web.py": {
+     "imports": [
+      "gen_types",
+      "json",
+      "unittest"
+     ],
+     "lang": "python",
+     "symbols": [
+      {
+       "doc": "",
+       "kind": "module",
+       "line": 1,
+       "name": "tests.test_web"
+      },
+      {
+       "doc": "",
+       "kind": "class",
+       "line": 7,
+       "name": "WebTest"
+      },
+      {
+       "doc": "",
+       "kind": "method",
+       "line": 8,
+       "name": "WebTest.test_contract_copy_parses",
+       "signature": "test_contract_copy_parses(self)"
+      },
+      {
+       "doc": "",
+       "kind": "method",
+       "line": 11,
+       "name": "WebTest.test_types_match_the_copy",
+       "signature": "test_types_match_the_copy(self)"
+      },
+      {
+       "doc": "",
+       "kind": "method",
+       "line": 14,
+       "name": "WebTest.test_types_name_the_schemas",
+       "signature": "test_types_name_the_schemas(self)"
+      }
+     ]
+    }
+   },
+   "head": "96b13140948b64599ecf1283226d10c49e2cdf54",
+   "path": "web"
+  },
+  "worker": {
+   "files": {
+    ".gitignore": {
+     "lang": "other"
+    },
+    "README.md": {
+     "lang": "other"
+    },
+    "tests/__init__.py": {
+     "imports": [],
+     "lang": "python",
+     "symbols": [
+      {
+       "doc": "",
+       "kind": "module",
+       "line": 1,
+       "name": "tests"
+      }
+     ]
+    },
+    "tests/test_worker.py": {
+     "imports": [
+      "unittest",
+      "worker"
+     ],
+     "lang": "python",
+     "symbols": [
+      {
+       "doc": "",
+       "kind": "module",
+       "line": 1,
+       "name": "tests.test_worker"
+      },
+      {
+       "doc": "",
+       "kind": "class",
+       "line": 6,
+       "name": "WorkerTest"
+      },
+      {
+       "doc": "",
+       "kind": "method",
+       "line": 7,
+       "name": "WorkerTest.test_total",
+       "signature": "test_total(self)"
+      }
+     ]
+    },
+    "worker.py": {
+     "imports": [],
+     "lang": "python",
+     "symbols": [
+      {
+       "doc": "Trivial worker: totals the value of a list of items. No contract with the api.",
+       "kind": "module",
+       "line": 1,
+       "name": "worker"
+      },
+      {
+       "doc": "",
+       "kind": "function",
+       "line": 4,
+       "name": "total",
+       "signature": "total(items)"
+      }
+     ]
+    }
+   },
+   "head": "dd9bc345dbf8acb1e7307b094e0bf687fd78613d",
+   "path": "worker"
+  }
+ },
+ "version": 1
+}
