@@ -1,6 +1,7 @@
 # Evals
 
-Scenarios that run headless Claude Code (`claude -p`) on the shop fixture and score the result (ADR 0009).
+Scenarios that run headless Claude Code (`claude -p`) on the shop fixture or on a copy of a real project (the
+playground, below) and score the result (ADR 0009).
 Evals cost real model usage: they are started by hand and are never part of the pytest suite.
 
 ## Run
@@ -54,6 +55,11 @@ result dir. The runner deletes an existing `<ws-root>/<arm>` before each build, 
 | `map_one_repo` | map arms | 1.5 USD / 600 s | map eval, change in one repo: 404 body `item not found` in api with a test and a commit; contract, web and worker untouched |
 | `map_cross_repo` | map arms | 3 USD / 900 s | map eval, change across the boundary: required field `category`, contract copy and types in sync, both repos committed |
 | `map_architecture` | map arms | 1 USD / 600 s | map eval, architecture question: six answer lines (source of the contract, generator, copy, sync script, types generator, repo without a contract), one check each |
+| `pg_locate` | map arms, playground | 2 USD / 900 s | locate on the real project: the api route of the CV AI proposal, the api function that reconciles the gateway answer, the web component that shows it (`ROUTE:` / `RECONCILE:` / `VIEW:`) |
+| `pg_architecture` | map arms, playground | 2 USD / 900 s | contact-stripping rules: reference repo, the api and gw corpus copies, the api refresh script, the web script that copies the api's OpenAPI document (five lines) |
+| `pg_cross_field` | map arms, playground | 5 USD / 1800 s | user-style prompt: ingest `GET /v1/sources` returns a `label`, the api's ingest client reads it; contract export fresh, api copy == ingest HEAD, ingest + api tests, commits, web/gw/infra untouched |
+| `pg_0382` | map arms, playground | 8 USD / 3600 s | "Do task 0382." (real queued task): `CvAiProposal.unchanged_item_ids`, held-out `reconcile` test, web contract copy, "No changes proposed for" in web, api + web tests, commits |
+| `pg_0192` | map arms, playground | 8 USD / 3600 s | "Do task 0192." (real queued task): held-out label-name cases (gw #0188) on ingest and api `strip_contacts`, api corpus copy == ingest, ingest + api tests, commits |
 
 A real run costs roughly 1-1.5 USD per angon run of `parallel_contract_change` (`specialist_contract_read`: not
 measured yet, expect more, it always launches a subagent), 0.5-1 USD for `specialist_report_format`
@@ -66,8 +72,8 @@ Which form of map helps agents most (roadmap M3 item 9). Map arms: `angon-mapped
 (b: no maps, render's never-mapped seeds), `angon-indexed` (c: deterministic code index + short narrative),
 `angon-graphify` (d: graphify AST graph, queried with `graphify query|explain|path`). Scenarios `map_*` (table above)
 cover the four task kinds plus the stale-map variant. Outcome checks gate; `consulted_map` (the arm's map was read or
-queried) is reported only. Process measures are in every run's `measures` (below). Fixture only: the playground
-copy is a follow-up.
+queried) is reported only. Process measures are in every run's `measures` (below). The same arms on a real project:
+Playground, below.
 
 First a dry run (no model, a few seconds per arm):
 ```
@@ -93,6 +99,44 @@ Refresh cost (not a runner measure; known numbers): (a) LLM maps 1.11 USD per fu
 extract of the three repos + merge 0 tokens, about 1 s (whole dir 1.1 s, incremental `update` 0.2 s, task #0089).
 A stale map is measured by `map_locate_stale`; the index and graph warn or not on their own (`code_index.py` names the
 stale repo on stderr, graphify does not).
+
+## Playground (task #0097)
+The map arms on a copy of a real 6-repo angon project (about 120k LOC, its own LLM maps, its task queue). Scenarios
+`pg_*` set `SOURCE = "playground"` and `WORKSPACE = "playground_check"`: every arm runs in that one trusted workspace,
+rebuilt from a pristine copy for every run by `scripts/make_playground.py` (copy, `angon_tooling` linked to this
+checkout, eval `contracts` from `evals/playground/contracts.json`, every repo at git level `commit`, render; arm (b)-(d)
+remove the maps and commit that in the docs repo; (c) adds `docs/index/` + the `indexed.md` rules, (d) `docs/graph/` +
+`graphify.md`, both untracked; the api gets an env file pointing at the eval database; `uv sync` / `npm ci`).
+- `ANGON_EVAL_PLAYGROUND` = the pristine copy: a project_dir whose repos are local clones without a remote, plus its
+  `tasks/` (the real queue); the runner stops with exit 1 without it. It is never changed: `pristine_changed` in
+  `run.json` flags a run that did.
+- `ANGON_EVAL_ORACLE_DIR` = the owner's answers for the supervisor (`_common.md` + `<scenario>.md`); project content,
+  so it lives outside this repo.
+- `NEEDS_PG` scenarios get a throwaway postgres (`angon-eval-pg`, label `angon-eval=1`, tmpfs, `127.0.0.1:55432`),
+  recreated per run and removed after scoring; nothing else is ever removed. Needs docker and the image `postgres:17`.
+- Supervisor loop (`SUPERVISE`): headless Claude Code has no AskUserQuestion, so an agent that needs input asks in its
+  final reply. After each segment a supervisor (`claude -p`, no tools, `SUPERVISOR_MODEL`, default sonnet) reads the
+  oracle and that reply and answers or says `NO_QUESTION`; an answer resumes the session (`--resume`, same
+  workspace; supervised runs keep their session on disk). Max 3 answers; a 4th request ends the run
+  (`stopped_for_input`). Each segment gets the full budget; the loop stops once the cumulative cost reaches it.
+  Measures: `interventions`, `intervention_tokens`, `decide_yourself`, `stopped_for_input`; `supervisor_cost_usd` is
+  apart from `cost_usd`; every supervisor call is in `interventions.jsonl`.
+- Directness measures (`TARGETS`): `searches_before_target`, `off_target_searches`, `off_target_repos`.
+- Repo test suites run once per repo HEAD (`_playground.repo_tests_pass`); held-out tests
+  (`evals/playground/heldout/`) are copied into the repo after the run, run and removed.
+
+Build one workspace by hand: `python3 scripts/make_playground.py <empty dir> --arm angon-indexed --pristine <copy>
+[--no-deps] [--graphify <exe>]`. Trust `~/angon_evals_ws/playground_check` once. Dry run first (no model, docker
+needed; each arm is built once with its dependencies and deleted after its checks):
+```
+export ANGON_EVAL_PLAYGROUND=<pristine copy> ANGON_EVAL_GRAPHIFY=<graphify> ANGON_EVAL_ORACLE_DIR=<oracle dir>
+python3 scripts/run_evals.py pg_locate pg_architecture pg_cross_field pg_0382 pg_0192 \
+    --out ~/angon_evals_ws/dryrun_pg --dry-run
+```
+Then one scenario per `--out`, k=1 first (`--runs 1`). Estimates (API list price): `pg_locate` / `pg_architecture`
+0.4-1 USD per run, `pg_cross_field` 1.5-3, `pg_0382` / `pg_0192` 3-6 (+ about 0.05 per supervisor answer); a run also
+needs 1-2 min to build its workspace and a few minutes for the checks (api tests need the database, web about a
+minute).
 
 ## Results
 ```
@@ -135,6 +179,12 @@ TIMEOUT_S = 600                       # optional, wins over --timeout
 ANGON_ONLY = {"task_dir_created"}     # optional: checks not scored in the bare arm
 REPORT_ONLY = {"memo_written"}        # optional: scored and counted, but not in `passed`/`score`/`rate`
 def SETUP(workspace): ...             # optional: runs after the fixture build (and the arm setup), before claude
+SOURCE = "playground"                 # optional: "shop" (default) or "playground" (map arms only)
+WORKSPACE = "playground_check"        # optional: workspace dir under --ws-root (default: the arm)
+NEEDS_PG = True                       # optional: throwaway eval postgres for the run and the checks
+TARGETS = {"repos": (...), "files": (r"...",), "neutral": (...)}  # optional: directness measures
+SUPERVISE = True                      # optional: supervisor loop with the oracle ($ANGON_EVAL_ORACLE_DIR)
+SUPERVISOR_MODEL = "sonnet"           # optional
 ```
 The runner puts `evals/` on `sys.path`: shared checks live in `evals/_shop.py` (`import _shop`; a check is named after
 its function, so a field-specific check is a thin wrapper). Their own tests: `tests/test_eval_scenarios.py` (no model).

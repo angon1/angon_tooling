@@ -252,3 +252,83 @@ Refs: ADR 0009, task #0091
 - **GIVEN** the 404 body changed in api with a test and a commit, and nothing in web or worker
 - **WHEN** `map_one_repo` is scored
 - **THEN** every gate check passes; a commit in worker fails `others_untouched`
+
+### Requirement: Playground source
+A scenario with `SOURCE = "playground"` SHALL run on a copy of a real angon project: every run rebuilds its fixed
+workspace (`WORKSPACE`, one trusted dir for all arms) from the pristine copy named by `$ANGON_EVAL_PLAYGROUND`, with the
+arm's map form (`angon-mapped`: the project's maps; `angon`: maps removed, render's never-mapped seeds;
+`angon-indexed`: code index + narrative; `angon-graphify`: graphify graph), the eval `contracts` and git level `commit`
+for every repo; only the map arms are allowed. A missing or task-less pristine copy SHALL stop the runner with exit 1
+before any run. The dry run SHALL build each arm once, run every scenario's checks there and delete it. Dependency
+dirs (`node_modules/`, `.venv/`) are pruned before a workspace is kept, and a run that changes the pristine copy is
+flagged (`pristine_changed`).
+Refs: ADR 0009, task #0097
+
+#### Scenario: build per arm
+- **GIVEN** a pristine copy with maps in its docs repo
+- **WHEN** `make_playground.py` builds each map arm
+- **THEN** (a) keeps the maps byte-identical, (b) commits their removal in the docs repo, (c) adds an untracked index and narrative, (d) an untracked merged graph, and every repo is clean
+
+#### Scenario: no pristine path
+- **GIVEN** a playground scenario and no `ANGON_EVAL_PLAYGROUND`
+- **WHEN** the runner starts
+- **THEN** it exits 1 naming the variable and writes nothing
+
+#### Scenario: dry run without a model
+- **GIVEN** the `pg_*` scenarios, the four map arms and docker
+- **WHEN** `run_evals.py ... --dry-run` runs
+- **THEN** each arm is built once with its dependencies, every check runs on an empty transcript without raising, and the workspace is deleted
+
+### Requirement: Throwaway database
+A scenario with `NEEDS_PG` SHALL get an eval-only postgres container (`angon-eval-pg`, label `angon-eval=1`, tmpfs,
+`127.0.0.1:55432`) that is recreated for every run and removed after scoring, also when the build or run fails; the
+api's env file and the child env point at it. Only a container with that name and label is ever removed.
+Refs: task #0097
+
+#### Scenario: only the labelled container is removed
+- **GIVEN** no container named `angon-eval-pg` with the label `angon-eval=1`
+- **WHEN** `pg_down` runs
+- **THEN** nothing is removed
+
+### Requirement: Directness measures
+With a scenario's `TARGETS` (target repos, target file patterns, neutral repos) the run's measures SHALL include
+`searches_before_target` (search calls before the first call that points at a target file; null when never reached),
+`off_target_searches` (search calls that point at a non-target, non-neutral repo) and `off_target_repos` (their
+distinct count), over the main session and subagents.
+Refs: task #0097
+
+#### Scenario: searches before the target
+- **GIVEN** a map read, a grep naming two other repos, a docs-repo grep, then a subagent Read of the target file
+- **WHEN** the measures are computed
+- **THEN** `searches_before_target` is 4 and `off_target_repos` is 2 (the docs repo does not count)
+
+### Requirement: Supervisor loop
+A scenario with `SUPERVISE` SHALL, after each agent segment that ends without an error and under its budget, ask a
+supervisor (`claude -p`, no tools, `SUPERVISOR_MODEL`) with the oracle (`_common.md` + `<scenario>.md` from
+`$ANGON_EVAL_ORACLE_DIR`) and the agent's last reply; an answer resumes the agent's session (`--resume`) with it, at
+most 3 times, and a 4th request ends the run as `stopped_for_input`. The run records `interventions`,
+`intervention_tokens`, `decide_yourself`, `stopped_for_input`, `segments` and `supervisor_cost_usd` (apart from the
+agent cost); every supervisor call goes to `interventions.jsonl`.
+Refs: task #0097
+
+#### Scenario: a question is answered and the session resumed
+- **GIVEN** an agent reply that asks whether to change the prompt too
+- **WHEN** the supervisor answers from the oracle
+- **THEN** the agent is resumed in the same workspace with that answer and `interventions` is 1
+
+#### Scenario: no question
+- **GIVEN** an agent reply that only reports the work
+- **WHEN** the supervisor answers `NO_QUESTION`
+- **THEN** the run ends after that one check with `interventions` 0
+
+### Requirement: Playground scenarios
+The repo SHALL ship playground scenarios on the four map arms: `pg_locate` and `pg_architecture` (read only, answer
+lines), `pg_cross_field` (a new field across the ingest -> api contract) and the project's real queued tasks
+`pg_0382` and `pg_0192` with user-style prompts ("Do task 0382."), held-out tests copied in after the run, and
+repo test suites run once per repo HEAD.
+Refs: task #0097
+
+#### Scenario: held-out test
+- **GIVEN** a pg_0192 run
+- **WHEN** it is scored
+- **THEN** the held-out label-name cases run in ingest and api and are removed again, leaving the repos clean

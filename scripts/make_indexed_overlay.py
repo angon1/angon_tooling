@@ -21,7 +21,7 @@ INDEXED = mf.OVERLAYS / "indexed"
 MAPPED_PROJECT_MAP = mf.OVERLAYS / "mapped" / "docs" / "project-map.md"
 CODE_INDEX = mf.TOOLING / "modules" / "maps" / "bin" / "code_index.py"
 SECTIONS = ("Product", "Request flow", "Local run")
-HEADER = """# shop — narrative
+HEADER = """# {name} — narrative
 
 > Short overview for agents. Symbols, files and contract edges come from the code index:
 > `python3 .claude/angon/bin/code_index.py query "<words>"` / `explain <symbol>` (`docs/index/code-index.json`).
@@ -37,14 +37,14 @@ def build_index(work: Path) -> str:
     return out.read_text()
 
 
-def narrative() -> str:
-    """HEADER plus the SECTIONS of the mapped overlay's project map, verbatim, in that order."""
-    text = MAPPED_PROJECT_MAP.read_text()
-    parts = [HEADER]
-    for name in SECTIONS:
-        m = re.search(rf"^## {re.escape(name)}\n.*?(?=^## |\Z)", text, re.M | re.S)
+def narrative(project_map=MAPPED_PROJECT_MAP, name="shop") -> str:
+    """HEADER plus the SECTIONS of a project map (default: the mapped overlay's), verbatim, in that order."""
+    text = Path(project_map).read_text()
+    parts = [HEADER.format(name=name)]
+    for section in SECTIONS:
+        m = re.search(rf"^## {re.escape(section)}\n.*?(?=^## |\Z)", text, re.M | re.S)
         if m is None:
-            raise ValueError(f"{MAPPED_PROJECT_MAP}: no '## {name}' section")
+            raise ValueError(f"{project_map}: no '## {section}' section")
         parts.append(m.group(0).rstrip() + "\n")
     return "\n".join(parts)
 

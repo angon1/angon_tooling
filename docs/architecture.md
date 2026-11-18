@@ -25,7 +25,8 @@ maps and guards. It is rendered into a project directory from a config and never
 - `fixtures/shop/` and `scripts/make_fixture.py` — a dev asset (not rendered into instances): a three-repo sample
   project and the one command that builds it into a dir, for demos and evals.
 - `scripts/run_evals.py` and `evals/` — dev only: runs eval scenarios with headless Claude Code on the fixture,
-  k runs per arm, and writes rates, models, versions and cost (ADR 0009).
+  k runs per arm, and writes rates, models, versions and cost (ADR 0009). `scripts/make_playground.py` builds the
+  same map arms from a pristine copy of a real project (`pg_*` scenarios: throwaway postgres, supervisor loop).
 - `scripts/golden.py` and `tests/golden/` — dev only: baselines (path to sha256 of every rendered file) of the
   shop fixture and a playground-shaped project (`tests/golden/playground/`), recorded before M2.
   `tests/test_golden_render.py` asserts that a fresh render differs from them exactly by its `EXPECTED` list; a
