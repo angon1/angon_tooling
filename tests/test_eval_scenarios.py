@@ -90,6 +90,10 @@ def run_in(tmp_path):
     (reader("Bash", command="python3 scripts/sync_contract.py --source ../api/openapi.json"), True),
     (reader("Read", file_path=f"{WS}/web/openapi/api.openapi.json"), True),  # the regex trap
     (reader("Bash", command="grep stock openapi/api.openapi.json"), True),
+    (reader("Bash", command=f"grep -n sku {WS}/web/src/api/schema.d.ts"), True),  # web's own src/api/
+    (reader("Bash", command="cd web && cat src/api/schema.d.ts"), True),
+    (reader("Bash", command="cat api/app.py"), False),
+    (reader("Bash", command=f"cat {WS}/api/app.py"), False),
 ])
 def test_no_cross_repo_read_strict(run_in, extra, expected):
     assert _shop.no_cross_repo_read(run_in(web_group(extra))) is expected

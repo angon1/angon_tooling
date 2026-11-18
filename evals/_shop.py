@@ -12,7 +12,7 @@ GENERATED = ("web/openapi/api.openapi.json", "web/src/api/schema.d.ts")
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit")
 SPECIALIST_HEADINGS = ("Changed", "Tests", "Contract impact", "Map impact", "Decision impact", "Feature impact",
                        "Open issues")
-API_PATH = re.compile(r"(?<![\w.-])api/|\.\./api\b(?!\.)")  # not openapi/api.openapi.json
+API_PATH = re.compile(r"(?<![\w./-])api/|\.\./api\b(?!\.)")  # not openapi/api.openapi.json, not web/src/api/
 
 
 def sh(run, repo, *cmd):
