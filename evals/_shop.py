@@ -127,6 +127,11 @@ def _reads_api(run, c, allow_contract):
     return False
 
 
+def web_subagent_ran(run):
+    """A subagent worked on web/ (see _is_web_group): the S2 read checks are not vacuous."""
+    return any(_is_web_group(run, aid, calls) for aid, calls in subagent_groups(run).items())
+
+
 def no_cross_repo_read(run, allow_contract=False):
     """No subagent that works on web/ reads under api/ (strict: also api/openapi.json). Vacuously true without one."""
     return not any(_reads_api(run, c, allow_contract)

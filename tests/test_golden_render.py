@@ -15,6 +15,7 @@ EXPECTED = {
     ".claude/angon/lib/angon/hud.py": "changed",
     ".claude/angon/lib/angon/tasks/graph.py": "changed",
     ".claude/angon/lib/angon/tasks/ops.py": "changed",
+    ".claude/angon/lib/angon/tasks/stats.py": "changed",
     ".claude/angon/lib/angon/tasks/store.py": "changed",
     ".claude/settings.json": "changed",
     ".claude/skills/angon-adopt/SKILL.md": "changed",

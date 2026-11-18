@@ -8,7 +8,7 @@ reports a rate per scenario and arm (ADR 0009). Usage: `evals/README.md`.
 
 ### Requirement: Scenario runs k times on a fresh fixture
 `run_evals.py` SHALL run each scenario k times (default 3) per arm, each on a freshly built fixture, and report the
-rate of runs whose checks all passed.
+rate of runs whose checks all passed (`REPORT_ONLY` checks excluded).
 Refs: ADR 0009, task #0036
 
 #### Scenario: k runs
@@ -27,15 +27,42 @@ Refs: ADR 0009, task #0036
 - **WHEN** the run is scored
 - **THEN** it is failed with the error text and the other checks are scored
 
+### Requirement: Report-only checks
+A scenario MAY list checks in `REPORT_ONLY`; the runner SHALL score them and count them per check, and SHALL leave
+them out of a run's `passed` and `score` and so out of the result row's `rate` and `mean_score`. A name in
+`REPORT_ONLY` that is not a check of `CHECKS` SHALL stop the runner with exit 1 before any run.
+Refs: ADR 0009, task #0056
+
+#### Scenario: a failing report-only check does not fail the run
+- **GIVEN** a scenario whose only failing check is listed in `REPORT_ONLY`
+- **WHEN** the runner runs
+- **THEN** every run passes, `rate` is 1.0, the row's `checks` still counts that check, and `run.json` marks it `report_only: true`
+
+#### Scenario: unknown report-only name
+- **GIVEN** a scenario with `REPORT_ONLY = {"no_such_check"}`
+- **WHEN** the runner loads it
+- **THEN** it exits 1 naming the check
+
+#### Scenario: S2 of a job that rarely delegates is reported only
+- **GIVEN** `parallel_contract_change`
+- **WHEN** it is loaded
+- **THEN** `delegated`, `no_cross_repo_read`, `no_cross_repo_read_code`, `task_dir_created` and `memo_written` are report-only, so its rate is the S1 outcome checks
+
 ### Requirement: Run metadata recorded
 Each run SHALL record the model ids, the Claude Code version, the cost and the permission denials read from the
-transcript (null when missing), and the summary SHALL record the tooling version and commit.
-Refs: ADR 0009, task #0036
+transcript (null when missing), and the summary SHALL record the tooling version and commit; each result row SHALL
+record the permission denial count of its runs.
+Refs: ADR 0009, task #0036, task #0056
 
 #### Scenario: metadata
 - **GIVEN** a completed run
 - **WHEN** `run.json` is written
 - **THEN** it has `model`, `models`, `claude_code_version` and `cost_usd`, taken from the last result event when a background subagent added a second one
+
+#### Scenario: denials in the result row
+- **GIVEN** runs with permission denials
+- **WHEN** the result row is written
+- **THEN** it has `denials` (the count of each run, in run order) and `denials_total`, and the printed row shows the total
 
 ### Requirement: Isolated, bounded, manual runs
 The runner SHALL refuse an out dir that is not empty, and an out dir or workspace root under a dir with `CLAUDE.md`
@@ -104,10 +131,11 @@ Refs: ADR 0009, task #0053
 
 ### Requirement: Shop scenarios
 The repo SHALL ship eval scenarios for a contract change across api and web (drift of the contract copy and the
-generated types, and whether the web specialist reads the api repo), for the format and truthfulness of a
+generated types, and whether the web specialist reads the api repo, measured on a run where the prompt names the web
+specialist so the check is never vacuous), for the format and truthfulness of a
 specialist's report, and for one job run with and without angon; each SHALL score artifacts (the fixture's own
 `--check` commands and tests, commits, clean repos) and the transcript, and none SHALL call a model in its checks.
-Refs: ADR 0009, task #0037
+Refs: ADR 0009, task #0037, task #0056
 
 #### Scenario: S2 check ignores the contract copy's name
 - **GIVEN** a web subagent whose calls name `openapi/api.openapi.json` and run `scripts/sync_contract.py`
@@ -124,10 +152,26 @@ Refs: ADR 0009, task #0037
 - **WHEN** `report_in_format` is scored
 - **THEN** it fails: only the Agent tool_result, a task notification and a subagent's own text are report candidates, not its first `user` event (the brief) nor another tool's result
 
+#### Scenario: S2 measured on a run that always delegates
+- **GIVEN** `specialist_contract_read`, whose prompt names the web specialist for the web half of a contract change
+- **WHEN** a run has no web subagent
+- **THEN** `no_cross_repo_read` fails (not vacuously true), and with a web subagent it fails as soon as that subagent reads `api/openapi.json` or `api/` code
+
 #### Scenario: field present as a property
 - **GIVEN** an optional field named `description`, a word that occurs in an untouched `openapi.json`
 - **WHEN** `contract_in_sync` is scored on an unchanged fixture
 - **THEN** it fails, because the field is looked up in the `Item` and `NewItem` properties
+
+### Requirement: k=3 is a smoke gate
+Results of k=3 runs SHALL be read as a smoke gate: a threshold check at 2/3 SHALL be rerun with 5 more runs of that
+scenario before it is called a regression, and a change SHALL be called better or worse only on a jump from 0/3 to
+at least 2/3 or from 3/3 to at most 1/3, or on pooled runs. The policy is documented in `evals/README.md`.
+Refs: ADR 0009, task #0056
+
+#### Scenario: a threshold check at 2/3
+- **GIVEN** a baseline at 3/3 and a new result at 2/3 for a threshold check
+- **WHEN** the results are compared
+- **THEN** the scenario is rerun with `--runs 5` before a regression is reported
 
 ### Requirement: Scenarios share helpers
 `run_evals.py` SHALL put `evals/` on `sys.path`, so a scenario can import shared checks from `evals/_shop.py`.

@@ -140,3 +140,19 @@ def test_close_sets_closed(tmp_path):
     assert len(meta()["closed"]) == 19  # ISO seconds, like updated
     run([sys.executable, str(TASKS_PY), "--project-dir", str(tmp_path), "update", "1", "--status", "in_progress"])
     assert "closed" not in meta()
+
+
+@pytest.mark.parametrize("body,expected", [
+    ("- 3 passed", True), ("1425 passed, 1 skipped in 95s", True), ("2 failed, 10 passed", True),
+    ("Ran 6 tests in 0.01s\n\nOK", True), ("FAILED tests/test_x.py::test_y", True),
+    ("- 2026-11-01 implemented the parser, then refactored", False), ("tests run, all good", False),
+    ("ok, looks fine", False), ("", False)])
+def test_tests_in_memo_needs_a_result(body, expected):
+    from angon.tasks.stats import tests_recorded
+    assert tests_recorded(f"# m\n\n## Tests\n<!-- 3 passed -->\n{body}\n\n## Next\n- 5 passed\n") is expected
+
+
+def test_tests_section_with_progress_lines_only_is_not_counted(root):
+    memo = root / "tasks/0001_a/memo.md"
+    memo.write_text("# 0001\n\n## Tests\n<!-- hint -->\n- 2026-11-01 wrote the parser\n- 2026-11-01 review fixes\n")
+    assert js(root)["process"]["tests_in_memo"] == 2

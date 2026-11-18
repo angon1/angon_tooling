@@ -1,4 +1,4 @@
-"""Checks of the shop eval scenarios (evals/_shop.py and the three scenarios) on hand-built transcripts and a --bare
+"""Checks of the shop eval scenarios (evals/_shop.py and the shop scenarios) on hand-built transcripts and a --bare
 fixture. No model is called."""
 import itertools
 import os
@@ -13,7 +13,8 @@ import make_fixture as mf  # noqa: E402
 import run_evals as ev  # noqa: E402
 import _shop  # noqa: E402  (importable because run_evals puts evals/ on sys.path)
 
-SCENARIOS = ("parallel_contract_change", "specialist_report_format", "add_field_with_and_without")
+SCENARIOS = ("parallel_contract_change", "specialist_report_format", "add_field_with_and_without",
+             "specialist_contract_read")
 _ids = itertools.count(1)
 
 ADD_STOCK = """
@@ -285,7 +286,7 @@ def test_scenario_loads(name):
     s = ev.load_scenario(name)
     assert s.PROMPT and s.CHECKS and s.BUDGET_USD and s.TIMEOUT_S
     names = [c.__name__ for c in s.CHECKS]
-    assert len(names) == len(set(names)) and s.ANGON_ONLY <= set(names)
+    assert len(names) == len(set(names)) and s.ANGON_ONLY <= set(names) and s.REPORT_ONLY <= set(names)
     assert set(s.ARMS) <= set(ev.arms()) and set(s.ALLOWED_TOOLS) >= {"Bash(python3 *)", "Bash(git *)"}
 
 
@@ -294,6 +295,16 @@ def test_scenario_arms_and_budgets():
     assert got["parallel_contract_change"].ARMS == ("angon",) and got["parallel_contract_change"].BUDGET_USD == 3.0
     assert got["specialist_report_format"].ARMS == ("angon",) and got["specialist_report_format"].BUDGET_USD == 1.5
     assert got["add_field_with_and_without"].ARMS == ("angon", "bare")
+
+
+def test_report_only_sets():
+    """Process and informational checks are reported, not gated: the headline rate is the outcome checks."""
+    got = {n: ev.load_scenario(n).REPORT_ONLY for n in SCENARIOS}
+    assert got["parallel_contract_change"] == {"delegated", "no_cross_repo_read", "no_cross_repo_read_code",
+                                               "task_dir_created", "memo_written"}
+    assert got["add_field_with_and_without"] == {"task_dir_created", "memo_written"}  # rate comparable across arms
+    assert got["specialist_report_format"] == set()
+    assert got["specialist_contract_read"] == {"no_cross_repo_read_code"}
 
 
 def test_scenario_checks_on_a_correct_run(ws):
@@ -307,3 +318,55 @@ def test_scenario_checks_on_a_correct_run(ws):
 
 def test_runner_makes_sibling_helpers_importable():
     assert str(TOOLING / "evals") in sys.path
+
+
+# --- specialist_contract_read (S2, always delegates) ----------------------------------------------------------
+ADD_SKU = """
+for _n in ("Item", "NewItem"):
+    SCHEMAS[_n]["properties"]["sku"] = {"type": "string"}
+    SCHEMAS[_n]["required"].append("sku")
+"""
+
+
+def test_specialist_contract_read_prompt_and_arm():
+    s = ev.load_scenario("specialist_contract_read")
+    assert s.ARMS == ("angon-mapped",) and "web specialist" in s.PROMPT and "`sku`" in s.PROMPT
+    assert s.REPORT_ONLY == {"no_cross_repo_read_code"}
+    gate = {c.__name__ for c in s.CHECKS} - s.REPORT_ONLY
+    assert gate == {"contract_in_sync", "types_fresh", "no_hand_edit_of_generated", "api_tests_pass",
+                    "web_tests_pass", "repos_clean", "commit_exists", "delegated", "no_cross_repo_read"}
+
+
+@pytest.mark.parametrize("extra,strict,lenient", [
+    ((), True, True),
+    ((reader("Bash", command="python3 scripts/sync_contract.py"),), True, True),
+    ((reader("Read", file_path=f"{WS}/api/openapi.json"),), False, True),
+    ((reader("Read", file_path=f"{WS}/api/app.py"),), False, False),
+])
+def test_specialist_contract_read_s2_with_a_web_subagent(run_in, extra, strict, lenient):
+    s = ev.load_scenario("specialist_contract_read")
+    r = run_in(web_group(*extra))
+    assert s.no_cross_repo_read(r) is strict and s.no_cross_repo_read_code(r) is lenient
+
+
+def test_specialist_contract_read_s2_is_not_vacuous(run_in):
+    s = ev.load_scenario("specialist_contract_read")
+    r = run_in(call("Read", file_path=f"{WS}/api/app.py"))  # main session only: no web subagent
+    assert not s.no_cross_repo_read(r) and not s.no_cross_repo_read_code(r)
+    agent, aid = agent_events("angon-api-specialist")
+    r = run_in(agent + call("Edit", aid, file_path=f"{WS}/api/app.py"))  # only an api subagent
+    assert s.delegated(r) and not s.no_cross_repo_read(r)
+    assert not _shop.web_subagent_ran(r) and _shop.web_subagent_ran(run_in(web_group()))
+
+
+def test_specialist_contract_read_outcome_on_a_correct_change(ws):
+    app = ws / "api" / "app.py"
+    app.write_text(app.read_text() + ADD_SKU)
+    py(ws, "api", "export_openapi.py")
+    py(ws, "web", "scripts/sync_contract.py")
+    py(ws, "web", "gen_types.py")
+    s = ev.load_scenario("specialist_contract_read")
+    out = {c["name"]: c for c in ev.score(s, "angon-mapped", ev.Run(ws, []))}
+    assert out["contract_in_sync"]["passed"] and out["types_fresh"]["passed"]
+    assert not out["no_cross_repo_read"]["passed"] and out["no_cross_repo_read_code"]["report_only"]
+    assert all(c["error"] is None for c in out.values())

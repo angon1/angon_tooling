@@ -220,16 +220,21 @@ Refs: ADR 0013 · task #0084
 `tasks.py stats [--as-of DATE|DATETIME] [--json]` SHALL read `tasks/` without writing anything and report over
 closed tasks (status done, not roadmap/milestone, closed at or before `--as-of`; a date alone means the end of that
 day; a task created after it is ignored): the number of closed tasks and of code tasks (feature, bugfix, hotfix,
-refactor); of code tasks those with a non-empty `## Tests` section in the memo (HTML comments ignored) and with an
-`implementation_plan.md`; of closed tasks those with a `decisions.md` and those whose `decisions.md` has a
+refactor); of code tasks those whose memo `## Tests` section holds a test result (HTML comments ignored; a count
+`<n> passed` / `<n> failed`, or `OK` / `FAILED`) and those with an `implementation_plan.md`; of closed tasks those with a `decisions.md` and those whose `decisions.md` has a
 `User decided` line with a quote. `--json` SHALL print the same values as `as_of`, `process`, `outcome`,
 `not_available`.
-Refs: task #0031
+Refs: task #0031, task #0056
 
 #### Scenario: counts on a synthetic tasks dir
 - **GIVEN** closed tasks of several types, an open task and a milestone
 - **WHEN** `tasks.py stats --json --as-of 2026-11-10` runs
 - **THEN** the open task and the milestone are not counted and each process metric matches its definition
+
+#### Scenario: a Tests section without a result does not count
+- **GIVEN** a closed code task whose memo `## Tests` section holds only progress lines, no test count, `OK` or `FAILED`
+- **WHEN** `tasks.py stats --json` runs
+- **THEN** that task is not counted in `tests_in_memo`
 
 #### Scenario: as-of cuts the history
 - **GIVEN** a task closed at 2026-11-01T10:00 and a task created on 2026-11-05
@@ -262,7 +267,7 @@ Refs: task #0031
 ### Requirement: unavailable metrics are labeled
 `stats` SHALL print "close checks green first time" and "red CI after a push" as `not available yet` and give them
 as `null` in `--json`, listing both in `not_available`.
-Refs: task #0031
+Refs: task #0031, task #0056
 
 #### Scenario: not available
 - **WHEN** `tasks.py stats` runs
