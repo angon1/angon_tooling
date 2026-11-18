@@ -116,11 +116,17 @@ remove the maps and commit that in the docs repo; (c) adds `docs/index/` + the `
   recreated per run and removed after scoring; nothing else is ever removed. Needs docker and the image `postgres:17`.
 - Supervisor loop (`SUPERVISE`): headless Claude Code has no AskUserQuestion, so an agent that needs input asks in its
   final reply. After each segment a supervisor (`claude -p`, no tools, `SUPERVISOR_MODEL`, default sonnet) reads the
-  oracle and that reply and answers or says `NO_QUESTION`; an answer resumes the session (`--resume`, same
-  workspace; supervised runs keep their session on disk). Max 3 answers; a 4th request ends the run
-  (`stopped_for_input`). Each segment gets the full budget; the loop stops once the cumulative cost reaches it.
-  Measures: `interventions`, `intervention_tokens`, `decide_yourself`, `stopped_for_input`; `supervisor_cost_usd` is
-  apart from `cost_usd`; every supervisor call is in `interventions.jsonl`.
+  task (the scenario's `PROMPT`), the oracle and that reply and answers or says `NO_QUESTION`; an answer resumes the
+  session (`--resume`, same workspace; supervised runs keep their session on disk). The task is the only work: a
+  reply that asks or offers to start other work (the next task, milestone planning, new ideas) with no open question
+  about the task gets `OUT_OF_SCOPE`, which ends the run (`scope_stop`); this wins over the oracle. Max 3 answers; a
+  4th request ends the run (`stopped_for_input`). Each segment gets the full budget; the loop stops once the
+  cumulative cost reaches it. Measures: `interventions`, `intervention_tokens`, `decide_yourself`,
+  `stopped_for_input`, `scope_stop`; `supervisor_cost_usd` is apart from `cost_usd`; every supervisor call is in
+  `interventions.jsonl`.
+- Checks run on the task branch: a repo whose HEAD left the branch holding the agent's first commit is put back on it
+  for the checks (a dirty tree stashed) and restored after, so a later branch switch cannot hide finished work. The
+  measure `left_task_branch` counts those repos; `task_branch_drift` in `run.json` names the branches.
 - Directness measures (`TARGETS`): `searches_before_target`, `off_target_searches`, `off_target_repos`.
 - Repo test suites run once per repo HEAD (`_playground.repo_tests_pass`); held-out tests
   (`evals/playground/heldout/`) are copied into the repo after the run, run and removed.

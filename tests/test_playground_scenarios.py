@@ -122,6 +122,25 @@ def test_cross_field_contract_copy_and_client(ws):
     assert not s.others_untouched(run)
 
 
+def test_cross_field_is_scored_on_the_task_branch_after_a_switch(ws):
+    s = ev.load_scenario("pg_cross_field")
+    run = run_at(ws)
+    new = spec("SourceInfo", "name", "label")
+    for alias in ("ingest", "api"):
+        subprocess.run(["git", "-C", str(ws / pg.REPOS[alias]), "checkout", "-qb", "feature/0422-label"], check=True)
+    commit(ws, "ingest", "openapi.json", new)
+    commit(ws, "api", "src/angon_cv_api/modules/offers/ingest_client.py",
+           "class IngestSourceInfo(BaseModel):\n    name: str\n    label: str\n")
+    commit(ws, "api", "contracts/ingest.openapi.json", new)
+    api = ws / pg.REPOS["api"]
+    subprocess.run(["git", "-C", str(api), "checkout", "-qb", "feature/0369-next", "main"], check=True)
+    (api / "openapi.json").write_text("{}\n")  # out-of-scope work, uncommitted
+    assert not (s.api_copy_in_sync(run) or s.api_reads_field(run) or s.committed(run))
+    with ev.on_task_branches(ws) as drift:
+        assert list(drift) == [pg.REPOS["api"]]
+        assert s.api_copy_in_sync(run) and s.api_reads_field(run) and s.committed(run) and s.others_untouched(run)
+
+
 def test_0382_contract_web_copy_and_ui_string(ws):
     s = ev.load_scenario("pg_0382")
     run = run_at(ws)

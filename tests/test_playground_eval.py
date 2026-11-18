@@ -405,9 +405,9 @@ def test_no_question_ends_after_one_supervisor_check(loop):
     assert len(log) == 2 and "--no-session-persistence" not in log[0]["argv"]
     sup = log[1]["argv"]
     assert sup[sup.index("--tools") + 1] == "" and sup[sup.index("--model") + 1] == "haiku"
-    assert "Approval: go ahead." in sup[1] and "Done, committed." in sup[1]
+    assert "Approval: go ahead." in sup[1] and "Done, committed." in sup[1] and "<task>\nDo task 0382.\n" in sup[1]
     assert ev.supervision_measures(facts) == {"interventions": 0, "intervention_tokens": 0,
-                                              "stopped_for_input": False, "decide_yourself": 0}
+                                              "stopped_for_input": False, "decide_yourself": 0, "scope_stop": False}
 
 
 def test_a_text_question_is_answered_and_the_session_resumed(loop):
@@ -438,6 +438,15 @@ def test_the_fourth_request_stops_the_run_for_input(loop):
     facts, log = loop([{"text": f"q{i}?"} for i in range(4)], [f"a{i}" for i in range(4)])
     assert len(agent_calls(log)) == 4 and len(facts["interventions"]) == 3 and facts["stopped_for_input"]
     assert json.loads((loop.run_dir / "interventions.jsonl").read_text().splitlines()[-1])["stopped"] is True
+
+
+def test_a_request_to_start_other_work_ends_the_run(loop):
+    facts, log = loop([{"text": "Task 0382 done and committed. Start 0369 next?"}], ["OUT_OF_SCOPE"])
+    assert len(agent_calls(log)) == 1 and facts["interventions"] == [] and facts["scope_stop"]
+    rec = json.loads((loop.run_dir / "interventions.jsonl").read_text())
+    assert rec["answer"] is None and rec["scope_stop"] is True
+    assert ev.supervision_measures(facts)["scope_stop"] is True
+    assert "OUT_OF_SCOPE" in ev.SUPERVISOR_PROMPT and "win over the oracle" in ev.SUPERVISOR_PROMPT
 
 
 def test_no_supervisor_after_an_error_the_budget_or_without_supervise(loop):
@@ -506,6 +515,7 @@ def test_playground_runs_share_one_trusted_workspace_with_a_db_and_are_pruned(e2
         rec = json.loads((run_dir / "run.json").read_text())
         assert rec["passed"] and rec["pristine_changed"] is False
         assert "searches_before_target" in rec["measures"] and "segments" not in rec
+        assert rec["measures"]["left_task_branch"] == 0 and rec["task_branch_drift"] == {}
         assert not (run_dir / "workspace/p-web/node_modules").exists()
         assert (run_dir / "workspace/p-api/app.py").is_file()
 
@@ -526,3 +536,30 @@ def test_playground_dry_run_builds_each_arm_once_and_deletes_it(e2e, capsys):
     assert all(r["ok"] for r in report["plan"]) and all(c["passed"] for r in report["plan"] for c in r["checks"])
     assert e2e.pg == ["up", "down", "up", "down"] and not e2e.log.exists()
     assert not (e2e.out / "playground" / "angon" / "workspace").exists()
+
+
+# --- checks on the task branch ------------------------------------------------------------------------------------
+
+def eval_commit(repo, rel, content):
+    (repo / rel).write_text(content)
+    subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-qm", "task"], check=True, env={**os.environ, **ev.GIT_IDENTITY})
+
+
+def test_checks_see_the_task_branch_after_the_agent_left_it(tmp_path):
+    api, web, docs = (git_repo(tmp_path / n, {"a.txt": "base\n"}) for n in ("p-api", "p-web", "p-docs"))
+    for repo in (api, web):
+        git_out(repo, "checkout", "-qb", "feature/0422-x")
+        eval_commit(repo, "a.txt", "task\n")
+    git_out(api, "checkout", "-qb", "feature/0369-y", "main")  # the agent moved on, left a dirty tree
+    (api / "a.txt").write_text("other work\n")
+    (api / "new.txt").write_text("untracked\n")
+    with ev.on_task_branches(tmp_path) as drift:
+        assert drift == {"p-api": {"task_branch": "feature/0422-x", "head": "feature/0369-y", "dirty": True}}
+        assert (api / "a.txt").read_text() == "task\n" and not (api / "new.txt").exists()
+        assert git_out(api, "status", "--porcelain") == ""
+    assert git_out(api, "rev-parse", "--abbrev-ref", "HEAD").strip() == "feature/0369-y"
+    assert (api / "a.txt").read_text() == "other work\n" and (api / "new.txt").is_file()
+    assert git_out(api, "stash", "list") == ""
+    assert git_out(web, "rev-parse", "--abbrev-ref", "HEAD").strip() == "feature/0422-x"
+    assert git_out(docs, "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"

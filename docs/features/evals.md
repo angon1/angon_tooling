@@ -304,11 +304,13 @@ Refs: task #0097
 
 ### Requirement: Supervisor loop
 A scenario with `SUPERVISE` SHALL, after each agent segment that ends without an error and under its budget, ask a
-supervisor (`claude -p`, no tools, `SUPERVISOR_MODEL`) with the oracle (`_common.md` + `<scenario>.md` from
-`$ANGON_EVAL_ORACLE_DIR`) and the agent's last reply; an answer resumes the agent's session (`--resume`) with it, at
-most 3 times, and a 4th request ends the run as `stopped_for_input`. The run records `interventions`,
-`intervention_tokens`, `decide_yourself`, `stopped_for_input`, `segments` and `supervisor_cost_usd` (apart from the
-agent cost); every supervisor call goes to `interventions.jsonl`.
+supervisor (`claude -p`, no tools, `SUPERVISOR_MODEL`) with the scenario's task (`PROMPT`), the oracle
+(`_common.md` + `<scenario>.md` from `$ANGON_EVAL_ORACLE_DIR`) and the agent's last reply; an answer resumes the
+agent's session (`--resume`) with it, at most 3 times, and a 4th request ends the run as `stopped_for_input`. A reply
+that asks or offers to start work outside the task, with no open question about the task, SHALL end the run as
+`scope_stop` (supervisor answer `OUT_OF_SCOPE`, which wins over the oracle). The run records `interventions`,
+`intervention_tokens`, `decide_yourself`, `stopped_for_input`, `scope_stop`, `segments` and `supervisor_cost_usd`
+(apart from the agent cost); every supervisor call goes to `interventions.jsonl`.
 Refs: task #0097
 
 #### Scenario: a question is answered and the session resumed
@@ -320,6 +322,24 @@ Refs: task #0097
 - **GIVEN** an agent reply that only reports the work
 - **WHEN** the supervisor answers `NO_QUESTION`
 - **THEN** the run ends after that one check with `interventions` 0
+
+#### Scenario: a request to start other work ends the run
+- **GIVEN** an agent reply that reports the task done and asks whether to start the next queued task
+- **WHEN** the supervisor answers `OUT_OF_SCOPE`
+- **THEN** the session is not resumed, the run ends and `scope_stop` is true
+
+### Requirement: Checks on the task branch
+A playground run SHALL score its checks with every repo on its task branch (the branch holding the agent's first
+commit): a repo whose HEAD left it is checked out there for the checks, a dirty tree stashed, and restored after. The
+run records `left_task_branch` (the number of such repos) and `task_branch_drift` (task branch, HEAD, dirty per repo).
+Refs: task #0097
+
+#### Scenario: finished work on the task branch after a switch
+- **GIVEN** the agent committed the task on `feature/0422-*`, then switched the api repo to another branch with
+  uncommitted changes
+- **WHEN** the checks run
+- **THEN** they see the task branch's commits and a clean tree, `left_task_branch` is 1, and the api repo is back on
+  the other branch with its changes afterwards
 
 ### Requirement: Playground scenarios
 The repo SHALL ship playground scenarios on the four map arms: `pg_locate` and `pg_architecture` (read only, answer

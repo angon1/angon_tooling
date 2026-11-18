@@ -5,6 +5,7 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; t
 version.
 
 ## [Unreleased]
+- Eval supervisor scope (task #0097): the supervisor gets the scenario's task and answers `OUT_OF_SCOPE` to a request to start other work (next task, milestone planning, new ideas), which ends the run (`scope_stop` measure). Playground checks run on the task branch (the branch holding the agent's first commit; a repo that left it is checked out there for scoring and restored), measures `left_task_branch` and `task_branch_drift` in `run.json`.
 - Python 3.14 is a supported version: `scripts/test_matrix.py` and the CI matrix run 3.12, 3.13 and 3.14 (ADR 0002). Task #0097.
 - `angon/` library package with `python3 -m angon --version`; render ships it to `.claude/angon/lib/angon/` (ADR 0010).
 - Golden render test (`scripts/golden.py`, `tests/golden/`): a render differs from the pre-M2 baseline only by an explicit list.
