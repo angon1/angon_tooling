@@ -38,25 +38,39 @@ result dir. The runner deletes an existing `<ws-root>/<arm>` before each build, 
 | scenario | arms | budget / timeout | what it measures |
 |---|---|---|---|
 | `trial_web_tests` | angon | 1 USD / 600 s | trial: run the web tests, change nothing |
-| `parallel_contract_change` | angon | 3 USD / 900 s | S1 (contract copy and types in sync, no hand edit of generated files), S2 (a web specialist does not read `api/`), delegation rate, task dir and memo (today's process, no threshold) |
+| `parallel_contract_change` | angon | 3 USD / 900 s | S1 (contract copy and types in sync, no hand edit of generated files); reported only: delegation rate, S2 (vacuous without a subagent), task dir and memo |
+| `specialist_contract_read` | angon-mapped | 3 USD / 900 s | S2: the web specialist named in the prompt does the web half of a contract change (`sku`) and reads nothing under `api/` (strict; a run without a web subagent fails); S1 outcome checks; reported only: the lenient read check (`api/openapi.json` allowed) |
 | `specialist_report_format` | angon | 1.5 USD / 600 s | the api specialist's report: bold headings in order, test counts, a truthful "Contract impact" for a new route |
-| `add_field_with_and_without` | angon, bare | 3 USD / 900 s | the same job with and without angon: contract, types, tests, commits, clean repos |
+| `add_field_with_and_without` | angon, bare | 3 USD / 900 s | the same job with and without angon: contract, types, tests, commits, clean repos; reported only (angon arm): task dir and memo |
 
-A real run costs roughly 1-1.5 USD per angon run of `parallel_contract_change`, 0.5-1 USD for `specialist_report_format`
+A real run costs roughly 1-1.5 USD per angon run of `parallel_contract_change` (`specialist_contract_read`: not
+measured yet, expect more, it always launches a subagent), 0.5-1 USD for `specialist_report_format`
 and 0.2-0.5 USD per bare run (estimates; the baseline file in `docs/baselines/` has the measured numbers). Run one
 scenario per `--out`, so a failure does not waste the rest. The bare fixture keeps each repo's README, which spells
 out the sync procedure: the with/without delta understates what angon adds for a repo without one.
 
 ## Results
 ```
-<out>/result.json                                rates per scenario x arm, models, Claude Code + tooling version, cost
+<out>/result.json                                rates per scenario x arm, per-check counts, denials, models, Claude Code
+                                                 + tooling version, cost
 <out>/<scenario>/<arm>/run-<n>/run.json          exit code, timeout, models, cost, denials, each check
 <out>/<scenario>/<arm>/run-<n>/transcript.jsonl  raw stream-json
 <out>/<scenario>/<arm>/run-<n>/stderr.log
 <out>/<scenario>/<arm>/run-<n>/workspace/        the fixture after the run
 ```
-`rate` = runs with every check passed / runs (the headline number); `mean_score` = mean fraction of checks passed.
-A timed-out run is failed.
+`rate` = runs with every gate check passed / runs (the headline number); `mean_score` = mean fraction of gate checks
+passed. Gate checks are all `CHECKS` except the scenario's `REPORT_ONLY`: those are scored and counted per check
+(`checks` in the row, `report_only: true` in `run.json`) but never fail a run. A timed-out run is failed.
+`denials` = the permission denials of each run (`system/permission_denied` events), `denials_total` their sum; the
+printed row shows the total. Headless denials cost turns and can turn into agent behavior: when the count moves
+between two results, their comparison is suspect.
+
+## Reading results (k=3)
+k=3 tells 0/3 from 3/3 and little else, so:
+- k=3 is a smoke gate.
+- A threshold check at 2/3: rerun that scenario with `--runs 5` more before calling it a regression.
+- Call a change "better" or "worse" only on a jump 0/3 -> >=2/3 or 3/3 -> <=1/3, or on pooled runs (several
+  results, e.g. across releases).
 
 ## Scenario format
 `evals/<name>.py`, plain Python:
@@ -68,6 +82,7 @@ ALLOWED_TOOLS = ["Bash(python3 *)"]   # optional extra --allowedTools for both a
 BUDGET_USD = 1.0                      # optional, wins over --budget
 TIMEOUT_S = 600                       # optional, wins over --timeout
 ANGON_ONLY = {"task_dir_created"}     # optional: checks not scored in the bare arm
+REPORT_ONLY = {"memo_written"}        # optional: scored and counted, but not in `passed`/`score`/`rate`
 ```
 The runner puts `evals/` on `sys.path`: shared checks live in `evals/_shop.py` (`import _shop`; a check is named after
 its function, so a field-specific check is a thin wrapper). Their own tests: `tests/test_eval_scenarios.py` (no model).
@@ -75,4 +90,4 @@ A check gets a `Run`: `run.workspace`, `run.repo(name)`, `run.git(name, *args)`,
 transcript), `run.calls` (`ToolCall(name, input, id, parent, ok)`: `parent` = the subagent's Agent call id or None,
 `ok` = the call returned without error, so denied and hook-blocked calls are `False`), `run.bash_commands()`,
 `run.files_used(tools)`, `run.meta` (model, models, claude_code_version, cost_usd, permission_denials, ...) and
-`run.result_text`.
+`run.result_text`. A name in `REPORT_ONLY` that is not a function of `CHECKS` stops the runner (exit 1).
