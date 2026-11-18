@@ -25,7 +25,7 @@ or `.claude/` (Claude Code would load it into every run); `--out` must be absent
 
 Arms: `angon` (the rendered fixture), `bare` (repos only) and `angon-<name>` for every overlay dir
 `fixtures/shop/overlays/<name>/` (rendered with `--overlay <name>`; `angon-mapped` starts with committed maps, a
-mature instance; `fixtures/README.md`). A scenario's `ARMS` may name any of them; an unknown arm stops the runner.
+mature instance; `angon-indexed` with the code index and a short narrative instead; `fixtures/README.md`). A scenario's `ARMS` may name any of them; an unknown arm stops the runner.
 
 Each run: the fixture is rebuilt in `<ws-root>/<arm>` (`--render` for `angon`, `--bare` for `bare`, `--render
 --overlay <name>` for `angon-<name>`), `claude -p` runs
