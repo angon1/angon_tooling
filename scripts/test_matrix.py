@@ -14,7 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-PYTHONS = ("3.12", "3.13")
+PYTHONS = ("3.12", "3.13", "3.14")
 ROOT = Path(os.path.abspath(__file__)).parent.parent
 SUMMARY_RE = re.compile(r"^=*\s*(\d+ \w+.* in [\d.]+s.*?)\s*=*$")
 

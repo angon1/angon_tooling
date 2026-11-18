@@ -189,7 +189,7 @@ An unknown variable is an error.
 
 ## Development
 Stdlib-only Python (>= 3.12). Tests: `uv run --no-project --python 3.13 --with pytest pytest -q tests`.
-`python3 scripts/test_matrix.py` runs them on every supported Python (3.12 and 3.13) and is the release gate;
+`python3 scripts/test_matrix.py` runs them on every supported Python (3.12, 3.13 and 3.14) and is the release gate;
 CI runs the same matrix as an extra, not as the gate. The live-Postgres test of `dbmap.py` runs only with `ANGON_TEST_PG_URI` set to a throwaway
 database (it drops and recreates the `public` schema).
 
