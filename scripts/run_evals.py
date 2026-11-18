@@ -2,20 +2,24 @@
 """Run eval scenarios against the shop fixture with headless Claude Code (`claude -p`), k runs per arm.
 
     python3 scripts/run_evals.py <scenario> [...] --out DIR [--runs 3] [--arm angon|bare|angon-<overlay>|both]
-            [--model M] [--budget 1.0] [--max-total-usd 10] [--timeout 600] [--ws-root DIR]
+            [--model M] [--budget 1.0] [--max-total-usd 10] [--timeout 600] [--ws-root DIR] [--dry-run]
 
 A scenario is `evals/<name>.py` (or a path): `PROMPT` and `CHECKS` (functions `check(run) -> bool`), optional
-`ARMS`, `ALLOWED_TOOLS`, `BUDGET_USD`, `TIMEOUT_S`, `ANGON_ONLY`, `REPORT_ONLY` (counted, not in `passed`/`score`).
+`ARMS`, `ALLOWED_TOOLS`, `BUDGET_USD`, `TIMEOUT_S`, `ANGON_ONLY`, `REPORT_ONLY` (counted, not in `passed`/`score`),
+`SETUP` (a function of the workspace, run after the fixture build, before claude).
 Arms: `angon` (rendered fixture), `bare` (repos only) and `angon-<name>` for every overlay dir
 `fixtures/shop/overlays/<name>/` (rendered with it). Each run rebuilds the fixture in the arm's fixed workspace
 (`<ws-root>/<arm>`, trusted once by hand), runs `claude -p` there, scores the checks, then moves the workspace into
-`<out>/<scenario>/<arm>/run-<n>/`. Results: `run.json` per run, `<out>/result.json`. Manual only: every run costs
-real model usage. Exit 1 on a runner error (bad scenario, out dir, untrusted workspace).
+`<out>/<scenario>/<arm>/run-<n>/`. Results: `run.json` per run (checks, process measures), `<out>/result.json`.
+Manual only: every run costs real model usage. Exit 1 on a runner error (bad scenario, out dir, untrusted workspace,
+arm `angon-graphify` without `$ANGON_EVAL_GRAPHIFY`). `--dry-run` builds every scenario x arm in `<out>`, runs the
+arm setup, SETUP, the checks on an empty transcript and the arm's map-tool smoke command; no model, no trust check.
 """
 import argparse
 import importlib.util
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -45,6 +49,19 @@ ToolCall = namedtuple("ToolCall", "name input id parent ok")
 
 
 WS_MARKER = ".angon_evals_ws"
+GRAPHIFY_VAR = "ANGON_EVAL_GRAPHIFY"  # path to the `graphify` executable for arm angon-graphify (never installed here)
+EVAL_BIN = ".eval-bin"  # <workspace>/.eval-bin: map tools of the arm, first on the child PATH
+GRAPH = "docs/graph/merged.json"
+# the arm's map tool, run once by --dry-run in the built workspace (None: the arm has none)
+SMOKE = {"angon-indexed": [sys.executable, ".claude/angon/bin/code_index.py", "query", "items"],
+         "angon-graphify": ["graphify", "query", "items", "--graph", GRAPH]}
+SEARCH_TOOLS = {"Read": "reads", "Grep": "greps", "Glob": "globs"}
+_SEG = r"(?:^|[|;&(]\s*|\b(?:xargs|then|do)\s+)"
+BASH_SEARCH = re.compile(_SEG + r"(?:grep|egrep|rg|find|ls|cat|head|tail|sed|awk|tree)\b"
+                         r"|\bgit\s+(?:-C\s+\S+\s+)?(?:grep|ls-files)\b")
+MAP_QUERY = re.compile(r"\bcode_index\.py\b|" + _SEG + r"(?:\S*/)?graphify\s")
+TOKEN_KEYS = {"input": "inputTokens", "output": "outputTokens", "cache_read": "cacheReadInputTokens",
+              "cache_creation": "cacheCreationInputTokens"}
 
 
 class RunnerError(Exception):
@@ -103,9 +120,11 @@ def load_scenario(ref):
             raise RunnerError(f"{path}: {name} is missing")
     mod.NAME = path.stem
     for name, default in (("ARMS", ("angon",)), ("ALLOWED_TOOLS", []), ("BUDGET_USD", None), ("TIMEOUT_S", None),
-                          ("ANGON_ONLY", set()), ("REPORT_ONLY", set())):
+                          ("ANGON_ONLY", set()), ("REPORT_ONLY", set()), ("SETUP", None)):
         if not hasattr(mod, name):
             setattr(mod, name, default)
+    if mod.SETUP is not None and not callable(mod.SETUP):
+        raise RunnerError(f"{path}: SETUP must be a function of the workspace")
     unknown = sorted(set(mod.REPORT_ONLY) - {fn.__name__ for fn in mod.CHECKS})
     if unknown:
         raise RunnerError(f"{path}: REPORT_ONLY names no check in CHECKS: {', '.join(unknown)}")
@@ -167,6 +186,7 @@ def run_meta(events):
     results = [e for e in events if e.get("type") == "result"]
     last = results[-1] if results else {}
     turns = [r["num_turns"] for r in results if isinstance(r.get("num_turns"), int)]
+    usage = (last.get("modelUsage") or {}).values()
     texts = [r.get("result") or "" for r in results]
     return {
         "model": init.get("model"),
@@ -184,7 +204,41 @@ def run_meta(events):
         "memory_paths": init.get("memory_paths"),
         "mcp_servers": [s.get("name") for s in init.get("mcp_servers") or []] if init else None,
         "result_text": "\n\n".join(texts) if results else None,
+        "tokens": {k: sum(u.get(key) or 0 for u in usage) for k, key in TOKEN_KEYS.items()} if usage else None,
     }
+
+
+def is_bash_search(command):
+    """A shell command that searches or reads files (grep, find, ls, cat, sed, git grep, ...)."""
+    return bool(BASH_SEARCH.search(command))
+
+
+def is_map_query(command):
+    """A call of a map tool: the code index (`code_index.py`) or graphify."""
+    return bool(MAP_QUERY.search(command))
+
+
+def measures(run):
+    """Process measures of a run (main session + subagents): tool calls, Read/Grep/Glob calls, Bash searches, map
+    queries, their search total, and tokens summed over the models (None without a result event)."""
+    calls = run.calls
+    m = {"tool_calls": len(calls), **{key: sum(c.name == tool for c in calls) for tool, key in SEARCH_TOOLS.items()}}
+    commands = bash_commands(calls)
+    m["bash_search"] = sum(map(is_bash_search, commands))
+    m["map_queries"] = sum(map(is_map_query, commands))
+    m["search_total"] = sum(m[k] for k in ("reads", "greps", "globs", "bash_search", "map_queries"))
+    tokens = run.meta["tokens"] or {}
+    return {**m, **{f"{k}_tokens": tokens.get(k) for k in TOKEN_KEYS}}
+
+
+def mean_measures(runs):
+    """Mean of each measure (and duration_s) over the runs that have it; None values are left out."""
+    values = {}
+    for r in runs:
+        for k, v in [*(r.get("measures") or {}).items(), ("duration_s", r.get("duration_s"))]:
+            if v is not None:
+                values.setdefault(k, []).append(v)
+    return {k: sum(v) / len(v) for k, v in values.items()} if any("measures" in r for r in runs) else {}
 
 
 def git(repo, *args):
@@ -207,6 +261,41 @@ def child_env():
     """os.environ without the calling session's CLAUDECODE / CLAUDE_* vars, a fixed git identity, no auto-memory."""
     env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE" and not k.startswith("CLAUDE_")}
     return {**env, **GIT_IDENTITY, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
+
+
+def graphify_bin():
+    """The graphify executable named by $ANGON_EVAL_GRAPHIFY; RunnerError when unset or not executable."""
+    value = os.environ.get(GRAPHIFY_VAR)
+    if not value:
+        raise RunnerError(f"arm angon-graphify needs ${GRAPHIFY_VAR} = path to the graphify executable "
+                          "(e.g. a venv with graphifyy==0.9.112; the runner never installs it)")
+    exe = Path(value).expanduser().absolute()
+    if not (exe.is_file() and os.access(exe, os.X_OK)):
+        raise RunnerError(f"${GRAPHIFY_VAR}={exe} is not an executable file")
+    return exe
+
+
+def arm_setup(arm, workspace):
+    """(env additions, extra allowed tools) of the arm. angon-graphify: `graphify` symlinked into
+    <workspace>/.eval-bin, which goes first on the child PATH, plus `Bash(graphify *)`."""
+    if arm != "angon-graphify":
+        return {}, []
+    exe = graphify_bin()
+    bin_dir = Path(workspace) / EVAL_BIN
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "graphify").symlink_to(exe)
+    path = os.pathsep.join(p for p in (str(bin_dir), os.environ.get("PATH")) if p)
+    return {"PATH": path, "GRAPHIFY_BACKEND": "none"}, ["Bash(graphify *)"]
+
+
+def prepare(scenario, arm, workspace):
+    """Build the arm's fixture in `workspace` (absent), then the arm setup and the scenario's SETUP; returns
+    (child env, allowed tools)."""
+    mf.make_fixture(workspace, **fixture_args(arm))
+    extra_env, extra_tools = arm_setup(arm, workspace)
+    if scenario.SETUP:
+        scenario.SETUP(Path(workspace))
+    return {**child_env(), **extra_env}, [*scenario.ALLOWED_TOOLS, *extra_tools]
 
 
 def check_clean_ancestry(path):
@@ -277,15 +366,15 @@ def run_once(scenario, arm, index, workspace, run_dir, model, budget, timeout):
     check_own_workspace(workspace)
     if workspace.exists():
         shutil.rmtree(workspace)
-    mf.make_fixture(workspace, **fixture_args(arm))
+    env, allowed = prepare(scenario, arm, workspace)
     (workspace.parent / WS_MARKER).write_text("workspaces of scripts/run_evals.py; created by it, deleted by it\n")
     run_dir.mkdir(parents=True)
     transcript = run_dir / "transcript.jsonl"
     start = time.monotonic()
     timed_out = False
     with open(transcript, "w") as out, open(run_dir / "stderr.log", "w") as err:
-        proc = subprocess.Popen(claude_cmd(scenario.PROMPT, model, budget, scenario.ALLOWED_TOOLS), cwd=workspace,
-                                stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=child_env(),
+        proc = subprocess.Popen(claude_cmd(scenario.PROMPT, model, budget, allowed), cwd=workspace,
+                                stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=env,
                                 start_new_session=True)
         try:
             proc.wait(timeout=timeout)
@@ -300,7 +389,7 @@ def run_once(scenario, arm, index, workspace, run_dir, model, budget, timeout):
     run_score, passed = verdict(checks, timed_out)
     meta = {k: v for k, v in run.meta.items() if k != "result_text"}
     record = {"scenario": scenario.NAME, "arm": arm, "index": index, "exit_code": proc.returncode,
-              "timed_out": timed_out, "duration_s": duration, **meta, "checks": checks,
+              "timed_out": timed_out, "duration_s": duration, **meta, "measures": measures(run), "checks": checks,
               "score": run_score, "passed": passed}
     (run_dir / "run.json").write_text(json.dumps(record, indent=2) + "\n")
     return record
@@ -322,7 +411,34 @@ def summarize(scenario_name, arm, runs, skipped=0, api_errors=()):
             "models": sorted({m for r in runs for m in r["models"] or []}),
             "checks": counts,
             "errors": sum(bool(r["is_error"] or r["timed_out"] or r["exit_code"] != 0) for r in runs),
-            "skipped": skipped, "api_errors": list(api_errors), "denials": denials, "denials_total": sum(denials)}
+            "skipped": skipped, "api_errors": list(api_errors), "denials": denials, "denials_total": sum(denials),
+            "measures": mean_measures(runs)}
+
+
+def dry_run(plan, out):
+    """Build each scenario x arm in <out>/<scenario>/<arm>/dry-run/workspace without a model: arm setup, SETUP, the
+    checks on an empty transcript (one that raises is a problem), the arm's SMOKE command (non-zero exit is a
+    problem). Writes <out>/dry-run.json; returns True when every row is ok."""
+    rows = []
+    for scenario, arm in plan:
+        ws = out / scenario.NAME / arm / "dry-run" / "workspace"
+        env, allowed = prepare(scenario, arm, ws)
+        run = Run(ws, [])
+        checks = score(scenario, arm, run)
+        problems = [f"check {c['name']} raised {c['error']}" for c in checks if c["error"]]
+        smoke = None
+        if arm in SMOKE:
+            p = subprocess.run(SMOKE[arm], cwd=ws, env=env, capture_output=True, text=True)
+            smoke = {"command": SMOKE[arm], "exit_code": p.returncode, "stdout": p.stdout[-2000:],
+                     "stderr": p.stderr[-2000:]}
+            if p.returncode != 0:
+                problems.append(f"smoke {' '.join(SMOKE[arm])} exited {p.returncode}")
+        rows.append({"scenario": scenario.NAME, "arm": arm, "ok": not problems, "problems": problems,
+                     "allowed_tools": allowed, "setup": scenario.SETUP is not None, "smoke": smoke,
+                     "measures": measures(run), "checks": checks})
+        print(f"dry run {scenario.NAME:<24} {arm:<16} {'ok' if not problems else '; '.join(problems)}")
+    (out / "dry-run.json").write_text(json.dumps({"schema": 1, "plan": rows}, indent=2) + "\n")
+    return all(r["ok"] for r in rows)
 
 
 def tooling_state():
@@ -355,6 +471,8 @@ def main(argv=None):
     ap.add_argument("--timeout", type=float, default=600, help="seconds per run (scenario TIMEOUT_S wins)")
     ap.add_argument("--ws-root", default="~/angon_evals_ws",
                     help="parent of the fixed, trusted workspaces <ws-root>/<arm> (default %(default)s)")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="build every scenario x arm in --out and run checks + map-tool smoke, no model")
     args = ap.parse_args(argv)
     out = Path(args.out).expanduser()
     ws_root = Path(args.ws_root).expanduser().resolve()
@@ -363,6 +481,11 @@ def main(argv=None):
         plan = [(s, a) for s in scenarios
                 for a in (("angon", "bare") if args.arm == "both" else (args.arm,) if args.arm else s.ARMS)]
         check_out_dir(out)
+        if "angon-graphify" in (a for _, a in plan):
+            graphify_bin()
+        if args.dry_run:
+            out.mkdir(parents=True, exist_ok=True)
+            return 0 if dry_run(plan, out) else 1
         check_clean_ancestry(ws_root)
         if not shutil.which("claude"):
             raise RunnerError("claude is not on PATH")
