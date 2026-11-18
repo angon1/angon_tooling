@@ -5,11 +5,12 @@
             [--model M] [--budget 1.0] [--max-total-usd 10] [--timeout 600] [--ws-root DIR]
 
 A scenario is `evals/<name>.py` (or a path): `PROMPT` and `CHECKS` (functions `check(run) -> bool`), optional
-`ARMS`, `ALLOWED_TOOLS`, `BUDGET_USD`, `TIMEOUT_S`, `ANGON_ONLY`. Arms: `angon` (rendered fixture), `bare` (repos
-only) and `angon-<name>` for every overlay dir `fixtures/shop/overlays/<name>/` (rendered with it). Each run rebuilds the fixture in the arm's fixed
-workspace (`<ws-root>/<arm>`, trusted once by hand), runs `claude -p` there, scores the checks, then moves the
-workspace into `<out>/<scenario>/<arm>/run-<n>/`. Results: `run.json` per run, `<out>/result.json`. Manual only:
-every run costs real model usage. Exit 1 on a runner error (bad scenario, out dir, untrusted workspace).
+`ARMS`, `ALLOWED_TOOLS`, `BUDGET_USD`, `TIMEOUT_S`, `ANGON_ONLY`, `REPORT_ONLY` (counted, not in `passed`/`score`).
+Arms: `angon` (rendered fixture), `bare` (repos only) and `angon-<name>` for every overlay dir
+`fixtures/shop/overlays/<name>/` (rendered with it). Each run rebuilds the fixture in the arm's fixed workspace
+(`<ws-root>/<arm>`, trusted once by hand), runs `claude -p` there, scores the checks, then moves the workspace into
+`<out>/<scenario>/<arm>/run-<n>/`. Results: `run.json` per run, `<out>/result.json`. Manual only: every run costs
+real model usage. Exit 1 on a runner error (bad scenario, out dir, untrusted workspace).
 """
 import argparse
 import importlib.util
@@ -102,9 +103,12 @@ def load_scenario(ref):
             raise RunnerError(f"{path}: {name} is missing")
     mod.NAME = path.stem
     for name, default in (("ARMS", ("angon",)), ("ALLOWED_TOOLS", []), ("BUDGET_USD", None), ("TIMEOUT_S", None),
-                          ("ANGON_ONLY", set())):
+                          ("ANGON_ONLY", set()), ("REPORT_ONLY", set())):
         if not hasattr(mod, name):
             setattr(mod, name, default)
+    unknown = sorted(set(mod.REPORT_ONLY) - {fn.__name__ for fn in mod.CHECKS})
+    if unknown:
+        raise RunnerError(f"{path}: REPORT_ONLY names no check in CHECKS: {', '.join(unknown)}")
     unknown = [a for a in mod.ARMS if a not in arms()]
     if unknown:
         raise RunnerError(f"{path}: unknown arm(s) in ARMS: {', '.join(unknown)} (known: {', '.join(arms())})")
@@ -250,11 +254,21 @@ def score(scenario, arm, run):
     for fn in scenario.CHECKS:
         if arm == "bare" and fn.__name__ in scenario.ANGON_ONLY:
             continue
+        check = {"name": fn.__name__, "passed": False, "error": None,
+                 "report_only": fn.__name__ in scenario.REPORT_ONLY}
         try:
-            checks.append({"name": fn.__name__, "passed": bool(fn(run)), "error": None})
+            check["passed"] = bool(fn(run))
         except Exception as e:  # a failing check is a result, not a runner error
-            checks.append({"name": fn.__name__, "passed": False, "error": f"{type(e).__name__}: {e}"})
+            check["error"] = f"{type(e).__name__}: {e}"
+        checks.append(check)
     return checks
+
+
+def verdict(checks, timed_out):
+    """(score, passed) of a run over its gate checks; REPORT_ONLY checks are counted per check but left out here."""
+    gate = [c for c in checks if not c["report_only"]]
+    passed = sum(c["passed"] for c in gate)
+    return (passed / len(gate) if gate else 0.0), (bool(gate) and passed == len(gate) and not timed_out)
 
 
 def run_once(scenario, arm, index, workspace, run_dir, model, budget, timeout):
@@ -283,12 +297,11 @@ def run_once(scenario, arm, index, workspace, run_dir, model, budget, timeout):
     run = Run(workspace, read_events(transcript))
     checks = score(scenario, arm, run)
     shutil.move(workspace, run_dir / "workspace")
-    passed = sum(c["passed"] for c in checks)
+    run_score, passed = verdict(checks, timed_out)
     meta = {k: v for k, v in run.meta.items() if k != "result_text"}
     record = {"scenario": scenario.NAME, "arm": arm, "index": index, "exit_code": proc.returncode,
               "timed_out": timed_out, "duration_s": duration, **meta, "checks": checks,
-              "score": passed / len(checks) if checks else 0.0,
-              "passed": bool(checks) and passed == len(checks) and not timed_out}
+              "score": run_score, "passed": passed}
     (run_dir / "run.json").write_text(json.dumps(record, indent=2) + "\n")
     return record
 
@@ -301,6 +314,7 @@ def summarize(scenario_name, arm, runs, skipped=0, api_errors=()):
         for c in r["checks"]:
             counts[c["name"]] = counts.get(c["name"], 0) + c["passed"]
     passed = sum(r["passed"] for r in runs)
+    denials = [len(r["permission_denials"] or []) for r in runs]
     return {"scenario": scenario_name, "arm": arm, "runs": len(runs), "runs_passed": passed,
             "rate": passed / len(runs) if runs else None,
             "mean_score": sum(r["score"] for r in runs) / len(runs) if runs else None,
@@ -308,7 +322,7 @@ def summarize(scenario_name, arm, runs, skipped=0, api_errors=()):
             "models": sorted({m for r in runs for m in r["models"] or []}),
             "checks": counts,
             "errors": sum(bool(r["is_error"] or r["timed_out"] or r["exit_code"] != 0) for r in runs),
-            "skipped": skipped, "api_errors": list(api_errors)}
+            "skipped": skipped, "api_errors": list(api_errors), "denials": denials, "denials_total": sum(denials)}
 
 
 def tooling_state():
@@ -381,7 +395,8 @@ def main(argv=None):
         rows.append(row)
         rate = "-" if row["rate"] is None else f"{row['rate']:.2f}"
         print(f"{row['scenario']:<28} {arm:<12} {row['runs_passed']}/{row['runs']} rate {rate}  "
-              f"cost {row['cost_usd'] or 0:.3f} USD" + (f"  skipped {skipped}" if skipped else ""))
+              f"cost {row['cost_usd'] or 0:.3f} USD  denials {row['denials_total']}"
+              + (f"  skipped {skipped}" if skipped else ""))
     result = {"schema": 1, "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "tooling": tooling_state(), "claude_code_version": claude_version(records),
               "model_requested": args.model, "permission_mode": PERMISSION_MODE, "runs_per_arm": args.runs,

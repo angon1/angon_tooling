@@ -210,12 +210,35 @@ def test_check_trusted(tmp_path, monkeypatch):
 
 def test_summarize():
     runs = [{"passed": True, "score": 1.0, "cost_usd": 0.1, "models": ["a"], "is_error": False, "timed_out": False,
-             "exit_code": 0, "checks": [{"name": "x", "passed": True}, {"name": "y", "passed": True}]},
+             "exit_code": 0, "permission_denials": [{"tool": "Bash"}] * 3,
+             "checks": [{"name": "x", "passed": True}, {"name": "y", "passed": True}]},
             {"passed": False, "score": 0.5, "cost_usd": None, "models": None, "is_error": True, "timed_out": True,
-             "exit_code": -9, "checks": [{"name": "x", "passed": True}, {"name": "y", "passed": False}]}]
+             "exit_code": -9, "permission_denials": [],
+             "checks": [{"name": "x", "passed": True}, {"name": "y", "passed": False}]}]
     row = ev.summarize("s", "angon", runs, skipped=1)
     assert row == {"scenario": "s", "arm": "angon", "runs": 2, "runs_passed": 1, "rate": 0.5, "mean_score": 0.75,
-                   "cost_usd": 0.1, "models": ["a"], "checks": {"x": 2, "y": 1}, "errors": 1, "skipped": 1, "api_errors": []}
+                   "cost_usd": 0.1, "models": ["a"], "checks": {"x": 2, "y": 1}, "errors": 1, "skipped": 1,
+                   "api_errors": [], "denials": [3, 0], "denials_total": 3}
+    assert ev.summarize("s", "angon", [])["denials"] == [] and ev.summarize("s", "angon", [])["denials_total"] == 0
+
+
+def test_report_only_checks_are_counted_but_do_not_gate():
+    checks = [{"name": "x", "passed": True, "report_only": False},
+              {"name": "y", "passed": False, "report_only": True}]
+    assert ev.verdict(checks, timed_out=False) == (1.0, True)
+    assert ev.verdict(checks, timed_out=True) == (1.0, False)
+    assert ev.verdict([{"name": "y", "passed": True, "report_only": True}], timed_out=False) == (0.0, False)
+    assert ev.verdict([], timed_out=False) == (0.0, False)
+
+
+def test_load_scenario_report_only(tmp_path):
+    assert ev.load_scenario("trial_web_tests").REPORT_ONLY == set()
+    p = tmp_path / "ro.py"
+    p.write_text(SCENARIO + 'REPORT_ONLY = {"explodes"}\n')
+    assert ev.load_scenario(str(p)).REPORT_ONLY == {"explodes"}
+    p.write_text(SCENARIO + 'REPORT_ONLY = {"explodes", "no_such_check"}\n')
+    with pytest.raises(ev.RunnerError, match="no_such_check"):
+        ev.load_scenario(str(p))
 
 
 # --- end to end with a fake claude ----------------------------------------------------------------------------
@@ -293,6 +316,19 @@ def test_end_to_end_both_arms(env, capsys):
     assert "CLAUDE_CODE_DISABLE_AUTO_MEMORY" in calls[0]["env"]
     out = capsys.readouterr().out
     assert "scen" in out and "angon" in out and "0/2" in out
+
+
+def test_end_to_end_report_only_and_denials(env, capsys):
+    env.scenario.write_text(SCENARIO + 'REPORT_ONLY = {"explodes"}\n')
+    assert ev.main([*env.args, "--runs", "2"]) == 0
+    row = json.loads((env.out / "result.json").read_text())["results"][0]
+    assert row["runs_passed"] == 2 and row["rate"] == 1.0 and row["mean_score"] == 1.0
+    assert row["checks"]["explodes"] == 0  # still counted per check
+    assert row["denials"] == [5, 5] and row["denials_total"] == 10
+    rec = json.loads((env.out / "scen" / "angon" / "run-1" / "run.json").read_text())
+    assert {c["name"]: c["report_only"] for c in rec["checks"]}["explodes"] is True
+    assert rec["passed"] is True and rec["score"] == 1.0
+    assert "denials 10" in capsys.readouterr().out
 
 
 def test_artifact_check_sees_the_commit(env, monkeypatch):
