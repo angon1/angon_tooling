@@ -3,10 +3,12 @@
 registry, queried instead of reading a map.
 
   code_index.py build [--project-dir D] [--out FILE]      write the index (default docs/index/code-index.json)
-  code_index.py query "<words>" [--budget N]               best hits, one line each: symbol  kind  repo/file:line — doc
-  code_index.py explain <symbol>                           one symbol (`name`, `Class.method`, `repo:name`) and its
-                                                           direct neighbours: members, imports, importers, contract
-                                                           edges, matching fetch calls / operations
+  code_index.py query ["<words>"] [--repo R]... [--kind K]... [--name REGEX] [--names-only] [--budget N]
+                                                           best hits, one line each: symbol  kind  repo/file:line — first
+                                                           doc line; without words: every filtered hit by repo/file/line
+  code_index.py explain <symbol>                           one symbol (`name`, `Class.method`, `repo:name`), its full
+                                                           docstring and its direct neighbours: members, imports,
+                                                           importers, contract edges, matching fetch calls / operations
 
 Exit codes: 0 ok, 1 error (no index, bad config), 3 ambiguous symbol (candidates listed), 4 no match.
 Stdlib only. Python is read with `ast`; TS/JS with a small regex pass; files are the repo's tracked files.
@@ -28,7 +30,7 @@ from angon.contracts.registry import ContractError, load  # noqa: E402
 
 CONFIG_REL = Path(".claude/angon.config.json")
 INDEX_REL = "docs/index/code-index.json"
-VERSION = 1
+VERSION = 2
 SKIP_DIRS = {".git", ".claude", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".tox",
              ".mypy_cache", ".pytest_cache", "angon_tooling", "graphify-out"}
 PY = (".py",)
@@ -47,6 +49,10 @@ def repo_files(repo_path: Path) -> list:
                  for d, dirs, files in os.walk(repo_path) for f in files]
     return sorted(n for n in names
                   if not SKIP_DIRS.intersection(PurePosixPath(n).parts) and (repo_path / n).is_file())
+
+
+def _doc(doc):
+    return doc.strip() if doc else ""
 
 
 def _first_line(doc):
@@ -74,11 +80,11 @@ def _py_symbols(body, prefix, in_class):
         if isinstance(node, ast.ClassDef):
             name = prefix + node.name
             out.append({"name": name, "kind": "class", "line": node.lineno,
-                        "doc": _first_line(ast.get_docstring(node))})
+                        "doc": _doc(ast.get_docstring(node))})
             out += _py_symbols(node.body, name + ".", True)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             out.append({"name": prefix + node.name, "kind": "method" if in_class else "function",
-                        "line": node.lineno, "doc": _first_line(ast.get_docstring(node)),
+                        "line": node.lineno, "doc": _doc(ast.get_docstring(node)),
                         "signature": _signature(node)})
         elif not in_class and isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
@@ -89,15 +95,15 @@ def _py_symbols(body, prefix, in_class):
 
 
 def python_entry(rel: str, text: str) -> dict:
-    """{lang, imports, symbols} of one Python file: the module (first docstring line), classes, functions and
-    methods (signature, first docstring line), UPPER_CASE module constants; imports as dotted names
+    """{lang, imports, symbols} of one Python file: the module (docstring), classes, functions and methods
+    (signature, docstring), UPPER_CASE module constants; imports as dotted names
     (`from a import b` -> `a.b`). A file that does not parse yields the module symbol only."""
     module = {"name": _module_name(rel), "kind": "module", "line": 1, "doc": ""}
     try:
         tree = ast.parse(text)
     except (SyntaxError, ValueError):
         return {"lang": "python", "imports": [], "symbols": [module]}
-    module["doc"] = _first_line(ast.get_docstring(tree))
+    module["doc"] = _doc(ast.get_docstring(tree))
     imports = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -120,32 +126,36 @@ FETCH = re.compile(r"""\bfetch\(\s*(`[^`]*`|'[^']*'|"[^"]*")""")
 METHOD = re.compile(r"""\bmethod\s*:\s*['"`](\w+)['"`]""")
 
 
-def _comment(line):
-    s = line.strip()
-    if s.startswith("//"):
-        return s.lstrip("/").strip()
-    if s.startswith("/*") or (s.startswith("*") and not s.startswith("*/")):
-        return s.strip("/*").strip()
-    return ""
+def _comment_above(lines, i):
+    """The `/* ... */` block or the consecutive `//` lines right above lines[i], markers stripped ("" when none)."""
+    j = i - 1
+    if j >= 0 and lines[j].strip().endswith("*/"):
+        while j > 0 and not lines[j].strip().startswith("/*"):
+            j -= 1
+        block = [re.sub(r"^/\*+|\*+/$|^\*", "", l.strip()).strip() for l in lines[j:i]]
+    else:
+        while j >= 0 and lines[j].strip().startswith("//"):
+            j -= 1
+        block = [l.strip().lstrip("/").strip() for l in lines[j + 1:i]]
+    return "\n".join(block).strip()
 
 
 def script_entry(rel: str, text: str) -> dict:
     """{lang, imports, symbols, fetch} of one TS/JS file: exported functions/classes/types/interfaces/consts/enums
-    (doc = comment line right above), imported module specifiers, `fetch(` calls with a literal URL
+    (doc = the comment block right above), imported module specifiers, `fetch(` calls with a literal URL
     ({url, method, line, in})."""
     lines = text.splitlines()
     symbols, imports, fetch, current = [], set(), [], None
     for n, line in enumerate(lines, 1):
-        doc = _comment(lines[n - 2]) if n > 1 else ""
         m = ANY_FN.match(line)
         if m:
             current = m.group(1) or m.group(2)
         if m := EXPORT_FN.match(line):
-            symbols.append({"name": m.group(1), "kind": "function", "line": n, "doc": doc,
+            symbols.append({"name": m.group(1), "kind": "function", "line": n, "doc": _comment_above(lines, n - 1),
                             "signature": m.group(1) + (m.group(2) or "(...)")})
         elif m := EXPORT_DECL.match(line):
             kind = {"let": "variable", "var": "variable"}.get(m.group(1), m.group(1))
-            symbols.append({"name": m.group(2), "kind": kind, "line": n, "doc": doc})
+            symbols.append({"name": m.group(2), "kind": kind, "line": n, "doc": _comment_above(lines, n - 1)})
         if m := IMPORT.match(line):
             imports.add(m.group(1))
         imports.update(REQUIRE.findall(line))
@@ -262,10 +272,14 @@ def rows(index: dict) -> list:
     return out
 
 
+def _loc(row):
+    return row["rpath"] + (f"/{row['file']}" if row.get("file") else "") + (f":{row['line']}" if row.get("line") else "")
+
+
 def line_of(row) -> str:
-    loc = row["rpath"] + (f"/{row['file']}" if row.get("file") else "") + (f":{row['line']}" if row.get("line") else "")
     label = row.get("signature") or row["name"]
-    return f"{label}  {row['kind']}  {loc}" + (f"  — {row['doc']}" if row.get("doc") else "")
+    doc = _first_line(row.get("doc"))
+    return f"{label}  {row['kind']}  {_loc(row)}" + (f"  — {doc}" if doc else "")
 
 
 def tokens(text: str) -> set:
@@ -277,20 +291,29 @@ def tokens(text: str) -> set:
     return out
 
 
-def query(index: dict, words: str, budget: int = BUDGET) -> tuple:
-    """(lines, exit code) of the best hits for words; 4 when nothing matches."""
+def query(index: dict, words: str = "", budget: int = BUDGET, repos=(), kinds=(), name=None,
+          names_only=False) -> tuple:
+    """(lines, exit code) of the best hits for words, kept when they pass the filters (repo name or alias, kind,
+    case-insensitive regex searched in the name); without words every filtered row, by repo/file/line. 4 when
+    nothing matches."""
     wanted = sorted(tokens(words))
+    pattern = re.compile(name, re.IGNORECASE) if name else None
     scored = []
     for row in rows(index):
+        if (repos and not {row["repo"], row.get("alias")} & set(repos)) or (kinds and row["kind"] not in kinds) \
+                or (pattern and not pattern.search(row["name"])):
+            continue
         names = tokens(row["name"])
         hay = " ".join(str(row.get(k) or "") for k in ("name", "signature", "kind", "file", "doc", "url")).lower()
         score = sum(3 if w in names else 1 if w in hay else 0 for w in wanted)
-        if score:
+        if score or not wanted:
             scored.append((-score, row["repo"], row.get("file") or "", row.get("line") or 0, row["name"], row))
     if not scored:
-        return [f"no match for {words!r} (try other words, or code_index.py build when the code changed)"], 4
+        return [f"no match for {words!r} with these filters (try other words or filters, or code_index.py build "
+                "when the code changed)"], 4
     scored.sort(key=lambda s: s[:5])
-    lines = [line_of(s[-1]) for s in scored[:budget]]
+    show = (lambda r: f"{r['name']}  {r['kind']}  {_loc(r)}") if names_only else line_of
+    lines = [show(s[-1]) for s in scored[:budget]]
     if len(scored) > budget:
         lines.append(f"... truncated, {len(scored) - budget} more (narrow the query or raise --budget)")
     return lines, 0
@@ -389,6 +412,8 @@ def explain(index: dict, symbol: str) -> tuple:
                 *(f"  {line_of(r)}" for r in found)], 3
     (row,) = found
     lines = [line_of(row)]
+    if "\n" in row.get("doc", ""):
+        lines += [f"    {l}" if l else "" for l in row["doc"].splitlines()]
     same_file = [r for r in all_rows if r["repo"] == row["repo"] and r.get("file") == row.get("file")
                  and r is not row and r["kind"] not in ("contract", "operation")]
     if row["kind"] in ("contract", "operation"):
@@ -429,18 +454,36 @@ def stale(project_dir: Path, index: dict) -> list:
     return out
 
 
+def _regex(text):
+    try:
+        re.compile(text)
+    except re.error as exc:
+        raise argparse.ArgumentTypeError(f"bad regex {text!r}: {exc}")
+    return text
+
+
 def main(argv=None, project_dir=None) -> int:
     ap = argparse.ArgumentParser(prog="code_index", description="deterministic code index: build, query, explain")
     ap.add_argument("--project-dir", default=str(project_dir or Path.cwd()))
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("build", help=f"write the index (default {INDEX_REL})")
     b.add_argument("--out", help="output file")
-    q = sub.add_parser("query", help="best hits for some words, one line each")
-    q.add_argument("words")
+    q = sub.add_parser("query", help="best hits for some words and/or filters, one line each")
+    q.add_argument("words", nargs="?", default="", help="words to score (optional when a filter is given)")
+    q.add_argument("--repo", action="append", default=[], help="only this repo (name or alias); repeatable")
+    q.add_argument("--kind", action="append", default=[],
+                   help="only this kind (function, method, class, constant, module, file, fetch, contract, "
+                        "operation; TS/JS: type, interface, enum, const, variable); repeatable")
+    q.add_argument("--name", type=_regex, help="only names matching this regex (case-insensitive, e.g. 'create|update')")
+    q.add_argument("--names-only", action="store_true", help="print `name  kind  repo/file:line` only")
     q.add_argument("--budget", type=int, default=BUDGET, help=f"max hit lines (default {BUDGET})")
-    e = sub.add_parser("explain", help="one symbol and its direct neighbours")
+    e = sub.add_parser("explain", help="one symbol, its full docstring and its direct neighbours")
     e.add_argument("symbol")
     args = ap.parse_args(argv)
+    if args.cmd == "query" and not (args.words.strip() or args.repo or args.kind or args.name):
+        print(f"code_index: error: query needs words or a filter (--repo, --kind, --name)\n{q.format_usage()}",
+              end="", file=sys.stderr)
+        return 1
     root = Path(args.project_dir).resolve()
     try:
         if args.cmd == "build":
@@ -457,12 +500,18 @@ def main(argv=None, project_dir=None) -> int:
         if not path.is_file():
             raise ContractError(f"no index at {INDEX_REL} (run code_index.py build)")
         index = json.loads(path.read_text())
+        if index.get("version") != VERSION:
+            raise ContractError(f"index version {index.get('version')}, this code_index.py reads {VERSION}: "
+                                "rebuild (code_index.py build)")
     except ContractError as exc:
         print(f"code_index: error: {exc}", file=sys.stderr)
         return 1
     for line in stale(root, index):
         print(line, file=sys.stderr)
-    lines, code = query(index, args.words, args.budget) if args.cmd == "query" else explain(index, args.symbol)
+    if args.cmd == "query":
+        lines, code = query(index, args.words, args.budget, args.repo, args.kind, args.name, args.names_only)
+    else:
+        lines, code = explain(index, args.symbol)
     print("\n".join(lines))
     return code
 

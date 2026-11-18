@@ -211,7 +211,7 @@
      "lang": "python",
      "symbols": [
       {
-       "doc": "Generate src/api/schema.d.ts from openapi/api.openapi.json (a stdlib stand-in for openapi-typescript).",
+       "doc": "Generate src/api/schema.d.ts from openapi/api.openapi.json (a stdlib stand-in for openapi-typescript).\n`--check` exits 1 when the committed file is stale.",
        "kind": "module",
        "line": 1,
        "name": "gen_types"
@@ -269,7 +269,7 @@
      "lang": "python",
      "symbols": [
       {
-       "doc": "Copy the api contract into openapi/api.openapi.json. `--check` exits 1 when the copy differs.",
+       "doc": "Copy the api contract into openapi/api.openapi.json. `--check` exits 1 when the copy differs.\nDefault source is ../api/openapi.json (the sibling repo in project_dir); `--source <file>` overrides it.",
        "kind": "module",
        "line": 1,
        "name": "scripts.sync_contract"
@@ -486,5 +486,5 @@
    "path": "worker"
   }
  },
- "version": 1
+ "version": 2
 }

@@ -82,6 +82,22 @@ export const VERSION = "1";
 '''
 
 
+TS_DOCS = '''/**
+ * Get one item.
+ *
+ * Throws on 404.
+ */
+export function getItem(id: number) { return id; }
+
+// Item URL.
+// Relative to base.
+export const itemUrl = (id: number) => `/items/${id}`;
+
+/* plain */
+export class Store {}
+'''
+
+
 def commit(repo, files):
     repo.mkdir(parents=True, exist_ok=True)
     if not (repo / ".git").exists():
@@ -131,7 +147,7 @@ def test_python_symbols_signatures_docs_and_imports():
     by = {s["name"]: s for s in e["symbols"]}
     assert e["lang"] == "python"
     assert by["pkg.app"] == {"name": "pkg.app", "kind": "module", "line": 1, "doc": "Shop API: routes and handlers."}
-    assert by["Response"]["kind"] == "class" and by["Response"]["doc"] == "One HTTP response."
+    assert by["Response"]["kind"] == "class" and by["Response"]["doc"] == "One HTTP response.\n\nMore text."
     assert by["Response"]["line"] == 11
     assert by["Response.render"]["kind"] == "method"
     assert by["Response.render"]["signature"] == "render(self, indent: int=2) -> str"
@@ -158,6 +174,12 @@ def test_script_exports_imports_and_fetch_calls():
                           {"url": "${base}/items", "method": "POST", "line": 10, "in": "createItem"}]
     kinds = {s["name"]: s["kind"] for s in ci.script_entry("s.d.ts", TS_SCHEMA)["symbols"]}
     assert kinds == {"Item": "type", "Operations": "interface", "VERSION": "const"}
+
+
+def test_script_doc_is_the_whole_comment_block_above():
+    by = {s["name"]: s["doc"] for s in ci.script_entry("src/docs.ts", TS_DOCS)["symbols"]}
+    assert by == {"getItem": "Get one item.\n\nThrows on 404.", "itemUrl": "Item URL.\nRelative to base.",
+                  "Store": "plain"}
 
 
 # --- build -------------------------------------------------------------------------------------------------------
@@ -269,6 +291,76 @@ def test_stale_index_is_named_on_stderr(project):
     commit(project / "api", {"new.py": "X = 1\n"})
     err = cli(project, "query", "handle").stderr
     assert "stale" in err and "api" in err and "build" in err
+
+
+def test_query_shows_only_the_first_doc_line(project):
+    out = cli(project, "query", "http response")
+    assert out.stdout.splitlines()[0] == "Response  class  api/app.py:11  — One HTTP response."
+    assert "More text" not in out.stdout
+
+
+def test_explain_prints_the_full_docstring(project):
+    lines = cli(project, "explain", "Response").stdout.splitlines()
+    assert lines[:4] == ["Response  class  api/app.py:11  — One HTTP response.",
+                         "    One HTTP response.", "", "    More text."]
+    assert lines[4].startswith("in: ")
+
+
+def names_only(root, *args):
+    out = cli(root, "query", *args, "--names-only")
+    assert out.returncode == 0, out.stdout + out.stderr
+    return out.stdout.splitlines()
+
+
+def test_query_filters_by_repo_name_or_alias_and_kind(project):
+    assert names_only(project, "--repo", "web", "--kind", "function") == [
+        "listItems  function  web/src/client.ts:5", "createItem  function  web/src/client.ts:9"]
+    assert names_only(project, "--repo", "a", "--kind", "function") == [
+        "handle  function  api/app.py:23", "build  function  api/export_openapi.py:5", "helper  function  api/util.py:1"]
+    assert names_only(project, "--repo", "api", "--repo", "web", "--kind", "class", "--kind", "interface") == [
+        "Response  class  api/app.py:11", "Operations  interface  web/src/api/schema.d.ts:3"]
+
+
+def test_query_name_regex_alternatives_ignore_case(project):
+    assert names_only(project, "--name", "CREATE|list_") == [
+        "list_items  operation  api/openapi.json:5", "create_item  operation  api/openapi.json:11",
+        "createItem  function  web/src/client.ts:9"]
+
+
+def test_query_words_are_scored_then_filtered(project):
+    assert names_only(project, "list", "--kind", "function") == ["listItems  function  web/src/client.ts:5"]
+    assert names_only(project, "list", "--repo", "api") == ["list_items  operation  api/openapi.json:5"]
+
+
+def test_query_without_words_lists_by_repo_file_line(project):
+    assert names_only(project, "--repo", "web") == [
+        "README.md  file  web/README.md", "openapi/api.openapi.json  file  web/openapi/api.openapi.json",
+        "Item  type  web/src/api/schema.d.ts:2", "Operations  interface  web/src/api/schema.d.ts:3",
+        "VERSION  const  web/src/api/schema.d.ts:4", "listItems  function  web/src/client.ts:5",
+        "fetch ${base}/items  fetch  web/src/client.ts:6", "createItem  function  web/src/client.ts:9",
+        "fetch ${base}/items  fetch  web/src/client.ts:10"]
+    lines = cli(project, "query", "--repo", "web", "--kind", "function").stdout.splitlines()
+    assert lines == ["listItems(base: string)  function  web/src/client.ts:5  — List all items.",
+                     "createItem(base: string, body: NewItem)  function  web/src/client.ts:9"]
+
+
+def test_query_filters_keep_budget_and_no_match(project):
+    lines = cli(project, "query", "--repo", "web", "--budget", "2").stdout.splitlines()
+    assert len(lines) == 3 and lines[2].startswith("... truncated, 7 more")
+    assert cli(project, "query", "--kind", "nothing").returncode == 4
+
+
+def test_query_needs_words_or_a_filter(project):
+    out = cli(project, "query")
+    assert out.returncode == 1 and "--repo" in out.stderr and out.stdout == ""
+
+
+def test_index_of_another_version_asks_for_a_rebuild(project):
+    path = project / ci.INDEX_REL
+    path.write_text(json.dumps({**index_of(project), "version": 1}))
+    for args in (("query", "handle"), ("explain", "handle")):
+        out = cli(project, *args)
+        assert out.returncode == 1 and "rebuild" in out.stderr and "code_index.py build" in out.stderr
 
 
 def test_missing_index_exits_1(tmp_path):
