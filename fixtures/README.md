@@ -62,8 +62,18 @@ Model usage (about 1-2 USD): run it by hand, never from the test suite.
    ```
 5. Review the six files by eye, fix any `check_maps.py` finding by hand, run the test suite.
 
+`indexed` (map variant (c): no LLM maps) holds `docs/index/code-index.json` (`code_index.py build` over the
+fixture), `docs/index/narrative.md` (the Product, Request flow and Local run sections of `mapped`'s project map)
+and `CLAUDE.local.md` (use `code_index.py query|explain` before Glob/Grep; ignore "never mapped"). No model usage;
+one command regenerates both generated files (`CLAUDE.local.md` is hand-written):
+```
+python3 scripts/make_indexed_overlay.py [--work DIR]    # DIR: empty or absent, default a temporary dir
+```
+`tests/test_fixture_index.py` keeps it strict: the committed index must equal a fresh build.
+
 ### After a change to a fixture repo
 Any change under `shop/api|web|worker/` changes that repo's commit sha, and the `Mapped at commit` test fails on
 purpose. A structural change (modules, routes, models, env vars, commands): regenerate that repo's map (steps 1-5,
 `/angon-update-repo-map <alias>`; also `/angon-update-project-map` when the flow or the contract changed). Any other
 change: check that the map still holds, and set its `Mapped at commit` to the new short sha (the test prints it).
+Every change: rerun `python3 scripts/make_indexed_overlay.py` (also after a change to `mapped`'s project map).
