@@ -15,12 +15,13 @@ AGENT_ID = "toolu_01DNV8HozUc3kYt1PboR6Zq3"
 # Stands in for claude: logs argv, cwd and a few env names, prints FAKE_CLAUDE_SAMPLE with {{WORKSPACE}} = cwd,
 # then does FAKE_CLAUDE_ACTION (commit: a new commit in web/; sleep: hangs past the timeout).
 FAKE_CLAUDE = f"""#!{sys.executable}
-import json, os, subprocess, sys, time
+import json, os, shutil, subprocess, sys, time
 if sys.argv[1:] == ["--version"]:
     print("2.1.325 (Claude Code)"); sys.exit(0)
 with open(os.environ["FAKE_CLAUDE_LOG"], "a") as f:
     f.write(json.dumps({{"argv": sys.argv[1:], "cwd": os.getcwd(),
-                        "env": sorted(k for k in os.environ if k.startswith(("CLAUDE", "GIT_AUTHOR")))}}) + "\\n")
+                        "env": sorted(k for k in os.environ if k.startswith(("CLAUDE", "GIT_AUTHOR"))),
+                        "graphify": shutil.which("graphify")}}) + "\\n")
 action = os.environ.get("FAKE_CLAUDE_ACTION", "")
 if action == "sleep":
     time.sleep(30)
@@ -218,7 +219,7 @@ def test_summarize():
     row = ev.summarize("s", "angon", runs, skipped=1)
     assert row == {"scenario": "s", "arm": "angon", "runs": 2, "runs_passed": 1, "rate": 0.5, "mean_score": 0.75,
                    "cost_usd": 0.1, "models": ["a"], "checks": {"x": 2, "y": 1}, "errors": 1, "skipped": 1,
-                   "api_errors": [], "denials": [3, 0], "denials_total": 3}
+                   "api_errors": [], "denials": [3, 0], "denials_total": 3, "measures": {}}
     assert ev.summarize("s", "angon", [])["denials"] == [] and ev.summarize("s", "angon", [])["denials_total"] == 0
 
 

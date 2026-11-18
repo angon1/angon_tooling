@@ -71,9 +71,23 @@ python3 scripts/make_indexed_overlay.py [--work DIR]    # DIR: empty or absent, 
 ```
 `tests/test_fixture_index.py` keeps it strict: the committed index must equal a fresh build.
 
+`graphify` (map variant (d)) holds `docs/graph/merged.json` (graphify AST-only graph of the three repos: each repo
+extracted with `--code-only` and `GRAPHIFY_BACKEND=none` into a dir outside the repos, then `merge-graphs`; node ids
+carry the repo, `source_file` is repo-relative, no absolute paths) and `CLAUDE.local.md` (the graphify rules block,
+rewritten to `--graph docs/graph/merged.json`, without `graphify update`). graphify is not a dependency: install
+graphifyy 0.9.112 in its own venv, outside the repos. No model usage; one command regenerates the graph
+(deterministic, same code = same bytes; `CLAUDE.local.md` is hand-written):
+```
+python3 scripts/make_graphify_overlay.py <path to graphify> [--work DIR]
+```
+`tests/test_fixture_graph.py` checks the layout and the rules; its fresh-build test runs only when
+`ANGON_EVAL_GRAPHIFY` names the graphify executable (skipped otherwise). `graphify query` writes
+`docs/graph/cache/last_query_stamp` next to the graph (project dir, not a repo).
+
 ### After a change to a fixture repo
 Any change under `shop/api|web|worker/` changes that repo's commit sha, and the `Mapped at commit` test fails on
 purpose. A structural change (modules, routes, models, env vars, commands): regenerate that repo's map (steps 1-5,
 `/angon-update-repo-map <alias>`; also `/angon-update-project-map` when the flow or the contract changed). Any other
 change: check that the map still holds, and set its `Mapped at commit` to the new short sha (the test prints it).
 Every change: rerun `python3 scripts/make_indexed_overlay.py` (also after a change to `mapped`'s project map).
+Also rerun `python3 scripts/make_graphify_overlay.py <graphify>` (with `ANGON_EVAL_GRAPHIFY` set, the test checks it).
