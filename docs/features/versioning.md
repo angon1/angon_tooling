@@ -26,13 +26,13 @@ Refs: task #0020
 - **THEN** the manifest has both `tooling_version` and `tooling_commit`
 
 ### Requirement: Test matrix result
-`scripts/test_matrix.py` SHALL run the test suite on every supported Python (3.12, 3.13), write one JSON result
+`scripts/test_matrix.py` SHALL run the test suite on every supported Python (3.12, 3.13, 3.14), write one JSON result
 (version, commit, dirty flag, date, per-Python exit code, summary and counts) and exit non-zero if any run
 fails.
 Refs: ADR 0002, task #0020
 
 #### Scenario: all Pythons pass
-- **GIVEN** the tests pass on 3.12 and 3.13
+- **GIVEN** the tests pass on 3.12, 3.13 and 3.14
 - **WHEN** the user runs `python3 scripts/test_matrix.py`
 - **THEN** it writes `dist/test-matrix-v<version>.json` with `ok: true` and a run per Python, and exits 0
 
