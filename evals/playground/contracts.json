@@ -1,0 +1,12 @@
+{
+  "api": {"type": "openapi", "provider": "api", "source": "openapi.json",
+          "generate": "uv run python -m angon_cv_api.export_openapi",
+          "consumers": [{"repo": "web", "copy": "openapi/api.openapi.json", "codegen": "npm run api:types"}]},
+  "ingest": {"type": "openapi", "provider": "ingest", "source": "openapi.json",
+             "consumers": [{"repo": "api", "copy": "contracts/ingest.openapi.json"}]},
+  "llm-gateway": {"type": "openapi", "provider": "gw", "source": "openapi.json",
+                  "consumers": [{"repo": "api", "copy": "contracts/llm-gateway.openapi.json"}]},
+  "contact-corpus": {"type": "file", "provider": "ingest", "source": "tests/fixtures/contacts/corpus.json",
+                     "consumers": [{"repo": "api", "copy": "contracts/contact_corpus.json"},
+                                   {"repo": "gw", "copy": "contracts/contact_corpus.json"}]}
+}

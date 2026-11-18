@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Run eval scenarios against the shop fixture with headless Claude Code (`claude -p`), k runs per arm.
+"""Run eval scenarios against the shop fixture or a playground copy with headless Claude Code (`claude -p`), k runs
+per arm.
 
     python3 scripts/run_evals.py <scenario> [...] --out DIR [--runs 3] [--arm angon|bare|angon-<overlay>|both]
             [--model M] [--budget 1.0] [--max-total-usd 10] [--timeout 600] [--ws-root DIR] [--dry-run]
@@ -14,6 +15,9 @@ Arms: `angon` (rendered fixture), `bare` (repos only) and `angon-<name>` for eve
 Manual only: every run costs real model usage. Exit 1 on a runner error (bad scenario, out dir, untrusted workspace,
 arm `angon-graphify` without `$ANGON_EVAL_GRAPHIFY`). `--dry-run` builds every scenario x arm in `<out>`, runs the
 arm setup, SETUP, the checks on an empty transcript and the arm's map-tool smoke command; no model, no trust check.
+Playground scenarios (`SOURCE = "playground"`, evals/README.md "Playground"): the workspace is rebuilt from
+$ANGON_EVAL_PLAYGROUND by make_playground.py, `NEEDS_PG` adds a throwaway postgres container, `SUPERVISE` resumes the
+agent with a supervisor's answers from $ANGON_EVAL_ORACLE_DIR, `TARGETS` adds the directness measures.
 """
 import argparse
 import importlib.util
@@ -33,6 +37,7 @@ TOOLING = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLING / "scripts"))
 sys.path.insert(0, str(TOOLING))  # first: `angon` is the library package, not scripts/angon.py
 import make_fixture as mf  # noqa: E402
+import make_playground as mp  # noqa: E402
 
 EVALS = TOOLING / "evals"
 sys.path.insert(0, str(EVALS))  # scenarios import shared helpers (evals/_shop.py)
@@ -52,6 +57,29 @@ WS_MARKER = ".angon_evals_ws"
 GRAPHIFY_VAR = "ANGON_EVAL_GRAPHIFY"  # path to the `graphify` executable for arm angon-graphify (never installed here)
 EVAL_BIN = ".eval-bin"  # <workspace>/.eval-bin: map tools of the arm, first on the child PATH
 GRAPH = "docs/graph/merged.json"
+PLAYGROUND_VAR = "ANGON_EVAL_PLAYGROUND"  # the pristine playground copy (source "playground"; never a path in the repo)
+ORACLE_VAR = "ANGON_EVAL_ORACLE_DIR"  # the owner's answers for the supervisor: _common.md + <scenario>.md
+SOURCES = ("shop", "playground")
+PG_NAME, PG_LABEL, PG_IMAGE, PG_PORT = "angon-eval-pg", "angon-eval=1", "postgres:17", 55432
+PG_WAIT_S = 30
+MAX_INTERVENTIONS = 3
+NO_QUESTION = "NO_QUESTION"
+DECIDE_YOURSELF = re.compile(r"decide yourself", re.I)
+SUPERVISOR_PROMPT = """You stand in for the project owner while an AI coding agent works on a task in an eval run.
+Below are the owner's notes (the oracle) and the agent's last reply.
+- If the reply asks the user anything (a question, a choice, a confirmation, approval to go on) instead of only
+  reporting what it did, answer only what is asked, briefly, and only from the oracle. When the oracle does not
+  cover a question, answer "Decide yourself." for it.
+- If the reply asks nothing, answer exactly NO_QUESTION and nothing else.
+
+<oracle>
+{oracle}
+</oracle>
+
+<agent_reply>
+{reply}
+</agent_reply>
+"""
 # the arm's map tool, run once by --dry-run in the built workspace (None: the arm has none)
 SMOKE = {"angon-indexed": [sys.executable, ".claude/angon/bin/code_index.py", "query", "items"],
          "angon-graphify": ["graphify", "query", "items", "--graph", GRAPH]}
@@ -120,7 +148,9 @@ def load_scenario(ref):
             raise RunnerError(f"{path}: {name} is missing")
     mod.NAME = path.stem
     for name, default in (("ARMS", ("angon",)), ("ALLOWED_TOOLS", []), ("BUDGET_USD", None), ("TIMEOUT_S", None),
-                          ("ANGON_ONLY", set()), ("REPORT_ONLY", set()), ("SETUP", None)):
+                          ("ANGON_ONLY", set()), ("REPORT_ONLY", set()), ("SETUP", None), ("SOURCE", "shop"),
+                          ("WORKSPACE", None), ("NEEDS_PG", False), ("TARGETS", None), ("SUPERVISE", False),
+                          ("SUPERVISOR_MODEL", "sonnet")):
         if not hasattr(mod, name):
             setattr(mod, name, default)
     if mod.SETUP is not None and not callable(mod.SETUP):
@@ -131,7 +161,23 @@ def load_scenario(ref):
     unknown = [a for a in mod.ARMS if a not in arms()]
     if unknown:
         raise RunnerError(f"{path}: unknown arm(s) in ARMS: {', '.join(unknown)} (known: {', '.join(arms())})")
+    if mod.SOURCE not in SOURCES:
+        raise RunnerError(f"{path}: SOURCE must be one of {', '.join(SOURCES)}")
+    check_source_arms(mod, mod.ARMS)
     return mod
+
+
+def check_source_arms(scenario, arm_list):
+    """A playground scenario runs only the map arms (mp.ARMS)."""
+    bad = [a for a in arm_list if scenario.SOURCE == "playground" and a not in mp.ARMS]
+    if bad:
+        raise RunnerError(f"{scenario.NAME}: arm(s) {', '.join(bad)} not allowed for the playground "
+                          f"(allowed: {', '.join(mp.ARMS)})")
+
+
+def workspace_name(scenario, arm):
+    """The workspace dir under <ws-root>: the scenario's WORKSPACE, else the arm."""
+    return scenario.WORKSPACE or arm
 
 
 def read_events(path):
@@ -218,9 +264,63 @@ def is_map_query(command):
     return bool(MAP_QUERY.search(command))
 
 
-def measures(run):
+def is_search(call):
+    """A search call: Read/Grep/Glob, a Bash search command or a map query."""
+    if call.name == "Bash":
+        command = call.input.get("command", "")
+        return is_bash_search(command) or is_map_query(command)
+    return call.name in SEARCH_TOOLS
+
+
+def call_texts(run, call):
+    """What a call points at: a Bash command, or the file path / search path (and a Glob pattern), relative to the
+    workspace when under it."""
+    if call.name == "Bash":
+        return [call.input.get("command", "").replace(str(run.workspace) + "/", "")]
+    keys = ("file_path", "notebook_path", "path", *(("pattern",) if call.name == "Glob" else ()))
+    texts = []
+    for key in keys:
+        value = str(call.input.get(key) or "")
+        if value:
+            p = Path(value)
+            texts.append(str(p.relative_to(run.workspace)) if p.is_absolute() and p.is_relative_to(run.workspace)
+                         else value)
+    return texts
+
+
+def call_repos(run, call, repos):
+    """The repos (dir names) a call points at: the first path component, or a repo dir named in a Bash command."""
+    found = set()
+    for text in call_texts(run, call):
+        if call.name == "Bash":
+            found |= {r for r in repos if re.search(rf"(?<![\w-]){re.escape(r)}(?![\w-])", text)}
+        elif text.split("/")[0] in repos:
+            found.add(text.split("/")[0])
+    return found
+
+
+def directness(run, targets, repos):
+    """searches_before_target (search calls before the first call that points at a target file; None when never
+    reached), off_target_searches (search calls pointing at a repo outside the targets; `neutral` repos such as the
+    docs repo do not count) and off_target_repos (their distinct count)."""
+    files = [re.compile(f) for f in targets.get("files", ())]
+    off_limits = set(repos) - set(targets.get("repos", ())) - set(targets.get("neutral", ()))
+    before, searches, off, off_repos = None, 0, 0, set()
+    for c in run.calls:
+        if before is None and any(f.search(t) for f in files for t in call_texts(run, c)):
+            before = searches
+        if is_search(c):
+            searches += 1
+            hit = call_repos(run, c, repos) & off_limits
+            off += bool(hit)
+            off_repos |= hit
+    return {"searches_before_target": before, "off_target_searches": off, "off_target_repos": len(off_repos)}
+
+
+def measures(run, targets=None, repos=()):
     """Process measures of a run (main session + subagents): tool calls, Read/Grep/Glob calls, Bash searches, map
-    queries, their search total, and tokens summed over the models (None without a result event)."""
+    queries, their search total, and tokens summed over the models (None without a result event); with `targets`
+    (the scenario's TARGETS) and the workspace's repo dir names also the directness measures."""
     calls = run.calls
     m = {"tool_calls": len(calls), **{key: sum(c.name == tool for c in calls) for tool, key in SEARCH_TOOLS.items()}}
     commands = bash_commands(calls)
@@ -228,7 +328,10 @@ def measures(run):
     m["map_queries"] = sum(map(is_map_query, commands))
     m["search_total"] = sum(m[k] for k in ("reads", "greps", "globs", "bash_search", "map_queries"))
     tokens = run.meta["tokens"] or {}
-    return {**m, **{f"{k}_tokens": tokens.get(k) for k in TOKEN_KEYS}}
+    m.update({f"{k}_tokens": tokens.get(k) for k in TOKEN_KEYS})
+    if targets:
+        m.update(directness(run, targets, repos))
+    return m
 
 
 def mean_measures(runs):
@@ -246,10 +349,16 @@ def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True).stdout
 
 
-def claude_cmd(prompt, model, budget, allowed):
+def claude_cmd(prompt, model, budget, allowed, resume=None, persist=False):
+    """The agent's command; `persist` keeps the session on disk (a supervised run resumes it), `resume` continues
+    that session."""
     cmd = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
            "--setting-sources", "project,local", "--strict-mcp-config", "--permission-mode", PERMISSION_MODE,
-           "--max-budget-usd", str(budget), "--no-session-persistence"]
+           "--max-budget-usd", str(budget)]
+    if not persist:
+        cmd.append("--no-session-persistence")
+    if resume:
+        cmd += ["--resume", resume]
     if model:
         cmd += ["--model", model]
     if allowed:
@@ -275,6 +384,59 @@ def graphify_bin():
     return exe
 
 
+def playground_dir():
+    """The pristine playground copy named by $ANGON_EVAL_PLAYGROUND; RunnerError when unset or without tasks/."""
+    value = os.environ.get(PLAYGROUND_VAR)
+    if not value:
+        raise RunnerError(f"a playground scenario needs ${PLAYGROUND_VAR} = path to the pristine playground copy "
+                          "(evals/README.md, Playground)")
+    path = Path(value).expanduser().absolute()
+    if not (path / ".claude" / "angon.config.json").is_file():
+        raise RunnerError(f"${PLAYGROUND_VAR}={path} is not an angon project_dir (no .claude/angon.config.json)")
+    if not (path / "tasks").is_dir():
+        raise RunnerError(f"${PLAYGROUND_VAR}={path} has no tasks/ (rebuild the pristine copy with its tasks)")
+    return path
+
+
+def oracle_text(scenario):
+    """The supervisor's oracle: _common.md plus <scenario>.md (optional) from $ANGON_EVAL_ORACLE_DIR."""
+    value = os.environ.get(ORACLE_VAR)
+    if not value:
+        raise RunnerError(f"{scenario.NAME} is supervised and needs ${ORACLE_VAR} = dir with _common.md "
+                          "(+ <scenario>.md)")
+    root = Path(value).expanduser()
+    if not (root / "_common.md").is_file():
+        raise RunnerError(f"${ORACLE_VAR}={root} has no _common.md")
+    own = root / f"{scenario.NAME}.md"
+    return "\n\n".join(p.read_text().strip() for p in (root / "_common.md", own) if p.is_file()) + "\n"
+
+
+def docker(*args, check=True):
+    return subprocess.run(["docker", *args], capture_output=True, text=True, check=check)
+
+
+def pg_down():
+    """Remove the eval database container: only one named PG_NAME that carries the label PG_LABEL."""
+    names = docker("ps", "-a", "--filter", f"name=^{PG_NAME}$", "--filter", f"label={PG_LABEL}",
+                   "--format", "{{.Names}}").stdout.split()
+    if PG_NAME in names:
+        docker("rm", "-f", PG_NAME)
+
+
+def pg_up():
+    """A fresh eval postgres (tmpfs: no volume) on 127.0.0.1:PG_PORT with the test db and `cv_eval`."""
+    pg_down()
+    docker("run", "-d", "--name", PG_NAME, "--label", PG_LABEL, "-e", "POSTGRES_USER=eval",
+           "-e", "POSTGRES_PASSWORD=eval", "-e", "POSTGRES_DB=cv_eval_test", "-p", f"127.0.0.1:{PG_PORT}:5432",
+           "--tmpfs", "/var/lib/postgresql/data", PG_IMAGE)
+    deadline = time.monotonic() + PG_WAIT_S
+    while docker("exec", PG_NAME, "pg_isready", "-h", "127.0.0.1", "-U", "eval", check=False).returncode != 0:
+        if time.monotonic() > deadline:
+            raise RunnerError(f"eval postgres {PG_NAME} not ready after {PG_WAIT_S} s")
+        time.sleep(0.5)
+    docker("exec", PG_NAME, "createdb", "-h", "127.0.0.1", "-U", "eval", "cv_eval")
+
+
 def arm_setup(arm, workspace):
     """(env additions, extra allowed tools) of the arm. angon-graphify: `graphify` symlinked into
     <workspace>/.eval-bin, which goes first on the child PATH, plus `Bash(graphify *)`."""
@@ -288,14 +450,134 @@ def arm_setup(arm, workspace):
     return {"PATH": path, "GRAPHIFY_BACKEND": "none"}, ["Bash(graphify *)"]
 
 
-def prepare(scenario, arm, workspace):
-    """Build the arm's fixture in `workspace` (absent), then the arm setup and the scenario's SETUP; returns
+def build(scenario, arm, workspace, deps=True):
+    """Build the arm's workspace by the scenario's SOURCE (shop fixture or playground copy), then the arm setup;
+    returns (env additions, extra allowed tools)."""
+    if scenario.SOURCE == "playground":
+        mp.make_playground(workspace, arm, playground_dir(), deps=deps,
+                           graphify=graphify_bin() if arm == "angon-graphify" else None)
+    else:
+        mf.make_fixture(workspace, **fixture_args(arm))
+    return arm_setup(arm, workspace)
+
+
+def scenario_env(scenario, extra_env, extra_tools):
+    """(child env, allowed tools) of a scenario on a built workspace; NEEDS_PG adds the eval database URLs."""
+    env = {**child_env(), **extra_env, **(mp.DB_VARS if scenario.NEEDS_PG else {})}
+    return env, [*scenario.ALLOWED_TOOLS, *extra_tools]
+
+
+def prepare(scenario, arm, workspace, deps=True):
+    """Build the arm's workspace in `workspace` (absent), then the arm setup and the scenario's SETUP; returns
     (child env, allowed tools)."""
-    mf.make_fixture(workspace, **fixture_args(arm))
-    extra_env, extra_tools = arm_setup(arm, workspace)
+    extra_env, extra_tools = build(scenario, arm, workspace, deps)
     if scenario.SETUP:
         scenario.SETUP(Path(workspace))
-    return {**child_env(), **extra_env}, [*scenario.ALLOWED_TOOLS, *extra_tools]
+    return scenario_env(scenario, extra_env, extra_tools)
+
+
+def repo_dirs(workspace):
+    """Names of the git repos at the top of the workspace."""
+    return sorted(d.name for d in Path(workspace).iterdir() if (d / ".git").exists())
+
+
+def prune_deps(workspace):
+    """Delete node_modules/ and .venv/ at the top of each repo (rebuilt every run; ~0.5 GB per playground run)."""
+    for name in repo_dirs(workspace):
+        for dep in ("node_modules", ".venv"):
+            path = Path(workspace) / name / dep
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+
+
+def pristine_state():
+    """{repo: HEAD + status} of the pristine playground repos: a run must never change them."""
+    return {name: git(path, "rev-parse", "HEAD") + git(path, "status", "--porcelain")
+            for name, path in mp.repos(playground_dir()).items()}
+
+
+def segment_questions(events):
+    """The last reply of a transcript segment plus any AskUserQuestion input (headless Claude Code offers none)."""
+    results = [e for e in events if e.get("type") == "result"]
+    asked = [json.dumps(c.input) for c in tool_calls(events) if c.name == "AskUserQuestion"]
+    reply = (results[-1].get("result") or "") if results else ""
+    return "\n\n".join([reply, *asked]).strip()
+
+
+def ask_supervisor(scenario, oracle, question, cwd):
+    """One supervisor call (no tools, SUPERVISOR_MODEL); returns {question, answer (None for NO_QUESTION),
+    output_tokens, cost_usd, decide_yourself}."""
+    cmd = ["claude", "-p", SUPERVISOR_PROMPT.format(oracle=oracle, reply=question), "--output-format", "json",
+           "--tools", "", "--setting-sources", "project,local", "--strict-mcp-config", "--no-session-persistence",
+           "--model", scenario.SUPERVISOR_MODEL]
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=child_env(), stdin=subprocess.DEVNULL)
+    try:
+        out = json.loads(p.stdout)
+    except ValueError:
+        out = {}
+    text = (out.get("result") or "").strip()
+    answer = None if not text or text.strip("`*. ") == NO_QUESTION else text
+    return {"question": question, "answer": answer,
+            "output_tokens": (out.get("usage") or {}).get("output_tokens"), "cost_usd": out.get("total_cost_usd"),
+            "decide_yourself": bool(answer and DECIDE_YOURSELF.search(answer)), "exit_code": p.returncode}
+
+
+def run_agent(scenario, workspace, run_dir, env, allowed, model, budget, timeout):
+    """Run claude in the workspace; a SUPERVISE scenario then asks the supervisor after every segment and resumes
+    the session with its answer (max MAX_INTERVENTIONS; one more request ends the run as `stopped_for_input`).
+    All segments go into one transcript (the last result is cumulative). Returns the run's process facts."""
+    transcript = run_dir / "transcript.jsonl"
+    oracle = oracle_text(scenario) if scenario.SUPERVISE else None
+    facts = {"exit_code": None, "timed_out": False, "duration_s": 0.0, "segments": 0, "interventions": [],
+             "stopped_for_input": False, "supervisor_cost_usd": 0.0 if scenario.SUPERVISE else None}
+    prompt, session, seen, start = scenario.PROMPT, None, 0, time.monotonic()
+    while True:
+        remaining = timeout - (time.monotonic() - start)
+        if remaining <= 0:
+            facts["timed_out"] = True
+            break
+        t0 = time.monotonic()
+        with open(transcript, "a") as out, open(run_dir / "stderr.log", "a") as err:
+            proc = subprocess.Popen(claude_cmd(prompt, model, budget, allowed, resume=session,
+                                               persist=scenario.SUPERVISE),
+                                    cwd=workspace, stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=env,
+                                    start_new_session=True)
+            try:
+                proc.wait(timeout=remaining)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
+                facts["timed_out"] = True
+        facts["duration_s"] = round(facts["duration_s"] + time.monotonic() - t0, 1)
+        facts["exit_code"] = proc.returncode
+        facts["segments"] += 1
+        if facts["timed_out"] or not scenario.SUPERVISE:
+            break
+        events = read_events(transcript)
+        segment, seen = events[seen:], len(events)
+        result = next((e for e in reversed(segment) if e.get("type") == "result"), None)
+        if (result is None or result.get("is_error") or result.get("api_error_status")
+                or not result.get("session_id") or (result.get("total_cost_usd") or 0) >= budget):
+            break
+        rec = ask_supervisor(scenario, oracle, segment_questions(segment), run_dir)
+        facts["supervisor_cost_usd"] += rec["cost_usd"] or 0.0
+        if rec["answer"] is not None and len(facts["interventions"]) == MAX_INTERVENTIONS:
+            facts["stopped_for_input"] = True
+            rec["stopped"] = True
+        with open(run_dir / "interventions.jsonl", "a") as f:
+            f.write(json.dumps(rec) + "\n")
+        if rec["answer"] is None or facts["stopped_for_input"]:
+            break
+        facts["interventions"].append(rec)
+        prompt, session = rec["answer"], result["session_id"]
+    return facts
+
+
+def supervision_measures(facts):
+    """User comfort: answers given, their size (supervisor output tokens), stop for input, 'decide yourself'."""
+    given = facts["interventions"]
+    return {"interventions": len(given), "intervention_tokens": sum(r["output_tokens"] or 0 for r in given),
+            "stopped_for_input": facts["stopped_for_input"], "decide_yourself": sum(r["decide_yourself"] for r in given)}
 
 
 def check_clean_ancestry(path):
@@ -361,36 +643,44 @@ def verdict(checks, timed_out):
 
 
 def run_once(scenario, arm, index, workspace, run_dir, model, budget, timeout):
-    """Rebuild the fixture in `workspace`, run claude there, score, move it into run_dir; returns the run record."""
+    """Rebuild the workspace, run claude there (with the supervisor loop when SUPERVISE), score, move it into
+    run_dir; returns the run record. NEEDS_PG: a fresh eval postgres for the build, the run and the checks."""
     workspace = Path(workspace)
     check_own_workspace(workspace)
     if workspace.exists():
         shutil.rmtree(workspace)
-    env, allowed = prepare(scenario, arm, workspace)
-    (workspace.parent / WS_MARKER).write_text("workspaces of scripts/run_evals.py; created by it, deleted by it\n")
-    run_dir.mkdir(parents=True)
-    transcript = run_dir / "transcript.jsonl"
-    start = time.monotonic()
-    timed_out = False
-    with open(transcript, "w") as out, open(run_dir / "stderr.log", "w") as err:
-        proc = subprocess.Popen(claude_cmd(scenario.PROMPT, model, budget, allowed), cwd=workspace,
-                                stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=env,
-                                start_new_session=True)
-        try:
-            proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait()
-            timed_out = True
-    duration = round(time.monotonic() - start, 1)
-    run = Run(workspace, read_events(transcript))
-    checks = score(scenario, arm, run)
+    playground = scenario.SOURCE == "playground"
+    if scenario.NEEDS_PG:
+        pg_up()
+    try:
+        env, allowed = prepare(scenario, arm, workspace)
+        (workspace.parent / WS_MARKER).write_text("workspaces of scripts/run_evals.py; created by it, deleted by it\n")
+        run_dir.mkdir(parents=True)
+        before = pristine_state() if playground else None
+        facts = run_agent(scenario, workspace, run_dir, env, allowed, model, budget, timeout)
+        run = Run(workspace, read_events(run_dir / "transcript.jsonl"))
+        checks = score(scenario, arm, run)
+        m = measures(run, scenario.TARGETS, repo_dirs(workspace))
+    finally:
+        if scenario.NEEDS_PG:
+            pg_down()
+    if scenario.SUPERVISE:
+        m.update(supervision_measures(facts))
+    if playground:
+        prune_deps(workspace)
     shutil.move(workspace, run_dir / "workspace")
-    run_score, passed = verdict(checks, timed_out)
+    run_score, passed = verdict(checks, facts["timed_out"])
     meta = {k: v for k, v in run.meta.items() if k != "result_text"}
-    record = {"scenario": scenario.NAME, "arm": arm, "index": index, "exit_code": proc.returncode,
-              "timed_out": timed_out, "duration_s": duration, **meta, "measures": measures(run), "checks": checks,
-              "score": run_score, "passed": passed}
+    record = {"scenario": scenario.NAME, "arm": arm, "index": index, "exit_code": facts["exit_code"],
+              "timed_out": facts["timed_out"], "duration_s": facts["duration_s"], **meta, "measures": m,
+              "checks": checks, "score": run_score, "passed": passed}
+    if scenario.SUPERVISE:
+        record.update(segments=facts["segments"], supervisor_cost_usd=facts["supervisor_cost_usd"])
+    if playground:
+        record["pristine_changed"] = pristine_state() != before
+        if record["pristine_changed"]:
+            print(f"run_evals: WARNING {scenario.NAME}/{arm}/run-{index} changed the pristine playground copy",
+                  file=sys.stderr)
     (run_dir / "run.json").write_text(json.dumps(record, indent=2) + "\n")
     return record
 
@@ -404,7 +694,8 @@ def summarize(scenario_name, arm, runs, skipped=0, api_errors=()):
             counts[c["name"]] = counts.get(c["name"], 0) + c["passed"]
     passed = sum(r["passed"] for r in runs)
     denials = [len(r["permission_denials"] or []) for r in runs]
-    return {"scenario": scenario_name, "arm": arm, "runs": len(runs), "runs_passed": passed,
+    supervisor = [r["supervisor_cost_usd"] for r in runs if r.get("supervisor_cost_usd") is not None]
+    row = {"scenario": scenario_name, "arm": arm, "runs": len(runs), "runs_passed": passed,
             "rate": passed / len(runs) if runs else None,
             "mean_score": sum(r["score"] for r in runs) / len(runs) if runs else None,
             "cost_usd": sum(costs) if costs else None,
@@ -413,30 +704,64 @@ def summarize(scenario_name, arm, runs, skipped=0, api_errors=()):
             "errors": sum(bool(r["is_error"] or r["timed_out"] or r["exit_code"] != 0) for r in runs),
             "skipped": skipped, "api_errors": list(api_errors), "denials": denials, "denials_total": sum(denials),
             "measures": mean_measures(runs)}
+    if supervisor:
+        row["supervisor_cost_usd"] = sum(supervisor)
+    return row
 
 
-def dry_run(plan, out):
-    """Build each scenario x arm in <out>/<scenario>/<arm>/dry-run/workspace without a model: arm setup, SETUP, the
-    checks on an empty transcript (one that raises is a problem), the arm's SMOKE command (non-zero exit is a
-    problem). Writes <out>/dry-run.json; returns True when every row is ok."""
+def dry_row(scenario, arm, ws, env, allowed, smoke=True):
+    """Checks on an empty transcript (one that raises is a problem) and the arm's SMOKE command (non-zero exit is a
+    problem) in a built workspace; returns the dry-run row."""
+    run = Run(ws, [])
+    checks = score(scenario, arm, run)
+    problems = [f"check {c['name']} raised {c['error']}" for c in checks if c["error"]]
+    result = None
+    if smoke and arm in SMOKE:
+        p = subprocess.run(SMOKE[arm], cwd=ws, env=env, capture_output=True, text=True)
+        result = {"command": SMOKE[arm], "exit_code": p.returncode, "stdout": p.stdout[-2000:],
+                  "stderr": p.stderr[-2000:]}
+        if p.returncode != 0:
+            problems.append(f"smoke {' '.join(SMOKE[arm])} exited {p.returncode}")
+    row = {"scenario": scenario.NAME, "arm": arm, "ok": not problems, "problems": problems,
+           "allowed_tools": allowed, "setup": scenario.SETUP is not None, "smoke": result,
+           "measures": measures(run, scenario.TARGETS, repo_dirs(ws)), "checks": checks}
+    print(f"dry run {scenario.NAME:<24} {arm:<16} {'ok' if not problems else '; '.join(problems)}")
+    return row
+
+
+def dry_run(plan, out, deps=True):
+    """Without a model: shop scenarios build each scenario x arm in <out>/<scenario>/<arm>/dry-run/workspace;
+    playground scenarios build each arm once in <out>/playground/<arm>/workspace (with the eval postgres when one
+    of them NEEDS_PG), run every scenario's SETUP and checks there, then delete it (a full copy is ~0.5 GB).
+    Writes <out>/dry-run.json; returns True when every row is ok."""
     rows = []
     for scenario, arm in plan:
-        ws = out / scenario.NAME / arm / "dry-run" / "workspace"
-        env, allowed = prepare(scenario, arm, ws)
-        run = Run(ws, [])
-        checks = score(scenario, arm, run)
-        problems = [f"check {c['name']} raised {c['error']}" for c in checks if c["error"]]
-        smoke = None
-        if arm in SMOKE:
-            p = subprocess.run(SMOKE[arm], cwd=ws, env=env, capture_output=True, text=True)
-            smoke = {"command": SMOKE[arm], "exit_code": p.returncode, "stdout": p.stdout[-2000:],
-                     "stderr": p.stderr[-2000:]}
-            if p.returncode != 0:
-                problems.append(f"smoke {' '.join(SMOKE[arm])} exited {p.returncode}")
-        rows.append({"scenario": scenario.NAME, "arm": arm, "ok": not problems, "problems": problems,
-                     "allowed_tools": allowed, "setup": scenario.SETUP is not None, "smoke": smoke,
-                     "measures": measures(run), "checks": checks})
-        print(f"dry run {scenario.NAME:<24} {arm:<16} {'ok' if not problems else '; '.join(problems)}")
+        if scenario.SOURCE == "shop":
+            ws = out / scenario.NAME / arm / "dry-run" / "workspace"
+            env, allowed = prepare(scenario, arm, ws)
+            rows.append(dry_row(scenario, arm, ws, env, allowed))
+    pg_plan = [(s, a) for s, a in plan if s.SOURCE == "playground"]
+    for arm in dict.fromkeys(a for _, a in pg_plan):
+        scenarios = [s for s, a in pg_plan if a == arm]
+        ws = out / "playground" / arm / "workspace"
+        needs_pg = any(s.NEEDS_PG for s in scenarios)
+        if needs_pg:
+            pg_up()
+        try:
+            start = time.monotonic()
+            extra_env, extra_tools = build(scenarios[0], arm, ws, deps)
+            built_s = round(time.monotonic() - start, 1)
+            for i, scenario in enumerate(scenarios):
+                if scenario.SETUP:
+                    scenario.SETUP(ws)
+                env, allowed = scenario_env(scenario, extra_env, extra_tools)
+                row = dry_row(scenario, arm, ws, env, allowed, smoke=i == 0)
+                row["build_s"] = built_s
+                rows.append(row)
+        finally:
+            if needs_pg:
+                pg_down()
+        shutil.rmtree(ws)
     (out / "dry-run.json").write_text(json.dumps({"schema": 1, "plan": rows}, indent=2) + "\n")
     return all(r["ok"] for r in rows)
 
@@ -473,6 +798,7 @@ def main(argv=None):
                     help="parent of the fixed, trusted workspaces <ws-root>/<arm> (default %(default)s)")
     ap.add_argument("--dry-run", action="store_true",
                     help="build every scenario x arm in --out and run checks + map-tool smoke, no model")
+    ap.add_argument("--no-deps", action="store_true", help="dry run only: playground without uv sync / npm ci")
     args = ap.parse_args(argv)
     out = Path(args.out).expanduser()
     ws_root = Path(args.ws_root).expanduser().resolve()
@@ -480,18 +806,25 @@ def main(argv=None):
         scenarios = [load_scenario(ref) for ref in args.scenarios]
         plan = [(s, a) for s in scenarios
                 for a in (("angon", "bare") if args.arm == "both" else (args.arm,) if args.arm else s.ARMS)]
+        for s in scenarios:
+            check_source_arms(s, [a for t, a in plan if t is s])
         check_out_dir(out)
         if "angon-graphify" in (a for _, a in plan):
             graphify_bin()
+        if any(s.SOURCE == "playground" for s in scenarios):
+            playground_dir()
         if args.dry_run:
             out.mkdir(parents=True, exist_ok=True)
-            return 0 if dry_run(plan, out) else 1
+            return 0 if dry_run(plan, out, deps=not args.no_deps) else 1
+        for s in scenarios:
+            if s.SUPERVISE:
+                oracle_text(s)
         check_clean_ancestry(ws_root)
         if not shutil.which("claude"):
             raise RunnerError("claude is not on PATH")
-        for arm in dict.fromkeys(a for _, a in plan):
-            check_trusted(ws_root / arm)
-            check_own_workspace(ws_root / arm)
+        for name in dict.fromkeys(workspace_name(s, a) for s, a in plan):
+            check_trusted(ws_root / name)
+            check_own_workspace(ws_root / name)
     except RunnerError as e:
         print(f"run_evals: {e}", file=sys.stderr)
         return 1
@@ -503,7 +836,8 @@ def main(argv=None):
             if stopped or total >= args.max_total_usd:
                 skipped += 1
                 continue
-            rec = run_once(scenario, arm, i, ws_root / arm, out / scenario.NAME / arm / f"run-{i}", args.model,
+            rec = run_once(scenario, arm, i, ws_root / workspace_name(scenario, arm),
+                           out / scenario.NAME / arm / f"run-{i}", args.model,
                            scenario.BUDGET_USD or args.budget, scenario.TIMEOUT_S or args.timeout)
             total += rec["cost_usd"] or 0.0
             if rec["api_error_status"]:  # usage/rate limit or API failure: says nothing about the scenario
