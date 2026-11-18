@@ -801,8 +801,9 @@ def dynamic_settings(cfg, enabled):
                       "Bash(.claude/angon/bin/prchecks *)"]  # read-only: polls a PR's checks
             allow += [f"Bash(python3 .claude/angon/bin/contracts.py {c})"  # read-only (ADR 0013)
                       for c in ("list", "list *", "show *", "who-consumes *", "diff *", "check")]  # `check --task` asks
-        if "maps" in enabled:  # read-only lint
+        if "maps" in enabled:  # read-only lint and code index lookups (`build` writes the index: asks)
             allow += ["Bash(python3 .claude/angon/bin/check_maps.py)", "Bash(python3 .claude/angon/bin/check_maps.py *)"]
+            allow += [f"Bash(python3 .claude/angon/bin/code_index.py {c} *)" for c in ("query", "explain")]
         if "ops" in enabled:  # local dev services; nothing here deletes data (down keeps volumes)
             for target in ("help", "up", "down", "restart", "logs", "ps", "status", "test", "fresh-main"):
                 allow += [f"Bash(make {target})", f"Bash(make {target} *)"]

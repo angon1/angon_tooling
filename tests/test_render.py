@@ -603,6 +603,10 @@ def test_check_maps_flags_history_line_pointers_and_long_cells(project):
                    "task reference #0042", "volatile fact '128 tests'", "cell/line over 250 chars", "backticked sha"):
         assert needle in out.stdout, needle
     assert "Bash(python3 .claude/angon/bin/check_maps.py *)" in project.read(".claude/settings.json")
+    settings = project.read(".claude/settings.json")
+    assert "Bash(python3 .claude/angon/bin/code_index.py query *)" in settings
+    assert "Bash(python3 .claude/angon/bin/code_index.py explain *)" in settings
+    assert "code_index.py build" not in settings  # writes the index file: asks
     assert "## Failure paths" in m.read_text() and project.exists("docs/change-recipes.md")
     r = project.root / "docs/change-recipes.md"
     r.write_text(r.read_text() + "\n## New field\n**Order:** api → web\n**api**\n1. x\n\n## New source\n**api**\n")
