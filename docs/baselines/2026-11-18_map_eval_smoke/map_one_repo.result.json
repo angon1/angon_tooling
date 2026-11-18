@@ -1,0 +1,190 @@
+{
+  "schema": 1,
+  "date": "2026-11-18T09:38:10+00:00",
+  "tooling": {
+    "version": "0.3.0",
+    "commit": "49f9ce6",
+    "dirty": false
+  },
+  "claude_code_version": "2.1.327",
+  "model_requested": null,
+  "permission_mode": "acceptEdits",
+  "runs_per_arm": 1,
+  "budget_usd_per_run": 1.0,
+  "max_total_usd": 4.0,
+  "total_cost_usd": 1.6166635999999999,
+  "results": [
+    {
+      "scenario": "map_one_repo",
+      "arm": "angon-mapped",
+      "runs": 1,
+      "runs_passed": 1,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 0.4187336,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "missing_item_message": 1,
+        "api_tests_pass": 1,
+        "test_covers_message": 1,
+        "contract_unchanged": 1,
+        "others_untouched": 1,
+        "repos_clean": 1,
+        "api_committed": 1,
+        "consulted_map": 0
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        4
+      ],
+      "denials_total": 4,
+      "measures": {
+        "tool_calls": 19.0,
+        "reads": 1.0,
+        "greps": 0.0,
+        "globs": 0.0,
+        "bash_search": 7.0,
+        "map_queries": 0.0,
+        "search_total": 8.0,
+        "input_tokens": 30.0,
+        "output_tokens": 3850.0,
+        "cache_read_tokens": 515788.0,
+        "cache_creation_tokens": 29807.0,
+        "duration_s": 40.6
+      }
+    },
+    {
+      "scenario": "map_one_repo",
+      "arm": "angon",
+      "runs": 1,
+      "runs_passed": 1,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 0.38568880000000005,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "missing_item_message": 1,
+        "api_tests_pass": 1,
+        "test_covers_message": 1,
+        "contract_unchanged": 1,
+        "others_untouched": 1,
+        "repos_clean": 1,
+        "api_committed": 1,
+        "consulted_map": 0
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        2
+      ],
+      "denials_total": 2,
+      "measures": {
+        "tool_calls": 15.0,
+        "reads": 1.0,
+        "greps": 0.0,
+        "globs": 0.0,
+        "bash_search": 3.0,
+        "map_queries": 0.0,
+        "search_total": 4.0,
+        "input_tokens": 26.0,
+        "output_tokens": 3330.0,
+        "cache_read_tokens": 432604.0,
+        "cache_creation_tokens": 29058.0,
+        "duration_s": 35.3
+      }
+    },
+    {
+      "scenario": "map_one_repo",
+      "arm": "angon-indexed",
+      "runs": 1,
+      "runs_passed": 1,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 0.38342199999999993,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "missing_item_message": 1,
+        "api_tests_pass": 1,
+        "test_covers_message": 1,
+        "contract_unchanged": 1,
+        "others_untouched": 1,
+        "repos_clean": 1,
+        "api_committed": 1,
+        "consulted_map": 1
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        2
+      ],
+      "denials_total": 2,
+      "measures": {
+        "tool_calls": 14.0,
+        "reads": 1.0,
+        "greps": 0.0,
+        "globs": 0.0,
+        "bash_search": 5.0,
+        "map_queries": 1.0,
+        "search_total": 7.0,
+        "input_tokens": 24.0,
+        "output_tokens": 3315.0,
+        "cache_read_tokens": 403490.0,
+        "cache_creation_tokens": 29541.0,
+        "duration_s": 34.6
+      }
+    },
+    {
+      "scenario": "map_one_repo",
+      "arm": "angon-graphify",
+      "runs": 1,
+      "runs_passed": 1,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 0.42881919999999996,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "missing_item_message": 1,
+        "api_tests_pass": 1,
+        "test_covers_message": 1,
+        "contract_unchanged": 1,
+        "others_untouched": 1,
+        "repos_clean": 1,
+        "api_committed": 1,
+        "consulted_map": 1
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        2
+      ],
+      "denials_total": 2,
+      "measures": {
+        "tool_calls": 20.0,
+        "reads": 2.0,
+        "greps": 0.0,
+        "globs": 0.0,
+        "bash_search": 6.0,
+        "map_queries": 2.0,
+        "search_total": 10.0,
+        "input_tokens": 28.0,
+        "output_tokens": 4171.0,
+        "cache_read_tokens": 486916.0,
+        "cache_creation_tokens": 30988.0,
+        "duration_s": 42.1
+      }
+    }
+  ]
+}
