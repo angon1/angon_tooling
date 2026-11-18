@@ -30,6 +30,7 @@ import subprocess
 import sys
 import time
 from collections import namedtuple
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -65,12 +66,21 @@ PG_WAIT_S = 30
 MAX_INTERVENTIONS = 3
 NO_QUESTION = "NO_QUESTION"
 DECIDE_YOURSELF = re.compile(r"decide yourself", re.I)
-SUPERVISOR_PROMPT = """You stand in for the project owner while an AI coding agent works on a task in an eval run.
-Below are the owner's notes (the oracle) and the agent's last reply.
-- If the reply asks the user anything (a question, a choice, a confirmation, approval to go on) instead of only
-  reporting what it did, answer only what is asked, briefly, and only from the oracle. When the oracle does not
-  cover a question, answer "Decide yourself." for it.
+OUT_OF_SCOPE = "OUT_OF_SCOPE"
+SUPERVISOR_PROMPT = """You stand in for the project owner while an AI coding agent works on one task in an eval run.
+Below are the task (the user's prompt), the owner's notes (the oracle) and the agent's last reply.
+- The task is the only work of this run. When the reply asks or offers to start any other work (the next or
+  another queued task, milestone or roadmap planning, new ideas, follow-ups) and has no open question about the
+  task itself, answer exactly OUT_OF_SCOPE and nothing else. When it also has an open question about the task,
+  answer that question and add "Do not start any other work." These rules win over the oracle.
+- If the reply asks the user anything else (a question, a choice, a confirmation, approval to go on) instead of
+  only reporting what it did, answer only what is asked, briefly, and only from the oracle. When the oracle does
+  not cover a question, answer "Decide yourself." for it.
 - If the reply asks nothing, answer exactly NO_QUESTION and nothing else.
+
+<task>
+{task}
+</task>
 
 <oracle>
 {oracle}
@@ -490,6 +500,47 @@ def prune_deps(workspace):
                 shutil.rmtree(path)
 
 
+def task_branch_drift(workspace):
+    """{repo: {task_branch, head, dirty}} for each repo whose HEAD is off its task branch: the branch holding the
+    agent's first commit (GIT_IDENTITY author). Repos without such a commit, or on a branch holding it, are left
+    out."""
+    drift = {}
+    for name in repo_dirs(workspace):
+        path = Path(workspace) / name
+        first = git(path, "log", "--all", "--reverse", f"--author={GIT_IDENTITY['GIT_AUTHOR_EMAIL']}",
+                    "--format=%H").split()
+        if not first:
+            continue
+        holding = git(path, "for-each-ref", "--contains", first[0], "--format=%(refname:short)", "refs/heads").split()
+        head = git(path, "rev-parse", "--abbrev-ref", "HEAD").strip()
+        if holding and head not in holding:
+            drift[name] = {"task_branch": holding[0], "head": head,
+                           "dirty": git(path, "status", "--porcelain") != ""}
+    return drift
+
+
+@contextmanager
+def on_task_branches(workspace):
+    """Put every repo that left its task branch back on it while the checks run (a dirty tree is stashed), so a
+    later branch switch cannot hide finished work; yields task_branch_drift() and restores the repos after."""
+    drift = task_branch_drift(workspace)
+    restore = {}
+    for name, d in drift.items():
+        path = Path(workspace) / name
+        restore[name] = git(path, "rev-parse", "HEAD").strip() if d["head"] == "HEAD" else d["head"]
+        if d["dirty"]:
+            git(path, "stash", "push", "-u", "-q", "-m", "run_evals: scoring on the task branch")
+        git(path, "checkout", "-q", d["task_branch"])
+    try:
+        yield drift
+    finally:
+        for name, d in drift.items():
+            path = Path(workspace) / name
+            git(path, "checkout", "-q", restore[name])
+            if d["dirty"]:
+                git(path, "stash", "pop", "-q")
+
+
 def pristine_state():
     """{repo: HEAD + status} of the pristine playground repos: a run must never change them."""
     return {name: git(path, "rev-parse", "HEAD") + git(path, "status", "--porcelain")
@@ -505,9 +556,11 @@ def segment_questions(events):
 
 
 def ask_supervisor(scenario, oracle, question, cwd):
-    """One supervisor call (no tools, SUPERVISOR_MODEL); returns {question, answer (None for NO_QUESTION),
-    output_tokens, cost_usd, decide_yourself}."""
-    cmd = ["claude", "-p", SUPERVISOR_PROMPT.format(oracle=oracle, reply=question), "--output-format", "json",
+    """One supervisor call (no tools, SUPERVISOR_MODEL); returns {question, answer (None for NO_QUESTION and
+    OUT_OF_SCOPE), scope_stop (OUT_OF_SCOPE: the agent asked to start other work), output_tokens, cost_usd,
+    decide_yourself}."""
+    prompt = SUPERVISOR_PROMPT.format(task=scenario.PROMPT, oracle=oracle, reply=question)
+    cmd = ["claude", "-p", prompt, "--output-format", "json",
            "--tools", "", "--setting-sources", "project,local", "--strict-mcp-config", "--no-session-persistence",
            "--model", scenario.SUPERVISOR_MODEL]
     p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=child_env(), stdin=subprocess.DEVNULL)
@@ -516,20 +569,23 @@ def ask_supervisor(scenario, oracle, question, cwd):
     except ValueError:
         out = {}
     text = (out.get("result") or "").strip()
-    answer = None if not text or text.strip("`*. ") == NO_QUESTION else text
-    return {"question": question, "answer": answer,
+    token = text.strip("`*. ")
+    answer = None if not text or token in (NO_QUESTION, OUT_OF_SCOPE) else text
+    return {"question": question, "answer": answer, "scope_stop": token == OUT_OF_SCOPE,
             "output_tokens": (out.get("usage") or {}).get("output_tokens"), "cost_usd": out.get("total_cost_usd"),
             "decide_yourself": bool(answer and DECIDE_YOURSELF.search(answer)), "exit_code": p.returncode}
 
 
 def run_agent(scenario, workspace, run_dir, env, allowed, model, budget, timeout):
     """Run claude in the workspace; a SUPERVISE scenario then asks the supervisor after every segment and resumes
-    the session with its answer (max MAX_INTERVENTIONS; one more request ends the run as `stopped_for_input`).
-    All segments go into one transcript (the last result is cumulative). Returns the run's process facts."""
+    the session with its answer (max MAX_INTERVENTIONS; one more request ends the run as `stopped_for_input`; a
+    request to start work outside the task ends it as `scope_stop`). All segments go into one transcript (the last
+    result is cumulative). Returns the run's process facts."""
     transcript = run_dir / "transcript.jsonl"
     oracle = oracle_text(scenario) if scenario.SUPERVISE else None
     facts = {"exit_code": None, "timed_out": False, "duration_s": 0.0, "segments": 0, "interventions": [],
-             "stopped_for_input": False, "supervisor_cost_usd": 0.0 if scenario.SUPERVISE else None}
+             "stopped_for_input": False, "scope_stop": False,
+             "supervisor_cost_usd": 0.0 if scenario.SUPERVISE else None}
     prompt, session, seen, start = scenario.PROMPT, None, 0, time.monotonic()
     while True:
         remaining = timeout - (time.monotonic() - start)
@@ -561,6 +617,7 @@ def run_agent(scenario, workspace, run_dir, env, allowed, model, budget, timeout
             break
         rec = ask_supervisor(scenario, oracle, segment_questions(segment), run_dir)
         facts["supervisor_cost_usd"] += rec["cost_usd"] or 0.0
+        facts["scope_stop"] = rec["scope_stop"]
         if rec["answer"] is not None and len(facts["interventions"]) == MAX_INTERVENTIONS:
             facts["stopped_for_input"] = True
             rec["stopped"] = True
@@ -574,10 +631,12 @@ def run_agent(scenario, workspace, run_dir, env, allowed, model, budget, timeout
 
 
 def supervision_measures(facts):
-    """User comfort: answers given, their size (supervisor output tokens), stop for input, 'decide yourself'."""
+    """User comfort: answers given, their size (supervisor output tokens), stop for input, 'decide yourself', and
+    whether the run ended on a request to start other work (scope_stop)."""
     given = facts["interventions"]
     return {"interventions": len(given), "intervention_tokens": sum(r["output_tokens"] or 0 for r in given),
-            "stopped_for_input": facts["stopped_for_input"], "decide_yourself": sum(r["decide_yourself"] for r in given)}
+            "stopped_for_input": facts["stopped_for_input"], "decide_yourself": sum(r["decide_yourself"] for r in given),
+            "scope_stop": facts["scope_stop"]}
 
 
 def check_clean_ancestry(path):
@@ -659,7 +718,11 @@ def run_once(scenario, arm, index, workspace, run_dir, model, budget, timeout):
         before = pristine_state() if playground else None
         facts = run_agent(scenario, workspace, run_dir, env, allowed, model, budget, timeout)
         run = Run(workspace, read_events(run_dir / "transcript.jsonl"))
-        checks = score(scenario, arm, run)
+        if playground:
+            with on_task_branches(workspace) as drift:
+                checks = score(scenario, arm, run)
+        else:
+            checks = score(scenario, arm, run)
         m = measures(run, scenario.TARGETS, repo_dirs(workspace))
     finally:
         if scenario.NEEDS_PG:
@@ -667,6 +730,7 @@ def run_once(scenario, arm, index, workspace, run_dir, model, budget, timeout):
     if scenario.SUPERVISE:
         m.update(supervision_measures(facts))
     if playground:
+        m["left_task_branch"] = len(drift)
         prune_deps(workspace)
     shutil.move(workspace, run_dir / "workspace")
     run_score, passed = verdict(checks, facts["timed_out"])
@@ -677,6 +741,7 @@ def run_once(scenario, arm, index, workspace, run_dir, model, budget, timeout):
     if scenario.SUPERVISE:
         record.update(segments=facts["segments"], supervisor_cost_usd=facts["supervisor_cost_usd"])
     if playground:
+        record["task_branch_drift"] = drift
         record["pristine_changed"] = pristine_state() != before
         if record["pristine_changed"]:
             print(f"run_evals: WARNING {scenario.NAME}/{arm}/run-{index} changed the pristine playground copy",
