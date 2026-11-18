@@ -10,6 +10,8 @@ FIX_TYPES = ("bugfix", "hotfix")
 FEEDBACK_REL = Path("notes/angon_feedback.md")
 FEEDBACK_RE = re.compile(r"^- (\d{4}-\d\d-\d\d) \[([^\]]+)\]", re.M)
 USER_QUOTE_RE = re.compile(r"User decided[^\n]*[\"“„]")
+# A test result in the memo's `## Tests`: pytest/jest counts (`3 passed`, `1 failed`), unittest's `OK`, `FAILED`.
+TEST_RESULT_RE = re.compile(r"\b\d+ (passed|failed)\b|\bOK\b|\bFAILED\b")
 NOT_AVAILABLE = ("close checks green first time (needs M3)", "red CI after a push (needs CI)")
 
 
@@ -30,6 +32,11 @@ def memo_section(text, name):
     """Body of the `## name` section of a memo, HTML comments stripped."""
     m = re.search(rf"^## {name}\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
     return re.sub(r"<!--.*?-->", "", m.group(1), flags=re.S).strip() if m else ""
+
+
+def tests_recorded(memo_text):
+    """The memo's `## Tests` section holds a test result (TEST_RESULT_RE), not just any text."""
+    return bool(TEST_RESULT_RE.search(memo_section(memo_text, "Tests")))
 
 
 def shared_area(a, b):
@@ -61,7 +68,7 @@ def collect_stats(project_dir, as_of):
     process = {
         "closed": len(closed),
         "code": len(code),
-        "tests_in_memo": sum(1 for _, d, _ in code.values() if memo_section(text(d, "memo.md"), "Tests")),
+        "tests_in_memo": sum(1 for _, d, _ in code.values() if tests_recorded(text(d, "memo.md"))),
         "plan": sum(1 for _, d, _ in code.values() if (d / "implementation_plan.md").exists()),
         "decisions": sum(1 for _, d, _ in closed.values() if (d / "decisions.md").exists()),
         "user_decisions_quoted": sum(1 for _, d, _ in closed.values()
