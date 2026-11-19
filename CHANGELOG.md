@@ -32,6 +32,9 @@ version.
 - Standing orders (task #0109): session status prints the `## Standing orders` section of in-progress milestone
   memos (max 10 lines); `angon-next` and `angon-new-task` start the next task without asking when an order covers it.
 - `angon-next` and the `angon-new-task` report read branch, PR and CI state from `tasks.py pr-state <id>` (task #0109).
+- Prompt text tests (task #0111): `tests/test_prompt_text.py` fails when a 15-word run appears in two rendered
+  prompt files of the `shop` fixture, and when its `CLAUDE.md` exceeds the word budget (`LIMIT`, a ratchet towards
+  1908 words).
 
 ### Removed
 - The maps ADR 0014 dropped (task #0105): LLM repo maps `docs/repos/<alias>.md` and `/angon-update-repo-map`,
@@ -40,6 +43,11 @@ version.
   specialists' "Map impact" report line. `specialists` no longer requires `maps`.
 
 ### Changed
+- One source per rule (task #0111): the git levels are explained only in "Git rules" of `CLAUDE.md` (the specialist
+  agent and repo rule name the level and point there); the test-first order lives in the specialist agent; ADR
+  steps, the close cleanup and the replan of dependents point to their sources ("ADR flow inside a task", "Keep
+  project_dir clean", `/angon-next` Replan); the docs rule points to "Project docs"; `angon-new-task` commits task
+  dirs, notes and docs only where the Layout tracks them.
 - The specialist report uses Markdown headings (`## Changed`, `## Tests`, `## Contract impact`, `## Decision impact`,
   `## Feature impact`, `## Open issues`) and is the agent's final message; specialists never write report files.
   Task #0107.

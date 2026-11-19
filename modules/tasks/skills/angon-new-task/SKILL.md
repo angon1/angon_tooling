@@ -82,20 +82,13 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
    If the plan deliberately deviates from a rule, say so in the plan, and propose updating the rule or profile.
 3. For anything bigger than a small fix, write `implementation_plan.md`: steps, files, risks, test strategy.
    Show the plan to the user and wait for approval before implementing.
-   Plan code changes **test-first**, in this order:
-   1. the data contract (types, schemas, API shapes; across services: the registered contract, step 5);
-   2. function and class declarations (signatures, docstrings, no bodies);
-   3. unit tests against them, which fail first;
-   4. the implementation, until the tests pass.
-   Tools come from the repo's profiles (e.g. pytest + pytest-mock, vitest; Playwright for e2e/UI). Docs-only
-   and analysis tasks skip this.
+   Plan code changes **test-first**: contract → declarations → failing unit tests → implementation (spelled out
+   in the specialist's brief; tools from the repo's profiles). Docs-only and analysis tasks skip this.
 4. Record non-obvious choices in `decisions.md` as they are made — user decisions with the user's words quoted
    (the decision rule in CLAUDE.md).
 5. **ADR candidates** (only if CLAUDE.md has a "Project docs" section): check the plan and the decisions
-   against "When a decision needs an ADR" there. Name each candidate in the plan
-   (`ADR: <title> → <repo> | hub`) and draft it as `proposed` before asking for approval. A decision that
-   comes up later in the task gets the same treatment when it is made. No candidates → say so in one line of
-   the plan.
+   against "When a decision needs an ADR" there and handle each candidate per "ADR flow inside a task", also
+   for a decision made later in the task. No candidates → say so in one line of the plan.
 6. **Features / specs** — only if the task changes behavior. Read what the repo says it does now: its
    `docs/features/` (with a "Project docs" section in CLAUDE.md), or its own specs (`· specs:` in the
    Specialists list). The plan includes the delta (per requirement: ADDED / MODIFIED / REMOVED, with
@@ -107,7 +100,7 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
 
 ## 5. Implement
 - Delegate repo work to the right specialist subagent if one exists; otherwise do it directly.
-  Different repos can be worked on in parallel. Briefs repeat the test-first order from step 4.
+  Different repos can be worked on in parallel.
 - **Model:** when `tasks.py show <id>` has a `model` (sonnet, opus, haiku), pass it as the Agent tool's `model`
   parameter for the specialist. Without one, the specialist runs on its default.
 - **Contracts** (config `contracts`): a brief for a task with `contract_ref` carries the contract: for
@@ -132,13 +125,12 @@ the JSON, the full log in `logs/`): fix it or report to the user — never commi
 A specialist runs it for its repo itself; do not re-run a green record.
 
 ## 7. Commit, push, PR (per the repo's `git` level)
-Each repo's `git` column in the Repos table says what you do without asking: `ask` → only on the user's
-explicit ask; `commit` → commit each green step, push on ask; `push` → commit, push the task branch, open the
-PR. A user's "ask me first" wins.
+What you do without asking follows each repo's `git` level ("Git rules" in CLAUDE.md).
 - Before each commit: `tasks.py test <id>` is green (step 6). Message format: `{{commit_format}}`.
 - Run them from project_dir as `git -C <repo_path> add|commit|push`: the rendered permission rules match each
   repo's level on that form (`cd <repo> && git push` follows the strictest level of all repos).
-- Stage only files belonging to this task. Never commit task dirs, notes or tooling.
+- Stage only files belonging to this task. Never commit tooling files; task dirs, notes and docs only where the
+  Layout says they are tracked (that repo's git rules apply).
 - **PR:** `gh pr create --base {{base_branch}}` from the task branch, body = the memo's goal, what changed,
   tests. Base it on another task's branch (a stacked PR) only after telling the user that merging the child
   merges it into the parent branch, not into {{base_branch}}; prefer merging the parent first, then retarget.
@@ -148,15 +140,14 @@ PR. A user's "ask me first" wins.
 - Always put the PR URL(s) in your reply to the user, with the check result.
 - `gh pr edit --body-file` can fail on the "Projects (classic)" deprecation; use
   `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -F body=@<file>` instead.
-- Never merge, at any level.
 
 ## 8. Close
 1. Check the memo's Acceptance criteria one by one and record the evidence. Unmet criteria → not done.
    If the task added or changed a migration and the project has databases (`docs/db/README.md`), apply it
    locally and run `/angon-update-db-map <db>`.
    With a "Project docs" section in CLAUDE.md: every decision in `decisions.md` that meets the ADR criteria
-   has an ADR (status `accepted`, listed in its `decisions/README.md`, linked from `architecture.md`), and
-   `architecture.md` matches what changed (modules, data flow). Missing → write it now, in this task.
+   has its ADR per "ADR flow inside a task", and `architecture.md` matches what changed (modules, data flow).
+   Missing → write it now, in this task.
    If a decision in this task changed a repo's role or the project's scope, check the repo descriptions in
    `.claude/angon.config.json` and the project map. Propose the config update (draft → apply-config →
    render) before closing.
@@ -172,15 +163,9 @@ PR. A user's "ask me first" wins.
    Pass `--additive <contract> --reason "..."` only for an additive provider source change, and
    `--skip <check> --reason "..."` only when that check cannot apply or run here. A breaking change needs a new
    contract task. `abandoned` or `blocked` stay on `update <id> --status ...`. The output ends with `after_close`.
-   `after_close.replan` lists the tasks that depend on an abandoned or missing task. Never leave one: for
-   each, ask the user whether to remove the dependency (the work is dropped for good) or repoint it to the
-   task that replaces it, then `tasks.py update <dependent> --depends-on <new list>`.
-3. **Cleanup:** first copy the logs the memo cites into the task's own `logs/`. Run
-   `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once; for a `logs/` over
-   5 MB ask the user: delete, or keep for good (a one-line `logs/KEEP` with the reason, so cleanup stops
-   listing it). After the user's ok delete with `tasks.py cleanup --delete <paths>` (candidates only; top-level directories listed as "decide by hand" are not passed: it refuses the whole call) and
-   record the removals in the memo's Progress log. If it refuses a path, analyse what that path is and
-   suggest to the user what to do with it.
+   `after_close.replan` not empty → resolve each task as the "Replan" step of `/angon-next` says; never leave
+   one.
+3. **Cleanup:** as "Keep project_dir clean" in CLAUDE.md says; record the removals in the memo's Progress log.
 4. **Parent complete** (`after_close.parent_complete` is set):
    - For a milestone: check its exit criteria (memo) and record the evidence. Then close it with
      `tasks.py close <id>`.
@@ -192,9 +177,8 @@ PR. A user's "ask me first" wins.
      `/angon-plan-tasks --milestone <id>` right away. The planning skill shows its plan and waits for
      approval.
    - **Otherwise:** name the `after_close.parallel` set (one line each, as `/angon-next` does) and ask
-     whether to start it, unless a `Standing orders` line (session status, from the in-progress milestone memo's
-     `## Standing orders`) covers starting the next task: then name that order and start it. A standing order
-     never widens a repo's git level and never allows a merge.
+     whether to start it, unless a `Standing orders` line covers starting the next task (see `/angon-next`):
+     then name that order and start it. A standing order never widens a repo's git level and never allows a merge.
 6. Report to the user: what changed (per repo), the test results, the branch(es), the PR link(s) with their
    check status, and what is left. Branch, PR link and CI state come from the output of
    `python3 .claude/angon/bin/tasks.py pr-state <id>`, never from memory.

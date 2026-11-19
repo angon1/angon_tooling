@@ -53,10 +53,7 @@ Branch, PR and CI state come only from that `pr-state` output, never from memory
 (it exits 0 and says so when gh is missing or offline). Keep it tight: facts, paths and decisions, no narration. A reader with zero context must be able to continue.
 
 ## 4. Cleanup
-Run `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once; for a `logs/` over 5 MB
-ask: delete, or keep for good (`logs/KEEP` with the reason). Logs the memo cites are copied into the task's own
-`logs/` first. After the user's ok delete with `tasks.py cleanup --delete <paths>` (not the top-level directories listed as "decide by hand": it refuses the whole call); if it refuses a path,
-analyse what it is and suggest to the user what to do. Never delete anything inside a repo, env files or data volumes. Record the removals in the memo.
+Run the cleanup of "Keep project_dir clean" in CLAUDE.md; record the removals in the memo.
 
 ## 5. Give the user the switch instructions
 Print a short message in the user's language:

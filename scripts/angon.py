@@ -588,13 +588,7 @@ def build_context(cfg, enabled):
     return ctx
 
 
-GIT_LEVELS = {
-    "ask": "commit and push only when the user asks, every single time",
-    "commit": "commit each green logical step of a task without asking (tests + lint pass first); push only "
-              "when the user asks",
-    "push": "commit each green step, push the task branch and open its PR without asking (trunk repo: push the "
-            "base branch); never merge",
-}
+GIT_LEVELS = ("ask", "commit", "push")  # meaning: "Git rules" in core/claude.md
 
 
 def git_level(repo):
@@ -626,7 +620,7 @@ def git_level_rules(cfg):
 
     for repo in cfg["repos"]:
         add(git_level(repo), f"git -C {repo.get('path', repo['name'])}")
-    strictest = min((git_level(r) for r in cfg["repos"]), key=list(GIT_LEVELS).index)
+    strictest = min((git_level(r) for r in cfg["repos"]), key=GIT_LEVELS.index)
     add(strictest, "git", may_allow=False)
     (allow if strictest == "push" else ask).extend(rules("gh pr create"))
     return allow, ask
@@ -768,7 +762,7 @@ def repo_context(ctx, cfg, repo, profiles):
         "repo_stack": ", ".join(repo.get("stack", [])) or "unknown",
         "repo_test_command": test_label(repo, "{}", "unknown — ask the coordinator"),
         "repo_lint_command": repo.get("lint_command") or "none configured (use the lint/format checks of the rules below)",
-        "repo_git": f"{git_level(repo)}: {GIT_LEVELS[git_level(repo)]}",
+        "repo_git": git_level(repo),
         "repo_workflow": ("trunk: work directly on the base branch, no task branch" if repo.get("workflow") == "trunk"
                           else "a task branch per task"),
         "repo_profiles": ", ".join(names) or "none",

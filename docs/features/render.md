@@ -58,3 +58,24 @@ Refs: ADR 0014 · task #0105
   render, and an upstream without that file
 - **WHEN** `angon.py render` runs twice
 - **THEN** the first render warns that upstream removed the file, the second does not
+
+### Requirement: Rendered prompt text has one source per rule
+A rule block SHALL appear in only one rendered prompt file (`CLAUDE.md`, skills, agents, rules); other files point
+to it by section name. The specialist agent and repo rule of a repo count as one file. The rendered `CLAUDE.md` of
+the `shop` fixture SHALL stay within a word budget (lines starting with `@` excluded) that is only ever lowered.
+Refs: task #0111
+
+#### Scenario: copied rule block
+- **GIVEN** the `shop` fixture rendered
+- **WHEN** a run of 15 words appears in two prompt files
+- **THEN** `tests/test_prompt_text.py` fails and names both files and the copied words
+
+#### Scenario: git level in specialist files
+- **GIVEN** a repo with `git: push`
+- **WHEN** render writes its specialist agent and repo rule
+- **THEN** both name the level `push` and point to "Git rules" in CLAUDE.md instead of restating it
+
+#### Scenario: word budget
+- **GIVEN** the `shop` fixture rendered
+- **WHEN** its `CLAUDE.md` has more words than `LIMIT` in `tests/test_prompt_text.py`
+- **THEN** the test fails with the measured count
