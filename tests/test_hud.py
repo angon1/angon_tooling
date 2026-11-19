@@ -490,3 +490,11 @@ def test_no_contracts_no_line_and_no_state_file(proj):
     state_file = proj / ".claude/angon/state/contracts.json"
     assert hud.contract_line(proj, load_config(proj)) is None
     assert not state_file.exists()
+
+
+def test_render_touches_the_session_heartbeat(proj):
+    """Task #0109: every statusLine call marks its session as active (angon.sessions)."""
+    hud.render({**STDIN, "session_id": "sess-1"}, proj, 100, color=False)
+    assert (proj / ".claude/angon/state/sessions/sess-1").exists()
+    hud.render(STDIN, proj, 100, color=False)  # no session id: nothing written
+    assert [p.name for p in (proj / ".claude/angon/state/sessions").iterdir()] == ["sess-1"]

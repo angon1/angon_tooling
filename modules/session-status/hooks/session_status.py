@@ -12,8 +12,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] / "lib"))
-from angon import prs  # noqa: E402
+from angon import prs, sessions  # noqa: E402
 from angon.contracts import check as contracts_check  # noqa: E402
+from angon.tasks.current import standing_orders  # noqa: E402
 from angon.tasks.graph import queue  # noqa: E402
 from angon.tasks.store import all_meta, load_config, read_meta, task_dirs  # noqa: E402
 
@@ -221,7 +222,22 @@ def retarget_lines(project_dir):
     return [head] + rows if rows else []
 
 
-def status(project_dir):
+MAX_ORDER_LINES = 10
+
+
+def standing_order_lines(project_dir):
+    """`## Standing orders` of each in-progress milestone memo, verbatim, at most MAX_ORDER_LINES lines each (Y9)."""
+    out = []
+    for meta, name, lines in standing_orders(Path(project_dir) / "tasks"):
+        memo = f"tasks/{name}/memo.md"
+        out.append(f"Standing orders (milestone {meta.get('id')} {meta.get('title', '')}, {memo}):")
+        out += [f"  {line}" for line in lines[:MAX_ORDER_LINES]]
+        if len(lines) > MAX_ORDER_LINES:
+            out.append(f"  … ({len(lines) - MAX_ORDER_LINES} more lines in {memo})")
+    return out
+
+
+def status(project_dir, session_id=None, source=None):
     cfg = load_json(os.path.join(project_dir, ".claude/angon.config.json")) or {}
     lines = []
 
@@ -245,6 +261,11 @@ def status(project_dir):
         planned = f"Queue unavailable: {exc}"
     if planned:
         lines.append(planned)
+    lines += standing_order_lines(project_dir)
+    sessions.touch(project_dir, session_id)
+    other = sessions.warning(project_dir, session_id) if source != "clear" else None  # after /clear: our old id
+    if other:
+        lines.append(other)
     try:
         lines += contract_lines(project_dir, cfg)
     except Exception as exc:  # a broken registry or git must not hide the rest of the status
@@ -323,7 +344,7 @@ def main():
         event = {}
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
     try:
-        print(status(project_dir))
+        print(status(project_dir, event.get("session_id"), event.get("source")))
     except Exception as exc:  # a status hook must never break session start
         print(f"[angon status] unavailable: {exc}")
 

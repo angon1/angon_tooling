@@ -15,6 +15,7 @@ Labels, separators (` · `, ` - `) and the 5h reset time are dim; the content is
     #43 - https://... - title - draft  open PRs of all configured repos from the cache angon.prs (never waits for gh), max 3,
                                        then "+N PRs"; #N cyan, URL bright blue, status mergeable green / conflicts red / draft dim /
                                        retarget bold magenta (base gone: the parent of a stacked PR merged or closed)
+Each call also touches the session heartbeat (angon.sessions) that session status reads.
 Nothing here raises for bad input: main() prints one short line and returns 0.
 """
 import json
@@ -23,7 +24,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from angon import prs, usage
+from angon import prs, sessions, usage
 from angon.contracts import check
 from angon.tasks.current import in_progress
 from angon.tasks.store import load_config
@@ -236,6 +237,7 @@ def render(data, project_dir, columns=DEFAULT_COLUMNS, color=True):
     if len(tasks) > limit:
         lines.append(f"+{len(tasks) - limit} more")
     usage.update(project_dir, data)
+    sessions.touch(project_dir, data.get("session_id"))  # heartbeat for the concurrent-session warning (task #0109)
     state = usage.read(project_dir)
     cfg = load_config(project_dir)
     warn_at = usage.warn_at(cfg, False)
