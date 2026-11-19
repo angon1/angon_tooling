@@ -554,8 +554,8 @@ def test_git_level_and_lint_command_reach_coordinator_and_specialists(project):
     assert "| `uv run pytest` | `uv run ruff check` | task branches | push |" in claude
     assert "| `npm test` | — | task branches | commit |" in claude  # no `git` key: default level
     agent = project.read(".claude/agents/angon-api-specialist.md")
-    assert "git level is\n  `push: commit each green step" in agent and "Lint is clean:\n  `uv run ruff check`" in agent
-    assert "Git: commit: commit each green logical step" in project.read(".claude/rules/angon-repo-web.md")
+    assert 'git level is\n  `push` ("Git rules" in CLAUDE.md)' in agent and "Lint is clean:\n  `uv run ruff check`" in agent
+    assert 'Git: `commit` ("Git rules" in CLAUDE.md)' in project.read(".claude/rules/angon-repo-web.md")
     allow = json.loads(project.read(".claude/settings.json"))["permissions"]["allow"]
     assert "Bash(uv run ruff check *)" in allow and "Bash(.claude/angon/bin/prchecks *)" in allow
     assert project.exists(".claude/angon/bin/prchecks")

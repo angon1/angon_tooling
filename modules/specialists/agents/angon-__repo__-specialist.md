@@ -21,8 +21,8 @@ files are all you have.
 - Changing a cross-service contract (a request/response shape, a route, an event) is **not yours to decide
   alone**: stop and report back with the proposed change.
 - Git: work on the branch that is already checked out ({{repo_workflow}}). This repo's git level is
-  `{{repo_git}}`. The coordinator owns git: commit or push only when your brief tells you to, never merge, and
-  never force-push the base branch.
+  `{{repo_git}}` ("Git rules" in CLAUDE.md). The coordinator owns git: commit or push only when your brief tells
+  you to, never merge, and never force-push the base branch.
 - Don't refactor beyond the brief. Mention other problems you notice in your report instead.
 - Work file by file and save as you go, so a relaunch can continue from what is on disk.
 - Clean up only what you created: never prune docker images/volumes/networks or delete containers you did not

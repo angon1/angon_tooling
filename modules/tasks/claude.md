@@ -84,8 +84,8 @@ Workflow rules:
 - **Naming:** the task dir is `NNNN_slug_with_underscores`. The branch is
   `{type}/{NNNN}-slug-with-hyphens` (same slug, `_` → `-`), where type is one of {{task_types}}. `task.json`
   holds both.
-- **Commits:** format `{{commit_format}}`. Before any commit, run `tasks.py test <id>`: it runs the configured
-  test and lint commands verbatim and records the result in task.json and the memo; close requires it.
+- **Commits:** format `{{commit_format}}`. Before any commit, `tasks.py test <id>` is green (step "Test" of
+  `/angon-new-task`); close requires it.
 - **Keep project_dir clean.** At the close of every task and before a switch to a new session:
   - copy the logs the memo cites into the task's own `logs/` first;
   - run `tasks.py cleanup` and show the user one list; for `logs/` over 5 MB ask: delete, or keep for good

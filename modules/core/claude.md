@@ -50,8 +50,8 @@ cannot invoke: reply with the exact command for the user to type, and do nothing
 - How much git you do without asking is set **per repo** (column `git` in the Repos table, config `repos[].git`):
   - `ask`: commit and push **only when the user explicitly asks, every single time**. An earlier "push it" does
     not carry forward.
-  - `commit`: commit each green logical step of a task without asking (test + lint command pass first). Push
-    only when the user asks.
+  - `commit`: commit each green logical step of a task without asking (green: the repo's test and lint
+    commands pass). Push only when the user asks.
   - `push`: as `commit`, plus push the task branch and open its PR without asking (a trunk repo: push the base
     branch). Put the PR link in your reply.
   A user's "ask me first" in the conversation wins over the level for as long as they say.
