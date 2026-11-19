@@ -183,7 +183,8 @@ def append_to_section(d, heading, lines):
     text = memo.read_text() if memo.exists() else ""
     m = re.search(rf"^## {re.escape(heading)}[ \t]*$", text, re.M)
     if not m:
-        memo.write_text(text.rstrip("\n") + f"\n\n## {heading}\n" + "".join(x + "\n" for x in lines))
+        head = text.rstrip("\n") + "\n\n" if text.strip() else ""
+        memo.write_text(head + f"## {heading}\n" + "".join(x + "\n" for x in lines))
         return
     nxt = re.compile(r"^## ", re.M).search(text, m.end())
     end = nxt.start() if nxt else len(text)
