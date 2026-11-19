@@ -304,13 +304,16 @@ Refs: ADR 0013 · task #0084
 ### Requirement: OpenAPI change classification
 The system SHALL classify a change of a contract source as `additive` or `breaking` (`angon.contracts.openapi.classify`
 on the OpenAPI JSON; a `file` contract: any change is breaking). Breaking: an operation (method + path) removed; a
-required parameter added (also an optional one made required), removed or its schema changed; a schema in
-`components.schemas` removed; a property removed from `required`; a `type`/`$ref`/`format` change of a components
-schema, its array `items` or a property; a new required property in a schema reachable via `$ref` (transitively)
-from a request body or a parameter. Everything else is additive: new operations, optional parameters and fields,
-new required fields in response-only schemas, descriptions, formatting. Documented limits: inline schemas are not
-compared, no enum narrowing, no `oneOf`/`allOf`/`anyOf` semantics.
-Refs: ADR 0013 · task #0081
+required parameter added (also an optional one made required), removed or its schema changed (a `$ref` parameter is
+resolved from `components` first); a request body made required; a `type`/`$ref`/`format` change of a request body
+or 2xx response schema (e.g. switched to another schema); a schema in `components.schemas` removed; a property
+removed from `required`; a `type`/`$ref`/`format` change of a components schema, its array `items` or a property; a
+new required property in a schema reachable via `$ref` (transitively) from a request body or a parameter; an
+optional property removed from a schema reachable via `$ref` (transitively) from a response. Everything else is
+additive: new operations, optional parameters and fields, new required fields in response-only schemas, optional
+fields removed from request-only schemas, descriptions, formatting. Documented limits: inline schemas are compared
+only by their `type`/`$ref`/`format`, no enum narrowing, no `oneOf`/`allOf`/`anyOf` semantics, a removed 2xx response code is not classified.
+Refs: ADR 0013 · task #0081 · task #0104
 
 #### Scenario: Added operation
 - **GIVEN** the source on base and a version that adds `GET /tags`
@@ -326,6 +329,29 @@ Refs: ADR 0013 · task #0081
 - **GIVEN** `Tags` is reachable from the `NewItem` request body through a nested `$ref`
 - **WHEN** the new version adds `main` to the `required` of `Tags`
 - **THEN** it is `breaking` with `Tags.main: new required property (request)`
+
+#### Scenario: Request or response switched to another schema
+- **GIVEN** the 2xx response of `GET /items/{id}` refers to `Item`
+- **WHEN** the new version adds a schema `Item2` and points the response to it
+- **THEN** it is `breaking` with `GET /items/{id}: response 200 application/json: $ref ...Item -> ...Item2` (the
+  added schema stays an `additive` row)
+
+#### Scenario: Request body made required
+- **GIVEN** `POST /items` has an optional request body
+- **WHEN** the new version sets `requestBody.required: true`
+- **THEN** it is `breaking` with `POST /items: request body made required`
+
+#### Scenario: Required component parameter added
+- **GIVEN** `GET /items` uses parameters by `$ref` to `components.parameters`
+- **WHEN** the new version adds a `$ref` to a required component parameter `sort`
+- **THEN** it is `breaking` with `GET /items: required parameter query sort added`, and each `$ref` parameter is
+  keyed by its resolved `in` and `name`
+
+#### Scenario: Optional field removed from a response schema
+- **GIVEN** `Item` is reachable from a response
+- **WHEN** the new version removes its optional property `note`
+- **THEN** it is `breaking` with `Item.note: optional property removed (response)`; the same removal from the
+  request-only `NewItem` is `additive`
 
 #### Scenario: Removed operation or changed required field
 - **GIVEN** a new version that removes `GET /items/{id}`, removes a schema, adds/removes a required parameter or

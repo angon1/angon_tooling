@@ -65,7 +65,7 @@ def test_description_only_is_additive():
      "NewItem.color: optional property added"),
     (lambda s: (schemas(s)["Item"]["properties"].update(sku={"type": "string"}),
                 schemas(s)["Item"]["required"].append("sku")), "Item.sku: new required property (response only)"),
-    (lambda s: schemas(s)["Item"]["properties"].pop("note"), "Item.note: optional property removed"),
+    (lambda s: schemas(s)["NewItem"]["properties"].pop("tags"), "NewItem.tags: optional property removed"),
 ])
 def test_additive_changes(edit, row):
     assert changed(edit) == ("additive", [("additive", row)])
@@ -90,6 +90,13 @@ def test_additive_changes(edit, row):
     (lambda s: (schemas(s)["NewItem"]["properties"].update(price={"type": "number"}),
                 schemas(s)["NewItem"]["required"].append("price")), "NewItem.price: new required property (request)"),
     (lambda s: schemas(s)["Tags"].update(required=["main"]), "Tags.main: new required property (request)"),
+    (lambda s: s["paths"]["/items"]["post"]["requestBody"]["content"]["application/json"]["schema"].update(
+        {"$ref": REF + "Item"}), f"POST /items: request body application/json: $ref {REF}NewItem -> {REF}Item"),
+    (lambda s: s["paths"]["/items/{id}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"].update(
+        {"$ref": REF + "ItemList"}), f"GET /items/{{id}}: response 200 application/json: $ref {REF}Item -> {REF}ItemList"),
+    (lambda s: s["paths"]["/items"]["post"]["requestBody"].update(required=True),
+     "POST /items: request body made required"),
+    (lambda s: schemas(s)["Item"]["properties"].pop("note"), "Item.note: optional property removed (response)"),
 ])
 def test_breaking_changes(edit, row):
     assert changed(edit) == ("breaking", [("breaking", row)])
@@ -102,6 +109,48 @@ def test_schema_reachable_from_a_parameter_is_request():
     old = copy.deepcopy(new)
     schemas(new)["Tags"]["required"] = ["main"]
     assert classify(old, new) == ("breaking", [("breaking", "Tags.main: new required property (request)")])
+
+
+def test_switch_to_a_new_schema_is_breaking():
+    def edit(s):
+        schemas(s)["Item2"] = {"type": "object"}
+        s["paths"]["/items/{id}"]["get"]["responses"]["200"]["content"]["application/json"]["schema"] = {
+            "$ref": REF + "Item2"}
+    assert changed(edit) == ("breaking", [
+        ("breaking", f"GET /items/{{id}}: response 200 application/json: $ref {REF}Item -> {REF}Item2"),
+        ("additive", "schema Item2 added")])
+
+
+def with_component_params(spec):
+    spec["components"]["parameters"] = {
+        "Page": {"name": "page", "in": "query", "schema": {"type": "integer"}},
+        "Size": {"name": "size", "in": "query", "schema": {"type": "integer"}}}
+    spec["paths"]["/items"]["get"]["parameters"] += [{"$ref": "#/components/parameters/Page"},
+                                                     {"$ref": "#/components/parameters/Size"}]
+    return spec
+
+
+def test_ref_parameters_are_resolved_before_keying():
+    old = with_component_params(copy.deepcopy(BASE))
+    new = copy.deepcopy(old)
+    new["paths"]["/items"]["get"]["parameters"].pop()  # Size dropped; must not hide behind a (None, None) key
+    assert classify(old, new) == ("additive", [("additive", "GET /items: optional parameter query size removed")])
+
+
+def test_added_required_component_parameter_is_breaking():
+    old = with_component_params(copy.deepcopy(BASE))
+    new = copy.deepcopy(old)
+    new["components"]["parameters"]["Sort"] = {"name": "sort", "in": "query", "required": True}
+    new["paths"]["/items"]["get"]["parameters"].append({"$ref": "#/components/parameters/Sort"})
+    assert classify(old, new) == ("breaking", [("breaking", "GET /items: required parameter query sort added")])
+
+
+def test_added_optional_response_property_and_new_path_stay_additive():
+    def edit(s):
+        s["paths"]["/tags"] = {"get": {"responses": {"200": {}}}}
+        schemas(s)["Item"]["properties"]["extra"] = {"type": "string"}
+    assert changed(edit) == ("additive", [("additive", "operation GET /tags added"),
+                                          ("additive", "Item.extra: optional property added")])
 
 
 def test_mixed_change_is_breaking_and_lists_every_row():
