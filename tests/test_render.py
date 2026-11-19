@@ -598,6 +598,8 @@ def test_code_index_lookups_are_allowed_and_build_asks(project):
     assert "Bash(python3 .claude/angon/bin/code_index.py explain *)" in settings
     assert "code_index.py build" not in settings  # writes the index file: asks
     assert not project.exists(".claude/angon/bin/check_maps.py") and "check_maps" not in settings
+    claude = project.read("CLAUDE.md")
+    assert all(f"code_index.py {c}" in claude for c in ("query", "build")) and "`explain <symbol>`" in claude
 
 
 def test_render_warns_about_dropped_maps_and_overrides_of_removed_files(project):

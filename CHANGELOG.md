@@ -6,6 +6,30 @@ version.
 
 ## [Unreleased]
 
+### Removed
+- The maps ADR 0014 dropped (task #0105): LLM repo maps `docs/repos/<alias>.md` and `/angon-update-repo-map`,
+  `docs/api-contracts.md` with the `narrative` contract type, `docs/change-recipes.md`, the `check_maps.py` lint,
+  the map refresh at task close, the repo-map staleness check of session status (database maps keep theirs) and the
+  specialists' "Map impact" report line. `specialists` no longer requires `maps`.
+
+### Changed
+- `docs/project-map.md` is one short page (Product, Request flow, Local run); `/angon-update-project-map` writes
+  only that. The CLAUDE.md fragment of `maps` sends agents to `contracts.py list|show` and to
+  `code_index.py query|explain` (build when missing). Task #0105.
+
+### Migration from 0.5.0
+1. Re-render (`/angon-init --regenerate`, or `python3 angon_tooling/scripts/angon.py render`). It removes the
+   generated `/angon-update-repo-map` skill and `check_maps.py`.
+2. Render warns on every run while `docs/repos/`, `docs/api-contracts.md` or `docs/change-recipes.md` exists: move
+   what is still true (cross-service rules, proxies, mismatches) into `docs/project-map.md`, then delete them (in a
+   hub repo: commit the deletion there). Render never deletes them.
+3. A contract of type `narrative` stops `apply-config` and render: remove it in a config draft
+   (`notes/angon.config.draft.json`), `apply-config`, render; describe the boundary in `docs/project-map.md`. A task
+   whose `task.json` names it in `contract` or `contract_ref`: remove that key by hand.
+4. Delete `angon_local/` overrides of removed files (`modules/maps/skills/angon-update-repo-map/...`,
+   `modules/maps/bin/check_maps.py`): render warns once about each, and otherwise renders it as a project file.
+5. Build the code index: `python3 .claude/angon/bin/code_index.py build`.
+
 ## [0.5.0] - 2026-11-19
 M2 Skeleton (`angon/` library package, one task API), M2.5 Quality of life (roadmap view, session HUD) and M3
 Contracts as a first-class artifact (contract registry, `next` gated on contracts, `tasks.py close` checks, code

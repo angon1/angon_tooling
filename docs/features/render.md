@@ -40,3 +40,21 @@ Refs: ADR 0010, task #0058
 - **GIVEN** `angon_local/angon/cli.py` exists
 - **WHEN** `angon.py render` runs
 - **THEN** the instance's `cli.py` is the tooling's file
+
+### Requirement: Render warns about dropped maps and removed upstream files
+Render SHALL warn on every run while `docs/repos/`, `docs/api-contracts.md` or `docs/change-recipes.md` exists
+(dropped by ADR 0014: move what is still true into `docs/project-map.md`, then delete them) and SHALL never delete
+them. It SHALL warn once about an `angon_local/` file that overrode an upstream file the tooling no longer has (it
+now renders as a project file).
+Refs: ADR 0014 · task #0105
+
+#### Scenario: old map files
+- **GIVEN** a project with `docs/repos/api.md`, `docs/api-contracts.md` and `docs/change-recipes.md`
+- **WHEN** `angon.py render` runs twice
+- **THEN** both renders print the warning naming the three paths, and the files are byte-identical
+
+#### Scenario: override of a removed skill
+- **GIVEN** `angon_local/modules/maps/skills/angon-update-repo-map/SKILL.md`, recorded as an override by the last
+  render, and an upstream without that file
+- **WHEN** `angon.py render` runs twice
+- **THEN** the first render warns that upstream removed the file, the second does not

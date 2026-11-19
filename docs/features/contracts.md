@@ -9,7 +9,14 @@ gate parallel work and check copies against their source (ADR 0013).
 ### Requirement: Contract registry
 The system SHALL read the optional config key `contracts` through `angon.contracts.registry`, reject an invalid
 registry at render and `apply-config` with every finding listed at once, and store repo aliases as repo names.
-Refs: ADR 0013 · task #0078
+The contract types are `openapi` and `file`; an entry of the removed type `narrative` SHALL stop render and
+`apply-config` with the steps to migrate (delete the entry, describe the boundary in `docs/project-map.md`).
+Refs: ADR 0013, ADR 0014 · task #0078, task #0105
+
+#### Scenario: Narrative contract stops apply-config
+- **GIVEN** a config draft with a contract `proxy` of type `narrative`
+- **WHEN** `angon.py apply-config` runs
+- **THEN** it exits 1 with `proxy: type 'narrative' was removed (ADR 0014)` and the steps, and installs nothing
 
 #### Scenario: Valid registry loads
 - **GIVEN** a config whose `contracts` has `items` (openapi, provider `api`, consumer `web` by alias)
@@ -115,7 +122,7 @@ Refs: ADR 0013 · task #0082 · task #0080 · task #0103
 - **THEN** it raises an error saying the task has no branch, and nothing is written (never the base source)
 
 ### Requirement: Binding check
-`contracts.py check` SHALL compare, for every non-narrative contract and consumer, the SHA-256 of the consumer's
+`contracts.py check` SHALL compare, for every contract and consumer, the SHA-256 of the consumer's
 `copy` on its local base branch with that of the provider's `source` on its local base branch (committed files
 only, no fetch, no commands), print one line `<id>  <consumer>  <status>` with status `ok`, `drift`, `missing`
 (either file absent on its ref) or `pending <task>` (the differing side equals the frozen copy of contract task
@@ -152,7 +159,7 @@ Refs: ADR 0013 · task #0080 · task #0103
 
 ### Requirement: Contract state file
 The binding check SHALL be written to `.claude/angon/state/contracts.json` as `{written_at, base_shas: {repo: sha},
-contracts: {id: {consumers: {repo: status}}}}` (`base_shas`: the local base sha of every repo of a non-narrative
+contracts: {id: {consumers: {repo: status}}}}` (`base_shas`: the local base sha of every repo of a
 contract, `null` when unresolvable), atomically (temp file + rename), by the one function
 `angon.contracts.check.write_state`. `contracts.py check`, every `tasks.py close` and the session-status hook in a
 project with a `contracts` registry write it; `check --task` does not. A reader (`angon.contracts.check.read_state`)
@@ -195,7 +202,7 @@ Refs: ADR 0013 · task #0086
 - **THEN** no `Contracts` line is printed and no state file is written
 
 ### Requirement: Task contract check
-`contracts.py check --task NNNN` SHALL run the close checks of ADR 0013 section 4 for every non-narrative contract
+`contracts.py check --task NNNN` SHALL run the close checks of ADR 0013 section 4 for every contract
 whose provider or consumer is in the task's repos, without closing, reading hashes on the task's branch (trunk
 repos: the base branch), and print one row `ok|FAIL  <id>  <repo>  <check>: <detail>` per check; it exits 1 when
 a row fails. Checks: `generate` (provider) and `codegen` (consumer) run in the repo through `envrun` when the
@@ -370,7 +377,7 @@ the provider's `source` on its local base branch against the source committed on
 (HEAD, never the working tree) or, with `--task`, the task's frozen copy. It prints a header
 `<id> (<type>) <provider>:<source> <base> -> <branch or frozen path>`, the classification (`no change`, `additive`,
 `breaking`) and one indented row `<kind>  <change>` per change. It is informational and exits 0 whatever the
-classification; a narrative contract, a missing source or a missing frozen copy is an error (stderr, exit 1).
+classification; a missing source or a missing frozen copy is an error (stderr, exit 1).
 Refs: ADR 0013 · task #0081
 
 #### Scenario: Diff against the provider's branch
@@ -391,11 +398,10 @@ Refs: ADR 0013 · task #0081
 - **THEN** it prints `no change`
 
 ### Requirement: Where agents read contracts
-The rendered prose SHALL send agents to `contracts.py show <id>` for the shape of a registered contract and keep
-`docs/api-contracts.md` for what no spec file holds (common rules, enforcers, proxies, mismatches, narrative
-contracts); no skill, CLAUDE.md fragment, seed or stack profile tells a plan or a task to write shapes into
-`docs/api-contracts.md`, and `/angon-update-project-map` never reads or writes `tasks/` (F10).
-Refs: ADR 0013 · task #0085
+The rendered prose SHALL send agents to `contracts.py show <id>` for the shape of a registered contract; no skill,
+CLAUDE.md fragment, seed or stack profile tells a plan or a task to write shapes into prose, and
+`/angon-update-project-map` never reads or writes `tasks/` (F10).
+Refs: ADR 0013, ADR 0014 · task #0085, task #0105
 
 #### Scenario: No contradicting sentence
 - **GIVEN** the prose under `modules/` and `profiles/`
@@ -403,9 +409,9 @@ Refs: ADR 0013 · task #0085
 - **THEN** none is found
 
 #### Scenario: Map refresh leaves a planned contract untouched
-- **GIVEN** a rendered project with a task dir holding a frozen contract copy and `contract` in its `task.json`
-- **WHEN** the map lint `check_maps.py` runs, and the map module's prose is searched for `tasks/`
-- **THEN** the task dir is byte-identical, and every mention of `tasks/` in the map module forbids touching it
+- **GIVEN** the `maps` module
+- **WHEN** its files are searched for `tasks/`
+- **THEN** every mention forbids touching it
 
 ### Requirement: Briefs carry the contract
 `/angon-new-task` SHALL give every brief of a task with `contract_ref.<id> = <T>` the frozen path and the output of

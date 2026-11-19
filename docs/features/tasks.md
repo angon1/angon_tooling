@@ -277,8 +277,8 @@ Refs: task #0031, task #0056
 A task MAY hold `contract` (`{"<contract id>": null | "<sha256>"}`, a contract task) and `contract_ref`
 (`{"<contract id>": "<contract task id>" | "base"}`), set by `tasks.py new|update --contract <id>[,<id>]` and
 `--contract-ref <id>=<task|base>[,...]` or the new-batch keys `"contract": ["<id>"]` and
-`"contract_ref": {"<id>": <earlier ref> | "<id>" | "base"}`. The system SHALL accept only registered contract ids
-(no narrative one in `contract`), refuse a task holding both keys for one id, refuse a ref to a task without
+`"contract_ref": {"<id>": <earlier ref> | "<id>" | "base"}`. The system SHALL accept only registered contract ids,
+refuse a task holding both keys for one id, refuse a ref to a task without
 `contract.<id>`, add each referenced task to `depends_on`, and write neither key when it is unset (no migration).
 `update` replaces a key (`''` removes it) and SHALL refuse to remove a frozen hash.
 Refs: ADR 0013 · task #0082
@@ -323,7 +323,7 @@ Refs: ADR 0013 · task #0083 · task #0086
   "0008": "coordinator slot taken by 0007"}`
 
 ### Requirement: Provider and consumer tasks pair only on a frozen contract
-With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a non-narrative contract when one
+With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a contract when one
 touches its provider repo and the other a consumer repo. They SHALL run together only when both hold the same
 `contract_ref.<id>` and it is `"base"` or a `done` task whose `contract.<id>` holds a hash; a missing ref counts
 as `"base"`, except for a task that holds `contract.<id>` (it changes the contract and never pairs on base). Two

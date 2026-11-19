@@ -2,7 +2,7 @@
 
 ## Purpose
 A layer over a project's repositories for Claude Code: a coordinator, one specialist agent per repo, tasks,
-maps and guards. It is rendered into a project directory from a config and never writes tracked files into the repos.
+a project map with a code index, and guards. It is rendered into a project directory from a config and never writes tracked files into the repos.
 
 ## Structure
 - `install.sh` — puts the tooling next to a project and prepares the first run.
@@ -19,6 +19,12 @@ maps and guards. It is rendered into a project directory from a config and never
   `roadmap.py` are thin CLIs over
   it that finds `lib/` from its own path (ADR 0010). Other code moves in M5; the repo root must come first on
   `sys.path`, because `scripts/angon.py` is also importable as `angon`.
+- `angon/contracts/` — the contract registry (ADR 0013): `registry` (config key `contracts`, validation, graph,
+  pairing rule of `next`), `openapi` (operation table, additive/breaking classification), `check` (binding check,
+  state file, close checks, freeze), `cli`. `modules/tasks/bin/contracts.py` is its thin CLI; the binding check
+  writes `.claude/angon/state/contracts.json` in the instance.
+- `modules/maps/bin/code_index.py` — the deterministic code index (ADR 0014): `build` writes
+  `docs/index/code-index.json` from the repos' tracked files and the contract registry, `query` / `explain` read it.
 - `modules/<module>/` — one directory per module: its `CLAUDE.md` fragment, skills, agents, rules, hooks,
   helper scripts and files to copy.
 - `profiles/` — per-stack knowledge given to repo specialists.
