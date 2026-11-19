@@ -776,6 +776,10 @@ def repo_context(ctx, cfg, repo, profiles):
         "repo_profiles_knowledge": joined("knowledge"),
         "repo_extra_rules": "\n".join(f"- {r}" for r in repo.get("rules", [])) or "_None._",
         "specialist_model": repo.get("model") or ctx["specialist_model"],
+        "repo_test_record": (f" Record the final run with `python3 .claude/angon/bin/tasks.py test <task id> --repo "
+                             f"{repo['name']}` (task id from the brief): close needs a green record at the branch HEAD."
+                             if "tasks" in ctx["modules"].split(", ") and (repo.get("test_command")
+                                                                         or repo.get("lint_command")) else ""),
         "repo_spec": spec_section(repo.get("spec"), "openspec" in ctx["modules"].split(", ")),
         "repo_feature_line": ("\n  - **Feature impact:** none, or the requirements and scenarios of `docs/features/` "
                               "that you added or changed (in this task, from the brief's feature delta)"

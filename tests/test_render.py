@@ -879,3 +879,14 @@ def test_close_checks_and_test_paths_are_validated(project):
                  "close_checks[1]: command must be", "close_checks[2]: paths must be a list",
                  "close_checks[3]: name 'e2e' is used twice", "test_paths must be a list"):
         assert text in err, text
+
+
+def test_specialist_records_its_test_run_with_tasks_module(project):
+    project.config(modules=["core", "tasks", "specialists"],
+                   repos=[TWO_REPOS[0], {**TWO_REPOS[1], "test_command": None}])
+    project.angon("render")
+    assert "tasks.py test <task id> --repo svc-api`" in project.read(".claude/agents/angon-api-specialist.md")
+    assert "tasks.py test" not in project.read(".claude/agents/angon-web-specialist.md")
+    project.config(modules=["core", "specialists"], repos=[TWO_REPOS[0]])
+    project.angon("render")
+    assert "tasks.py test" not in project.read(".claude/agents/angon-api-specialist.md")

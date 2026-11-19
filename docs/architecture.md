@@ -15,7 +15,7 @@ a project map with a code index, and guards. It is rendered into a project direc
   release (the release gate, ADR 0002).
 - `angon/` — the library (ADR 0010): importable stdlib-only Python, new code goes here; `python3 -m angon`
   (`cli.py`). Render copies it whole to `.claude/angon/lib/angon/` in every instance. `angon/tasks/` is the task
-  logic (`store`, `graph`, `mapfile`, `ops`, `stats`, `cleanup`, `roadmap` + `roadmap_render`); `modules/tasks/bin/tasks.py` and
+  logic (`store`, `graph`, `mapfile`, `ops`, `gate` (the close gate, ADR 0017), `stats`, `cleanup`, `roadmap` + `roadmap_render`); `modules/tasks/bin/tasks.py` and
   `roadmap.py` are thin CLIs over
   it that finds `lib/` from its own path (ADR 0010). Other code moves in M5; the repo root must come first on
   `sys.path`, because `scripts/angon.py` is also importable as `angon`.
@@ -61,7 +61,8 @@ replace upstream files at render.
 - [0010 Target structure and naming: `angon/` library, components, stacks, packages; M5 move order](decisions/0010-target-structure-and-naming.md)
 - [0011 The component.json schema: requires, templates](decisions/0011-component-json-schema.md)
 - [0012 Session HUD: statusLine module and state files](decisions/0012-session-hud-statusline-module-and-state-files.md)
-- [0013 Contract model: registry, frozen copy, `next` gate, `tasks.py close`](decisions/0013-contract-model.md) (partly superseded by 0016)
+- [0013 Contract model: registry, frozen copy, `next` gate, `tasks.py close`](decisions/0013-contract-model.md) (partly superseded by 0016, amended by 0017)
 - [0014 Map form: deterministic code index plus one short narrative page](decisions/0014-map-form.md)
 - [0015 Hard checks over prompt rules: the M4 coverage table](decisions/0015-hard-checks-over-prompt-rules.md) (proposed)
 - [0016 Contract model amendments: spanning tasks and a missing `contract_ref`](decisions/0016-contract-model-amendments.md)
+- [0017 Close gate: recorded check runs at the branch tree](decisions/0017-close-gate-recorded-check-runs-at-the-branch-tree.md)

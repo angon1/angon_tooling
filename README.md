@@ -93,6 +93,13 @@ conventions → `CLAUDE.local.md` or the repo's `rules`. Host problems, harness 
 Project knobs (all optional):
 - `layout.keep_in_project_dir: ["count_loc.py"]` — top-level names `tasks.py cleanup` never lists.
 - `repos[].lint_command` — runs before every commit next to `test_command` (Repos table, specialists, allowlist).
+- `repos[].close_checks: [{"name": "e2e", "command": "make e2e", "paths": ["src/*"]}]` (default `[]`) — extra checks
+  `tasks.py close` requires (ADR 0017) when the task branch's diff matches `paths` (globs, `*` crosses `/`; no
+  `paths`: any change); recorded with `tasks.py test <id> --check e2e`, skipped with `--skip e2e --reason`. Name
+  `[a-z][a-z0-9-]{0,30}`, unique per repo, not `test lint test-paths spec generate codegen`.
+- `repos[].test_paths: ["tests/*", ...]` (default: `tests/`, `test/`, `test_*`, `*_test.*`, `*.test.*`, `*.spec.*`,
+  `__tests__/` at any depth) — what counts as a test path for the close gate's `test-paths` check (a code change
+  needs a test change); `[]` turns the check off.
 - `models: {"coordinator": "opus", "specialists": "sonnet", "helpers": "haiku"}` (the defaults) — the coordinator
   session (`model` in `.claude/settings.json`; `null` leaves it to the user), the repo + db specialists, and the
   code searcher + log reader. Aliases follow the newest model of a family; a `claude-...` ID pins one. One person

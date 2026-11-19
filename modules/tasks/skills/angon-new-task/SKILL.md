@@ -120,15 +120,18 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
   `python3 .claude/angon/bin/tasks.py update <id> --touch <repo/path> ...`
 
 ## 6. Test
-Run each affected repo's test command and lint command (Repos table in CLAUDE.md) and record the results in
-the memo's Tests section. A repo whose test command is "none" (e.g. a docs repo) has nothing to run. If tests
-or lint fail, fix them or report to the user — never commit with failing tests or lint.
+Run `python3 .claude/angon/bin/tasks.py test <id>` (one repo: `--repo <repo>`; a close check: `--check <name>`;
+long suites: `run_in_background`). It runs each task repo's configured test and lint commands verbatim, records
+the run in task.json and writes the result line under the memo's Tests section: never compose the test command
+yourself. A repo with no test command (e.g. a docs repo) has nothing to run. Red (exit 1; the output tail is in
+the JSON, the full log in `logs/`): fix it or report to the user — never commit with failing tests or lint.
+A specialist runs it for its repo itself; do not re-run a green record.
 
 ## 7. Commit, push, PR (per the repo's `git` level)
 Each repo's `git` column in the Repos table says what you do without asking: `ask` → only on the user's
 explicit ask; `commit` → commit each green step, push on ask; `push` → commit, push the task branch, open the
 PR. A user's "ask me first" wins.
-- Before each commit: the test and lint commands pass (step 6). Message format: `{{commit_format}}`.
+- Before each commit: `tasks.py test <id>` is green (step 6). Message format: `{{commit_format}}`.
 - Run them from project_dir as `git -C <repo_path> add|commit|push`: the rendered permission rules match each
   repo's level on that form (`cd <repo> && git push` follows the strictest level of all repos).
 - Stage only files belonging to this task. Never commit task dirs, notes or tooling.
@@ -157,10 +160,12 @@ PR. A user's "ask me first" wins.
    `docs/features/` (and its README index), or the OpenSpec change of this task (see the memo) is closed with
    `/angon-openspec close <id>` first.
 2. Run `python3 .claude/angon/bin/tasks.py update <id> --description "<final one-line summary of what changed>"`,
-   then `python3 .claude/angon/bin/tasks.py close <id>`. Close is the only way to `done`; with contracts it runs
-   their checks first. Red (exit 1, nothing written): fix the failing check and close again. Pass
-   `--additive <contract> --reason "..."` only for an additive provider source change, and
-   `--skip generate|codegen --reason "..."` only when that command cannot run here. A breaking change needs a new
+   then `python3 .claude/angon/bin/tasks.py close <id>`. Close is the only way to `done`. For every repo with a
+   diff it needs a green `tasks.py test` record at the branch HEAD (test, lint, and each `close_checks` entry whose
+   paths match), a test-path change next to a code change, and an `openspec/` (`specs/`) change in a spec repo;
+   with contracts it also runs their checks. Red (exit 1, nothing written): run what it names, fix, close again.
+   Pass `--additive <contract> --reason "..."` only for an additive provider source change, and
+   `--skip <check> --reason "..."` only when that check cannot apply or run here. A breaking change needs a new
    contract task. `abandoned` or `blocked` stay on `update <id> --status ...`. The output ends with `after_close`.
    `after_close.replan` lists the tasks that depend on an abandoned or missing task. Never leave one: for
    each, ask the user whether to remove the dependency (the work is dropped for good) or repoint it to the

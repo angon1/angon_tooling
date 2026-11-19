@@ -197,9 +197,10 @@ Refs: task #0031 · task #0084
 ### Requirement: close is the one way to done
 `tasks.py close <id>` SHALL be the only command that sets `done`: on green it writes `done` and `closed`, rebuilds
 the map and prints the task with `after_close`, the output `update --status done` had. `update --status done` SHALL
-be refused with a pointer to `close`; `abandoned` and every other status stay on `update`. Without a `contracts`
-registry, and for containers (roadmap, milestone), close runs no checks. A task that is already done is refused.
-Refs: ADR 0013 · task #0084
+be refused with a pointer to `close`; `abandoned` and every other status stay on `update`. A work task passes the
+close gate first (requirements below), also without a `contracts` registry; containers (roadmap, milestone) and
+abandoned tasks run no checks. A task that is already done is refused.
+Refs: ADR 0013 · ADR 0017 · task #0084 · task #0106
 
 #### Scenario: update done refused
 - **GIVEN** an in-progress task 0001
@@ -207,7 +208,7 @@ Refs: ADR 0013 · task #0084
 - **THEN** it exits 1 naming `tasks.py close`, and `task.json` is unchanged
 
 #### Scenario: close without contracts
-- **GIVEN** a config without `contracts` and task 0002, the last child of milestone 0001
+- **GIVEN** a config without `contracts` and task 0002 with no diff, the last child of milestone 0001
 - **WHEN** `tasks.py close 2` runs
 - **THEN** 0002 is done with `closed`, `after_close.parent_complete` names 0001, and no state file is written
 
@@ -215,6 +216,102 @@ Refs: ADR 0013 · task #0084
 - **GIVEN** an in-progress milestone in a project with a `contracts` registry
 - **WHEN** `tasks.py close` runs on it
 - **THEN** it is done and no contract check runs
+
+### Requirement: test records a configured check run
+`tasks.py test <id> [--repo R] [--check NAME]` SHALL run the configured command of each selected check verbatim in
+the repo (default: `test` and `lint` of every task repo that configures them; `--check`: `test`, `lint` or a
+`repos[].close_checks` name) and append `{repo, check, cmd, head_sha, tree, ok, at}` to `task.json` `test_runs`
+(`tree`: the working tree incl. uncommitted and untracked files), one line per run under the memo's `## Tests`
+(``<time> tasks.py test: <repo> <check> OK|FAILED at <sha7> — `<cmd>` ``) and the output to
+`logs/test_<alias>_<check>.log`. It SHALL print `{"runs", "ok"}` (a red run adds the last 20 output lines as
+`tail`) and exit 1 when a run is red. A repo outside the task or a check no selected repo configures is refused.
+Refs: ADR 0017 · task #0106
+
+#### Scenario: green run recorded
+- **GIVEN** task 0001 on `web` with `test_command: "true"`
+- **WHEN** `tasks.py test 1` runs
+- **THEN** it exits 0, `test_runs` holds one record with the tree of the working tree, the memo's Tests section
+  has ``web test OK at <sha7> — `true` ``, and `logs/test_w_test.log` exists
+
+#### Scenario: red run
+- **GIVEN** `test_command: "echo boom; false"`
+- **WHEN** `tasks.py test 1` runs
+- **THEN** it exits 1 with `ok: false` and `boom` in the run's `tail`, the memo line says `FAILED`, and the record
+  is kept next to earlier ones
+
+### Requirement: close requires a green run at the branch tree
+For every task repo with a diff (`git diff <base>...<task branch>` of the committed refs; a trunk repo: its
+`touched` paths under the repo path; no branch ref or no repo dir: no diff; a dir that is not a git repo is
+refused), `tasks.py close` SHALL require for `test` (when `test_command` is set) and `lint` (when `lint_command` is
+set) a newest record that is green and whose `tree` equals the committed tree of the task branch (trunk: base). A
+missing, red or stale record fails as `<repo> <check>: no run | red at <sha> | stale (...)` with the exact
+`tasks.py test <id> --repo <alias> --check <check>` to run. `--skip <check> --reason "..."` SHALL accept the check
+in every repo of the task and append `{check, reason, at}` to `close_skipped`; a name that is no check, or that
+matches no row of the task, is refused. Close runs no test command.
+Refs: ADR 0017 · task #0106
+
+#### Scenario: test, then commit
+- **GIVEN** task 0001 whose changes are tested with `tasks.py test 1` before they are committed
+- **WHEN** they are committed exactly as tested and `tasks.py close 1` runs
+- **THEN** the task is done and `checks` lists `web test` green
+
+#### Scenario: a later commit makes the run stale
+- **GIVEN** a green run, then another commit that changes a file
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it exits 1 with `web test: stale` and writes nothing
+
+#### Scenario: skip with a reason
+- **GIVEN** a diff and no run
+- **WHEN** `tasks.py close 1 --skip test --reason "suite needs the GPU box"` runs
+- **THEN** the task is done and `close_skipped` holds `test` with the reason
+
+#### Scenario: no diff needs nothing
+- **GIVEN** a task branch without commits
+- **WHEN** `tasks.py close 1` runs
+- **THEN** the task is done with no `checks`
+
+#### Scenario: trunk repo
+- **GIVEN** a trunk repo `web` and a task with `touched: ["web/src/app.py"]`
+- **WHEN** `tasks.py close 1` runs without, then with a `tasks.py test 1` run at the base tree
+- **THEN** the first call fails with `web test: no run`, the second closes the task
+
+### Requirement: close checks by changed path
+`repos[].close_checks: [{name, command, paths}]` SHALL be required by close for a repo with a diff when one of its
+`paths` globs (`*` crosses `/`) matches a changed path, or always when it has no `paths`; it is recorded with
+`tasks.py test <id> --check <name>` and skipped with `--skip <name> --reason`. Render and `apply-config` SHALL
+refuse an invalid entry (name `[a-z][a-z0-9-]{0,30}`, unique per repo, not a built-in check name; non-empty
+command; `paths` a list of globs), every finding at once.
+Refs: ADR 0017 · task #0106
+
+#### Scenario: e2e on a source change
+- **GIVEN** `close_checks: [{"name": "e2e", "command": "make e2e", "paths": ["src/*"]}]` and a branch that changes
+  `src/app.py`
+- **WHEN** `tasks.py close 1` runs with only a green `test` record
+- **THEN** it fails with `web e2e: no run` and `--check e2e`; after `tasks.py test 1 --check e2e` it closes
+
+#### Scenario: no e2e on a docs change
+- **GIVEN** the same config and a branch that changes only `docs/y.md`
+- **WHEN** `tasks.py close 1` runs with a green `test` record
+- **THEN** the task is done and no `e2e` row exists
+
+### Requirement: companion paths
+When a repo's diff has a code path (not a test path, not `*.md`, not under `docs/`), close SHALL require a changed
+path matching `repos[].test_paths` in a repo with a test command (check `test-paths`; default globs cover
+`tests/`, `test/`, `test_*`, `*_test.*`, `*.test.*`, `*.spec.*`, `__tests__/`; `[]` turns it off), and in a
+`repos[].spec: "openspec"` repo a changed `openspec/` path (`speckit`: `specs/`; check `spec`). Both are skipped
+by name with a reason.
+Refs: ADR 0017 · task #0106
+
+#### Scenario: code without tests
+- **GIVEN** a branch that changes `src/app.py` only, with a green test record
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it fails with `web test-paths`; with `tests/test_app.py` also changed it closes; `--skip test-paths
+  --reason "config only"` closes it too
+
+#### Scenario: OpenSpec not updated
+- **GIVEN** a repo with `spec: "openspec"` whose branch changes code and tests but nothing under `openspec/`
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it fails with `web spec`; with an `openspec/changes/...` path it closes; `--skip spec --reason` closes it
 
 ### Requirement: stats report process metrics
 `tasks.py stats [--as-of DATE|DATETIME] [--json]` SHALL read `tasks/` without writing anything and report over

@@ -255,7 +255,9 @@ Refs: ADR 0013 · ADR 0016 · task #0080 · task #0081 · task #0103
 
 ### Requirement: Close runs the contract checks
 In a project with a `contracts` registry, `tasks.py close <id>` of a work task SHALL first run the task contract
-check; when a row fails it SHALL exit 1 naming every failing check as `<contract> <repo> <check>: <detail>` and write
+check (after the close gate of ADR 0017, whose rows it reports together); `generate`/`codegen` SHALL run only in
+the task repos with a diff (`git diff <base>...<task branch>`; trunk: `touched`), also in
+`contracts.py check --task`, while the hash rows run as before. When a row fails it SHALL exit 1 naming every failing check as `<contract> <repo> <check>: <detail>` and write
 nothing (no status, no freeze, no state file). The checks run before the tasks lock is taken. On green a contract
 task's contracts are frozen (`freeze`), the task becomes done and the binding check rewrites the state file.
 - `--additive <contract> --reason "..."` SHALL accept a failing `source` row only when its classification is
@@ -265,7 +267,7 @@ task's contracts are frozen (`freeze`), the task becomes done and the binding ch
 - `--skip generate|codegen --reason "..."` SHALL not run that command check (its repo then needs no HEAD check)
   and append `{check, reason, at}` to `task.json` `close_skipped`, shown by `tasks.py show`. Hash checks (`source`,
   `copy`) cannot be skipped; a skip that matches no check of the task is refused.
-Refs: ADR 0013 · task #0084
+Refs: ADR 0013 · ADR 0017 · task #0084 · task #0106
 
 #### Scenario: Broken consumer copy blocks done
 - **GIVEN** task 0001 on `web` whose branch commits a broken `api.json`
@@ -273,8 +275,14 @@ Refs: ADR 0013 · task #0084
 - **THEN** it exits 1 with `items web copy: api.json differs from svc-api main` on stderr, and `task.json`, the
   map and the state file are unchanged
 
+#### Scenario: Commands only where the task changed something
+- **GIVEN** task 0001 on `web` whose branch has no commit yet
+- **WHEN** `tasks.py close 1` runs
+- **THEN** only the `copy` row runs (no `codegen`, no HEAD check) and the task is done
+
 #### Scenario: Green consumer task
-- **GIVEN** task 0001 on `web` whose copy equals the provider's base source and whose `codegen` leaves no diff
+- **GIVEN** task 0001 on `web` with a commit on its branch, whose copy equals the provider's base source and whose
+  `codegen` leaves no diff
 - **WHEN** `tasks.py close 1` runs
 - **THEN** 0001 is done with `closed`, `after_close` and the `checks` rows, and the state file says `items` →
   `web: ok`
