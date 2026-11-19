@@ -19,7 +19,9 @@ they live inside a repo (e.g. a docs hub, `docs/` tracked and `tasks/` + `notes/
 links them from project_dir, so every path in the tooling stays the same.
 
 ## Installation
-Requires Python >= 3.12 and the `claude` CLI. POSIX only (Linux/macOS/WSL).
+Requires Python >= 3.12 (stdlib only, no PyPI packages), `git` and the `claude` CLI. POSIX only (Linux/macOS/WSL).
+Optional: `gh` (agents open PRs, PRs in the session HUD, `prchecks`), `uv` (module `db`: database map and MCP
+server), `make` (the project Makefile of module `ops`).
 ```bash
 mkdir my_project && cd my_project
 git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
