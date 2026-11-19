@@ -129,7 +129,11 @@ def graph(contracts: dict) -> dict:
 def conflicts(cfg: dict, meta_a: dict, meta_b: dict, metas: dict) -> list:
     """Sorted ids of the non-narrative contracts on which tasks A and B may not run together: one touches the
     provider, the other a consumer, and they do not share a `contract_ref` that is "base" or a done task whose
-    `contract.<id>` holds a hash (metas: {task id: meta})."""
+    `contract.<id>` holds a hash (metas: {task id: meta}). A missing ref counts as "base" (close verifies it),
+    except for the contract task of that contract (ADR 0016)."""
+    def ref(meta, cid):
+        return (meta.get("contract_ref") or {}).get(cid, None if cid in (meta.get("contract") or {}) else "base")
+
     a, b = set(meta_a.get("repos", [])), set(meta_b.get("repos", []))
     out = []
     for cid, c in sorted(load(cfg).items()):
@@ -138,10 +142,10 @@ def conflicts(cfg: dict, meta_a: dict, meta_b: dict, metas: dict) -> list:
         consumers = {con.repo for con in c.consumers}
         if not ((c.provider in a and consumers & b) or (c.provider in b and consumers & a)):
             continue
-        ref = (meta_a.get("contract_ref") or {}).get(cid)
-        if ref is not None and ref == (meta_b.get("contract_ref") or {}).get(cid):
-            frozen = metas.get(ref, {})
-            if ref == "base" or (frozen.get("status") == "done" and (frozen.get("contract") or {}).get(cid)):
+        ref_a = ref(meta_a, cid)
+        if ref_a is not None and ref_a == ref(meta_b, cid):
+            frozen = metas.get(ref_a, {})
+            if ref_a == "base" or (frozen.get("status") == "done" and (frozen.get("contract") or {}).get(cid)):
                 continue
         out.append(cid)
     return out

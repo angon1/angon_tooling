@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 
 from angon.contracts import openapi, registry
 from angon.contracts.registry import ContractError
-from angon.tasks.store import TaskError, all_meta, find_task, load_config, trunk_repos, write_meta
+from angon.tasks.store import FINISHED, TaskError, all_meta, find_task, load_config, trunk_repos, write_meta
 
 STATE_REL = Path(".claude/angon/state/contracts.json")
 ENVRUN_REL = Path(".claude/angon/bin/envrun")
@@ -61,8 +61,12 @@ def frozen_path(project_dir: Path, contract, task: str) -> Path:
 
 
 def frozen_hashes(metas: dict, contract_id: str) -> dict:
-    """{sha256: task id} of every task whose `contract.<id>` holds a hash (metas: {task id: meta})."""
-    return {h: tid for tid, m in sorted(metas.items()) if (h := (m.get("contract") or {}).get(contract_id))}
+    """{sha256: task id} of every contract task whose `contract.<id>` holds a hash and that an unfinished task still
+    builds on (`contract_ref.<id>` == it); a change nothing planned will finish is drift (metas: {task id: meta})."""
+    open_refs = {(m.get("contract_ref") or {}).get(contract_id) for m in metas.values()
+                 if m.get("status") not in FINISHED}
+    return {h: tid for tid, m in sorted(metas.items())
+            if tid in open_refs and (h := (m.get("contract") or {}).get(contract_id))}
 
 
 def task_metas(project_dir: Path) -> dict:
@@ -176,8 +180,8 @@ def source_change(contract, old: bytes, new: bytes) -> str | None:
     return kind or "additive"
 
 
-def snapshot(path: Path) -> bytes:
-    return git(path, "status", "--porcelain").stdout + b"\0" + git(path, "diff").stdout
+def dirty(path: Path) -> bool:
+    return bool(git(path, "status", "--porcelain").stdout.strip())
 
 
 def run_command(project_dir: Path, repo: str, path: Path, command: str):
@@ -191,21 +195,23 @@ def run_command(project_dir: Path, repo: str, path: Path, command: str):
 
 
 def no_diff(project_dir: Path, repo: str, path: Path, command: str) -> tuple:
-    """(ok, detail): run `command` in the repo and compare `git status --porcelain` + `git diff` before and after.
-    The caller has checked that HEAD is the task branch."""
-    before = snapshot(path)
+    """(ok, detail): run `command` in a clean repo (`git status --porcelain` empty, else refused without running)
+    and check it stays clean. The caller has checked that HEAD is the task branch."""
+    if dirty(path):
+        return False, f"working tree not clean: commit or stash first, then `{command}` runs"
     proc = run_command(project_dir, repo, path, command)
     if proc.returncode != 0:
         tail = (proc.stderr.strip().splitlines() or [""])[-1]
         return False, f"`{command}` exited {proc.returncode}{': ' + tail if tail else ''}"
-    if snapshot(path) != before:
+    if dirty(path):
         return False, f"`{command}` leaves a diff: commit its output"
     return True, "no diff"
 
 
-def expected_source(project_dir: Path, cfg: dict, contract, ref: str | None, metas: dict) -> tuple:
+def expected_source(project_dir: Path, cfg: dict, contract, ref: str | None, metas: dict,
+                    branch: str | None = None) -> tuple:
     """(bytes or None, label, problem or None) of what the task must match: the frozen copy of contract task
-    `ref`, or the provider's source on its base branch ("base" or no ref)."""
+    `ref`, or the provider's source on `branch` (default: its base branch; "base" or no ref)."""
     if ref and ref != "base":
         if not (metas.get(ref, {}).get("contract") or {}).get(contract.id):
             return None, f"frozen copy of {ref}", f"contract task {ref} has not frozen {contract.id} yet"
@@ -213,7 +219,7 @@ def expected_source(project_dir: Path, cfg: dict, contract, ref: str | None, met
             return frozen_path(project_dir, contract, ref).read_bytes(), f"frozen copy of {ref}", None
         except ContractError as exc:
             return None, f"frozen copy of {ref}", str(exc)
-    base = base_branch(cfg, contract.provider)
+    base = branch or base_branch(cfg, contract.provider)
     data = git_show(repo_dir(project_dir, cfg, contract.provider), f"refs/heads/{base}", contract.source)
     label = f"{contract.provider} {base}"
     return data, label, None if data is not None else f"{contract.source} missing on {label}"
@@ -224,7 +230,9 @@ def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = No
     check is generate | source | copy | codegen; a compared source row also has `change` (source_change). Commands
     run only after every repo that runs one has HEAD on the task's branch, else ContractError "check out <branch>"
     and nothing runs. skip: command checks (generate, codegen) not to run: their rows are ok with `skipped`, and
-    they need no HEAD."""
+    they need no HEAD. A task holding the provider of C and no contract_ref.C (ADR 0016): its copy rows expect the
+    provider's source on the task branch, and its source row accepts a change when every consumer of C is in the
+    task."""
     metas = task_metas(project_dir) if metas is None else metas
     repos = set(meta.get("repos") or [])
     held, refs = meta.get("contract") or {}, meta.get("contract_ref") or {}
@@ -259,15 +267,19 @@ def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = No
             branch = task_branch(cfg, meta, repo)
             rel = c.source if check == "source" else payload
             actual = git_show(path, f"refs/heads/{branch}", rel)
-            want, label, problem = expected_source(project_dir, cfg, c, refs.get(c.id), metas)
+            spanning = c.provider in repos and c.id not in refs
+            own = task_branch(cfg, meta, c.provider) if spanning and check == "copy" else None
+            want, label, problem = expected_source(project_dir, cfg, c, refs.get(c.id), metas, own)
             if problem:
                 row.update(ok=False, detail=problem)
             elif actual is None:
                 row.update(ok=False, detail=f"{rel} missing on {branch}")
             elif check == "source":
                 change = source_change(c, want, actual)
-                row.update(ok=change is None, change=change,
-                           detail=f"equals {label}" if change is None else f"{change} change vs {label}")
+                whole = spanning and all(con.repo in repos for con in c.consumers)
+                detail = f"equals {label}" if change is None else f"{change} change vs {label}"
+                row.update(ok=change is None or whole, change=change,
+                           detail=detail + ("; every consumer is in the task" if change and whole else ""))
             else:
                 ok = sha256(actual) == sha256(want)
                 row.update(ok=ok, detail=f"equals {label}" if ok else f"{rel} differs from {label}")
@@ -280,8 +292,8 @@ def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = No
 def freeze(project_dir, task_meta, contract_id):
     """Write the frozen copy of contract_id for this contract task and store its hash in task.json; returns
     (path of the copy, sha256 hex). Refuses (TaskError) a task without `contract.<id>`, an already frozen one
-    (immutable), a narrative contract, or a source missing on the branch. Called by `tasks.py close` (task #0084);
-    the caller holds task_lock."""
+    (immutable), a narrative contract, a task without a branch on a non-trunk provider, or a source missing on the
+    branch. Called by `tasks.py close` (task #0084); the caller holds task_lock."""
     held = task_meta.get("contract") or {}
     if contract_id not in held:
         raise TaskError(f"task {task_meta['id']} has no contract.{contract_id}: it is not its contract task")
@@ -290,6 +302,9 @@ def freeze(project_dir, task_meta, contract_id):
                         "a further change is a new contract task")
     cfg = load_config(project_dir)
     contract = registry.load(cfg)[contract_id]
+    if contract.provider not in trunk_repos(cfg) and not task_meta.get("branch"):
+        raise TaskError(f"task {task_meta['id']} has no branch for {contract.provider}: nothing to freeze from "
+                        "(set the task's repos so it gets its branch)")
     path = repo_dir(project_dir, cfg, contract.provider)
     ref = task_branch(cfg, task_meta, contract.provider)
     data = git_show(path, f"refs/heads/{ref}", contract.source)

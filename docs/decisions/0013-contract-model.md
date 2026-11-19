@@ -1,7 +1,8 @@
 # 0013 — Contract model
 
 - **Status:** accepted; narrowed by [0014](0014-map-form.md) (`docs/api-contracts.md` dropped; section 6 prose
-  moves to the narrative page or the registry)
+  moves to the narrative page or the registry); partly superseded by [0016](0016-contract-model-amendments.md)
+  (section 3 "a missing `contract_ref` never pairs", the "base or none" rows of the section 4 table)
 - **Date:** 2026-11-17
 - **Decided by:** project owner, 2026-11-17, task #0077
 

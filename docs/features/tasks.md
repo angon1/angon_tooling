@@ -325,11 +325,12 @@ Refs: ADR 0013 · task #0083 · task #0086
 ### Requirement: Provider and consumer tasks pair only on a frozen contract
 With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a non-narrative contract when one
 touches its provider repo and the other a consumer repo. They SHALL run together only when both hold the same
-`contract_ref.<id>` and it is `"base"` or a `done` task whose `contract.<id>` holds a hash; a missing ref never
-pairs. Two consumers never conflict, and one task spanning provider and consumer is one lane. A held task's
+`contract_ref.<id>` and it is `"base"` or a `done` task whose `contract.<id>` holds a hash; a missing ref counts
+as `"base"`, except for a task that holds `contract.<id>` (it changes the contract and never pairs on base). Two
+consumers never conflict, and one task spanning provider and consumer is one lane. A held task's
 reason is `contract <id>[, <id>] with <task> (no shared frozen ref)`. Without the `contracts` key nothing is
 checked. An invalid registry makes `next` fail with `contracts: the registry is invalid`.
-Refs: ADR 0013 · task #0083
+Refs: ADR 0013 · ADR 0016 · task #0083 · task #0103
 
 #### Scenario: no done contract task
 - **GIVEN** the shop registry (`items`: api provides, web consumes), contract task 0010 on api `in_progress`
@@ -342,7 +343,13 @@ Refs: ADR 0013 · task #0083
 - **GIVEN** 0010 is `done` with a hash in `contract.items`, and ready tasks 0001 (api) and 0002 (web) both have
   `contract_ref.items` = `"0010"` (or both `"base"`)
 - **WHEN** `tasks.py next` runs
-- **THEN** `parallel` is `["0001", "0002"]`; with refs `"0010"` and `"base"`, or one ref missing, 0002 is held
+- **THEN** `parallel` is `["0001", "0002"]`; with refs `"0010"` and `"base"`, or `"0010"` and a missing ref, 0002 is
+  held
+
+#### Scenario: ordinary api and web tasks pair
+- **GIVEN** the shop registry and ready tasks 0001 (api) and 0002 (web), neither with `contract_ref` nor `contract`
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001", "0002"]` and `held` is empty
 
 #### Scenario: no shared contract
 - **GIVEN** the shop registry and ready tasks on api and on worker
