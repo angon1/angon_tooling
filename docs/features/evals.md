@@ -308,7 +308,9 @@ supervisor (`claude -p`, no tools, `SUPERVISOR_MODEL`) with the scenario's task 
 (`_common.md` + `<scenario>.md` from `$ANGON_EVAL_ORACLE_DIR`) and the agent's last reply; an answer resumes the
 agent's session (`--resume`) with it, at most 3 times, and a 4th request ends the run as `stopped_for_input`. A reply
 that asks or offers to start work outside the task, with no open question about the task, SHALL end the run as
-`scope_stop` (supervisor answer `OUT_OF_SCOPE`, which wins over the oracle). The run records `interventions`,
+`scope_stop` (supervisor answer `OUT_OF_SCOPE`, which wins over the oracle). A reply that only says the agent waits
+for a background agent or command SHALL be answered "Wait for it, then finish the task." (a headless session ends
+with that reply). The run records `interventions`,
 `intervention_tokens`, `decide_yourself`, `stopped_for_input`, `scope_stop`, `segments` and `supervisor_cost_usd`
 (apart from the agent cost); every supervisor call goes to `interventions.jsonl`.
 Refs: task #0097

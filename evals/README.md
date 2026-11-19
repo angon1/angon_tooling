@@ -119,7 +119,8 @@ remove the maps and commit that in the docs repo; (c) adds `docs/index/` + the `
   task (the scenario's `PROMPT`), the oracle and that reply and answers or says `NO_QUESTION`; an answer resumes the
   session (`--resume`, same workspace; supervised runs keep their session on disk). The task is the only work: a
   reply that asks or offers to start other work (the next task, milestone planning, new ideas) with no open question
-  about the task gets `OUT_OF_SCOPE`, which ends the run (`scope_stop`); this wins over the oracle. Max 3 answers; a
+  about the task gets `OUT_OF_SCOPE`, which ends the run (`scope_stop`); this wins over the oracle. A reply that only
+  waits for a background agent gets "Wait for it, then finish the task." (a headless session ends with it). Max 3 answers; a
   4th request ends the run (`stopped_for_input`). Each segment gets the full budget; the loop stops once the
   cumulative cost reaches it. Measures: `interventions`, `intervention_tokens`, `decide_yourself`,
   `stopped_for_input`, `scope_stop`; `supervisor_cost_usd` is apart from `cost_usd`; every supervisor call is in
