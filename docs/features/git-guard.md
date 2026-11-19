@@ -364,6 +364,19 @@ Refs: ADR 0001, ADR 0004, task #0016 (decided by: project owner, 2026-11-14, tas
   `time pytest`, `command -v git`, `python3 -c '…'` or `$VENV/bin/python -m pytest`
 - **THEN** the guard lets the command through
 
+### Requirement: A git lookup that times out blocks
+When a git lookup the guard runs to judge a command (current branch, repo top, alias, refs) does not answer within
+5 seconds, the guard SHALL block the command instead of treating the unknown answer as "not the base branch". A
+lookup that fails because git cannot run there (no repo, missing directory) still counts as empty: the checked
+command cannot run there either.
+Refs: task #0110
+
+#### Scenario: branch lookup times out
+- **GIVEN** a repo where `git branch --show-current` does not answer within 5 seconds
+- **WHEN** the agent runs `git -C <repo> commit -m x`
+- **THEN** the guard blocks the command, says git did not answer, and tells the agent to ask the user to run it
+  themselves (`! <command>`)
+
 ## Known limits of L1
 L1 covers plausible mistakes only (ADR 0004). What it does not see is blocked by L2 (a push) or L3 (a PR merge,
 where available), or by no layer; each line names its rows in `tests/guard_variants.py`:
