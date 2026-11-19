@@ -10,10 +10,11 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from angon.contracts.check import base_branch, git, task_branch
-from angon.tasks.store import TaskError, trunk_repos
+from angon.tasks import reports
+from angon.tasks.store import TaskError, find_task, trunk_repos
 
 # check names a close_check cannot take: the built-in checks and the contract command checks
-RESERVED = ("test", "lint", "test-paths", "spec", "generate", "codegen")
+RESERVED = ("test", "lint", "test-paths", "spec", "report", "generate", "codegen")
 DEFAULT_TEST_PATHS = ["tests/*", "test/*", "*/tests/*", "*/test/*", "test_*", "*/test_*", "*_test.*", "*.test.*",
                       "*.spec.*", "*__tests__/*"]
 SPEC_PATHS = {"openspec": "openspec/*", "speckit": "specs/*"}  # repos[].spec -> where its spec changes live
@@ -101,7 +102,8 @@ def newest_run(meta: dict, repo: str, check: str) -> dict | None:
 def gate_rows(project_dir: Path, cfg: dict, meta: dict, changed: dict, skip=()) -> list:
     """Rows {repo, check, ok, detail} for every repo with a diff: each required check (test, lint, close_checks whose
     paths match) needs its newest record green at the committed tree; then the companion paths (test-paths, spec)
-    when a code path changed (not a test path, not *.md, not docs/). Checks in skip are ok with `skipped`."""
+    when a code path changed (not a test path, not *.md, not docs/), and with the specialists module the specialist
+    report (reports.close_row, ADR 0018). Checks in skip are ok with `skipped`."""
     rows = []
     for repo, paths in changed.items():
         entry, path = repo_entry(cfg, repo), repo_path(project_dir, cfg, repo)
@@ -133,6 +135,9 @@ def gate_rows(project_dir: Path, cfg: dict, meta: dict, changed: dict, skip=()) 
             ok = any(fnmatchcase(p, spec) for p in paths)
             rows.append({"repo": repo, "check": "spec", "ok": ok,
                          "detail": f"{spec[:-2]}/ changed" if ok else f"code changed but no {spec[:-2]}/ change"})
+        if code and "specialists" in (cfg.get("modules") or []):
+            task_dir = find_task(Path(project_dir) / "tasks", meta["id"])
+            rows.append(reports.close_row(task_dir, alias(cfg, repo), repo, ref))
     for r in rows:
         if r["check"] in skip:
             r.update(ok=True, detail="skipped", skipped=True)

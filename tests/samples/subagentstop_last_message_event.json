@@ -1,0 +1,26 @@
+{
+ "session_id": "S",
+ "transcript_path": "TRANSCRIPT",
+ "cwd": "PROJECT",
+ "prompt_id": "P",
+ "permission_mode": "default",
+ "agent_id": "a9b2793e59d7d1c07",
+ "agent_type": "angon-probe-specialist",
+ "effort": {
+  "level": "medium"
+ },
+ "hook_event_name": "SubagentStop",
+ "stop_hook_active": false,
+ "agent_transcript_path": "AGENT_TRANSCRIPT",
+ "last_assistant_message": "## Changed\n- nothing\n\n## Tests\n- none run (probe)",
+ "background_tasks": [
+  {
+   "id": "a9b2793e59d7d1c07",
+   "type": "subagent",
+   "status": "running",
+   "description": "probe",
+   "agent_type": "angon-probe-specialist"
+  }
+ ],
+ "session_crons": []
+}

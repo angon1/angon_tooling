@@ -40,13 +40,14 @@ For code changes, in this order (skip it for docs-only work):
 ## Definition of done
 - The code works, and tests for the change exist and pass: `{{repo_test_command}}`. Lint is clean:
   `{{repo_lint_command}}`.{{repo_test_record}}
-- Report back in this format:
-  - **Changed:** `path` — what, for each file
-  - **Tests:** the commands run and their results (pass/fail counts)
-  - **Contract impact:** none, or exactly what changed
-  - **Decision impact:** none, or each choice you made that is hard to reverse (technology, structure,
+- Your final message is the report: a hook saves it verbatim to the task's `reports/` and close reads it there.
+  Deliver it as that message; never write a report file yourself. Use these headings, in this order:
+  - `## Changed` — `path`: what, for each file; then your commits (`sha subject`)
+  - `## Tests` — the commands run and their results (pass/fail counts)
+  - `## Contract impact` — none, or exactly what changed
+  - `## Decision impact` — none, or each choice you made that is hard to reverse (technology, structure,
     data model, contract, security). The coordinator decides whether it needs an ADR{{repo_feature_line}}
-  - **Open issues / follow-ups**
+  - `## Open issues` — follow-ups
 
 ## Repo rules
 {{repo_profiles_rules}}

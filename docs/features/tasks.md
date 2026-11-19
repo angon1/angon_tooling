@@ -313,6 +313,89 @@ Refs: ADR 0017 · task #0106
 - **WHEN** `tasks.py close 1` runs
 - **THEN** it fails with `web spec`; with an `openspec/changes/...` path it closes; `--skip spec --reason` closes it
 
+### Requirement: Specialist report capture
+With the `tasks` module, a `SubagentStop` event of `angon-<alias>-specialist` SHALL write the agent's final text
+verbatim to `tasks/NNNN_slug/reports/<alias>_<n>.md` of the single in-progress work task with that repo (n = 1 +
+the highest existing n; a file is never overwritten). The text is the last `SubagentHandback` message in the
+agent transcript, else `last_assistant_message`. A header written by the hook comes first: agent and agent_id,
+repo, `branch`, `head` and `dirty` read from git at capture, `captured` (UTC), `source` (`handback` |
+`last_message`), then a `---` line. With no single task, an unknown alias or no text it SHALL write nothing and
+print one `[angon report]` systemMessage. The hook SHALL always exit 0: bad input or any error writes nothing and
+prints nothing.
+Refs: ADR 0018 · task #0107
+
+#### Scenario: one task with the repo
+- **GIVEN** task 0001 in progress with repo web (alias w) and `reports/w_1.md`
+- **WHEN** `angon-w-specialist` stops with text T
+- **THEN** `reports/w_2.md` holds the header (branch and HEAD of web) and T
+
+#### Scenario: handback
+- **GIVEN** a transcript whose last `SubagentHandback` message is M, after a stray text S, and no
+  `last_assistant_message` in the event
+- **WHEN** the agent stops
+- **THEN** the report holds M with `source: handback`
+
+#### Scenario: ambiguous
+- **GIVEN** two in-progress tasks with repo web
+- **WHEN** `angon-w-specialist` stops
+- **THEN** no file is written and one `[angon report] ... 2 work tasks in progress with repo web (0001, 0002)`
+  warning is printed
+
+### Requirement: Non-specialist report capture
+Best effort: a `SubagentStop` of any other agent type (not `Explore`, `angon-code-searcher`, `angon-log-reader`,
+`claude-code-guide`, `statusline-setup`, `fork`) SHALL be captured to `reports/<agent_type>_<n>.md` (header
+without repo fields) when exactly one work task is in progress in the project; otherwise nothing is written and
+nothing is printed. Close never checks these reports.
+Refs: ADR 0018 · task #0107
+
+#### Scenario: analysis subagent
+- **GIVEN** one work task in progress
+- **WHEN** a `general-purpose` subagent hands back M
+- **THEN** `reports/general-purpose_1.md` holds M
+
+#### Scenario: locator agent skipped
+- **GIVEN** one work task in progress
+- **WHEN** an `Explore` or `fork` agent stops, or any agent stops while two tasks are in progress
+- **THEN** no file is written and nothing is printed
+
+### Requirement: Close checks the specialist report
+With the `specialists` module, close SHALL require, for every task repo whose diff has a code path (the
+`test-paths` filter), a report `reports/<alias>_<n>.md` whose body has a `## Tests` heading; of these the newest
+one SHALL have the header `branch` equal to the task branch (trunk: the base branch). `head` is information only.
+The check is named `report`; `--skip report --reason "..."` covers a change the coordinator made itself and the
+general-purpose fallback specialist.
+Refs: ADR 0018 · task #0107
+
+#### Scenario: green
+- **GIVEN** a code change with a green test record and `reports/w_1.md` with `## Tests`, captured on the task branch
+- **WHEN** `tasks.py close 1` runs
+- **THEN** the task is done and `checks` lists `web report` green
+
+#### Scenario: missing report
+- **GIVEN** a code change and no report
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it fails with `web report: no specialist report with a ## Tests section` naming `--skip report --reason`
+
+#### Scenario: a follow-up does not hide the report
+- **GIVEN** `reports/w_1.md` with `## Tests` and a later `reports/w_2.md` without it
+- **WHEN** `tasks.py close 1` runs
+- **THEN** `w_1.md` is the one checked and the task closes
+
+#### Scenario: captured on another branch
+- **GIVEN** the only report with `## Tests` was captured while web was on `main`
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it fails with `reports/w_1.md was captured on main, not feature/0001-t`
+
+#### Scenario: docs-only diff or specialists off
+- **GIVEN** a diff of `docs/` and `*.md` paths only, or a config without the `specialists` module
+- **WHEN** `tasks.py close 1` runs
+- **THEN** no `report` row exists
+
+#### Scenario: skipped with reason
+- **GIVEN** a code change and no report
+- **WHEN** `tasks.py close 1 --skip report --reason "done by the coordinator"` runs
+- **THEN** the task is done and `close_skipped` holds `report`
+
 ### Requirement: stats report process metrics
 `tasks.py stats [--as-of DATE|DATETIME] [--json]` SHALL read `tasks/` without writing anything and report over
 closed tasks (status done, not roadmap/milestone, closed at or before `--as-of`; a date alone means the end of that

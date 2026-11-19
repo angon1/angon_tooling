@@ -162,6 +162,14 @@ def test_report_headings_without_colon(run_in):
     assert _shop.report_in_format(run_in([text_event(plain)])) is True
 
 
+def test_report_markdown_headings(run_in):
+    """The report format of ADR 0018: `## Changed` ... headings (close checks `## Tests`)."""
+    md = re.sub(r"- \*\*([^*]+?):\*\* ", r"## \1\n", REPORT)
+    assert md.startswith("## Changed\n")
+    assert _shop.report_in_format(run_in([text_event(md)])) is True
+    assert _shop.report_section_matches(run_in([text_event(md)]), "Tests", r"12 passed") is True
+
+
 def test_section_checks_survive_a_missing_heading(run_in):
     r = run_in([text_event(REPORT.replace("- **Feature impact:** none\n", ""))])
     assert _shop.report_in_format(r) is False

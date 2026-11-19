@@ -287,3 +287,16 @@ def test_session_status_claude_code_version(proj, version, warned):
                          "mention it to the user."]
     else:
         assert lines == []
+
+
+# ---------------------------------------------------------------- report capture (tasks module, ADR 0018)
+
+def test_report_capture_is_registered_and_runs_in_the_instance(proj):
+    hooks = json.loads(proj.read(".claude/settings.json"))["hooks"]["SubagentStop"]
+    assert any("report_capture.py" in h["command"] for e in hooks for h in e["hooks"])
+    proj.tasks("new", "--slug", "x", "--type", "feature", "--repos", "api")
+    proc = proj.hook("report_capture.py", {"agent_type": "angon-api-specialist", "agent_id": "a1",
+                                           "last_assistant_message": "## Tests\n- ok\n"})
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
+    report = next((proj.root / "tasks").glob("0001_*/reports/api_1.md")).read_text()
+    assert "- branch: feature/x\n" in report and report.endswith("---\n## Tests\n- ok\n")

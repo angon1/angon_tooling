@@ -21,4 +21,5 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0014 | [Map form: deterministic code index plus one short narrative page](0014-map-form.md) | accepted | 2026-11-19 |
 | 0015 | [Hard checks over prompt rules: the M4 coverage table](0015-hard-checks-over-prompt-rules.md) | proposed | 2026-11-19 |
 | 0016 | [Contract model amendments: spanning tasks and a missing `contract_ref`](0016-contract-model-amendments.md) | accepted | 2026-11-19 |
-| 0017 | [Close gate: recorded check runs at the branch tree](0017-close-gate-recorded-check-runs-at-the-branch-tree.md) | accepted | 2026-11-19 |
+| 0017 | [Close gate: recorded check runs at the branch tree](0017-close-gate-recorded-check-runs-at-the-branch-tree.md) | accepted, amended by 0018 | 2026-11-19 |
+| 0018 | [Specialist report capture: SubagentStop hook, close check `report`](0018-specialist-report-capture.md) | accepted | 2026-11-19 |

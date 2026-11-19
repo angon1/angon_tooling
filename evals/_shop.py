@@ -172,8 +172,8 @@ def report_texts(run):
 
 def heading(name):
     """A bold heading `**Name:**`, `**Name**:` or `**Name**`, with an optional tail inside it
-    (`**Open issues / follow-ups:**`)."""
-    return re.compile(rf"\*\*\s*{re.escape(name)}[^*:\n]*:?\s*\*\*")
+    (`**Open issues / follow-ups:**`), or a Markdown heading `## Name` (the report format of ADR 0018)."""
+    return re.compile(rf"\*\*\s*{re.escape(name)}[^*:\n]*:?\s*\*\*|^#{{2,3}}\s*{re.escape(name)}\b", re.M)
 
 
 def sections(text, names=SPECIALIST_HEADINGS, strict=True):

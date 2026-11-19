@@ -115,6 +115,8 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
 - **Barrier:** a task whose repos hold the provider and a consumer of one contract runs the specialists in
   sequence, provider first (its committed source is what the consumer copies), unless the task has
   `contract_ref` for that contract.
+- Each subagent's final report lands in `tasks/<task>/reports/<alias>_<n>.md` (a SubagentStop hook; other agents:
+  `<agent_type>_<n>.md` while one task is in progress). Read it there and link it in the memo; do not retell it.
 - Keep all scratch work in the task dir (`scripts/`, `logs/`, `tmp/`).
 - Log progress briefly in `memo.md`. As you go, record what you touch:
   `python3 .claude/angon/bin/tasks.py update <id> --touch <repo/path> ...`
@@ -162,7 +164,8 @@ PR. A user's "ask me first" wins.
 2. Run `python3 .claude/angon/bin/tasks.py update <id> --description "<final one-line summary of what changed>"`,
    then `python3 .claude/angon/bin/tasks.py close <id>`. Close is the only way to `done`. For every repo with a
    diff it needs a green `tasks.py test` record at the branch HEAD (test, lint, and each `close_checks` entry whose
-   paths match), a test-path change next to a code change, and an `openspec/` (`specs/`) change in a spec repo;
+   paths match), a test-path change next to a code change, an `openspec/` (`specs/`) change in a spec repo, and
+   (specialists module, code change) a specialist report with a `## Tests` section captured on the task branch;
    with contracts it also runs their checks. Red (exit 1, nothing written): run what it names, fix, close again.
    Pass `--additive <contract> --reason "..."` only for an additive provider source change, and
    `--skip <check> --reason "..."` only when that check cannot apply or run here. A breaking change needs a new
