@@ -8,7 +8,8 @@ from conftest import TOOLING, git_repo
 REPOS = [{"name": "svc-api", "alias": "api"}, {"name": "svc-web", "alias": "web"}, {"name": "infra"}]
 ITEMS = {"type": "openapi", "provider": "api", "source": "openapi.json", "generate": "python3 export_openapi.py",
          "consumers": [{"repo": "web", "copy": "openapi/api.openapi.json", "codegen": "python3 gen_types.py"}]}
-PROXY = {"type": "narrative", "provider": "infra", "consumers": [{"repo": "svc-web"}, {"repo": "api"}]}
+PROXY = {"type": "file", "provider": "infra", "source": "proxy.conf",
+         "consumers": [{"repo": "svc-web", "copy": "proxy.conf"}, {"repo": "api", "copy": "proxy.conf"}]}
 
 
 def cfg(**contracts):
@@ -23,7 +24,8 @@ def test_load_resolves_aliases_to_names():
     got = load(cfg(items=ITEMS, proxy=PROXY))
     assert got["items"] == Contract("items", "openapi", "svc-api", "openapi.json", "python3 export_openapi.py",
                                     (Consumer("svc-web", "openapi/api.openapi.json", "python3 gen_types.py"),))
-    assert got["proxy"] == Contract("proxy", "narrative", "infra", consumers=(Consumer("svc-web"), Consumer("svc-api")))
+    assert got["proxy"] == Contract("proxy", "file", "infra", "proxy.conf",
+                                    consumers=(Consumer("svc-web", "proxy.conf"), Consumer("svc-api", "proxy.conf")))
 
 
 @pytest.mark.parametrize("entry, text", [
@@ -36,7 +38,7 @@ def test_load_resolves_aliases_to_names():
     ({**ITEMS, "consumers": [{"repo": "web"}]}, "items: consumer 'svc-web': copy is required"),
     ({**ITEMS, "owner": "x"}, "items: unknown key 'owner'"),
     ({**ITEMS, "consumers": [{"repo": "web", "copy": "a.json", "sync": "x"}]}, "items: consumer 'svc-web': unknown key 'sync'"),
-    ({**ITEMS, "type": "yaml"}, "items: type must be one of openapi, file, narrative"),
+    ({**ITEMS, "type": "yaml"}, "items: type must be one of openapi, file"),
     ({**ITEMS, "source": "/abs/openapi.json"}, "items: source must be a relative path without '..'"),
     ({**ITEMS, "source": "../api/openapi.json"}, "items: source must be a relative path without '..'"),
     ({**ITEMS, "consumers": [{"repo": "web", "copy": "a/../../x.json"}]}, "items: consumer 'svc-web': copy must be a relative path without '..'"),
@@ -53,6 +55,12 @@ def test_invalid_entry_is_reported(entry, text):
 @pytest.mark.parametrize("cid", ["Items", "1items", "items_v2", "a" * 42, ""])
 def test_bad_id(cid):
     assert any(f"contract id {cid!r}" in f for f in validate(cfg(**{cid: ITEMS})))
+
+
+def test_narrative_type_was_removed_with_the_steps_to_migrate():
+    findings = validate(cfg(proxy={"type": "narrative", "provider": "infra", "consumers": [{"repo": "web"}]}))
+    assert findings == ["proxy: type 'narrative' was removed (ADR 0014): delete the entry (draft -> apply-config -> "
+                        "render) and describe the boundary in docs/project-map.md"]
 
 
 def test_file_type_needs_paths_but_not_json():
@@ -92,12 +100,12 @@ def meta(tid, repos, status="ready", **extra):
 
 
 def test_conflicts_provider_against_consumer_only():
-    c = cfg(items=ITEMS, proxy=PROXY)
+    c = cfg(items=ITEMS)
     api = meta("0001", ["svc-api"], contract={"items": None})  # a contract task: a missing ref is base otherwise
     web, infra = meta("0002", ["svc-web"]), meta("0003", ["infra"])
     assert conflicts(c, api, web, {}) == ["items"]
     assert conflicts(c, web, api, {}) == ["items"]
-    assert conflicts(c, infra, web, {}) == []  # narrative never gates
+    assert conflicts(c, infra, web, {}) == []  # infra is in no contract
     assert conflicts(c, web, meta("0004", ["svc-web"]), {}) == []  # two consumers
 
 

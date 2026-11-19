@@ -1,12 +1,12 @@
 ## Specialists
-Each repo has a specialist subagent with deep, repeatable context: its repo map, stack profiles and rules.
+Each repo has a specialist subagent with deep, repeatable context: its stack profiles and rules.
 {{specialists_list}}
 
 - Delegate implementation work inside a repo to its specialist. Give it a complete brief: the goal, the task
   dir, constraints, acceptance criteria and the expected report. It starts cold.
 - Cross-repo **analysis** (how does X flow end to end, what breaks if Y changes) is never split per repo:
   per-repo answers miss the seams (proxies, implicit order, contradicting parts). Do it yourself, or give one
-  agent all the maps (project map, contracts, recipes, the repo maps involved).
+  agent the project map, `contracts.py list` and all the repos involved.
 - Cross-repo **implementation**: split it per repo. Run the specialists **in parallel** when the parts are
   independent; otherwise sequence them. Agree the contract first (a contract task, or `contract_ref` to a
   frozen one: `/angon-new-task` step 5), then brief both sides.

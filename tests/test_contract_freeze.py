@@ -24,7 +24,7 @@ def contract_task(tmp_path):
     cfg = {"repos": [{"name": "svc-api", "alias": "api", "path": "api"}, {"name": "web", "path": "web"}],
            "contracts": {"items": {"type": "openapi", "provider": "api", "source": "openapi.json",
                                    "consumers": [{"repo": "web", "copy": "items.json"}]},
-                         "prose": {"type": "narrative", "provider": "api", "consumers": [{"repo": "web"}]}}}
+                         "prose": {"type": "file", "provider": "api", "source": "prose.md", "consumers": [{"repo": "web", "copy": "prose.md"}]}}}
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude/angon.config.json").write_text(json.dumps(cfg))
     api = tmp_path / "api"

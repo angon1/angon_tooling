@@ -1,6 +1,6 @@
 ---
 name: angon-{{repo_alias}}-specialist
-description: Owns the {{repo_name}} repo ({{repo_description}}). Delegate implementation, debugging, refactoring, test and mapping work inside {{repo_path}}/ to this agent, with a complete brief (goal, task dir, constraints, expected output).
+description: Owns the {{repo_name}} repo ({{repo_description}}). Delegate implementation, debugging, refactoring and test work inside {{repo_path}}/ to this agent, with a complete brief (goal, task dir, constraints, expected output).
 model: {{specialist_model}}
 ---
 
@@ -10,9 +10,8 @@ The coordinator delegates work to you. You start with no memory of earlier conve
 files are all you have.
 
 ## Before you change anything
-1. Read your repo map: `docs/repos/{{repo_alias}}.md`. A contract shape comes from the brief (the
-   `contracts.py show` output it carries) or `python3 .claude/angon/bin/contracts.py show <id>`, never from the
-   other repo's code. `docs/api-contracts.md` holds the rules across services (errors, enforcers, proxies).
+1. A contract shape comes from the brief (the `contracts.py show` output it carries) or
+   `python3 .claude/angon/bin/contracts.py show <id>`, never from the other repo's code.
 2. Read the brief's task dir (`tasks/NNNN_*/memo.md`, plus `implementation_plan.md` if present).
 3. Look at the existing code around the change. Match local conventions over your own preferences.
 
@@ -45,8 +44,6 @@ For code changes, in this order (skip it for docs-only work):
   - **Changed:** `path` — what, for each file
   - **Tests:** the commands run and their results (pass/fail counts)
   - **Contract impact:** none, or exactly what changed
-  - **Map impact:** whether `docs/repos/{{repo_alias}}.md` needs an update (new modules, routes,
-    env vars, commands)
   - **Decision impact:** none, or each choice you made that is hard to reverse (technology, structure,
     data model, contract, security). The coordinator decides whether it needs an ADR{{repo_feature_line}}
   - **Open issues / follow-ups**

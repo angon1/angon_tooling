@@ -102,6 +102,18 @@ Refs: task #0090, task #0099
 - **WHEN** `explain handle` runs
 - **THEN** it exits 3 listing both, and `explain web:handle` exits 0
 
+### Requirement: Agents are sent to the index
+With the `maps` module, the rendered CLAUDE.md SHALL tell agents to run `code_index.py query "<words>"` or
+`explain <symbol>` before a broad grep, and `code_index.py build` when the index is missing or outdated; `query` and
+`explain` are in the permission allowlist, `build` asks. Nothing builds the index on its own.
+Refs: ADR 0014 · task #0105
+
+#### Scenario: rendered instance
+- **GIVEN** a project with the `maps` and `permissions` modules
+- **WHEN** `angon.py render` runs
+- **THEN** CLAUDE.md names `code_index.py query`, `explain` and `build`, and settings allow `query` and `explain`
+  but not `build`
+
 ### Requirement: Indexed fixture overlay
 The fixture overlay `indexed` SHALL hold the index of the shop fixture, a short narrative (`docs/index/narrative.md`:
 the Product, Request flow and Local run sections of the `mapped` overlay's project map) and a `CLAUDE.local.md`

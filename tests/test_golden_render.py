@@ -7,6 +7,7 @@ from conftest import TOOLING
 
 # every intended difference from the baseline (tests/golden/render_<case>.json), re-recorded at each milestone close
 EXPECTED = {
+    ".claude/angon/bin/check_maps.py": "removed",
     ".claude/angon/bin/code_index.py": "added",
     ".claude/angon/bin/contracts.py": "changed",
     ".claude/angon/hooks/session_status.py": "changed",
@@ -19,22 +20,34 @@ EXPECTED = {
     ".claude/angon/lib/angon/tasks/ops.py": "changed",
     ".claude/angon/lib/angon/tasks/stats.py": "changed",
     ".claude/angon/lib/angon/tasks/store.py": "changed",
+    ".claude/rules/angon-docs.md": "changed",
     ".claude/settings.json": "changed",
     ".claude/skills/angon-adopt/SKILL.md": "changed",
+    ".claude/skills/angon-get-setup-script/SKILL.md": "changed",
+    ".claude/skills/angon-init/SKILL.md": "changed",
     ".claude/skills/angon-new-task/SKILL.md": "changed",
     ".claude/skills/angon-next/SKILL.md": "changed",
     ".claude/skills/angon-plan-tasks/SKILL.md": "changed",
     ".claude/skills/angon-update-project-map/SKILL.md": "changed",
+    ".claude/skills/angon-update-repo-map/SKILL.md": "removed",
     "CLAUDE.md": "changed",
 }
 # intended render differences whose paths depend on the case (specialists per repo, seeds under the docs home)
-SPECIALISTS = ("api", "web")
-SEEDS = ("docs/api-contracts.md", "docs/change-recipes.md", "docs/project-map.md")
+SEEDS = {"docs/api-contracts.md": "removed", "docs/change-recipes.md": "removed", "docs/project-map.md": "changed"}
+
+
+def per_repo(aliases, docs=""):
+    """Specialist + repo rule changed, repo-map seed gone (ADR 0014), for each repo alias; seeds under docs."""
+    return {**{f".claude/agents/angon-{a}-specialist.md": "changed" for a in aliases},
+            **{f".claude/rules/angon-repo-{a}.md": "changed" for a in aliases},
+            **{f"{docs}docs/repos/{a}.md": "removed" for a in aliases},
+            **{f"{docs}{s}": st for s, st in SEEDS.items()}}
+
+
 PER_CASE = {
-    "shop": {**{f".claude/agents/angon-{a}-specialist.md": "changed" for a in (*SPECIALISTS, "worker")},
-             **{s: "changed" for s in SEEDS}},
-    "playground": {**{f".claude/agents/angon-{a}-specialist.md": "changed" for a in (*SPECIALISTS, "docs")},
-                   **{f"pg-docs/{s}": "changed" for s in SEEDS}},
+    "shop": per_repo(("api", "web", "worker")),
+    "playground": {**per_repo(("api", "web", "docs"), docs="pg-docs/"),
+                   ".claude/skills/angon-update-db-map/SKILL.md": "changed"},
 }
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}
 # (task #0082: tasks.py changed upstream; playground keeps its angon_local override, so only shop differs)

@@ -65,8 +65,8 @@ cannot invoke: reply with the exact command for the user to type, and do nothing
 Tooling is regenerated, never patched in place. Who owns what:
 - **generated** (`CLAUDE.md`, `.claude/`, the status page, `docs/db/`, `angon-get-fresh-main.sh`): render
   overwrites them. Never edit them.
-- **maps** (`docs/project-map.md`, `docs/repos/`, `docs/api-contracts.md`, `docs/change-recipes.md`): project
-  content, but written only through the map skills. Session start flags a map that lags the code.
+- **project map** (`docs/project-map.md`): seeded once, then project content, written only through
+  `/angon-update-project-map`.
 - **project-owned** (the seeded `Makefile`, `setup_<project>.sh`, `CLAUDE.local.md`, `angon_local/`, the names
   in `layout.keep_in_project_dir`): written once, then the project's. Edit them freely. The tooling never checks
   them for age or freshness, and never flags them as misplaced.
