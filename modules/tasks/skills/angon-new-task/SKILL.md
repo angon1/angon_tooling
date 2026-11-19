@@ -192,6 +192,9 @@ PR. A user's "ask me first" wins.
      `/angon-plan-tasks --milestone <id>` right away. The planning skill shows its plan and waits for
      approval.
    - **Otherwise:** name the `after_close.parallel` set (one line each, as `/angon-next` does) and ask
-     whether to start it.
+     whether to start it, unless a `Standing orders` line (session status, from the in-progress milestone memo's
+     `## Standing orders`) covers starting the next task: then name that order and start it. A standing order
+     never widens a repo's git level and never allows a merge.
 6. Report to the user: what changed (per repo), the test results, the branch(es), the PR link(s) with their
-   check status, and what is left.
+   check status, and what is left. Branch, PR link and CI state come from the output of
+   `python3 .claude/angon/bin/tasks.py pr-state <id>`, never from memory.
