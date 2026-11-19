@@ -108,6 +108,8 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
 ## 5. Implement
 - Delegate repo work to the right specialist subagent if one exists; otherwise do it directly.
   Different repos can be worked on in parallel. Briefs repeat the test-first order from step 4.
+- **Model:** when `tasks.py show <id>` has a `model` (sonnet, opus, haiku), pass it as the Agent tool's `model`
+  parameter for the specialist. Without one, the specialist runs on its default.
 - **Contracts** (config `contracts`): a brief for a task with `contract_ref` carries the contract: for
   `{"<id>": "<T>"}` the frozen path (`tasks/<T>_*/contract/...`) and the output of
   `python3 .claude/angon/bin/contracts.py show <id> --task <T>`; for `"base"` the output of

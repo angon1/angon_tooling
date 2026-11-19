@@ -9,12 +9,12 @@ from angon.tasks import gate
 from angon.tasks.graph import after_close, ancestors, check_contracts, check_links, queue
 from angon.tasks.mapfile import build_map
 from angon.tasks.store import (FINISHED, PLANNING_TYPES, SOURCES, TaskError, all_meta, append_to_section,
-                               check_type, create_task, derive_branch, find_task, load_config, normalize_repos, now,
+                               check_model, check_type, create_task, derive_branch, find_task, load_config, normalize_repos, now,
                                read_meta, refresh_memo_header, resolve_ids, slugify, task_id_of, task_lock,
                                write_meta)
 
 BATCH_KEYS = {"ref", "slug", "title", "type", "repos", "depends_on", "description", "goal", "acceptance",
-              "context", "external_ref", "contract", "contract_ref"}
+              "context", "external_ref", "contract", "contract_ref", "model"}
 
 
 def contract_registry(cfg):
@@ -38,11 +38,11 @@ def ref_tasks(contract_ref):
 
 def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), branch=None, description=None,
              status="in_progress", parent=None, depends_on=None, insert_before=None, source="chat",
-             external_ref=None, contract=None, contract_ref=None):
+             external_ref=None, contract=None, contract_ref=None, model=None):
     """Create one task. repos: names or aliases; depends_on: ids in any form. insert_before: the new task takes
     that task's place in the dependency chain (inherits its depends_on unless given; that task then depends on
     the new one). contract: contract ids this contract task freezes; contract_ref: {contract id: task id |
-    "base"}, each referenced task is added to depends_on."""
+    "base"}, each referenced task is added to depends_on. model: the specialist's Agent model (store.MODELS)."""
     with task_lock(tasks_root):
         tasks_root.mkdir(exist_ok=True)
         if parent:
@@ -63,13 +63,14 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
             # <before> will depend on the new task
             check_links(all_meta(tasks_root), task_id_of(before.name), None, deps)
         check_type(cfg, type)
+        check_model(model)
         if type in PLANNING_TYPES and repos:
             raise TaskError(f"a {type} is a plan container: it has no repos (its tasks do)")
         d, meta = create_task(tasks_root, project_dir, {
             "slug": slug, "title": title, "type": type, "status": status, "repos": list(repos), "branch": branch,
             "description": description, "parent": task_id_of(parent) if parent else None,
             "depends_on": deps, "source": source, "external_ref": external_ref, "contract": contract,
-            "contract_ref": refs})
+            "contract_ref": refs, "model": model})
         out = {"task_dir": str(d.relative_to(project_dir)), **meta}
         started, not_started = start_ancestors(tasks_root, meta)
         if started:
@@ -131,6 +132,7 @@ def _validate_batch(tasks_root, cfg, plan, children):
             raise TaskError(f"{where}: duplicate ref {t['ref']}")
         slugify(t["slug"])
         check_type(cfg, t.get("type"), f"{where}: ")
+        check_model(t.get("model"), f"{where}: ")
         if not isinstance(t.get("depends_on", []), list):
             raise TaskError(f"{where}: 'depends_on' must be a list")
         for dep in t.get("depends_on", []):
@@ -221,8 +223,8 @@ def new_batch(tasks_root, project_dir, plan):
 
 def update_task(tasks_root, project_dir, task, *, status=None, title=None, description=None, branch=None,
                 repos=None, touch=None, parent=None, depends_on=None, external_ref=None, contract=None,
-                contract_ref=None):
-    """Change one task. None leaves a field as it is; for parent and external_ref "" clears it; repos and
+                contract_ref=None, model=None):
+    """Change one task. None leaves a field as it is; for parent, external_ref and model "" clears it; repos and
     depends_on replace the list ([] clears it); touch appends paths not yet listed. contract (ids) and
     contract_ref ({id: task id | "base"}) replace the key ([] / {} remove it): a frozen hash is kept and cannot be
     removed; each referenced task is added to depends_on. status done is refused (close_task);
@@ -257,6 +259,11 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
             meta["depends_on"] = resolve_ids(tasks_root, depends_on)
         if external_ref is not None:
             meta["external_ref"] = external_ref or None
+        if model is not None:
+            check_model(model or None)
+            meta.pop("model", None)
+            if model:
+                meta["model"] = model
         if contract is not None or contract_ref is not None:
             _update_contract_keys(tasks_root, cfg, meta, contract, contract_ref)
         check_links(all_meta(tasks_root), meta["id"], meta.get("parent"), meta.get("depends_on", []))

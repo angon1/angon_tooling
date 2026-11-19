@@ -205,6 +205,36 @@ def test_new_batch_rejects_ambiguous_string_ref(proj, dep):
     assert [p.name for p in (proj.root / "tasks").glob("0*")] == ["0001_existing"]
 
 
+def test_model_per_task_new_update_show_batch(proj):
+    """Y13 (task #0109): optional `model` (an Agent model alias), absent unless set."""
+    assert "model" not in new(proj, "plain")
+    assert new(proj, "hard", "--model", "opus")["model"] == "opus"
+    assert json.loads(proj.tasks("show", "2").stdout)["model"] == "opus"
+    assert json.loads(proj.tasks("update", "1", "--model", "haiku").stdout)["model"] == "haiku"
+    assert "model" not in json.loads(proj.tasks("update", "1", "--model", "").stdout)
+    assert "model" not in json.loads(proj.read("tasks/0001_plain/task.json"))
+    out = json.loads(proj.tasks("new-batch", plan_file(proj, {"tasks": [
+        {"ref": 1, "slug": "mech", "model": "sonnet"}, {"ref": 2, "slug": "dflt"}]})).stdout)
+    assert json.loads(proj.tasks("show", out["tasks"][0]["id"]).stdout)["model"] == "sonnet"
+    assert "model" not in json.loads(proj.tasks("show", out["tasks"][1]["id"]).stdout)
+
+
+@pytest.mark.parametrize("args", [("new", "--slug", "x", "--model", "gpt"), ("update", "1", "--model", "Opus")])
+def test_model_must_be_an_agent_alias(proj, args):
+    new(proj, "base")
+    out = proj.tasks(*args, check=False)
+    assert out.returncode == 1 and "model must be one of ('sonnet', 'opus', 'haiku')" in out.stderr
+    assert [p.name for p in (proj.root / "tasks").glob("0*")] == ["0001_base"]
+    assert "model" not in json.loads(proj.read("tasks/0001_base/task.json"))
+
+
+def test_new_batch_validates_model(proj):
+    out = proj.tasks("new-batch", plan_file(proj, {"tasks": [{"ref": 1, "slug": "a"},
+                                                              {"ref": 2, "slug": "b", "model": "fable"}]}), check=False)
+    assert out.returncode == 1 and "tasks[1]: model must be one of" in out.stderr
+    assert not list((proj.root / "tasks").glob("0*"))
+
+
 def test_new_rejects_unknown_type(project):
     project.config(modules=["core", "tasks"], conventions={"task_types": ["feature", "refactor"]})
     project.angon("render")

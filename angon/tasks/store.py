@@ -26,6 +26,7 @@ TASK_DIR_RE = re.compile(r"^(\d{4})_([a-z0-9][a-z0-9_]*)$")
 SUBDIRS = ("scripts", "logs", "tmp")
 FINISHED = ("done", "abandoned")
 DEFAULT_TASK_TYPES = ("feature", "bugfix", "hotfix", "analysis")  # conventions.task_types overrides it
+MODELS = ("sonnet", "opus", "haiku")  # task.json `model`: the Agent tool's model aliases (task #0109)
 CONFIG_REL = Path(".claude/angon.config.json")
 MEMO_HEADER_RE = re.compile(r"^\*\*Type:\*\* .*\| \*\*Started:\*\* (\S*)$", re.M)
 ACCEPTANCE_HINT = "<!-- testable: behavior, tests that must pass, commands to run -->"
@@ -76,6 +77,12 @@ def task_types(cfg):
 def check_type(cfg, typ, where=""):
     if typ is not None and typ not in task_types(cfg):
         raise TaskError(f"{where}unknown type {typ!r} (types: {', '.join(task_types(cfg))})")
+
+
+def check_model(model, where=""):
+    """None is "no model" (the specialist's default); anything else must be one of MODELS."""
+    if model is not None and model not in MODELS:
+        raise TaskError(f"{where}model must be one of {MODELS}, not {model!r}")
 
 
 def trunk_repos(cfg):
@@ -219,8 +226,8 @@ def allocate_dir(tasks_root, slug):
 def create_task(tasks_root, project_dir, spec):
     """Create one task dir with task.json and memo; returns (dir, meta). The caller holds task_lock.
     spec: slug, title, type, status, repos (list), branch, description, parent, depends_on (normalized ids),
-    source, external_ref, and optionally contract ({id: None}) / contract_ref ({id: id | "base"}, validated) and
-    goal / acceptance / context for the memo."""
+    source, external_ref, and optionally contract ({id: None}) / contract_ref ({id: id | "base"}, validated), model
+    (validated) and goal / acceptance / context for the memo."""
     slug = slugify(spec["slug"])
     cfg = load_config(project_dir)
     repos = normalize_repos(cfg, spec.get("repos") or [])
@@ -245,6 +252,8 @@ def create_task(tasks_root, project_dir, spec):
     for key in ("contract", "contract_ref"):  # optional: written only when set
         if spec.get(key):
             meta[key] = dict(spec[key])
+    if spec.get("model"):
+        meta["model"] = spec["model"]
     meta["created"] = now()
     write_meta(d, meta)
 
