@@ -39,7 +39,7 @@ For code changes, in this order (skip it for docs-only work):
 
 ## Definition of done
 - The code works, and tests for the change exist and pass: `{{repo_test_command}}`. Lint is clean:
-  `{{repo_lint_command}}`.
+  `{{repo_lint_command}}`.{{repo_test_record}}
 - Report back in this format:
   - **Changed:** `path` — what, for each file
   - **Tests:** the commands run and their results (pass/fail counts)

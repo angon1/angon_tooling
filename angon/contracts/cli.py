@@ -10,6 +10,7 @@ from pathlib import Path
 from angon.contracts import check, openapi
 from angon.contracts.check import base_branch, frozen_path, git, git_show, repo_dir
 from angon.contracts.registry import ContractError, load
+from angon.tasks import gate
 from angon.tasks.store import TaskError, find_task, read_meta
 
 CONFIG_REL = Path(".claude/angon.config.json")
@@ -68,7 +69,7 @@ def run_check(root: Path, cfg: dict, task: str | None) -> int:
     missing, or on a failing task row."""
     if task:
         meta = read_meta(find_task(root / "tasks", task))
-        found = check.task_check(root, cfg, meta)
+        found = check.task_check(root, cfg, meta, changed=set(gate.changed_paths(root, cfg, meta)))
         for r in found:
             print(f"{'ok  ' if r['ok'] else 'FAIL'}  {r['contract']}  {r['repo']}  {r['check']}: {r['detail']}")
         if not found:
@@ -99,7 +100,8 @@ def main(argv=None, project_dir=None) -> int:
     d.add_argument("--task", help="compare with the frozen copy tasks/<NNNN>_*/contract/<id><suffix>")
     k = sub.add_parser("check", help="binding check: each consumer copy vs the provider source on the base "
                        "branches (ok, drift, missing, pending <task>); writes .claude/angon/state/contracts.json")
-    k.add_argument("--task", help="the close checks of task NNNN without closing (runs generate/codegen)")
+    k.add_argument("--task", help="the contract close checks of task NNNN without closing (runs generate/codegen "
+                   "in the repos with a diff)")
     args = ap.parse_args(argv)
     root = Path(args.project_dir).resolve()
     try:

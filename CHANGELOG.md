@@ -6,6 +6,16 @@ version.
 
 ## [Unreleased]
 
+### Added
+- `tasks.py test <id> [--repo R] [--check NAME]` runs the configured test, lint or close-check command verbatim and
+  records the run (`task.json` `test_runs`, a memo Tests line, `logs/test_<alias>_<check>.log`). Task #0106,
+  ADR 0017.
+- Close gate (ADR 0017): `tasks.py close` requires, for every repo with a diff, a green recorded run at the committed
+  branch tree for `test`, `lint` and each matching `repos[].close_checks` entry, plus the companion paths
+  `test-paths` (code without a test change) and `spec` (OpenSpec / Spec Kit repo without a spec change). It runs
+  without a `contracts` registry too. New config keys `repos[].close_checks` and `repos[].test_paths`.
+- Specialists record their final test run with `tasks.py test <id> --repo <repo>` (with the `tasks` module).
+
 ### Removed
 - The maps ADR 0014 dropped (task #0105): LLM repo maps `docs/repos/<alias>.md` and `/angon-update-repo-map`,
   `docs/api-contracts.md` with the `narrative` contract type, `docs/change-recipes.md`, the `check_maps.py` lint,
@@ -13,6 +23,10 @@ version.
   specialists' "Map impact" report line. `specialists` no longer requires `maps`.
 
 ### Changed
+- `tasks.py close --skip` takes any check name (`test`, `lint`, `test-paths`, `spec`, `generate`, `codegen`, a
+  close_check), with `--reason`. `generate`/`codegen` run only in task repos with a diff (also
+  `contracts.py check --task`). The new-task skill and the Commits rule run `tasks.py test` instead of composing the
+  test command. Task #0106.
 - `docs/project-map.md` is one short page (Product, Request flow, Local run); `/angon-update-project-map` writes
   only that. The CLAUDE.md fragment of `maps` sends agents to `contracts.py list|show` and to
   `code_index.py query|explain` (build when missing). Task #0105.

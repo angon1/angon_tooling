@@ -225,28 +225,29 @@ def expected_source(project_dir: Path, cfg: dict, contract, ref: str | None, met
     return data, label, None if data is not None else f"{contract.source} missing on {label}"
 
 
-def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = None, skip=()) -> list:
+def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = None, skip=(), changed=None) -> list:
     """The checks `close` runs for this task (ADR 0013 section 4), as rows {contract, repo, check, ok, detail};
     check is generate | source | copy | codegen; a compared source row also has `change` (source_change). Commands
     run only after every repo that runs one has HEAD on the task's branch, else ContractError "check out <branch>"
     and nothing runs. skip: command checks (generate, codegen) not to run: their rows are ok with `skipped`, and
     they need no HEAD. A task holding the provider of C and no contract_ref.C (ADR 0016): its copy rows expect the
     provider's source on the task branch, and its source row accepts a change when every consumer of C is in the
-    task."""
+    task. changed: the repos with a diff (ADR 0017): generate/codegen rows only for those (None: every repo)."""
     metas = task_metas(project_dir) if metas is None else metas
     repos = set(meta.get("repos") or [])
     held, refs = meta.get("contract") or {}, meta.get("contract_ref") or {}
     plan = []  # (contract, repo, check, payload)
     for c in file_contracts(cfg):
+        runs_in = lambda repo: changed is None or repo in changed
         if c.provider in repos:
-            if c.generate:
+            if c.generate and runs_in(c.provider):
                 plan.append((c, c.provider, "generate", c.generate))
             if c.id not in held:
                 plan.append((c, c.provider, "source", None))
         for con in c.consumers:
             if con.repo in repos:
                 plan.append((c, con.repo, "copy", con.copy))
-                if con.codegen:
+                if con.codegen and runs_in(con.repo):
                     plan.append((c, con.repo, "codegen", con.codegen))
     runs = {repo for _, repo, check, _ in plan if check in ("generate", "codegen") and check not in skip}
     for repo in sorted(runs):

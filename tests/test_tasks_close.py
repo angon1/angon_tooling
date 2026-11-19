@@ -32,9 +32,12 @@ def tasks_cli(project, *args):
 
 
 def web_task(project):
-    """Task 0001 on web (against base) with its branch checked out."""
+    """Task 0001 on web (against base) with its branch checked out and one commit on it (a diff: codegen runs,
+    ADR 0017)."""
     m = new_task(project, "web-only", ["web"])
     branch(project / "web", m["branch"])
+    (project / "web/notes.txt").write_text("x\n")
+    commit(project / "web")
     return m
 
 
@@ -63,8 +66,8 @@ def test_every_failing_check_is_named(project):
 
 
 def test_wrong_head_refuses(project):
-    m = new_task(project, "web-only", ["web"])
-    run(["git", "-C", str(project / "web"), "branch", m["branch"]])  # HEAD stays on main
+    m = web_task(project)
+    run(["git", "-C", str(project / "web"), "checkout", "-q", "main"])  # the branch has a diff, HEAD is on main
     with pytest.raises(TaskError, match=f"check out {m['branch']}"):
         close(project, "1")
     assert meta(project, "1")["status"] == "in_progress"
@@ -127,6 +130,13 @@ def test_contract_task_red_does_not_freeze(project):
         close(project, "1")
     assert meta(project, "1")["contract"] == {"items": None}
     assert not (project / "tasks/0001_items_v2/contract").exists()
+
+
+def test_commands_run_only_in_repos_with_a_diff(project):
+    m = new_task(project, "web-only", ["web"])
+    run(["git", "-C", str(project / "web"), "branch", m["branch"]])  # no commit: no diff, HEAD may stay on main
+    out = close(project, "1")
+    assert [(r["check"], r["ok"]) for r in out["checks"]] == [("copy", True)]
 
 
 def test_container_closes_without_checks(project):
@@ -221,8 +231,8 @@ def test_skip_needs_a_command_check_that_applies(project):
 
 
 def test_skipped_command_does_not_run_and_needs_no_head(project):
-    m = new_task(project, "web-only", ["web"])
-    run(["git", "-C", str(project / "web"), "branch", m["branch"]])  # HEAD stays on main: only codegen needs it
+    web_task(project)
+    run(["git", "-C", str(project / "web"), "checkout", "-q", "main"])  # only codegen needs HEAD on the branch
     assert close(project, "1", skip=["codegen"], reason="r")["status"] == "done"
 
 

@@ -862,3 +862,31 @@ def test_angon_local_does_not_overlay_the_library(project):
     (local / "cli.py").write_text("raise SystemExit('overlay')\n")
     project.angon("render")
     assert project.read(".claude/angon/lib/angon/cli.py") == (TOOLING / "angon" / "cli.py").read_text()
+
+
+def test_close_checks_and_test_paths_are_validated(project):
+    good = {**TWO_REPOS[0], "close_checks": [{"name": "e2e", "command": "make e2e", "paths": ["src/*"]}],
+            "test_paths": ["spec/*"]}
+    project.config(modules=["core"], repos=[good])
+    project.angon("render")
+    bad = {**TWO_REPOS[0], "test_paths": "tests/*",
+           "close_checks": [{"name": "test", "command": "x"}, {"name": "E2E", "command": ""},
+                            {"name": "e2e", "command": "x", "paths": "src"}, {"name": "e2e", "command": "y"}]}
+    project.config(modules=["core"], repos=[bad])
+    err = project.angon("render", check=False).stderr
+    assert "close checks are invalid" in err
+    for text in ("close_checks[0]: name 'test' is reserved", "close_checks[1]: name must match",
+                 "close_checks[1]: command must be", "close_checks[2]: paths must be a list",
+                 "close_checks[3]: name 'e2e' is used twice", "test_paths must be a list"):
+        assert text in err, text
+
+
+def test_specialist_records_its_test_run_with_tasks_module(project):
+    project.config(modules=["core", "tasks", "specialists"],
+                   repos=[TWO_REPOS[0], {**TWO_REPOS[1], "test_command": None}])
+    project.angon("render")
+    assert "tasks.py test <task id> --repo svc-api`" in project.read(".claude/agents/angon-api-specialist.md")
+    assert "tasks.py test" not in project.read(".claude/agents/angon-web-specialist.md")
+    project.config(modules=["core", "specialists"], repos=[TWO_REPOS[0]])
+    project.angon("render")
+    assert "tasks.py test" not in project.read(".claude/agents/angon-api-specialist.md")

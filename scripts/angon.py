@@ -143,12 +143,53 @@ def load_config(project_dir, path=None):
             die(f"repo '{r['name']}': spec must be one of {', '.join(SPEC_FRAMEWORKS)} (or none)")
     if not isinstance((cfg.get("openspec") or {}).get("command", "openspec"), str):
         die('openspec.command must be a command string (e.g. "openspec" or "npx -y @fission-ai/openspec@1.14.1")')
+    close_checks(cfg)
     system_env(cfg)
     env_access(cfg)
     layout(cfg)
     models(cfg)
     contracts(cfg)
     return cfg
+
+
+CHECK_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
+
+
+def close_checks(cfg):
+    """Validate repos[].close_checks and repos[].test_paths (ADR 0017); every finding in one error."""
+    if str(TOOLING_ROOT) not in sys.path:
+        sys.path.insert(0, str(TOOLING_ROOT))  # `angon` must be the package, not this file (ADR 0010 name clash)
+    from angon.tasks.gate import RESERVED
+    findings = []
+    for r in cfg["repos"]:
+        where = f"repo '{r['name']}'"
+        checks = r.get("close_checks", [])
+        if not isinstance(checks, list):
+            findings.append(f"{where}: close_checks must be a list of {{name, command, paths}}")
+            checks = []
+        names = []
+        for i, c in enumerate(checks):
+            at = f"{where}: close_checks[{i}]"
+            if not isinstance(c, dict):
+                findings.append(f"{at} must be an object {{name, command, paths}}")
+                continue
+            name = c.get("name")
+            if not isinstance(name, str) or not CHECK_NAME_RE.match(name):
+                findings.append(f"{at}: name must match [a-z][a-z0-9-]{{0,30}}")
+            elif name in RESERVED:
+                findings.append(f"{at}: name '{name}' is reserved ({', '.join(RESERVED)})")
+            elif name in names:
+                findings.append(f"{at}: name '{name}' is used twice")
+            names.append(name)
+            if not isinstance(c.get("command"), str) or not c["command"].strip():
+                findings.append(f"{at}: command must be a non-empty command string")
+            if "paths" in c and not (isinstance(c["paths"], list) and all(isinstance(g, str) for g in c["paths"])):
+                findings.append(f"{at}: paths must be a list of globs (absent: any change)")
+        paths = r.get("test_paths", [])
+        if not (isinstance(paths, list) and all(isinstance(g, str) for g in paths)):
+            findings.append(f"{where}: test_paths must be a list of globs ([] turns the test-paths check off)")
+    if findings:
+        die("close checks are invalid:\n  " + "\n  ".join(findings))
 
 
 def contracts(cfg):
@@ -735,6 +776,10 @@ def repo_context(ctx, cfg, repo, profiles):
         "repo_profiles_knowledge": joined("knowledge"),
         "repo_extra_rules": "\n".join(f"- {r}" for r in repo.get("rules", [])) or "_None._",
         "specialist_model": repo.get("model") or ctx["specialist_model"],
+        "repo_test_record": (f" Record the final run with `python3 .claude/angon/bin/tasks.py test <task id> --repo "
+                             f"{repo['name']}` (task id from the brief): close needs a green record at the branch HEAD."
+                             if "tasks" in ctx["modules"].split(", ") and (repo.get("test_command")
+                                                                         or repo.get("lint_command")) else ""),
         "repo_spec": spec_section(repo.get("spec"), "openspec" in ctx["modules"].split(", ")),
         "repo_feature_line": ("\n  - **Feature impact:** none, or the requirements and scenarios of `docs/features/` "
                               "that you added or changed (in this task, from the brief's feature delta)"
