@@ -7,15 +7,18 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
   tasks.py new --slug add-login --title "Add login" --type feature --repos api,web [--description ...]
                [--status planned|idea] [--parent 0001] [--depends-on 0002,0003] [--source materials]
                [--external-ref PROJ-12] [--insert-before 0012] [--contract items] [--contract-ref items=0007|base]
+               [--model sonnet|opus|haiku]
            (--insert-before: the new task takes 0012's place in the chain — it inherits 0012's depends_on
             unless given, and 0012 then depends on the new task instead of the dependencies it carries;
             e.g. a milestone inserted into a roadmap;
             --contract: ids of registered contracts this contract task freezes (ADR 0013);
             --contract-ref id=<contract task id | base>: what the task builds against; a task id is also added
-            to depends_on; a task never holds both keys for one id)
+            to depends_on; a task never holds both keys for one id;
+            --model: the Agent model the coordinator briefs this task's specialist with; absent = its default)
   tasks.py update 0002 [--status in_progress] [--touch api/src/auth.py,web/x.py ... (repeatable)] [--description ...] [--branch ...]
                        [--repos api,web | --repos ""] [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
                        [--contract items | --contract ""] [--contract-ref items=0007,docs=base | --contract-ref ""]
+                       [--model opus | --model ""]
            (--repos replaces the list; the branch is derived when it needs one, cleared when it does not;
             --status done is refused: use close; abandoning a task also reports a parent whose children
             (ideas aside) are all finished,
@@ -50,7 +53,8 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
             "tasks": [{"ref": 1, "slug": ..., "title": ..., "type": "feature", "repos": ["api"],
                        "depends_on": [<earlier ref> | "<existing id>"], "description": ...,
                        "goal": ..., "acceptance": [...], "context": [...], "external_ref": ...,
-                       "contract": ["<contract id>"], "contract_ref": {"<contract id>": <earlier ref> | "<id>" | "base"}}]}
+                       "contract": ["<contract id>"], "contract_ref": {"<contract id>": <earlier ref> | "<id>" | "base"},
+                       "model": "sonnet" | "opus" | "haiku"}]}
            ("parent_id": "0007" instead of "parent" adds children to an existing task)
            Contract: ref is an int; depends_on is a list of ints (earlier refs) and 4-digit strings (existing
            ids, "0007"; "7" is rejected); type (optional, no branch without it) is one of conventions.task_types
@@ -132,7 +136,7 @@ def run(args, tasks_root, project_dir):
             repos=[r for r in (args.repos or "").split(",") if r], branch=args.branch, description=args.description,
             status=args.status, parent=args.parent, depends_on=ids(args.depends_on or None),
             insert_before=args.insert_before, source=args.source, external_ref=args.external_ref,
-            contract=ids(args.contract or None), contract_ref=contract_refs(args.contract_ref)))
+            contract=ids(args.contract or None), contract_ref=contract_refs(args.contract_ref), model=args.model))
     elif args.cmd == "new-batch":
         try:
             plan = json.loads(Path(args.file).read_text())
@@ -147,7 +151,7 @@ def run(args, tasks_root, project_dir):
             touch=[x.strip() for v in args.touch or [] for x in v.split(",")], parent=args.parent,
             depends_on=ids(args.depends_on), external_ref=args.external_ref,
             contract=[c.strip() for c in args.contract.split(",") if c.strip()] if args.contract is not None else None,
-            contract_ref=contract_refs(args.contract_ref)))
+            contract_ref=contract_refs(args.contract_ref), model=args.model))
     elif args.cmd == "test":
         out = ops.test_task(tasks_root, project_dir, args.task, repo=args.repo, check_name=args.check)
         dump(out)
@@ -211,6 +215,7 @@ def main():
     n.add_argument("--external-ref", help="tracker key (e.g. a Jira/ADO id)")
     n.add_argument("--contract", help="comma-separated contract ids this contract task freezes")
     n.add_argument("--contract-ref", help="comma-separated <contract id>=<contract task id | base>")
+    n.add_argument("--model", help="the specialist's Agent model for this task: sonnet, opus or haiku")
 
     u = sub.add_parser("update")
     u.add_argument("task", help="task id (e.g. 0002 or 2)")
@@ -227,6 +232,7 @@ def main():
     u.add_argument("--contract", help="comma-separated contract ids, replaces the key ('' removes it)")
     u.add_argument("--contract-ref", help="comma-separated <contract id>=<task id | base>, replaces the key "
                                           "('' removes it)")
+    u.add_argument("--model", help="sonnet, opus or haiku ('' removes it)")
 
     cl = sub.add_parser("close")
     cl.add_argument("task", help="task id (e.g. 0002 or 2)")

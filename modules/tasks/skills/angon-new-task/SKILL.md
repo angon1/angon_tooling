@@ -108,6 +108,8 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
 ## 5. Implement
 - Delegate repo work to the right specialist subagent if one exists; otherwise do it directly.
   Different repos can be worked on in parallel. Briefs repeat the test-first order from step 4.
+- **Model:** when `tasks.py show <id>` has a `model` (sonnet, opus, haiku), pass it as the Agent tool's `model`
+  parameter for the specialist. Without one, the specialist runs on its default.
 - **Contracts** (config `contracts`): a brief for a task with `contract_ref` carries the contract: for
   `{"<id>": "<T>"}` the frozen path (`tasks/<T>_*/contract/...`) and the output of
   `python3 .claude/angon/bin/contracts.py show <id> --task <T>`; for `"base"` the output of
@@ -190,6 +192,9 @@ PR. A user's "ask me first" wins.
      `/angon-plan-tasks --milestone <id>` right away. The planning skill shows its plan and waits for
      approval.
    - **Otherwise:** name the `after_close.parallel` set (one line each, as `/angon-next` does) and ask
-     whether to start it.
+     whether to start it, unless a `Standing orders` line (session status, from the in-progress milestone memo's
+     `## Standing orders`) covers starting the next task: then name that order and start it. A standing order
+     never widens a repo's git level and never allows a merge.
 6. Report to the user: what changed (per repo), the test results, the branch(es), the PR link(s) with their
-   check status, and what is left.
+   check status, and what is left. Branch, PR link and CI state come from the output of
+   `python3 .claude/angon/bin/tasks.py pr-state <id>`, never from memory.

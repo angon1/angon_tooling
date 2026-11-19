@@ -99,6 +99,8 @@ approves it. Do not create anything before that.
      (strings like `"0007"`). List the tasks in dependency order.
    - Optional contract keys: `"contract": ["<contract id>"]` marks a contract task; `"contract_ref":
      {"<contract id>": <earlier ref> | "<id>" | "base"}` says what a task builds against (a ref joins `depends_on`).
+   - Optional `"model": "opus" | "sonnet" | "haiku"`: the specialist's model for this task (hard design work →
+     opus, mechanical work → sonnet); leave it out for the default.
    - To add tasks under an existing feature task, use `"parent_id": "<id>"` instead of `"parent"`.
 2. Run `python3 .claude/angon/bin/tasks.py new-batch notes/scratch/plan_<feature-slug>.json`. It validates the
    whole plan before creating anything, then creates the parent (status `planned`, no branch) and the planned

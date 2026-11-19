@@ -174,6 +174,43 @@ def test_session_status_lists_prs_to_retarget_from_the_cache(proj):
     assert "retarget" not in proj.hook("session_status.py", {}).stdout  # too old: not shown
 
 
+def test_session_status_warns_about_another_active_coordinator_session(proj):
+    import time
+    sessions = proj.root / ".claude/angon/state/sessions"
+    out = proj.hook("session_status.py", {"session_id": "me-1"}).stdout
+    assert "Another coordinator session" not in out
+    assert (sessions / "me-1").exists()  # session status touches its own id too
+    (sessions / "other-session-42").touch()
+    os.utime(sessions / "other-session-42", (time.time() - 65,) * 2)
+    out = proj.hook("session_status.py", {"session_id": "me-1"}).stdout
+    assert ("⚠ Another coordinator session is active in this project_dir (other-se, 1 min ago): two writers in one "
+            "repo collide. Tell the user before writing to a repo.") in out
+    assert "Another coordinator session" not in proj.hook("session_status.py", {"session_id": "me-1",
+                                                                                "source": "clear"}).stdout
+    os.utime(sessions / "other-session-42", (time.time() - 121,) * 2)
+    assert "Another coordinator session" not in proj.hook("session_status.py", {"session_id": "me-1"}).stdout
+
+
+STANDING = "## Standing orders\n- push + PR after every task without asking\n\n- after a merge start the next task\n"
+
+
+def test_session_status_prints_standing_orders_of_in_progress_milestones(proj):
+    proj.tasks("new", "--type", "milestone", "--slug", "m4", "--title", "M4")
+    proj.tasks("new", "--type", "milestone", "--slug", "m5", "--status", "planned")
+    for name in ("0001_m4", "0002_m5"):
+        memo = proj.root / "tasks" / name / "memo.md"
+        memo.write_text(memo.read_text().replace("## Plan", STANDING + "\n## Plan", 1))
+    out = proj.hook("session_status.py", {}).stdout
+    assert ("Standing orders (milestone 0001 M4, tasks/0001_m4/memo.md):\n"
+            "  - push + PR after every task without asking\n"
+            "  - after a merge start the next task\n") in out
+    assert "0002" not in out.split("Standing orders", 1)[1]  # planned milestone: not shown
+    memo = proj.root / "tasks/0001_m4/memo.md"
+    memo.write_text(memo.read_text().replace("## Plan", "\n".join(f"- order {i}" for i in range(12)) + "\n## Plan", 1))
+    out = proj.hook("session_status.py", {}).stdout
+    assert "  - order 7\n  … (4 more lines in tasks/0001_m4/memo.md)" in out and "order 8" not in out
+
+
 def test_session_status_newest_handoff_by_mtime(proj):
     proj.tasks("new", "--type", "feature", "--slug", "y", "--repos", "svc-web")
     d = proj.root / "tasks/0001_y"
