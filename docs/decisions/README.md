@@ -19,3 +19,4 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0012 | [Session HUD: statusLine module and state files](0012-session-hud-statusline-module-and-state-files.md) | accepted | 2026-11-17 |
 | 0013 | [Contract model: registry of existing files, frozen copy in the task, `next` gate, `tasks.py close`](0013-contract-model.md) | accepted, narrowed by 0014 | 2026-11-17 |
 | 0014 | [Map form: deterministic code index plus one short narrative page](0014-map-form.md) | accepted | 2026-11-19 |
+| 0015 | [Hard checks over prompt rules: the M4 coverage table](0015-hard-checks-over-prompt-rules.md) | proposed | 2026-11-19 |

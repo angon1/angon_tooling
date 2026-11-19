@@ -57,3 +57,4 @@ replace upstream files at render.
 - [0012 Session HUD: statusLine module and state files](decisions/0012-session-hud-statusline-module-and-state-files.md)
 - [0013 Contract model: registry, frozen copy, `next` gate, `tasks.py close`](decisions/0013-contract-model.md)
 - [0014 Map form: deterministic code index plus one short narrative page](decisions/0014-map-form.md)
+- [0015 Hard checks over prompt rules: the M4 coverage table](decisions/0015-hard-checks-over-prompt-rules.md) (proposed)
