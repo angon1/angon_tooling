@@ -23,12 +23,22 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
             --status in_progress also starts planned ancestors, listed in containers_started; idea/blocked
             ancestors stay as they are and are listed in containers_not_started;
             --contract / --contract-ref replace the key ('' removes it); a frozen contract hash cannot be removed)
-  tasks.py close 0002 [--additive items --reason "..."] [--skip generate|codegen --reason "..."]
-           the one way to done (ADR 0013): with a `contracts` registry it first runs the contract checks of a work
-           task (contracts.py check --task); red: exit 1 naming every failing check, nothing written. --additive
-           accepts an additive provider source change (agent decision line in the task's decisions.md; breaking
-           never passes); --skip does not run a command check (stored in close_skipped). Green: a contract task
-           freezes its contracts, the task is done (closed, after_close as above), the state file is rewritten
+  tasks.py test 0002 [--repo api] [--check test|lint|<close_check>]
+           runs the repo's configured commands verbatim (default test and lint of every task repo) and records each
+           run in task.json (test_runs: repo, check, cmd, head_sha, tree of the working tree, ok, at), one line
+           under the memo's ## Tests and the output in logs/test_<alias>_<check>.log; prints {"runs", "ok"};
+           exit 1 when a run is red (ADR 0017)
+  tasks.py close 0002 [--additive items --reason "..."] [--skip CHECK --reason "..."]
+           the one way to done (ADR 0013, 0017): for every task repo with a diff (git diff base...branch; trunk:
+           touched) it needs a green `test` record at the committed branch tree for test, lint and each
+           repos[].close_checks whose paths match, a test-path change with a code change (test-paths) and an
+           openspec/ or specs/ change in a spec repo (spec); with a `contracts` registry also the contract checks
+           (contracts.py check --task; generate/codegen only in repos with a diff). It runs nothing but contract
+           commands. Red: exit 1 naming every failing check, nothing written. --additive accepts an additive
+           provider source change (agent decision line in the task's decisions.md; breaking never passes); --skip
+           a check by name (test, lint, test-paths, spec, generate, codegen, a close_check; stored in
+           close_skipped). Green: a contract task freezes its contracts, the task is done (closed, after_close as
+           above), the contracts state file is rewritten
   tasks.py show 0002
   tasks.py list
   tasks.py new-batch plan.json    a parent feature task + planned children in one call (angon-plan-tasks):
@@ -48,7 +58,7 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                                   from tasks/ and notes/angon_feedback.md; a date alone means end of that day;
                                   a task is closed at its `closed` timestamp (set by close; `updated`
                                   for older tasks)
-Writers (new, new-batch, update, close) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
+Writers (new, new-batch, update, test, close) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
   tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done and that
                                   can start now, plus every ready task with a one-line reason (ready), the ready
                                   tasks that can start together (parallel: no repo of an in_progress task, no
@@ -133,6 +143,11 @@ def run(args, tasks_root, project_dir):
             depends_on=ids(args.depends_on), external_ref=args.external_ref,
             contract=[c.strip() for c in args.contract.split(",") if c.strip()] if args.contract is not None else None,
             contract_ref=contract_refs(args.contract_ref)))
+    elif args.cmd == "test":
+        out = ops.test_task(tasks_root, project_dir, args.task, repo=args.repo, check_name=args.check)
+        dump(out)
+        if not out["ok"]:
+            sys.exit(1)
     elif args.cmd == "close":
         dump(ops.close_task(tasks_root, project_dir, args.task, additive=args.additive or [], skip=args.skip or [],
                             reason=args.reason))
@@ -210,9 +225,15 @@ def main():
     cl.add_argument("task", help="task id (e.g. 0002 or 2)")
     cl.add_argument("--additive", action="append", metavar="CONTRACT",
                     help="accept an additive provider source change of this contract (repeatable; needs --reason)")
-    cl.add_argument("--skip", action="append", choices=ops.SKIPPABLE,
-                    help="do not run this command check (repeatable; needs --reason; stored in close_skipped)")
+    cl.add_argument("--skip", action="append", metavar="CHECK",
+                    help="do not require this check: test, lint, test-paths, spec, generate, codegen or a close_check "
+                         "name (repeatable; needs --reason; stored in close_skipped)")
     cl.add_argument("--reason", help="why --additive / --skip")
+
+    t = sub.add_parser("test")
+    t.add_argument("task", help="task id (e.g. 0002 or 2)")
+    t.add_argument("--repo", help="only this task repo (name or alias)")
+    t.add_argument("--check", help="test, lint or a repos[].close_checks name (default: test and lint)")
 
     s = sub.add_parser("show")
     s.add_argument("task")

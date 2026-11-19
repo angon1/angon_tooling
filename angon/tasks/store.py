@@ -4,7 +4,8 @@ Data shapes (plain dicts, no classes):
 - meta (tasks/NNNN_slug/task.json): id, slug, title, type, status, repos, branch, description, touched, parent,
   depends_on, source, external_ref, created, updated, closed (only while done); optional (ADR 0013, absent unless
   set, no migration): contract {contract id: sha256 | null} (a contract task; the hash once frozen),
-  contract_ref {contract id: contract task id | "base"}, close_skipped [{check, reason, at}].
+  contract_ref {contract id: contract task id | "base"}, close_skipped [{check, reason, at}];
+  (ADR 0017) test_runs [{repo, check, cmd, head_sha, tree, ok, at}] appended by `tasks.py test`.
 - metas: {id: meta} (all_meta).
 A refused operation raises TaskError; the CLI prints it as `tasks: error: <message>` and exits 1.
 """
@@ -174,6 +175,20 @@ def refresh_memo_header(d, meta):
     new = MEMO_HEADER_RE.sub(lambda m: memo_header(meta, m.group(1)), text, count=1)
     if new != text:
         memo.write_text(new)
+
+
+def append_to_section(d, heading, lines):
+    """Append lines at the end of the memo's `## <heading>` section (a new section at the end when it has none)."""
+    memo = d / "memo.md"
+    text = memo.read_text() if memo.exists() else ""
+    m = re.search(rf"^## {re.escape(heading)}[ \t]*$", text, re.M)
+    if not m:
+        memo.write_text(text.rstrip("\n") + f"\n\n## {heading}\n" + "".join(x + "\n" for x in lines))
+        return
+    nxt = re.compile(r"^## ", re.M).search(text, m.end())
+    end = nxt.start() if nxt else len(text)
+    body = text[:end].rstrip("\n") + "\n" + "".join(x + "\n" for x in lines)
+    memo.write_text(body + ("\n" + text[end:] if nxt else ""))
 
 
 def allocate_dir(tasks_root, slug):

@@ -419,6 +419,14 @@ def test_trunk_consumer_uses_the_base_branch(project):
     assert rows(project, "1") == [("items", "web", "copy", True), ("items", "web", "codegen", True)]
 
 
+def test_task_check_runs_commands_only_for_changed_repos(project):
+    m = new_task(project, "items-span", ["api", "web"])
+    branch(project / "web", m["branch"])  # api stays on main: no generate row needs it
+    meta = store.read_meta(store.find_task(project / "tasks", "1"))
+    found = ck.task_check(project, cfg_of(project), meta, changed={"web"})
+    assert [(r["repo"], r["check"]) for r in found] == [("svc-api", "source"), ("web", "copy"), ("web", "codegen")]
+
+
 def test_task_without_contract_repos_has_no_rows(project):
     cfg = cfg_of(project)
     cfg["repos"].append({"name": "worker", "path": "worker"})
@@ -431,6 +439,9 @@ def test_cli_check_task_prints_rows_and_fails_on_a_red_row(project):
     meta = new_task(project, "web-only", ["web"])
     web = project / "web"
     branch(web, meta["branch"])
+    assert cli_run(project, "check", "--task", "1") == (0, "ok    items  web  copy: equals svc-api main\n", "")
+    (web / "notes.txt").write_text("x\n")
+    commit(web)  # a diff: codegen runs (ADR 0017)
     assert cli_run(project, "check", "--task", "1") == (
         0, "ok    items  web  copy: equals svc-api main\nok    items  web  codegen: no diff\n", "")
     (web / "api.json").write_text(SPEC2)
@@ -441,7 +452,11 @@ def test_cli_check_task_prints_rows_and_fails_on_a_red_row(project):
 
 def test_cli_check_task_refusal_and_unknown_task(project):
     meta = new_task(project, "web-only", ["web"])
-    run(["git", "-C", str(project / "web"), "branch", meta["branch"]])
+    web = project / "web"
+    branch(web, meta["branch"])
+    (web / "notes.txt").write_text("x\n")
+    commit(web)
+    run(["git", "-C", str(web), "checkout", "-q", "main"])
     code, out, err = cli_run(project, "check", "--task", "1")
     assert (code, out) == (1, "") and f"web: check out {meta['branch']}" in err
     code, _, err = cli_run(project, "check", "--task", "9")

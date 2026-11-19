@@ -5,11 +5,13 @@ import json
 import re
 
 from angon.contracts import check, registry
+from angon.tasks import gate
 from angon.tasks.graph import after_close, ancestors, check_contracts, check_links, queue
 from angon.tasks.mapfile import build_map
-from angon.tasks.store import (FINISHED, PLANNING_TYPES, SOURCES, TaskError, all_meta, check_type, create_task,
-                               derive_branch, find_task, load_config, normalize_repos, now, read_meta,
-                               refresh_memo_header, resolve_ids, slugify, task_id_of, task_lock, write_meta)
+from angon.tasks.store import (FINISHED, PLANNING_TYPES, SOURCES, TaskError, all_meta, append_to_section,
+                               check_type, create_task, derive_branch, find_task, load_config, normalize_repos, now,
+                               read_meta, refresh_memo_header, resolve_ids, slugify, task_id_of, task_lock,
+                               write_meta)
 
 BATCH_KEYS = {"ref", "slug", "title", "type", "repos", "depends_on", "description", "goal", "acceptance",
               "context", "external_ref", "contract", "contract_ref"}
@@ -328,23 +330,72 @@ def show_task(tasks_root, project_dir, task):
     return {"task_dir": str(d.relative_to(project_dir)), **(read_meta(d) or {})}
 
 
-SKIPPABLE = ("generate", "codegen")  # the checks that run a project command; hash checks always run
+def test_task(tasks_root, project_dir, task, repo=None, check_name=None):
+    """`test` (ADR 0017): run the configured commands of the task's repos verbatim (default test and lint; check_name:
+    test | lint | a close_check) and record each run in test_runs plus one line under the memo's ## Tests. The tree
+    and HEAD are taken before a run; the commands run without task_lock (they can be slow). Full output goes to
+    the task's logs/test_<alias>_<check>.log. Returns {"runs": [record + log (+ tail when red)], "ok": all green}."""
+    d = find_task(tasks_root, task)
+    meta = read_meta(d) or {}
+    cfg = load_config(project_dir)
+    repos = meta.get("repos") or []
+    if repo:
+        name = normalize_repos(cfg, [repo])[0]
+        if name not in repos:
+            raise TaskError(f"repo {name} is not in task {meta['id']} (repos: {', '.join(repos) or 'none'})")
+        repos = [name]
+    plan = []
+    for name in repos:
+        cmds = gate.commands(gate.repo_entry(cfg, name))
+        picked = [check_name] if check_name else ["test", "lint"]
+        plan += [(name, c, cmds[c]) for c in picked if c in cmds]
+    if not plan:
+        what = f"check {check_name}" if check_name else "test or lint command"
+        raise TaskError(f"task {meta['id']}: no configured {what} in {', '.join(repos) or 'no repos'} "
+                        "(repos[].test_command, lint_command, close_checks)")
+    runs = []
+    for name, c, cmd in plan:
+        path = gate.repo_path(project_dir, cfg, name)
+        gate.require_git(path, name)
+        head, tree = gate._git_out(path, "rev-parse", "HEAD"), gate.tree_of(path)
+        proc = check.run_command(project_dir, name, path, cmd)
+        log = d / "logs" / f"test_{gate.alias(cfg, name)}_{c}.log"
+        log.parent.mkdir(exist_ok=True)
+        log.write_text(proc.stdout + proc.stderr)
+        rec = {"repo": name, "check": c, "cmd": cmd, "head_sha": head, "tree": tree, "ok": proc.returncode == 0,
+               "at": now()}
+        out = {**rec, "log": str(log.relative_to(project_dir))}
+        if not rec["ok"]:
+            out["tail"] = "\n".join((proc.stdout + proc.stderr).splitlines()[-20:])
+        runs.append((rec, out))
+    with task_lock(tasks_root):
+        meta = read_meta(d)
+        meta["test_runs"] = meta.get("test_runs", []) + [rec for rec, _ in runs]
+        write_meta(d, meta)
+        append_to_section(d, "Tests", [
+            f"- {rec['at'][:16].replace('T', ' ')} tasks.py test: {rec['repo']} {rec['check']} "
+            f"{'OK' if rec['ok'] else 'FAILED'} at {rec['head_sha'][:7]} — `{rec['cmd']}`" for rec, _ in runs])
+    return {"runs": [out for _, out in runs], "ok": all(rec["ok"] for rec, _ in runs)}
+
+
+def skippable(cfg, meta):
+    """The check names --skip accepts for this task: the built-in and contract command checks, plus every close_check
+    configured in its repos."""
+    return gate.RESERVED + tuple(c["name"] for r in meta.get("repos") or []
+                                 for c in gate.repo_entry(cfg, r).get("close_checks") or [])
 
 
 def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=None):
-    """`close`: the one way to `done` (ADR 0013 section 4). With a `contracts` registry, a work task first passes
-    the contract checks of check.task_check (red: TaskError naming every failing check, nothing written);
-    additive: contracts whose additive source change is accepted (recorded in the task's decisions.md); skip:
-    command checks not run (stored in close_skipped); both need reason. Then a contract task freezes its
-    contracts, the task becomes done (`closed`, after_close, like `update --status done` did) and the binding
-    check rewrites the state file. Without `contracts`, and for containers, no checks run. The checks run before
-    task_lock is taken: their commands can be slow."""
+    """`close`: the one way to `done` (ADR 0013 section 4, ADR 0017). A work task first passes the close gate
+    (gate.gate_rows: green recorded runs at the branch tree, close checks by path, companion paths) and, with a
+    `contracts` registry, the contract checks of check.task_check (generate/codegen only for repos with a diff);
+    red: TaskError naming every failing check, nothing written. additive: contracts whose additive source change is
+    accepted (recorded in the task's decisions.md); skip: checks by name not required or run (stored in
+    close_skipped); both need reason. Then a contract task freezes its contracts, the task becomes done (`closed`,
+    after_close) and, with contracts, the binding check rewrites the state file. Containers and abandoned tasks:
+    no checks. The checks run before task_lock is taken: their commands can be slow."""
     if (additive or skip) and not (reason or "").strip():
         raise TaskError("--additive and --skip need --reason")
-    for name in skip:
-        if name not in SKIPPABLE:
-            raise TaskError(f"--skip {name}: only {' and '.join(SKIPPABLE)} can be skipped (the checks that run a "
-                            "command)")
     d = find_task(tasks_root, task)
     meta = read_meta(d)
     if not meta:
@@ -352,12 +403,15 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
     if meta.get("status") == "done":
         raise TaskError(f"task {meta['id']} is already done")
     cfg = load_config(project_dir)
+    for name in skip:
+        if name not in skippable(cfg, meta):
+            raise TaskError(f"--skip {name}: not a check name (one of {', '.join(skippable(cfg, meta))})")
     contracts = bool(cfg.get("contracts"))
     rows = []
-    if contracts and meta.get("type") not in PLANNING_TYPES:
-        rows = _close_checks(project_dir, cfg, meta, additive, skip)
+    if meta.get("type") not in PLANNING_TYPES and meta.get("status") != "abandoned":
+        rows = _close_checks(project_dir, cfg, meta, additive, skip, contracts)
     elif additive or skip:
-        raise TaskError(f"no contract checks apply to task {meta['id']}: drop --additive/--skip")
+        raise TaskError(f"no checks apply to task {meta['id']}: drop --additive/--skip")
     with task_lock(tasks_root):
         meta = read_meta(d)
         if contracts:
@@ -385,14 +439,18 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
     return out
 
 
-def _close_checks(project_dir, cfg, meta, additive, skip):
-    """The task check rows with --additive and --skip applied; TaskError when a flag does not fit or a check fails."""
+def _close_checks(project_dir, cfg, meta, additive, skip, contracts):
+    """The gate rows plus the contract rows (with --additive and --skip applied); TaskError when a flag does not fit
+    or a check fails."""
+    changed = gate.changed_paths(project_dir, cfg, meta)
+    rows = gate.gate_rows(project_dir, cfg, meta, changed, skip)
     try:
-        rows = check.task_check(project_dir, cfg, meta, skip=skip)
+        if contracts:
+            rows += check.task_check(project_dir, cfg, meta, skip=skip, changed=set(changed))
     except registry.ContractError as exc:
         raise TaskError(f"close {meta['id']}: {exc}") from None
     for cid in additive:
-        src = next((r for r in rows if r["contract"] == cid and r["check"] == "source"), None)
+        src = next((r for r in rows if r.get("contract") == cid and r["check"] == "source"), None)
         if src is None:
             raise TaskError(f"--additive {cid}: task {meta['id']} has no source check of {cid}")
         if src.get("change") != "additive":
@@ -406,7 +464,9 @@ def _close_checks(project_dir, cfg, meta, additive, skip):
     failed = [r for r in rows if not r["ok"]]
     if failed:
         raise TaskError(f"close {meta['id']} refused, failing checks:\n" + "\n".join(
-            f"  {r['contract']} {r['repo']} {r['check']}: {r['detail']}" for r in failed)
+            f"  {' '.join(filter(None, (r.get('contract'), r['repo'], r['check'])))}: {r['detail']}" for r in failed)
             + ("\n  (an additive source change passes with --additive <contract> --reason \"...\")"
-               if any(r.get("change") == "additive" for r in failed) else ""))
+               if any(r.get("change") == "additive" for r in failed) else "")
+            + ("\n  (a check that cannot apply here: --skip <check> --reason \"...\")"
+               if any(r["check"] not in ("source", "copy") for r in failed) else ""))
     return rows
