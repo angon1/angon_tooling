@@ -26,8 +26,6 @@ def read_source(project_dir: Path, cfg: dict, contract) -> bytes:
 
 
 def show(project_dir, cfg, c, path_prefix, task):
-    if c.type == "narrative":
-        return [f"{c.id} (narrative): described in docs/api-contracts.md"]
     if task:
         frozen = frozen_path(project_dir, c, task)
         data, where = frozen.read_bytes(), frozen.relative_to(project_dir).as_posix()
@@ -45,8 +43,6 @@ def diff(project_dir, cfg, c, task):
     """The source on the provider's base branch vs the task's frozen copy or, without task, vs the source committed
     on the provider's current branch (HEAD): a header, the classification (no change | additive | breaking) and one
     line per change. Informational: the caller exits 0 whatever the classification."""
-    if c.type == "narrative":
-        raise ContractError(f"{c.id} is narrative: it has no source to diff")
     old = read_source(project_dir, cfg, c)
     if task:
         frozen = frozen_path(project_dir, c, task)
@@ -91,7 +87,7 @@ def main(argv=None, project_dir=None) -> int:
     ap.add_argument("--project-dir", default=str(project_dir or Path.cwd()))
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="id, type, provider -> consumers")
-    s = sub.add_parser("show", help="operation table (openapi), sha256 and size (file), or the narrative pointer")
+    s = sub.add_parser("show", help="operation table (openapi), or sha256 and size (file)")
     s.add_argument("id")
     s.add_argument("--path", help="only operations whose path starts with PREFIX")
     s.add_argument("--task", help="read the frozen copy tasks/<NNNN>_*/contract/<id><suffix>")

@@ -75,8 +75,8 @@ def task_metas(project_dir: Path) -> dict:
 
 
 def file_contracts(cfg: dict) -> list:
-    """The non-narrative contracts of the registry, sorted by id (ContractError when it is invalid)."""
-    return [c for _, c in sorted(registry.load(cfg).items()) if c.type != "narrative"]
+    """The contracts of the registry, sorted by id (ContractError when it is invalid)."""
+    return [c for _, c in sorted(registry.load(cfg).items())]
 
 
 # --- binding check (ADR 0013 section 5) -------------------------------------------------------------------------
@@ -110,7 +110,7 @@ def binding_check(project_dir: Path, cfg: dict, metas: dict | None = None) -> di
 
 
 def base_shas(project_dir: Path, cfg: dict) -> dict:
-    """{repo: sha of its local base branch, or None} for every repo of a non-narrative contract."""
+    """{repo: sha of its local base branch, or None} for every repo of a contract."""
     repos = sorted({r for c in file_contracts(cfg) for r in (c.provider, *(x.repo for x in c.consumers))})
     out = {}
     for repo in repos:
@@ -292,8 +292,7 @@ def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = No
 def freeze(project_dir, task_meta, contract_id):
     """Write the frozen copy of contract_id for this contract task and store its hash in task.json; returns
     (path of the copy, sha256 hex). Refuses (TaskError) a task without `contract.<id>`, an already frozen one
-    (immutable), a narrative contract, a task without a branch on a non-trunk provider, or a source missing on the
-    branch. Called by `tasks.py close` (task #0084); the caller holds task_lock."""
+    (immutable), a task without a branch on a non-trunk provider, or a source missing on the branch. Called by `tasks.py close` (task #0084); the caller holds task_lock."""
     held = task_meta.get("contract") or {}
     if contract_id not in held:
         raise TaskError(f"task {task_meta['id']} has no contract.{contract_id}: it is not its contract task")

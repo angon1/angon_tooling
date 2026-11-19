@@ -34,13 +34,12 @@ def branch(repo, name):
 @pytest.fixture
 def project(tmp_path):
     """api provides `items` (openapi.json generated from spec.src by gen.py), web keeps api.json and generates
-    types.txt from it; `prose` is narrative. Everything in sync on main."""
+    types.txt from it. Everything in sync on main."""
     cfg = {"repos": [{"name": "svc-api", "alias": "api", "path": "api"}, {"name": "web", "path": "web"}],
            "conventions": {"base_branch": "main"},
            "contracts": {"items": {"type": "openapi", "provider": "api", "source": "openapi.json",
                                    "generate": "python3 gen.py",
-                                   "consumers": [{"repo": "web", "copy": "api.json", "codegen": "python3 gen.py"}]},
-                         "prose": {"type": "narrative", "provider": "api", "consumers": [{"repo": "web"}]}}}
+                                   "consumers": [{"repo": "web", "copy": "api.json", "codegen": "python3 gen.py"}]}}}
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude/angon.config.json").write_text(json.dumps(cfg))
     git_repo(tmp_path / "api", {"spec.src": SPEC, "openapi.json": SPEC,
@@ -77,7 +76,7 @@ def contract_task(project, spec=SPEC2):
 
 # --- binding check -------------------------------------------------------------------------------------------
 
-def test_binding_in_sync_is_ok_and_skips_narrative(project):
+def test_binding_in_sync_is_ok(project):
     assert binding(project) == {"items": {"web": "ok"}}
 
 

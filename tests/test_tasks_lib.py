@@ -206,8 +206,7 @@ def test_write_ops_take_the_lock_parallel_touch_loses_nothing(project):
 
 
 CONTRACTS = {"items": {"type": "openapi", "provider": "api", "source": "openapi.json",
-                       "consumers": [{"repo": "web", "copy": "openapi/items.json"}]},
-             "notes": {"type": "narrative", "provider": "api", "consumers": [{"repo": "web"}]}}
+                       "consumers": [{"repo": "web", "copy": "openapi/items.json"}]}}
 
 
 @pytest.fixture
@@ -236,7 +235,6 @@ def test_contract_keys_stored_and_ref_adds_depends_on(cproject):
 
 @pytest.mark.parametrize("kwargs, error", [
     ({"contract": ["nope"]}, "unknown contract 'nope'"),
-    ({"contract": ["notes"]}, "narrative"),
     ({"contract_ref": {"nope": "base"}}, "unknown contract 'nope'"),
     ({"contract_ref": {"items": "1"}}, "task 0001 has no contract.items"),
     ({"contract_ref": {"items": "0099"}}, "task 0099 not found"),

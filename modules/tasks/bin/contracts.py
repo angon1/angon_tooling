@@ -5,7 +5,7 @@
   contracts.py show <id> [--path PREFIX] [--task NNNN]
                                                       openapi: operation table of the source on the provider's
                                                       base branch (or of the task's frozen copy); file: path,
-                                                      sha256, size; narrative: pointer to docs/api-contracts.md
+                                                      sha256, size
   contracts.py who-consumes <id>                      consumer repo names, one per line
   contracts.py diff <id> [--task NNNN]                the provider's source on its base branch vs its current
                                                       branch (or the task's frozen copy): no change, additive or

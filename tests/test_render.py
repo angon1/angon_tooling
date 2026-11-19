@@ -268,6 +268,10 @@ def test_apply_config_validates_before_installing(project):
     draft.write_text(json.dumps(cfg))
     out = project.angon("apply-config", str(draft), check=False)
     assert out.returncode == 1 and "unknown module 'nope'" in out.stderr
+    narrative = {"proxy": {"type": "narrative", "provider": "svc-api"}}
+    draft.write_text(json.dumps({**cfg, "modules": ["core"], "contracts": narrative}))
+    out = project.angon("apply-config", str(draft), check=False)
+    assert out.returncode == 1 and "proxy: type 'narrative' was removed (ADR 0014)" in out.stderr
     assert not project.exists(".claude/angon.config.json")
     draft.write_text("{broken")
     assert "not valid JSON" in project.angon("apply-config", str(draft), check=False).stderr

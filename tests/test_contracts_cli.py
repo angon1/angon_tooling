@@ -117,13 +117,12 @@ def test_missing_source_on_base_exits_1(shop, tmp_path):
     assert r.returncode == 1 and "api: gone.json not found on refs/heads/main" in r.stderr
 
 
-def test_file_and_narrative_show(tmp_path):
+def test_file_show(tmp_path):
     from conftest import git_repo
     git_repo(tmp_path / "api", {"corpus.yaml": "a: 1\n"}, branch="trunk")
     cfg = {"repos": [{"name": "api", "base_branch": "trunk"}, {"name": "web"}],
            "contracts": {"corpus": {"type": "file", "provider": "api", "source": "corpus.yaml",
-                                    "consumers": [{"repo": "web", "copy": "c.yaml"}]},
-                         "proxy": {"type": "narrative", "provider": "api"}}}
+                                    "consumers": [{"repo": "web", "copy": "c.yaml"}]}}}
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude/angon.config.json").write_text(json.dumps(cfg))
     import hashlib
@@ -132,13 +131,12 @@ def test_file_and_narrative_show(tmp_path):
     buf = StringIO()
     with redirect_stdout(buf):
         assert cli.main(["show", "corpus"], project_dir=tmp_path) == 0
-        assert cli.main(["show", "proxy"], project_dir=tmp_path) == 0
-        assert cli.main(["who-consumes", "proxy"], project_dir=tmp_path) == 0
+        assert cli.main(["who-consumes", "corpus"], project_dir=tmp_path) == 0
     assert buf.getvalue().splitlines() == [
         "corpus (file) api:corpus.yaml @ trunk",
         f"sha256 {hashlib.sha256(b'a: 1' + bytes([10])).hexdigest()}",
         "size 5",
-        "proxy (narrative): described in docs/api-contracts.md",
+        "web",
     ]
 
 
@@ -215,14 +213,13 @@ def test_diff_task_reads_the_frozen_copy(shop):
     ]
 
 
-def test_diff_file_any_change_is_breaking_and_narrative_refuses(tmp_path):
+def test_diff_file_any_change_is_breaking(tmp_path):
     from conftest import git_repo
     git_repo(tmp_path / "api", {"corpus.yaml": "a: 1\n"})
     (tmp_path / "tasks/0005_corpus/contract").mkdir(parents=True)
     (tmp_path / "tasks/0005_corpus/contract/corpus.yaml").write_text("a: 2\n")
     cfg = {"repos": [{"name": "api"}],
-           "contracts": {"corpus": {"type": "file", "provider": "api", "source": "corpus.yaml"},
-                         "proxy": {"type": "narrative", "provider": "api"}}}
+           "contracts": {"corpus": {"type": "file", "provider": "api", "source": "corpus.yaml"}}}
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude/angon.config.json").write_text(json.dumps(cfg))
     from contextlib import redirect_stderr, redirect_stdout
@@ -230,8 +227,7 @@ def test_diff_file_any_change_is_breaking_and_narrative_refuses(tmp_path):
     out, err = StringIO(), StringIO()
     with redirect_stdout(out), redirect_stderr(err):
         assert cli.main(["diff", "corpus", "--task", "5"], project_dir=tmp_path) == 0
-        assert cli.main(["diff", "proxy"], project_dir=tmp_path) == 1
     lines = out.getvalue().splitlines()
     assert lines[:2] == ["corpus (file) api:corpus.yaml main -> tasks/0005_corpus/contract/corpus.yaml", "breaking"]
     assert lines[2].startswith("  breaking  corpus.yaml changed (sha256 ") and len(lines) == 3
-    assert err.getvalue() == "contracts: error: proxy is narrative: it has no source to diff\n"
+    assert err.getvalue() == ""
