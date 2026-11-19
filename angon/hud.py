@@ -13,7 +13,8 @@ Labels, separators (` · `, ` - `) and the 5h reset time are dim; the content is
     src feature/0066-x*                branch green (* yellow = uncommitted changes) of the task's repos, max 2;
     src main ≠ task branch feature/..  a wrong branch bold red, the expected one plain
     #43 - https://... - title - draft  open PRs of all configured repos from the cache angon.prs (never waits for gh), max 3,
-                                       then "+N PRs"; #N cyan, URL bright blue, status mergeable green / conflicts red / draft dim
+                                       then "+N PRs"; #N cyan, URL bright blue, status mergeable green / conflicts red / draft dim /
+                                       retarget bold magenta (base gone: the parent of a stacked PR merged or closed)
 Nothing here raises for bad input: main() prints one short line and returns 0.
 """
 import json
@@ -36,7 +37,7 @@ YELLOW_AT, RED_AT = 70, 85
 ANSI_RE = re.compile(r"\033\[[0-9;]*m")
 SEP = " · "
 RESET = "\033[0m"
-PR_STATUS_COLOR = {"mergeable": "32", "conflicts": "31", "draft": "2"}
+PR_STATUS_COLOR = {"mergeable": "32", "conflicts": "31", "draft": "2", "retarget": "1;35"}
 
 
 def paint(text, code, color=True):
@@ -164,7 +165,8 @@ def git_lines(project_dir, tasks, cwd, color=True):
 
 def pr_text(pr, columns, color=True):
     """`#43 - url - title - status`; the title is shortened (or left out) first so that the status stays visible.
-    `#N` cyan, URL bright blue, ` - ` dim; status mergeable green, conflicts red, draft dim, open plain."""
+    `#N` cyan, URL bright blue, ` - ` dim; status mergeable green, conflicts red, draft dim, retarget bold magenta,
+    open plain."""
     number, url, status, dash = f"#{pr['number']}", str(pr["url"]), str(pr["status"]), dim(" - ", color)
     room = columns - len(f"{number} - {url} - {status} - ")
     head = paint(number, "36", color) + dash + paint(url, "94", color)

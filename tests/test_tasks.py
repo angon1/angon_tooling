@@ -1,5 +1,6 @@
 import os
 import json
+import shutil
 import subprocess
 import sys
 
@@ -644,6 +645,21 @@ def test_starting_a_task_reports_idea_and_blocked_containers(proj):
     assert new(proj, "adhoc", "--parent", "1")["containers_not_started"] == {"0001": "idea"}
     new(proj, "plain", "--status", "planned")
     assert "containers_not_started" not in json.loads(proj.tasks("update", "5", "--status", "in_progress").stdout)
+
+
+def test_pr_state_cli_is_informational_without_gh(cfg_proj, tmp_path):
+    from conftest import git_repo, run
+    git_repo(cfg_proj.root / "svc-api", {"a.txt": "a\n"})
+    cfg_proj.tasks("new", "--slug", "x", "--type", "feature", "--repos", "api")
+    only_git = tmp_path / "only_git"
+    only_git.mkdir()
+    (only_git / "git").symlink_to(shutil.which("git"))
+    proc = run([sys.executable, str(cfg_proj.root / ".claude/angon/bin/tasks.py"), "pr-state", "1"],
+               env={"PATH": str(only_git)})
+    assert proc.stdout.splitlines()[1:] == ["svc-api: main ≠ task branch feature/0001-x, clean, no upstream",
+                                            "  PR: gh not available"]
+    assert proc.stdout.startswith("pr-state 0001 at ")
+    assert cfg_proj.tasks("pr-state", "9", check=False).returncode == 1
 
 
 def test_prchecks_default_limit_below_subagent_bash_timeout(tmp_path):

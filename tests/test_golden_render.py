@@ -28,6 +28,7 @@ EXPECTED = {
     ".claude/settings.json": "changed",
     ".claude/skills/angon-adopt/SKILL.md": "changed",
     ".claude/skills/angon-get-setup-script/SKILL.md": "changed",
+    ".claude/skills/angon-handoff/SKILL.md": "changed",
     ".claude/skills/angon-init/SKILL.md": "changed",
     ".claude/skills/angon-new-task/SKILL.md": "changed",
     ".claude/skills/angon-next/SKILL.md": "changed",
