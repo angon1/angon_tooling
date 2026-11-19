@@ -10,8 +10,11 @@ EXPECTED = {
     ".claude/angon/bin/check_maps.py": "removed",
     ".claude/angon/bin/code_index.py": "added",
     ".claude/angon/bin/contracts.py": "changed",
+    ".claude/angon/hooks/git_guard.py": "changed",
     ".claude/angon/hooks/report_capture.py": "added",
     ".claude/angon/hooks/session_status.py": "changed",
+    ".claude/angon/hooks/tmp_guard.py": "changed",
+    ".claude/angon/hooks/tooling_guard.py": "changed",
     ".claude/angon/lib/angon/contracts/check.py": "added",
     ".claude/angon/lib/angon/contracts/cli.py": "changed",
     ".claude/angon/lib/angon/contracts/openapi.py": "changed",
@@ -54,6 +57,7 @@ def per_repo(aliases, docs=""):
 PER_CASE = {
     "shop": per_repo(("api", "web", "worker")),
     "playground": {**per_repo(("api", "web", "docs"), docs="pg-docs/"),
+                   ".claude/angon/hooks/env_guard.py": "changed",  # shop has no env module
                    ".claude/skills/angon-update-db-map/SKILL.md": "changed"},
 }
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}

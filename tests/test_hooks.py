@@ -351,3 +351,27 @@ def test_report_capture_is_registered_and_runs_in_the_instance(proj):
     assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
     report = next((proj.root / "tasks").glob("0001_*/reports/api_1.md")).read_text()
     assert "- branch: feature/x\n" in report and report.endswith("---\n## Tests\n- ok\n")
+
+
+# ---------------------------------------------------------------- guards fail closed (task #0110)
+
+@pytest.mark.parametrize("hook,name", [("tooling_guard.py", "tooling-guard"), ("env_guard.py", "env-guard"),
+                                       ("git_guard.py", "git-guard"), ("tmp_guard.py", "tmp-guard")])
+def test_guard_crash_blocks(proj, hook, name):
+    proc = proj.hook(hook, [])  # valid JSON that is not an event: the guard crashes on event.get
+    assert proc.returncode == 2, proc.stderr
+    assert f"{name}: crashed (AttributeError: " in proc.stderr
+    assert "blocked to be safe" in proc.stderr and "`! <command>`" in proc.stderr
+
+
+def test_git_guard_blocks_when_git_times_out(proj, monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("git_guard_0110", proj.root / ".claude/angon/hooks/git_guard.py")
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+
+    def hang(cmd, **kw):
+        raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+    monkeypatch.setattr(guard.subprocess, "run", hang)
+    with pytest.raises(guard.Blocked, match="did not answer"):
+        guard.check("git -C svc-api commit -m x", str(proj.root), {}, str(proj.root))
