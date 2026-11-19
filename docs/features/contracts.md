@@ -94,8 +94,9 @@ Refs: ADR 0013 · task #0079
 committed on the contract task's branch (trunk repos: the base branch; never the working tree) to
 `tasks/NNNN_slug/contract/<id><source suffix>`, store its SHA-256 in `contract.<id>` and return the path and hash.
 It SHALL refuse a task without `contract.<id>`, an already frozen contract (immutable: a change is a new contract
-task) and a source missing on the branch. `tasks.py close` calls it (task #0084); there is no freeze command.
-Refs: ADR 0013 · task #0082 · task #0080
+task), a task without a `branch` on a non-trunk provider, and a source missing on the branch. `tasks.py close`
+calls it (task #0084); there is no freeze command.
+Refs: ADR 0013 · task #0082 · task #0080 · task #0103
 
 #### Scenario: freeze reads the committed branch
 - **GIVEN** contract task 0001 with `contract.items`, `openapi.json` changed and committed on its branch and edited
@@ -108,13 +109,19 @@ Refs: ADR 0013 · task #0082 · task #0080
 - **WHEN** `freeze` runs for `items` again
 - **THEN** it raises an error saying the contract is already frozen, and nothing is written
 
+#### Scenario: Contract task without a branch
+- **GIVEN** contract task 0001 on the non-trunk `api` whose `task.json` has no `branch`
+- **WHEN** `freeze` runs for `items`
+- **THEN** it raises an error saying the task has no branch, and nothing is written (never the base source)
+
 ### Requirement: Binding check
 `contracts.py check` SHALL compare, for every non-narrative contract and consumer, the SHA-256 of the consumer's
 `copy` on its local base branch with that of the provider's `source` on its local base branch (committed files
 only, no fetch, no commands), print one line `<id>  <consumer>  <status>` with status `ok`, `drift`, `missing`
 (either file absent on its ref) or `pending <task>` (the differing side equals the frozen copy of contract task
-`<task>`), and exit 1 when any status is `drift` or `missing`. It is in the rendered permission allowlist.
-Refs: ADR 0013 · task #0080
+`<task>` while a task that is not done or abandoned has `contract_ref.<id> = <task>`; otherwise the status is
+`drift`), and exit 1 when any status is `drift` or `missing`. It is in the rendered permission allowlist.
+Refs: ADR 0013 · task #0080 · task #0103
 
 #### Scenario: Fixture in sync
 - **GIVEN** the shop fixture, where `web`'s `openapi/api.openapi.json` equals `api`'s `openapi.json` on `main`
@@ -132,9 +139,16 @@ Refs: ADR 0013 · task #0080
 - **THEN** the consumer's status is `missing` and the exit code 1
 
 #### Scenario: Planned change half merged
-- **GIVEN** contract task 0001 froze a new `items` and only one side (copy or source) on its base equals it
+- **GIVEN** contract task 0001 froze a new `items`, task 0002 with `contract_ref.items = "0001"` is not done, and
+  only one side (copy or source) on its base equals the frozen copy
 - **WHEN** `contracts.py check` runs
 - **THEN** the status is `pending 0001` and the exit code 0
+
+#### Scenario: Merged contract change nothing will finish
+- **GIVEN** the same frozen `items`, the source on base equals it, the copy does not, and no task with
+  `contract_ref.items = "0001"` is open (none, or all done or abandoned)
+- **WHEN** `contracts.py check` runs
+- **THEN** the status is `drift` and the exit code 1
 
 ### Requirement: Contract state file
 The binding check SHALL be written to `.claude/angon/state/contracts.json` as `{written_at, base_shas: {repo: sha},
@@ -171,7 +185,7 @@ Refs: ADR 0013 · task #0086
   and the state file says `drift`
 
 #### Scenario: Pending is informative
-- **GIVEN** the copy equals the frozen copy of contract task 0001
+- **GIVEN** the copy equals the frozen copy of contract task 0001 and an open task builds on 0001
 - **WHEN** a session starts
 - **THEN** the line is `  - items → web: pending 0001 (a planned contract change, half merged; informative)`
 
@@ -184,19 +198,29 @@ Refs: ADR 0013 · task #0086
 `contracts.py check --task NNNN` SHALL run the close checks of ADR 0013 section 4 for every non-narrative contract
 whose provider or consumer is in the task's repos, without closing, reading hashes on the task's branch (trunk
 repos: the base branch), and print one row `ok|FAIL  <id>  <repo>  <check>: <detail>` per check; it exits 1 when
-a row fails. Checks: `generate` (provider) and `codegen` (consumer) leave no diff in `git status --porcelain` +
-`git diff`, run in the repo through `envrun` when the instance ships it; `source` (provider, not for its contract
+a row fails. Checks: `generate` (provider) and `codegen` (consumer) run in the repo through `envrun` when the
+instance ships it, only on a clean tree (`git status --porcelain` empty, untracked files included; else the row
+fails with "commit or stash first" and nothing runs), and leave it clean; `source` (provider, not for its contract
 task) equals the frozen copy of the `contract_ref` task or, with `base` or no ref, the source on the provider's base
 (a difference fails and the detail names its classification, `additive change vs ...` or `breaking change vs
 ...`; accepting an additive change is `close --additive`); `copy` (consumer) has the same hash as that
-expected source. It SHALL refuse, running nothing, when a repo that runs a command does not have the task branch
-checked out. It runs project commands, so it stays on ask.
-Refs: ADR 0013 · task #0080 · task #0081
+expected source. A task that holds the provider of a contract and has no `contract_ref` for it (a spanning task,
+or a contract task listing consumers) compares its `copy` rows with the provider's source on the task branch, and
+its `source` row passes a change when every consumer of the contract is in the task's repos. It SHALL refuse,
+running nothing, when a repo that runs a command does not have the task branch checked out. It runs project
+commands, so it stays on ask.
+Refs: ADR 0013 · ADR 0016 · task #0080 · task #0081 · task #0103
 
 #### Scenario: Contract task with a regenerated source
 - **GIVEN** contract task 0001 on `api` whose branch commits `openapi.json` regenerated by `generate`
 - **WHEN** `contracts.py check --task 0001` runs with that branch checked out
 - **THEN** it prints `ok    items  api  generate: no diff` and exits 0; with a stale `openapi.json` the row fails
+
+#### Scenario: Dirty tree refused
+- **GIVEN** contract task 0001 whose branch commits a stale `openapi.json`, regenerated in the working tree but not
+  committed
+- **WHEN** `contracts.py check --task 0001` runs
+- **THEN** the `generate` row fails with "working tree not clean: commit or stash first" and `generate` does not run
 
 #### Scenario: Consumer against a frozen copy
 - **GIVEN** task 0002 on `web` with `contract_ref.items = "0001"` and a copy on its branch that still equals base
@@ -208,6 +232,14 @@ Refs: ADR 0013 · task #0080 · task #0081
 - **GIVEN** task 0003 on `api` with no `contract_ref` whose branch changes `openapi.json`
 - **WHEN** `contracts.py check --task 0003` runs
 - **THEN** the `source` row fails with "additive change vs api main" or "breaking change vs api main"
+
+#### Scenario: One task spans provider and every consumer
+- **GIVEN** task 0004 on `api` and `web` with no `contract_ref.items` whose branches change `openapi.json` and refresh
+  `web`'s copy to match
+- **WHEN** `contracts.py check --task 0004` runs
+- **THEN** every row passes; the `source` row says "... change vs api main; every consumer is in the task"; with a
+  stale copy the `copy` row fails "differs from api <task branch>"; with a consumer outside the task the `source`
+  row fails as for a provider-only task
 
 #### Scenario: Wrong branch checked out
 - **GIVEN** a task whose repo has HEAD on `main`, not the task branch
@@ -239,6 +271,12 @@ Refs: ADR 0013 · task #0084
 - **WHEN** `tasks.py close 1` runs
 - **THEN** 0001 is done with `closed`, `after_close` and the `checks` rows, and the state file says `items` →
   `web: ok`
+
+#### Scenario: Spanning task closes
+- **GIVEN** a task on `api` and `web` (every consumer of `items`) with no `contract_ref.items`, whose branches change
+  the source and refresh the copy
+- **WHEN** `tasks.py close` runs
+- **THEN** the task is done without a separate contract task
 
 #### Scenario: Contract task freezes on close
 - **GIVEN** contract task 0001 with `contract.items` whose branch commits a regenerated `openapi.json`

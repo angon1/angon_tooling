@@ -93,7 +93,8 @@ def meta(tid, repos, status="ready", **extra):
 
 def test_conflicts_provider_against_consumer_only():
     c = cfg(items=ITEMS, proxy=PROXY)
-    api, web, infra = meta("0001", ["svc-api"]), meta("0002", ["svc-web"]), meta("0003", ["infra"])
+    api = meta("0001", ["svc-api"], contract={"items": None})  # a contract task: a missing ref is base otherwise
+    web, infra = meta("0002", ["svc-web"]), meta("0003", ["infra"])
     assert conflicts(c, api, web, {}) == ["items"]
     assert conflicts(c, web, api, {}) == ["items"]
     assert conflicts(c, infra, web, {}) == []  # narrative never gates
@@ -111,7 +112,18 @@ def test_conflicts_cleared_by_a_shared_frozen_or_base_ref():
     assert pair("0010", "0010") == []
     assert pair("0011", "0011") == ["items"]  # not frozen yet
     assert pair("0010", "base") == ["items"]
-    assert conflicts(c, meta("0001", ["svc-api"], contract_ref={"items": "base"}), meta("0002", ["svc-web"]), metas) == ["items"]
+    assert conflicts(c, meta("0001", ["svc-api"], contract_ref={"items": "base"}), meta("0002", ["svc-web"]), metas) == []
+
+
+def test_conflicts_missing_ref_is_base():
+    c = cfg(items=ITEMS)
+    metas = {"0010": meta("0010", ["svc-api"], "done", contract={"items": "ab12"})}
+    assert conflicts(c, meta("0001", ["svc-api"]), meta("0002", ["svc-web"]), metas) == []
+    assert conflicts(c, meta("0001", ["svc-api"], contract_ref={"items": "0010"}), meta("0002", ["svc-web"]),
+                     metas) == ["items"]
+    contract_task = meta("0011", ["svc-api"], "in_progress", contract={"items": None})  # changes items: never base
+    assert conflicts(c, contract_task, meta("0002", ["svc-web"]), metas) == ["items"]
+    assert conflicts(c, meta("0002", ["svc-web"]), contract_task, metas) == ["items"]
 
 
 def test_fixture_registry_is_valid():

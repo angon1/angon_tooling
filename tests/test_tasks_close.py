@@ -10,7 +10,8 @@ from angon.contracts import check as ck
 from angon.tasks import ops, store
 from angon.tasks.store import TaskError
 from conftest import TOOLING, run
-from test_contracts_check import SPEC, SPEC2, branch, commit, contract_task, new_task, project, sha  # noqa: F401
+from test_contracts_check import (SPEC, SPEC2, branch, commit, contract_task, new_task, project, sha,  # noqa: F401
+                                  spanning_task)
 
 SPEC_OPS = '{"paths": {"/items": {"get": {}}}}\n'
 STATE = ".claude/angon/state/contracts.json"
@@ -108,6 +109,12 @@ def test_contract_task_close_freezes(project):
     assert out["status"] == "done" and out["contract"] == {"items": sha(SPEC2)}
     assert (project / "tasks/0001_items_v2/contract/items.json").read_text() == SPEC2
     assert (project / STATE).exists()
+
+
+def test_spanning_task_closes(project):
+    spanning_task(project)  # provider and every consumer in one task, no contract task (ADR 0016)
+    close(project, "1")
+    assert meta(project, "1")["status"] == "done"
 
 
 def test_contract_task_red_does_not_freeze(project):

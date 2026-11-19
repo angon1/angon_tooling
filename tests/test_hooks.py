@@ -152,6 +152,11 @@ def test_session_status_runs_the_binding_check_and_names_drift(proj):
     meta = json.loads(meta_path.read_text())
     meta_path.write_text(json.dumps({**meta, "contract": {"items": hashlib.sha256(b"y\n").hexdigest()}}))
     out = proj.hook("session_status.py", {}).stdout
+    assert "items → web: drift" in out  # no open task builds on 0001: nothing planned fixes it
+    proj.tasks("new", "--slug", "d", "--status", "planned")
+    dep_path = proj.root / "tasks/0002_d/task.json"
+    dep_path.write_text(json.dumps({**json.loads(dep_path.read_text()), "contract_ref": {"items": "0001"}}))
+    out = proj.hook("session_status.py", {}).stdout
     assert "  - items → web: pending 0001 (a planned contract change, half merged; informative)" in out
 
 

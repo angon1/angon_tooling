@@ -79,3 +79,9 @@ def test_freeze_refuses_source_missing_on_branch(contract_task):
     with pytest.raises(TaskError, match="openapi.json"):
         fz.freeze(contract_task, meta_of(contract_task), "items")
     assert not (contract_task / "tasks/0001_items_contract/contract").exists()
+
+
+def test_freeze_refuses_a_task_without_branch(contract_task):
+    with pytest.raises(TaskError, match="no branch"):
+        fz.freeze(contract_task, {**meta_of(contract_task), "branch": None}, "items")
+    assert not (contract_task / "tasks/0001_items_contract/contract").exists()

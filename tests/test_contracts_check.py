@@ -112,8 +112,16 @@ def test_binding_reads_the_base_branch_not_head(project):
     assert binding(project) == {"items": {"web": "ok"}}
 
 
+def dependent(project, status=None):
+    """Task 0002 building on contract task 0001's frozen `items` (status: written straight into task.json)."""
+    meta = new_task(project, "items-impl", ["web"], contract_ref={"items": "0001"})
+    if status:
+        store.write_meta(store.find_task(project / "tasks", "2"), {**meta, "status": status})
+
+
 def test_binding_copy_equal_to_frozen_copy_is_pending(project):
     contract_task(project)
+    dependent(project)
     (project / "web/api.json").write_text(SPEC2)  # consumer merged the planned contract, provider not yet
     commit(project / "web")
     assert binding(project) == {"items": {"web": "pending 0001"}}
@@ -121,14 +129,28 @@ def test_binding_copy_equal_to_frozen_copy_is_pending(project):
 
 def test_binding_source_equal_to_frozen_copy_is_pending(project):
     contract_task(project)
+    dependent(project)
     api = project / "api"
     (api / "openapi.json").write_text(SPEC2)  # provider merged, consumer not yet
     commit(api)
     assert binding(project) == {"items": {"web": "pending 0001"}}
 
 
+@pytest.mark.parametrize("status", [None, "done", "abandoned"])
+def test_binding_pending_ends_when_no_dependent_is_open(project, status):
+    contract_task(project)
+    if status:
+        dependent(project, status)
+    api = project / "api"
+    (api / "openapi.json").write_text(SPEC2)  # provider merged; nothing planned will refresh the consumer
+    commit(api)
+    assert binding(project) == {"items": {"web": "drift"}}
+
+
 def test_frozen_hashes_of_contract_tasks(project):
     contract_task(project)
+    assert ck.frozen_hashes(store.all_meta(project / "tasks"), "items") == {}  # no open dependent
+    dependent(project)
     metas = store.all_meta(project / "tasks")
     assert ck.frozen_hashes(metas, "items") == {sha(SPEC2): "0001"}
     assert ck.frozen_hashes(metas, "other") == {}
@@ -219,6 +241,7 @@ def test_cli_check_drift_exits_1_naming_contract_and_consumer(project):
 
 def test_cli_check_pending_exits_0(project):
     contract_task(project)
+    dependent(project)
     (project / "web/api.json").write_text(SPEC2)
     commit(project / "web")
     assert cli_run(project, "check")[:2] == (0, "items  web  pending 0001\n")
@@ -250,6 +273,18 @@ def test_contract_task_generate_leaving_a_diff_fails(project):
     found = ck.task_check(project, cfg_of(project), store.read_meta(store.find_task(project / "tasks", "1")))
     assert [(r["check"], r["ok"]) for r in found] == [("generate", False)]
     assert "diff" in found[0]["detail"]
+
+
+def test_generate_on_a_dirty_tree_is_refused(project):
+    meta = new_task(project, "items-v2", ["api"], contract=["items"])
+    api = project / "api"
+    branch(api, meta["branch"])
+    (api / "spec.src").write_text(SPEC2)  # committed with a stale openapi.json
+    commit(api)
+    (api / "openapi.json").write_text(SPEC2)  # regenerated, not committed: what generate writes
+    found = ck.task_check(project, cfg_of(project), store.read_meta(store.find_task(project / "tasks", "1")))
+    assert [(r["check"], r["ok"]) for r in found] == [("generate", False)]
+    assert "commit or stash" in found[0]["detail"]
 
 
 def test_task_check_refuses_when_head_is_not_the_task_branch(project):
@@ -312,6 +347,60 @@ def test_consumer_against_base_with_stale_codegen(project):
     assert rows(project, "1") == [("items", "web", "copy", True), ("items", "web", "codegen", False)]
 
 
+def spanning_task(project, refresh_copy=True, **kw):
+    """Task 0001 on api and web (no contract_ref) changing items to SPEC2 on both branches; the web copy (and its
+    generated types) only with refresh_copy."""
+    meta = new_task(project, "items-span", ["api", "web"], **kw)
+    api, web = project / "api", project / "web"
+    branch(api, meta["branch"])
+    (api / "spec.src").write_text(SPEC2)
+    (api / "openapi.json").write_text(SPEC2)
+    commit(api)
+    branch(web, meta["branch"])
+    if refresh_copy:
+        (web / "api.json").write_text(SPEC2)
+        (web / "types.txt").write_text(SPEC2)
+        commit(web)
+    return meta
+
+
+def test_spanning_task_with_fresh_copy_passes(project):
+    meta = spanning_task(project)
+    found = ck.task_check(project, cfg_of(project), store.read_meta(store.find_task(project / "tasks", "1")))
+    assert [(r["repo"], r["check"], r["ok"]) for r in found] == [
+        ("svc-api", "generate", True), ("svc-api", "source", True), ("web", "copy", True), ("web", "codegen", True)]
+    assert "every consumer is in the task" in found[1]["detail"] and found[1]["change"] == "additive"
+    assert found[2]["detail"] == f"equals svc-api {meta['branch']}"
+
+
+def test_spanning_task_with_stale_copy_fails(project):
+    meta = spanning_task(project, refresh_copy=False)
+    found = ck.task_check(project, cfg_of(project), store.read_meta(store.find_task(project / "tasks", "1")))
+    copy = next(r for r in found if r["check"] == "copy")
+    assert not copy["ok"] and copy["detail"] == f"api.json differs from svc-api {meta['branch']}"
+
+
+def test_spanning_task_with_a_consumer_outside_still_fails_source(project):
+    cfg = cfg_of(project)
+    cfg["repos"].append({"name": "admin", "path": "admin"})
+    cfg["contracts"]["items"]["consumers"].append({"repo": "admin", "copy": "api.json"})
+    (project / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    git_repo(project / "admin", {"api.json": SPEC})
+    spanning_task(project)
+    found = ck.task_check(project, cfg_of(project), store.read_meta(store.find_task(project / "tasks", "1")))
+    source = next(r for r in found if r["check"] == "source")
+    assert not source["ok"] and source["detail"] == "additive change vs svc-api main"
+
+
+def test_contract_task_listing_a_consumer_compares_copy_with_its_branch(project):
+    meta = spanning_task(project, contract=["items"])
+    assert rows(project, "1") == [("items", "svc-api", "generate", True), ("items", "web", "copy", True),
+                                  ("items", "web", "codegen", True)]
+    run(["git", "-C", str(project / "web"), "reset", "-q", "--hard", "main"])  # copy back to the old contract
+    found = ck.task_check(project, cfg_of(project), store.read_meta(store.find_task(project / "tasks", "1")))
+    assert next(r for r in found if r["check"] == "copy")["detail"] == f"api.json differs from svc-api {meta['branch']}"
+
+
 def test_task_check_reads_the_branch_not_the_working_tree(project):
     meta = new_task(project, "web-only", ["web"])
     web = project / "web"
@@ -319,7 +408,8 @@ def test_task_check_reads_the_branch_not_the_working_tree(project):
     (web / "api.json").write_text(SPEC2)  # uncommitted
     (web / "types.txt").write_text(SPEC2)
     found = ck.task_check(project, cfg_of(project), store.read_meta(store.find_task(project / "tasks", "1")))
-    assert [(r["check"], r["ok"]) for r in found] == [("copy", True), ("codegen", True)]
+    assert [(r["check"], r["ok"]) for r in found] == [("copy", True), ("codegen", False)]
+    assert "commit or stash" in found[1]["detail"]  # a command never runs on a dirty tree
 
 
 def test_trunk_consumer_uses_the_base_branch(project):
