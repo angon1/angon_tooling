@@ -603,6 +603,10 @@ def test_check_maps_flags_history_line_pointers_and_long_cells(project):
                    "task reference #0042", "volatile fact '128 tests'", "cell/line over 250 chars", "backticked sha"):
         assert needle in out.stdout, needle
     assert "Bash(python3 .claude/angon/bin/check_maps.py *)" in project.read(".claude/settings.json")
+    settings = project.read(".claude/settings.json")
+    assert "Bash(python3 .claude/angon/bin/code_index.py query *)" in settings
+    assert "Bash(python3 .claude/angon/bin/code_index.py explain *)" in settings
+    assert "code_index.py build" not in settings  # writes the index file: asks
     assert "## Failure paths" in m.read_text() and project.exists("docs/change-recipes.md")
     r = project.root / "docs/change-recipes.md"
     r.write_text(r.read_text() + "\n## New field\n**Order:** api → web\n**api**\n1. x\n\n## New source\n**api**\n")
@@ -812,3 +816,39 @@ def test_render_ignores_manifest_entries_outside_project_dir(project, tmp_path):
     assert f"warning: manifest entry ../{outside.name}/rel.txt is outside project_dir: ignored" in out
     m = json.loads(manifest.read_text())
     assert not [p for p in m["files"] + m["git_hooks"] if p.startswith(("/", ".."))]
+
+
+LIB_FILES = ["__init__.py", "__main__.py", "cli.py"]
+
+
+def test_render_ships_the_angon_library(project):
+    project.config()
+    project.angon("render")
+    manifest = json.loads(project.read(".claude/angon/manifest.json"))
+    for name in LIB_FILES:
+        rel = f".claude/angon/lib/angon/{name}"
+        assert (project.root / rel).read_bytes() == (TOOLING / "angon" / name).read_bytes()
+        assert rel in manifest["files"]
+
+
+def test_library_runs_from_the_instance_and_survives_rerender(project):
+    from conftest import run
+    import sys
+    project.config()
+    project.angon("render")
+    lib = project.root / ".claude/angon/lib"
+    run([sys.executable, "-m", "angon", "--version"], cwd=lib)
+    assert (lib / "angon" / "__pycache__").exists()
+    project.angon("render")
+    assert (lib / "angon" / "__pycache__").exists()
+    manifest = json.loads(project.read(".claude/angon/manifest.json"))
+    assert not [f for f in manifest["files"] if "__pycache__" in f]
+
+
+def test_angon_local_does_not_overlay_the_library(project):
+    project.config()
+    local = project.root / "angon_local" / "angon"
+    local.mkdir(parents=True)
+    (local / "cli.py").write_text("raise SystemExit('overlay')\n")
+    project.angon("render")
+    assert project.read(".claude/angon/lib/angon/cli.py") == (TOOLING / "angon" / "cli.py").read_text()

@@ -56,6 +56,8 @@ LAYOUT = {
     "rules": Path(".claude/rules"),
     "root": Path("."),  # user-facing helpers in project_dir itself (e.g. angon-get-fresh-main.sh); generated, tracked
 }
+LIB_SRC = "angon"  # the library package in the tooling root: copied whole, not a module entry, no angon_local overlay
+LIB_DEST = Path(".claude/angon/lib")
 RENDERED_ENTRIES = ("skills", "agents", "rules")
 RENDERED_SUFFIXES = {".md"}
 READONLY_GIT = ("status", "diff", "log", "show", "branch --show-current", "rev-parse")
@@ -145,7 +147,18 @@ def load_config(project_dir, path=None):
     env_access(cfg)
     layout(cfg)
     models(cfg)
+    contracts(cfg)
     return cfg
+
+
+def contracts(cfg):
+    """Validate the optional contract registry (ADR 0013); every finding in one error."""
+    if str(TOOLING_ROOT) not in sys.path:
+        sys.path.insert(0, str(TOOLING_ROOT))  # `angon` must be the package, not this file (ADR 0010 name clash)
+    from angon.contracts import registry
+    findings = registry.validate(cfg)
+    if findings:
+        die("contracts: the registry is invalid:\n  " + "\n  ".join(findings))
 
 
 def models(cfg):
@@ -786,8 +799,11 @@ def dynamic_settings(cfg, enabled):
         if "tasks" in enabled:
             allow += ["Bash(./angon-get-fresh-main.sh)", "Bash(./angon-get-fresh-main.sh *)",
                       "Bash(.claude/angon/bin/prchecks *)"]  # read-only: polls a PR's checks
-        if "maps" in enabled:  # read-only lint
+            allow += [f"Bash(python3 .claude/angon/bin/contracts.py {c})"  # read-only (ADR 0013)
+                      for c in ("list", "list *", "show *", "who-consumes *", "diff *", "check")]  # `check --task` asks
+        if "maps" in enabled:  # read-only lint and code index lookups (`build` writes the index: asks)
             allow += ["Bash(python3 .claude/angon/bin/check_maps.py)", "Bash(python3 .claude/angon/bin/check_maps.py *)"]
+            allow += [f"Bash(python3 .claude/angon/bin/code_index.py {c} *)" for c in ("query", "explain")]
         if "ops" in enabled:  # local dev services; nothing here deletes data (down keeps volumes)
             for target in ("help", "up", "down", "restart", "logs", "ps", "status", "test", "fresh-main"):
                 allow += [f"Bash(make {target})", f"Bash(make {target} *)"]
@@ -902,6 +918,11 @@ def plan_outputs(cfg, project_dir):
         settings_file = module_file(name, "settings.json")
         if settings_file:
             merge_settings(settings, json.loads(settings_file.read_text()), f"module {name}")
+
+    for src in sorted((TOOLING_ROOT / LIB_SRC).rglob("*.py")):
+        if "__pycache__" not in src.parts:
+            put(LIB_DEST / LIB_SRC / src.relative_to(TOOLING_ROOT / LIB_SRC), src.read_bytes(),
+                0o755 if src.stat().st_mode & 0o111 else 0o644)
 
     header = GENERATED_NOTE.format(module=", ".join(enabled))
     put("CLAUDE.md", (header + "\n\n" + "\n\n".join(p.strip() for p in claude_md_parts) + "\n").encode())
@@ -1446,6 +1467,123 @@ def deep_scan(repo):
     }
 
 
+def ci_commands(repo):
+    """Shell lines of the `run:` steps in .github/workflows/*.y*ml, file order; a `run: |` block gives each line."""
+    out = []
+    for wf in sorted((repo / ".github/workflows").glob("*.y*ml")) if (repo / ".github/workflows").is_dir() else []:
+        block = None  # indent of the `run:` key of the open block
+        for line in wf.read_text(errors="ignore").splitlines():
+            indent = len(line) - len(line.lstrip())
+            if block is not None:
+                if not line.strip() or indent > block:
+                    out += [line.strip()] if line.strip() else []
+                    continue
+                block = None
+            m = re.match(r"^(\s*)(?:-\s+)?run:\s*(.*)$", line)
+            if m:
+                value = m.group(2).strip()
+                if value in ("|", ">", "|-", ">-"):
+                    block = len(m.group(1))
+                elif value:
+                    out.append(value.strip("'\""))
+    return out
+
+
+def generate_command(repo, path):
+    """The first CI command that names the file's stem (`openapi` for openapi.json), not a git command, with a
+    `--check` flag dropped: the provider's generate (ADR 0013 section 4 runs it and diffs)."""
+    stem = Path(path).name.removesuffix(".json")
+    for cmd in ci_commands(repo):
+        if stem in cmd and not cmd.startswith("git "):
+            return re.sub(r"\s+--check\b", "", cmd)
+    return None
+
+
+def codegen_command(repo, path):
+    """`npm run <script>` for the first root package.json script whose command names the copy's path."""
+    try:
+        scripts = json.loads((repo / "package.json").read_text()).get("scripts", {})
+    except (OSError, ValueError):
+        return None
+    return next((f"npm run {name}" for name, cmd in scripts.items() if path in str(cmd)), None)
+
+
+def first_added(repo, path):
+    """Unix time of the oldest commit that added `path`, or None."""
+    times = git_out(repo, "log", "--diff-filter=A", "--format=%ct", "--", path).split()
+    return int(times[-1]) if times else None
+
+
+def slug_id(text):
+    """A registry id (`[a-z][a-z0-9-]{0,40}`) from a repo name or file stem."""
+    s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return (s if s[:1].isalpha() else f"c-{s}")[:41].rstrip("-")
+
+
+def contract_proposal(repos):
+    """Propose a `contracts` registry from files with the same committed bytes in several repos (repos: {name:
+    path}). JSON with a top-level `openapi` key → `openapi`, other .json → `file`; provider = the only repo
+    with a generate command (openapi), else the repo that added its path first. Returns (contracts, skipped)."""
+    blobs = {}  # blob sha -> [(repo, path)]
+    for name, path in repos.items():
+        for line in git_out(path, "ls-tree", "-r", "HEAD").splitlines():
+            meta, rel = line.split("\t", 1)
+            mode, kind, sha = meta.split()
+            if kind == "blob" and mode != "120000" and sha != EMPTY_BLOB:
+                blobs.setdefault(sha, []).append((name, rel))
+    contracts, skipped = {}, []
+    for sha, where in blobs.items():
+        holders = sorted(where)
+        names = [r for r, _ in holders]
+        if len(set(names)) < 2:
+            continue
+        paths = [f"{r}/{p}" for r, p in holders]
+        twice = sorted({r for r in names if names.count(r) > 1})
+        if len({p for _, p in holders}) == 1:
+            skipped.append({"paths": paths, "reason": "same path in every repo"})
+        elif not all(p.endswith(".json") for _, p in holders):
+            skipped.append({"paths": paths, "reason": "not a .json file"})
+        elif twice:
+            skipped.append({"paths": paths, "reason": f"several copies in {', '.join(twice)}"})
+        else:
+            r0, p0 = holders[0]
+            try:
+                doc = json.loads(subprocess.run(["git", "-C", str(repos[r0]), "cat-file", "blob", sha],
+                                                capture_output=True, text=True).stdout)
+            except ValueError:
+                doc = None
+            kind = "openapi" if isinstance(doc, dict) and "openapi" in doc else "file"
+            gens = {r: generate_command(repos[r], p) for r, p in holders} if kind == "openapi" else {}
+            pool = [h for h in holders if gens.get(h[0])] or holders
+            if len(pool) == 1:
+                first = [pool[0][0]]
+            else:
+                added = {r: first_added(repos[r], p) for r, p in pool}
+                oldest = min((t for t in added.values() if t is not None), default=None)
+                first = [r for r, t in added.items() if t == oldest and t is not None]
+            if len(first) != 1:
+                skipped.append({"paths": paths, "reason": "provider unclear: added at the same time"})
+                continue
+            provider = first[0]
+            source = dict(holders)[provider]
+            entry = {"type": kind, "provider": provider, "source": source}
+            if gens.get(provider):
+                entry["generate"] = gens[provider]
+            entry["consumers"] = []
+            for r, p in holders:
+                if r != provider:
+                    con = {"repo": r, "copy": p}
+                    codegen = codegen_command(repos[r], p)
+                    entry["consumers"].append({**con, "codegen": codegen} if codegen else con)
+            cid = slug_id(provider if kind == "openapi" else Path(source).name.removesuffix(".json"))
+            unique, n = cid, 2
+            while unique in contracts:
+                unique, n = f"{cid[:38]}-{n}", n + 1
+            contracts[unique] = entry
+    return dict(sorted(contracts.items())), sorted(skipped, key=lambda s: s["paths"])
+
+
+EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 SETUP_TEMPLATE = TOOLING_ROOT / "scripts/setup_template.sh"
 
 
@@ -1668,6 +1806,10 @@ def cmd_discover(args):
             other.append(d.name)
     config_exists = (project_dir / CONFIG_REL).exists()
     descriptions = description_candidates(project_dir)
+    proposal = {}
+    if args.deep:
+        found, skipped = contract_proposal({r["name"]: project_dir / r["path"] for r in repos if not r["empty"]})
+        proposal = {**({"contracts": found} if found else {}), **({"contracts_skipped": skipped} if skipped else {})}
     print(json.dumps({
         "project_dir": str(project_dir),
         "tooling_root": str(TOOLING_ROOT),
@@ -1680,6 +1822,7 @@ def cmd_discover(args):
         "available_modules": {n: json.loads(module_file(n, "module.json").read_text()).get("description", "")
                               for n in available_modules()},
         "local_overlay": str(LOCAL_ROOT.relative_to(project_dir)) if LOCAL_ROOT else None,
+        **proposal,
     }, indent=2))
 
 
@@ -1693,7 +1836,8 @@ def main():
     b.add_argument("--force", action="store_true")
     dsc = sub.add_parser("discover", help="print repos/stacks/modules as JSON")
     dsc.add_argument("--deep", action="store_true",
-                     help="also infer conventions per repo (commits, branches, commands, docs, DB, size)")
+                     help="also infer conventions per repo (commits, branches, commands, docs, DB, size) and propose a "
+                     "contract registry from files copied across repos")
     e = sub.add_parser("export-setup", help="write a shareable setup_<project>.sh that recreates this project_dir")
     e.add_argument("--out", help="output path (default: <project_dir>/setup_<project>.sh)")
     e.add_argument("--tooling-url", help="clone angon_tooling from here (default: its origin remote)")

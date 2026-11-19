@@ -1,0 +1,17 @@
+{
+  "id": "0069",
+  "slug": "milestone_0069",
+  "title": "Blocked milestone",
+  "type": "milestone",
+  "status": "blocked",
+  "repos": [],
+  "branch": null,
+  "description": "Synthetic milestone 0069.",
+  "touched": [],
+  "parent": "0001",
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-15T10:00:00",
+  "updated": "2025-11-15T11:00:00"
+}

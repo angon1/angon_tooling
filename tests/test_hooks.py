@@ -112,6 +112,7 @@ def test_session_status(proj):
     assert "svc-web: main" in out and "expects branch feature/0001-y" in out
     assert "api: never mapped from code" in out
     assert "Queue" not in out and "envs/" not in out
+    assert "Contracts" not in out and not (proj.root / ".claude/angon/state/contracts.json").exists()
     proj.tasks("new", "--slug", "p1", "--status", "planned", "--repos", "api")
     proj.tasks("new", "--slug", "p2", "--status", "planned", "--depends-on", "2")
     proj.tasks("new", "--slug", "p3", "--status", "planned")
@@ -124,6 +125,34 @@ def test_session_status(proj):
     assert "newest handoff tasks/0001_y/handoff_2026-10-05_1548.md" in out
     (proj.root / "envs").mkdir()
     assert "envs/ is left over from the old env model" in proj.hook("session_status.py", {}).stdout
+    proj.tasks("new", "--slug", "p5", "--status", "planned", "--repos", "web")  # web is busy: 0001 in progress
+    assert "Queue: 3 ready, 1 waiting on dependencies, 1 held (reasons: /angon-next); can start now" \
+           in proj.hook("session_status.py", {}).stdout
+
+
+def test_session_status_runs_the_binding_check_and_names_drift(proj):
+    import hashlib
+    cfg = json.loads(proj.read(".claude/angon.config.json"))
+    proj.config(**{**cfg, "contracts": {"items": {"type": "file", "provider": "api", "source": "app.py",
+                                                  "consumers": [{"repo": "web", "copy": "a.js"}]}}})
+    state_file = proj.root / ".claude/angon/state/contracts.json"
+    out = proj.hook("session_status.py", {}).stdout
+    assert "Contracts" not in out  # in sync (both files are "x\n")
+    assert json.loads(state_file.read_text())["contracts"] == {"items": {"consumers": {"svc-web": "ok"}}}
+    web = proj.root / "svc-web"
+    (web / "a.js").write_text("y\n")
+    subprocess.run(["git", "-C", str(web), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "[1] y"],
+                   check=True)
+    out = proj.hook("session_status.py", {}).stdout
+    assert ("Contracts (binding check on the base branches; details: contracts.py check):\n"
+            "  - items → web: drift (the consumer's copy differs from the provider's source)") in out
+    assert json.loads(state_file.read_text())["contracts"] == {"items": {"consumers": {"svc-web": "drift"}}}
+    proj.tasks("new", "--slug", "c", "--status", "planned")
+    meta_path = proj.root / "tasks/0001_c/task.json"
+    meta = json.loads(meta_path.read_text())
+    meta_path.write_text(json.dumps({**meta, "contract": {"items": hashlib.sha256(b"y\n").hexdigest()}}))
+    out = proj.hook("session_status.py", {}).stdout
+    assert "  - items → web: pending 0001 (a planned contract change, half merged; informative)" in out
 
 
 def test_session_status_newest_handoff_by_mtime(proj):

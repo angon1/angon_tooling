@@ -13,13 +13,27 @@ maps and guards. It is rendered into a project directory from a config and never
   `.git/hooks` of every repo that takes task branches; `.git/hooks` is local and untracked.
 - `scripts/test_matrix.py` — runs the tests on every supported Python and writes the result attached to a
   release (the release gate, ADR 0002).
+- `angon/` — the library (ADR 0010): importable stdlib-only Python, new code goes here; `python3 -m angon`
+  (`cli.py`). Render copies it whole to `.claude/angon/lib/angon/` in every instance. `angon/tasks/` is the task
+  logic (`store`, `graph`, `mapfile`, `ops`, `stats`, `cleanup`, `roadmap` + `roadmap_render`); `modules/tasks/bin/tasks.py` and
+  `roadmap.py` are thin CLIs over
+  it that finds `lib/` from its own path (ADR 0010). Other code moves in M5; the repo root must come first on
+  `sys.path`, because `scripts/angon.py` is also importable as `angon`.
 - `modules/<module>/` — one directory per module: its `CLAUDE.md` fragment, skills, agents, rules, hooks,
   helper scripts and files to copy.
 - `profiles/` — per-stack knowledge given to repo specialists.
 - `fixtures/shop/` and `scripts/make_fixture.py` — a dev asset (not rendered into instances): a three-repo sample
   project and the one command that builds it into a dir, for demos and evals.
 - `scripts/run_evals.py` and `evals/` — dev only: runs eval scenarios with headless Claude Code on the fixture,
-  k runs per arm, and writes rates, models, versions and cost (ADR 0009).
+  k runs per arm, and writes rates, models, versions and cost (ADR 0009). `scripts/make_playground.py` builds the
+  same map arms from a pristine copy of a real project (`pg_*` scenarios: throwaway postgres, supervisor loop).
+- `scripts/golden.py` and `tests/golden/` — dev only: baselines (path to sha256 of every rendered file) of the
+  shop fixture and a playground-shaped project (`tests/golden/playground/`), recorded before M2.
+  `tests/test_golden_render.py` asserts that a fresh render differs from them exactly by its `EXPECTED` list; a
+  task that changes rendered files adds them there, and the baseline is re-recorded when M2 closes.
+  `scripts/golden.py record tasks` is the behavior golden of `tasks.py`: `TASK_STEPS` on a copy of
+  `tests/golden/tasks_project/` (a synthetic project shaped like a real task graph), recorded in
+  `tests/golden/tasks_cli.json` and compared by `tests/test_tasks_golden.py`.
 - `tests/` — pytest suite; it renders throwaway projects and runs hooks and scripts against them.
 
 ## Data flow
@@ -38,3 +52,8 @@ replace upstream files at render.
 - [0007 Env access modes per repo: allowed, local, forbidden](decisions/0007-env-access-modes-per-repo.md)
 - [0008 Narrowings of ADR 0005, 0006 and 0007 after the v0.2.0 review](decisions/0008-narrowings-after-the-v0-2-0-review.md)
 - [0009 Evals run on an own headless runner, not `claude plugin eval`](decisions/0009-evals-run-on-an-own-headless-runner.md)
+- [0010 Target structure and naming: `angon/` library, components, stacks, packages; M5 move order](decisions/0010-target-structure-and-naming.md)
+- [0011 The component.json schema: requires, templates](decisions/0011-component-json-schema.md)
+- [0012 Session HUD: statusLine module and state files](decisions/0012-session-hud-statusline-module-and-state-files.md)
+- [0013 Contract model: registry, frozen copy, `next` gate, `tasks.py close`](decisions/0013-contract-model.md)
+- [0014 Map form: deterministic code index plus one short narrative page](decisions/0014-map-form.md)

@@ -1,0 +1,412 @@
+"""Task operations: create, batch-create, update, close (each holds task_lock for the whole operation, including the map
+rebuild), plus the composed reads `next` and `show`. Each returns the dict the CLI prints; a refusal raises
+TaskError before anything is written."""
+import json
+import re
+
+from angon.contracts import check, registry
+from angon.tasks.graph import after_close, ancestors, check_contracts, check_links, queue
+from angon.tasks.mapfile import build_map
+from angon.tasks.store import (FINISHED, PLANNING_TYPES, SOURCES, TaskError, all_meta, check_type, create_task,
+                               derive_branch, find_task, load_config, normalize_repos, now, read_meta,
+                               refresh_memo_header, resolve_ids, slugify, task_id_of, task_lock, write_meta)
+
+BATCH_KEYS = {"ref", "slug", "title", "type", "repos", "depends_on", "description", "goal", "acceptance",
+              "context", "external_ref", "contract", "contract_ref"}
+
+
+def contract_registry(cfg):
+    """{id: Contract} of the config; an invalid registry is a TaskError."""
+    try:
+        return registry.load(cfg)
+    except registry.ContractError as exc:
+        raise TaskError("contracts: the registry is invalid:\n  " + str(exc).replace("\n", "\n  ")) from None
+
+
+def resolve_refs(tasks_root, contract_ref):
+    """{contract id: "base" | task id in any form} -> {contract id: "base" | "NNNN"} of existing tasks."""
+    return {cid: ref if ref == "base" else task_id_of(find_task(tasks_root, ref).name)
+            for cid, ref in contract_ref.items()}
+
+
+def ref_tasks(contract_ref):
+    """The task ids a contract_ref points at: setting a ref adds them to depends_on (ADR 0013 section 2)."""
+    return {ref for ref in contract_ref.values() if ref != "base"}
+
+
+def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), branch=None, description=None,
+             status="in_progress", parent=None, depends_on=None, insert_before=None, source="chat",
+             external_ref=None, contract=None, contract_ref=None):
+    """Create one task. repos: names or aliases; depends_on: ids in any form. insert_before: the new task takes
+    that task's place in the dependency chain (inherits its depends_on unless given; that task then depends on
+    the new one). contract: contract ids this contract task freezes; contract_ref: {contract id: task id |
+    "base"}, each referenced task is added to depends_on."""
+    with task_lock(tasks_root):
+        tasks_root.mkdir(exist_ok=True)
+        if parent:
+            find_task(tasks_root, parent)
+        deps = resolve_ids(tasks_root, depends_on or [])  # fail before allocating a number
+        cfg = load_config(project_dir)
+        contract = dict.fromkeys(contract or [])
+        refs = resolve_refs(tasks_root, contract_ref or {})
+        if contract or refs:
+            check_contracts(contract_registry(cfg), all_meta(tasks_root), contract, refs)
+        before = None
+        if insert_before:
+            before = find_task(tasks_root, insert_before)
+            if not depends_on:  # take the place of <before> in the chain
+                deps = read_meta(before).get("depends_on", [])
+        deps = sorted(set(deps) | ref_tasks(refs))
+        if insert_before:
+            # <before> will depend on the new task
+            check_links(all_meta(tasks_root), task_id_of(before.name), None, deps)
+        check_type(cfg, type)
+        if type in PLANNING_TYPES and repos:
+            raise TaskError(f"a {type} is a plan container: it has no repos (its tasks do)")
+        d, meta = create_task(tasks_root, project_dir, {
+            "slug": slug, "title": title, "type": type, "status": status, "repos": list(repos), "branch": branch,
+            "description": description, "parent": task_id_of(parent) if parent else None,
+            "depends_on": deps, "source": source, "external_ref": external_ref, "contract": contract,
+            "contract_ref": refs})
+        out = {"task_dir": str(d.relative_to(project_dir)), **meta}
+        started, not_started = start_ancestors(tasks_root, meta)
+        if started:
+            out["containers_started"] = started
+        if not_started:
+            out["containers_not_started"] = not_started
+        if before:
+            bmeta = read_meta(before)
+            old = bmeta.get("depends_on", [])
+            # edges the new task carries are now implied through it; every other edge of <before> stays
+            bmeta["depends_on"] = [x for x in old if x not in deps] + [meta["id"]]
+            write_meta(before, bmeta)
+            out["inserted_before"] = {"id": bmeta["id"], "depends_on_was": old, "depends_on_now": bmeta["depends_on"],
+                                      "todo": "update the roadmap/plan table rows (order, titles, versions) by hand"}
+        build_map(tasks_root, project_dir)
+    return out
+
+
+def rewrite_plan_refs(tasks_root, ids):
+    """Plan texts say `#3` for the plan-local ref 3; in the created memos and descriptions that becomes the
+    real task id (`#0067`). Numbers that are no ref of this plan stay as they are."""
+    pattern = re.compile(r"(?<![\w#&])#(\d{1,3})\b")
+    sub = lambda text: pattern.sub(lambda m: f"#{ids[int(m.group(1))]}" if int(m.group(1)) in ids else m.group(0),
+                                   text)
+    for tid in ids.values():
+        d = find_task(tasks_root, tid)
+        memo = d / "memo.md"
+        if memo.exists():
+            memo.write_text(sub(memo.read_text()))
+        meta = read_meta(d) or {}
+        if meta.get("description") and sub(meta["description"]) != meta["description"]:
+            meta["description"] = sub(meta["description"])
+            write_meta(d, meta)
+
+
+def _validate_batch(tasks_root, cfg, plan, children):
+    """Check the whole plan (parent, slugs, types, refs, deps, repos) before anything is created."""
+    if plan.get("parent"):
+        p = plan["parent"]
+        if set(p) - BATCH_KEYS - {"status"} or not p.get("slug"):
+            raise TaskError("parent: needs a 'slug'; allowed keys: slug, title, type, description, goal, context, "
+                            "external_ref")
+        slugify(p["slug"])
+        check_type(cfg, p.get("type", "feature"), "parent: ")
+    elif plan.get("parent_id"):
+        find_task(tasks_root, str(plan["parent_id"]))
+    refs = set()
+    holders = all_meta(tasks_root)  # tasks a contract_ref may point at; plan refs join as they are checked
+    for i, t in enumerate(children):
+        where = f"tasks[{i}]"
+        unknown = set(t) - BATCH_KEYS
+        if unknown:
+            raise TaskError(f"{where}: unknown keys {sorted(unknown)} (allowed: {sorted(BATCH_KEYS)})")
+        if not t.get("slug") or "ref" not in t:
+            raise TaskError(f"{where}: 'ref' (a local number) and 'slug' are required")
+        if not isinstance(t["ref"], int) or isinstance(t["ref"], bool):
+            raise TaskError(f"{where}: 'ref' must be an integer")
+        if t["ref"] in refs:
+            raise TaskError(f"{where}: duplicate ref {t['ref']}")
+        slugify(t["slug"])
+        check_type(cfg, t.get("type"), f"{where}: ")
+        if not isinstance(t.get("depends_on", []), list):
+            raise TaskError(f"{where}: 'depends_on' must be a list")
+        for dep in t.get("depends_on", []):
+            if isinstance(dep, int) and not isinstance(dep, bool):
+                if dep not in refs:
+                    raise TaskError(f"{where}: depends_on ref {dep} must be an earlier task in the list")
+            elif isinstance(dep, str) and re.fullmatch(r"\d{4}", dep):
+                find_task(tasks_root, dep)  # an existing task id
+            else:
+                raise TaskError(f'{where}: depends_on {dep!r}: use 1 for a batch ref or "0001" for an existing task')
+        if t.get("type") in PLANNING_TYPES and t.get("repos"):
+            raise TaskError(f"{where}: a {t['type']} is a plan container: it has no repos (its tasks do)")
+        if not isinstance(t.get("repos", []), list) or not isinstance(t.get("acceptance", []), list):
+            raise TaskError(f"{where}: 'repos' and 'acceptance' must be lists")
+        normalize_repos(cfg, t.get("repos", []))
+        _validate_batch_contracts(tasks_root, cfg, t, where, refs, holders)
+        refs.add(t["ref"])
+        holders[t["ref"]] = {"contract": dict.fromkeys(t.get("contract", []))}
+
+
+def _validate_batch_contracts(tasks_root, cfg, t, where, refs, holders):
+    """`contract` is a list of ids; `contract_ref` maps an id to an earlier ref, an existing "NNNN" or "base"."""
+    contract, cref = t.get("contract", []), t.get("contract_ref", {})
+    if not isinstance(contract, list) or not all(isinstance(c, str) for c in contract):
+        raise TaskError(f"{where}: 'contract' must be a list of contract ids")
+    if not isinstance(cref, dict):
+        raise TaskError(f'{where}: \'contract_ref\' must be a map {{"<contract id>": <ref> | "0001" | "base"}}')
+    for cid, ref in cref.items():
+        if isinstance(ref, int) and not isinstance(ref, bool):
+            if ref not in refs:
+                raise TaskError(f"{where}: contract_ref.{cid} ref {ref} must be an earlier task in the list")
+        elif isinstance(ref, str) and re.fullmatch(r"\d{4}", ref):
+            find_task(tasks_root, ref)
+        elif ref != "base":
+            raise TaskError(f'{where}: contract_ref.{cid} {ref!r}: use 1 for a batch ref, "0001" for an existing '
+                            'task or "base"')
+    if contract or cref:
+        try:
+            check_contracts(contract_registry(cfg), holders, dict.fromkeys(contract), cref)
+        except TaskError as exc:
+            raise TaskError(f"{where}: {exc}") from None
+
+
+def new_batch(tasks_root, project_dir, plan):
+    """Create a planned feature from a plan dict (contract in the tasks.py docstring): an optional parent plus
+    children. The whole plan is validated first: a bad plan creates nothing."""
+    with task_lock(tasks_root):
+        tasks_root.mkdir(exist_ok=True)
+        source = plan.get("source", "chat")
+        if source not in SOURCES:
+            raise TaskError(f"source must be one of {SOURCES}")
+        children = plan.get("tasks")
+        if not children:
+            raise TaskError("the plan has no 'tasks'")
+        cfg = load_config(project_dir)
+        _validate_batch(tasks_root, cfg, plan, children)
+        parent_id = None
+        if plan.get("parent"):
+            p = plan["parent"]
+            parent_dir, pmeta = create_task(tasks_root, project_dir, {
+                **p, "type": p.get("type", "feature"), "repos": [], "status": "planned", "source": source})
+            parent_id = pmeta["id"]
+        elif plan.get("parent_id"):
+            parent_dir = find_task(tasks_root, str(plan["parent_id"]))
+            parent_id = task_id_of(parent_dir.name)
+        ids, rows = {}, []
+        for t in children:
+            cref = {cid: ids[r] if isinstance(r, int) else r for cid, r in t.get("contract_ref", {}).items()}
+            deps = sorted({ids[d] if isinstance(d, int) else d for d in t.get("depends_on", [])} | ref_tasks(cref))
+            d, meta = create_task(tasks_root, project_dir, {
+                **t, "status": "planned", "parent": parent_id, "depends_on": deps, "source": source,
+                "contract": dict.fromkeys(t.get("contract", [])), "contract_ref": cref})
+            ids[t["ref"]] = meta["id"]
+            rows.append({"ref": t["ref"], "id": meta["id"], "task_dir": str(d.relative_to(project_dir)),
+                         "title": meta["title"], "branch": meta["branch"], "depends_on": deps})
+        rewrite_plan_refs(tasks_root, ids)
+        build_map(tasks_root, project_dir)
+        result = {"parent": parent_id, "tasks": rows}
+        if parent_id:  # keep the input next to plan.md, with the real ids; a later batch never overwrites one
+            out, n = parent_dir / "plan.json", 1
+            while out.exists():
+                n += 1
+                out = parent_dir / f"plan_{n}.json"
+            out.write_text(json.dumps({**plan, "created": result}, indent=2, ensure_ascii=False) + "\n")
+            result["plan_file"] = str(out.relative_to(project_dir))
+    return result
+
+
+def update_task(tasks_root, project_dir, task, *, status=None, title=None, description=None, branch=None,
+                repos=None, touch=None, parent=None, depends_on=None, external_ref=None, contract=None,
+                contract_ref=None):
+    """Change one task. None leaves a field as it is; for parent and external_ref "" clears it; repos and
+    depends_on replace the list ([] clears it); touch appends paths not yet listed. contract (ids) and
+    contract_ref ({id: task id | "base"}) replace the key ([] / {} remove it): a frozen hash is kept and cannot be
+    removed; each referenced task is added to depends_on. status done is refused (close_task);
+    abandoned adds after_close; in_progress starts planned ancestors."""
+    with task_lock(tasks_root):
+        d = find_task(tasks_root, task)
+        meta = read_meta(d)
+        if not meta:
+            raise TaskError(f"{d}/task.json missing")
+        if status == "done":
+            raise TaskError("done comes only from `tasks.py close <id>` (it runs the close checks, ADR 0013); "
+                            "update sets the other statuses")
+        if status:
+            meta["status"] = status
+            meta.pop("closed", None)
+        if description is not None:
+            meta["description"] = description
+        if title:
+            meta["title"] = title
+        cfg = load_config(project_dir)
+        if repos is not None:
+            meta["repos"] = normalize_repos(cfg, repos)
+            derived = derive_branch(meta, cfg)
+            meta["branch"] = (meta.get("branch") or derived) if derived else None
+        if branch:
+            meta["branch"] = branch
+        if parent is not None:
+            meta["parent"] = task_id_of(parent) if parent else None
+            if meta["parent"]:
+                find_task(tasks_root, meta["parent"])
+        if depends_on is not None:
+            meta["depends_on"] = resolve_ids(tasks_root, depends_on)
+        if external_ref is not None:
+            meta["external_ref"] = external_ref or None
+        if contract is not None or contract_ref is not None:
+            _update_contract_keys(tasks_root, cfg, meta, contract, contract_ref)
+        check_links(all_meta(tasks_root), meta["id"], meta.get("parent"), meta.get("depends_on", []))
+        for t in touch or []:
+            if t and t not in meta["touched"]:
+                meta["touched"].append(t)
+        write_meta(d, meta)
+        refresh_memo_header(d, meta)
+        started, not_started = start_ancestors(tasks_root, meta)
+        build_map(tasks_root, project_dir)
+        out = dict(meta)
+        if started:
+            out["containers_started"] = started
+        if not_started:
+            out["containers_not_started"] = not_started
+        if status in FINISHED:
+            out["after_close"] = after_close(all_meta(tasks_root), load_config(project_dir), meta)
+    return out
+
+
+def _update_contract_keys(tasks_root, cfg, meta, contract, contract_ref):
+    """Set contract / contract_ref on meta (in place) and validate the result."""
+    if contract is not None:
+        old = meta.get("contract") or {}
+        frozen = [cid for cid, sha in old.items() if sha and cid not in contract]
+        if frozen:
+            raise TaskError(f"contract.{frozen[0]} is frozen (immutable): a further change is a new contract task")
+        meta["contract"] = {cid: old.get(cid) for cid in contract}
+    if contract_ref is not None:
+        meta["contract_ref"] = resolve_refs(tasks_root, contract_ref)
+        meta["depends_on"] = sorted(set(meta.get("depends_on", [])) | ref_tasks(meta["contract_ref"]))
+    for key in ("contract", "contract_ref"):
+        if not meta.get(key):
+            meta.pop(key, None)
+    check_contracts(contract_registry(cfg), all_meta(tasks_root), meta.get("contract") or {},
+                    meta.get("contract_ref") or {})
+
+
+def start_ancestors(tasks_root, meta):
+    """A task that is in progress starts its planned parent, grandparent, ... (milestone -> roadmap).
+    Returns (ids it started, {id: status} of idea/blocked ancestors it left alone), nearest first.
+    The caller holds task_lock."""
+    if meta.get("status") != "in_progress":
+        return [], {}
+    metas = all_meta(tasks_root)
+    ups = [(a, metas.get(a, {}).get("status")) for a in ancestors(metas, meta["id"])]
+    started = [a for a, st in ups if st == "planned"]
+    for a in started:
+        write_meta(find_task(tasks_root, a), {**metas[a], "status": "in_progress"})
+    return started, {a: st for a, st in ups if st in ("idea", "blocked")}
+
+
+def next_report(tasks_root, project_dir, parent=None):
+    """`next`: the first planned work task (lowest id) whose dependencies (own + ancestors') are done and that can
+    start now (no busy repo, no contract conflict: graph.queue), plus the queue. Parents and planning items (roadmap, milestone) are never next; a ready milestone without tasks is
+    in needs_planning. parent limits it to that task's descendants."""
+    metas = all_meta(tasks_root) if tasks_root.exists() else {}
+    q = queue(metas, task_id_of(parent) if parent else None, load_config(project_dir))
+    nxt = None
+    if q["first"]:
+        d = find_task(tasks_root, q["first"])
+        nxt = {"task_dir": str(d.relative_to(project_dir)), **metas[q["first"]]}
+    # ready: dependencies done; parallel: the subset that can start now together (graph.queue); held: why the rest not
+    return {"next": nxt, "ready": q["ready"], "parallel": q["parallel"], "held": q["held"], "waiting": q["waiting"],
+            "needs_planning": q["needs_planning"], "ideas": q["ideas"], "replan": q["replan"]}
+
+
+def show_task(tasks_root, project_dir, task):
+    """task.json of one task plus its task_dir (relative to project_dir)."""
+    d = find_task(tasks_root, task)
+    return {"task_dir": str(d.relative_to(project_dir)), **(read_meta(d) or {})}
+
+
+SKIPPABLE = ("generate", "codegen")  # the checks that run a project command; hash checks always run
+
+
+def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=None):
+    """`close`: the one way to `done` (ADR 0013 section 4). With a `contracts` registry, a work task first passes
+    the contract checks of check.task_check (red: TaskError naming every failing check, nothing written);
+    additive: contracts whose additive source change is accepted (recorded in the task's decisions.md); skip:
+    command checks not run (stored in close_skipped); both need reason. Then a contract task freezes its
+    contracts, the task becomes done (`closed`, after_close, like `update --status done` did) and the binding
+    check rewrites the state file. Without `contracts`, and for containers, no checks run. The checks run before
+    task_lock is taken: their commands can be slow."""
+    if (additive or skip) and not (reason or "").strip():
+        raise TaskError("--additive and --skip need --reason")
+    for name in skip:
+        if name not in SKIPPABLE:
+            raise TaskError(f"--skip {name}: only {' and '.join(SKIPPABLE)} can be skipped (the checks that run a "
+                            "command)")
+    d = find_task(tasks_root, task)
+    meta = read_meta(d)
+    if not meta:
+        raise TaskError(f"{d}/task.json missing")
+    if meta.get("status") == "done":
+        raise TaskError(f"task {meta['id']} is already done")
+    cfg = load_config(project_dir)
+    contracts = bool(cfg.get("contracts"))
+    rows = []
+    if contracts and meta.get("type") not in PLANNING_TYPES:
+        rows = _close_checks(project_dir, cfg, meta, additive, skip)
+    elif additive or skip:
+        raise TaskError(f"no contract checks apply to task {meta['id']}: drop --additive/--skip")
+    with task_lock(tasks_root):
+        meta = read_meta(d)
+        if contracts:
+            for cid, digest in (meta.get("contract") or {}).items():
+                if not digest:  # a rerun after a failed freeze keeps what is already frozen
+                    meta = {**meta, "contract": {**meta["contract"], cid: check.freeze(project_dir, meta, cid)[1]}}
+        stamp = now()
+        meta.update(status="done", closed=stamp)
+        if skip:
+            meta["close_skipped"] = meta.get("close_skipped", []) + [
+                {"check": name, "reason": reason, "at": stamp} for name in skip]
+        write_meta(d, meta)
+        refresh_memo_header(d, meta)
+        for r in rows:
+            if r.get("additive"):
+                with (d / "decisions.md").open("a") as f:
+                    f.write(f"- {stamp[:10]} Agent decision (tasks.py close --additive {r['contract']}): "
+                            f"{r['repo']} {r['detail']}; accepted without a new contract task. Reason: {reason}\n")
+        build_map(tasks_root, project_dir)
+        out = {**meta, "after_close": after_close(all_meta(tasks_root), cfg, meta)}
+    if rows:
+        out["checks"] = rows
+    if contracts:
+        check.write_state(project_dir, cfg, check.binding_check(project_dir, cfg))
+    return out
+
+
+def _close_checks(project_dir, cfg, meta, additive, skip):
+    """The task check rows with --additive and --skip applied; TaskError when a flag does not fit or a check fails."""
+    try:
+        rows = check.task_check(project_dir, cfg, meta, skip=skip)
+    except registry.ContractError as exc:
+        raise TaskError(f"close {meta['id']}: {exc}") from None
+    for cid in additive:
+        src = next((r for r in rows if r["contract"] == cid and r["check"] == "source"), None)
+        if src is None:
+            raise TaskError(f"--additive {cid}: task {meta['id']} has no source check of {cid}")
+        if src.get("change") != "additive":
+            kind = src.get("change") or ("no change" if src["ok"] else "not compared")
+            raise TaskError(f"--additive {cid}: the source change is {kind} ({src['detail']}); only an additive "
+                            "change passes, a breaking one needs a new contract task")
+        src.update(ok=True, additive=True)
+    for name in skip:
+        if not any(r["check"] == name for r in rows):
+            raise TaskError(f"--skip {name}: no {name} check applies to task {meta['id']}")
+    failed = [r for r in rows if not r["ok"]]
+    if failed:
+        raise TaskError(f"close {meta['id']} refused, failing checks:\n" + "\n".join(
+            f"  {r['contract']} {r['repo']} {r['check']}: {r['detail']}" for r in failed)
+            + ("\n  (an additive source change passes with --additive <contract> --reason \"...\")"
+               if any(r.get("change") == "additive" for r in failed) else ""))
+    return rows

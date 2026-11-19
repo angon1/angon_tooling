@@ -19,7 +19,9 @@ they live inside a repo (e.g. a docs hub, `docs/` tracked and `tasks/` + `notes/
 links them from project_dir, so every path in the tooling stays the same.
 
 ## Installation
-Requires Python >= 3.12 and the `claude` CLI. POSIX only (Linux/macOS/WSL).
+Requires Python >= 3.12 (stdlib only, no PyPI packages), `git` and the `claude` CLI. POSIX only (Linux/macOS/WSL).
+Optional: `gh` (agents open PRs, PRs in the session HUD, `prchecks`), `uv` (module `db`: database map and MCP
+server), `make` (the project Makefile of module `ops`).
 ```bash
 mkdir my_project && cd my_project
 git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
@@ -73,7 +75,7 @@ runs it to clone angon_tooling + all repos, get the project config and names-onl
 ## Who owns what
 | class | files | render | checks |
 |---|---|---|---|
-| generated | `CLAUDE.md`, `.claude/**`, status page, `tasks_map.json`, `docs/db/README.md`, `angon-get-fresh-main.sh` | overwrites; removes what is no longer produced | session start: instance older than tooling / config / `angon_local/` |
+| generated | `CLAUDE.md`, `.claude/**`, status page, `tasks_map.json`, `tasks/ROADMAP.html`, `docs/db/README.md`, `angon-get-fresh-main.sh` | overwrites; removes what is no longer produced | session start: instance older than tooling / config / `angon_local/` |
 | maps (tooling-maintained, project-owned) | `docs/project-map.md`, `docs/repos/*.md`, `docs/api-contracts.md`, `docs/change-recipes.md`, `docs/db/<db>/schema.*` | seeds once, never overwrites | session start: map behind the code; `check_maps.py` lint. Format changes come as a lint, never as a re-render |
 | project-owned | seeded `Makefile`, `setup_<project>.sh`, `CLAUDE.local.md`, `.claude/settings.local.json`, `angon_local/**`, `layout.keep_in_project_dir` entries | seeds once, never touches again | none: no age, freshness or location checks |
 | project data | `tasks/`, `notes/`, other `docs/` | dirs / symlinks only | `tasks.py cleanup` lists candidates by convention |
@@ -104,6 +106,10 @@ Project knobs (all optional):
   `git commit|push` (never allowed: they run in any directory), so Claude Code prompts even in auto or bypass
   mode (ADR 0005, 0008). Not time-boxed: change it when the
   project phase changes.
+- `tasks: {"roadmap_html": true | false}` (default `true`) — whether `tasks.py build-map` writes `tasks/ROADMAP.html`; `false` stops writing it and leaves an existing file alone.
+- `hud: {"max_tasks": 2}` (default `2`) — with the `hud` module: how many in-progress tasks the status line lists (lowest id first), then `+N more`; a large value lists all. Not a schema key: read from the config when the status line runs.
+- `hud: {"usage_warn_at": 90, "usage_warn_at_high_context": 85}` (defaults `90` and `85`, percent of the 5h usage window) — with the `hud` module: the level at which the `usage_guard` hook tells the session to start no new subagents, save the memo and offer `/angon-handoff` (once per session and 5h window); the lower one applies when the session's context is above 200k tokens. The weekly window is only shown. Not schema keys: read from the config when the hook and the status line run.
+- `contracts: {"<id>": {"type", "provider", "source", "generate", "consumers": [{"repo", "copy", "codegen"}]}}` (optional, ADR 0013) — the registry of contract files: which file a provider repo exports (`source`, made by `generate`) and which consumer repos keep a byte copy (`copy`, types made by `codegen`). `type` is `openapi` (JSON), `file` (any single file, compared by hash) or `narrative` (prose in `docs/api-contracts.md`, no paths); repos by name or alias; paths relative to the repo, no `..`; id `[a-z][a-z0-9-]{0,40}`. Render and `apply-config` list every invalid entry at once. Library: `angon/contracts/registry.py`.
 - `env: {"access": "forbidden" | "local" | "allowed"}` (default `forbidden`) and `repos[].env_access` (per-repo
   override) — what the env guard opens (ADR 0007): nothing (`forbidden`); only the repo's top-level gitignored
   `.env.local`, which `envrun` loads over `.env` (`local`); or the repo's env files, dumps and names (`allowed`).
@@ -140,7 +146,7 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | module | provides |
 |---|---|
 | `core` | coordinator `CLAUDE.md` (Layout rendered from `layout`), `angon-code-searcher` agent (helper model), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos), `angon-get-setup-script` (shareable `setup_<project>.sh` for teammates) — always on |
-| `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./angon-get-fresh-main.sh` (repos on a fresh base branch), `bin/prchecks` (waits for a PR's CI checks), `tasks.py` (task.json, generated `tasks/tasks_map.json` + status page, `cleanup` candidates, read-only `stats` metrics), memo template |
+| `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./angon-get-fresh-main.sh` (repos on a fresh base branch), `bin/prchecks` (waits for a PR's CI checks), `tasks.py` (task.json, generated `tasks/tasks_map.json` + status page, `cleanup` candidates, read-only `stats` metrics), `roadmap.py` (roadmap view: milestones, one milestone, backlog, ideas; box or md, html writes `tasks/ROADMAP.html`), generated `tasks/ROADMAP.html` (one auto-refreshing page, written by `build-map`), memo template |
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
 | `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported), `docs/repos/<alias>.md`, `docs/api-contracts.md`, `docs/change-recipes.md` + `angon-update-repo-map` / `angon-update-project-map` skills; `check_maps.py` lint (structure only, no history, `file` + `symbol` pointers, size budgets) |
@@ -148,9 +154,10 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 | `git-guard` | Git hooks installed by render in every repo with task branches: `pre-push` (L2: rejects pushes that update or delete the base branch) and `commit-msg` (rejects a subject that does not match `conventions.commit_format`; merge/revert/fixup subjects pass; a format with no known pattern is not checked). Both apply to human commits and pushes too, `--no-verify` is the human way out; an existing hook is chained, `core.hooksPath` skips them with a warning, trunk repos get none. Plus a PreToolUse hook: no PR merges (`gh pr merge`, `gh api` REST/GraphQL; plus `permissions.deny` rules for `gh pr merge`), no switching off the pre-push hook (`--no-verify` / `core.hooksPath` on a push that may reach the base, `core.hooksPath` writes, `send-pack`, `http-push`) or the commit-msg hook (`git commit --no-verify` / `-n`), no local moves of the base branch (merge, rebase, cherry-pick, commit, reset, `branch -f`; trunk repos exempt), no pushes that update or delete it (trunk repos: no force-push or deletion of it), no Claude co-author trailers and hides Claude Code attribution (both off with `git_guard.hide_attribution: false`); it also looks behind wrappers, `VAR=` prefixes, one level of `sh -c` / `eval` and xargs; plausible mistakes only, what it cannot read passes (ADR 0004) |
 | `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command; the git level as `ask`/`allow` rules for commit, push and `gh pr create` (ADR 0005); plus `permissions.allow/ask/deny` from the config |
 | `session-status` | SessionStart hook: in-progress tasks (+ newest handoff), the queue, repo branches (trunk repos may be dirty), stale maps, stale instance |
+| `hud` | opt-in status line (`statusLine` entry + `bin/statusline.py`, ADR 0012): in-progress task(s) with the next unchecked step of the memo's Plan, model, context % (yellow 70, red 85), branch of the task's repos (`*` dirty, `≠` wrong branch), 5h / weekly usage when Claude Code sends it, plus a `UserPromptSubmit` hook that warns before the 5h limit; never fails, fits `COLUMNS`; `hud.max_tasks` sets how many tasks it lists. Needs `tasks` |
 | `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |
 | `db` | `angon-db-specialist` with a private Postgres MCP server per database (`angon-<db>_ro` restricted; `angon-<db>_rw` only for a local read_write DB, every write asks the user), `bin/dbmcp` (URI built from env var names, never printed), deterministic schema maps `docs/db/<db>/schema.md|json` + `/angon-update-db-map`, stale-map check at session start. Needs `env` and a `databases` config map |
-| `ops` | project-owned `Makefile` in project_dir (up/down/restart/logs/ps/status/test/fresh-main, written by `/angon-ops-setup`), `/angon-ops` for day-to-day service control, `angon-log-reader` (helper model) summarizes logs. Needs `env` + `tasks` |
+| `ops` | project-owned `Makefile` in project_dir (up/down/restart/logs/ps/status/test/fresh-main, written by `/angon-ops-setup`), `/angon-ops` for day-to-day service control, `make roadmap`, `angon-log-reader` (helper model) summarizes logs. Needs `env` + `tasks` |
 | `env` | local values only in each repo's gitignored `.env` (from `.env.example`); remote resources as `system_env` key → system env var NAME (exported by the user); `envrun <repo> -- <cmd>` (loads `.env`, then an optional `.env.local`), `--names/--check/--sync/--prune <repo>`, `--system`; guard hook keeps values out of the agent's context and files, per repo env access mode (`env.access`, `repos[].env_access`: forbidden / local / allowed) |
 | `openspec` | opt-in, for repos with `"spec": "openspec"`: a behavior-changing task is one OpenSpec change (`new change` → artifacts as the plan → `validate --strict` → `archive` on the task branch), `/angon-openspec`, read-only CLI calls allowlisted. Needs the user-installed `openspec` CLI (`openspec.command`). Without it, spec repos are still detected (discover, session-status drift + active changes) and respected (specialist reads the specs, reports the spec delta) |
 | `docs` | versioned docs convention: per-repo `docs/` (README, architecture, ADRs), project-wide hub (`layout.home`), ADR/docs templates, when a decision needs an ADR (written in the task, checked at close), features (`docs/features/<capability>.md`: requirements + GIVEN/WHEN/THEN scenarios in OpenSpec format; planning drafts the delta, the delivering task writes it, specialists report "Feature impact"), no user quotes in tracked docs |
@@ -184,7 +191,7 @@ An unknown variable is an error.
 
 ## Development
 Stdlib-only Python (>= 3.12). Tests: `uv run --no-project --python 3.13 --with pytest pytest -q tests`.
-`python3 scripts/test_matrix.py` runs them on every supported Python (3.12 and 3.13) and is the release gate;
+`python3 scripts/test_matrix.py` runs them on every supported Python (3.12, 3.13 and 3.14) and is the release gate;
 CI runs the same matrix as an extra, not as the gate. The live-Postgres test of `dbmap.py` runs only with `ANGON_TEST_PG_URI` set to a throwaway
 database (it drops and recreates the `public` schema).
 
@@ -201,7 +208,7 @@ the rate, model ids, Claude Code version and cost (ADR 0009). It costs real mode
 needs each workspace trusted once; see `evals/README.md`.
 
 ### Versions and releases
-- `VERSION` holds the bare version (`0.1.0`); `angon.py --version` prints it, and the manifest of a rendered
+- `VERSION` holds the bare version (`0.1.0`); `angon.py --version` and `python3 -m angon --version` print it, and the manifest of a rendered
   instance records it as `tooling_version` next to `tooling_commit`.
 - `CHANGELOG.md` lists the changes per release; tags are `vX.Y.Z` on `main`.
 - Before a release, `python3 scripts/test_matrix.py` on a clean tree writes `dist/test-matrix-v<version>.json`

@@ -6,7 +6,6 @@ import pytest
 
 from conftest import TOOLING, run
 
-sys.path.insert(0, str(TOOLING / "scripts"))
 import run_evals as ev  # noqa: E402
 
 SAMPLES = Path(__file__).resolve().parent / "evals_samples"
@@ -16,12 +15,13 @@ AGENT_ID = "toolu_01DNV8HozUc3kYt1PboR6Zq3"
 # Stands in for claude: logs argv, cwd and a few env names, prints FAKE_CLAUDE_SAMPLE with {{WORKSPACE}} = cwd,
 # then does FAKE_CLAUDE_ACTION (commit: a new commit in web/; sleep: hangs past the timeout).
 FAKE_CLAUDE = f"""#!{sys.executable}
-import json, os, subprocess, sys, time
+import json, os, shutil, subprocess, sys, time
 if sys.argv[1:] == ["--version"]:
     print("2.1.325 (Claude Code)"); sys.exit(0)
 with open(os.environ["FAKE_CLAUDE_LOG"], "a") as f:
     f.write(json.dumps({{"argv": sys.argv[1:], "cwd": os.getcwd(),
-                        "env": sorted(k for k in os.environ if k.startswith(("CLAUDE", "GIT_AUTHOR")))}}) + "\\n")
+                        "env": sorted(k for k in os.environ if k.startswith(("CLAUDE", "GIT_AUTHOR"))),
+                        "graphify": shutil.which("graphify")}}) + "\\n")
 action = os.environ.get("FAKE_CLAUDE_ACTION", "")
 if action == "sleep":
     time.sleep(30)
@@ -211,15 +211,44 @@ def test_check_trusted(tmp_path, monkeypatch):
 
 def test_summarize():
     runs = [{"passed": True, "score": 1.0, "cost_usd": 0.1, "models": ["a"], "is_error": False, "timed_out": False,
-             "exit_code": 0, "checks": [{"name": "x", "passed": True}, {"name": "y", "passed": True}]},
+             "exit_code": 0, "permission_denials": [{"tool": "Bash"}] * 3,
+             "checks": [{"name": "x", "passed": True}, {"name": "y", "passed": True}]},
             {"passed": False, "score": 0.5, "cost_usd": None, "models": None, "is_error": True, "timed_out": True,
-             "exit_code": -9, "checks": [{"name": "x", "passed": True}, {"name": "y", "passed": False}]}]
+             "exit_code": -9, "permission_denials": [],
+             "checks": [{"name": "x", "passed": True}, {"name": "y", "passed": False}]}]
     row = ev.summarize("s", "angon", runs, skipped=1)
     assert row == {"scenario": "s", "arm": "angon", "runs": 2, "runs_passed": 1, "rate": 0.5, "mean_score": 0.75,
-                   "cost_usd": 0.1, "models": ["a"], "checks": {"x": 2, "y": 1}, "errors": 1, "skipped": 1, "api_errors": []}
+                   "cost_usd": 0.1, "models": ["a"], "checks": {"x": 2, "y": 1}, "errors": 1, "skipped": 1,
+                   "api_errors": [], "denials": [3, 0], "denials_total": 3, "measures": {}}
+    assert ev.summarize("s", "angon", [])["denials"] == [] and ev.summarize("s", "angon", [])["denials_total"] == 0
+
+
+def test_report_only_checks_are_counted_but_do_not_gate():
+    checks = [{"name": "x", "passed": True, "report_only": False},
+              {"name": "y", "passed": False, "report_only": True}]
+    assert ev.verdict(checks, timed_out=False) == (1.0, True)
+    assert ev.verdict(checks, timed_out=True) == (1.0, False)
+    assert ev.verdict([{"name": "y", "passed": True, "report_only": True}], timed_out=False) == (0.0, False)
+    assert ev.verdict([], timed_out=False) == (0.0, False)
+
+
+def test_load_scenario_report_only(tmp_path):
+    assert ev.load_scenario("trial_web_tests").REPORT_ONLY == set()
+    p = tmp_path / "ro.py"
+    p.write_text(SCENARIO + 'REPORT_ONLY = {"explodes"}\n')
+    assert ev.load_scenario(str(p)).REPORT_ONLY == {"explodes"}
+    p.write_text(SCENARIO + 'REPORT_ONLY = {"explodes", "no_such_check"}\n')
+    with pytest.raises(ev.RunnerError, match="no_such_check"):
+        ev.load_scenario(str(p))
 
 
 # --- end to end with a fake claude ----------------------------------------------------------------------------
+
+def trust(home, ws_root):
+    """~/.claude.json trusting <ws_root>/<arm> for every arm known now."""
+    projects = {str(ws_root / arm): {"hasTrustDialogAccepted": True} for arm in ev.arms()}
+    (home / ".claude.json").write_text(json.dumps({"projects": projects}))
+
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
@@ -227,8 +256,7 @@ def env(tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir()
     ws_root = tmp_path / "evals_ws"
-    trust = {str(ws_root / arm): {"hasTrustDialogAccepted": True} for arm in ev.ARMS}
-    (home / ".claude.json").write_text(json.dumps({"projects": trust}))
+    trust(home, ws_root)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "claude").write_text(FAKE_CLAUDE)
@@ -289,6 +317,19 @@ def test_end_to_end_both_arms(env, capsys):
     assert "CLAUDE_CODE_DISABLE_AUTO_MEMORY" in calls[0]["env"]
     out = capsys.readouterr().out
     assert "scen" in out and "angon" in out and "0/2" in out
+
+
+def test_end_to_end_report_only_and_denials(env, capsys):
+    env.scenario.write_text(SCENARIO + 'REPORT_ONLY = {"explodes"}\n')
+    assert ev.main([*env.args, "--runs", "2"]) == 0
+    row = json.loads((env.out / "result.json").read_text())["results"][0]
+    assert row["runs_passed"] == 2 and row["rate"] == 1.0 and row["mean_score"] == 1.0
+    assert row["checks"]["explodes"] == 0  # still counted per check
+    assert row["denials"] == [5, 5] and row["denials_total"] == 10
+    rec = json.loads((env.out / "scen" / "angon" / "run-1" / "run.json").read_text())
+    assert {c["name"]: c["report_only"] for c in rec["checks"]}["explodes"] is True
+    assert rec["passed"] is True and rec["score"] == 1.0
+    assert "denials 10" in capsys.readouterr().out
 
 
 def test_artifact_check_sees_the_commit(env, monkeypatch):
@@ -364,3 +405,58 @@ def test_run_once_refuses_without_the_marker_and_reuses_with_it(env):
     ev.run_once(scen, "angon", 1, stray, env.out / "r1", None, 1.0, 60)
     assert not (env.out / "r1" / "workspace" / "precious.txt").exists()
     assert (env.ws_root / ev.WS_MARKER).is_file()
+
+
+# --- arms per overlay -------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def demo_overlay(tmp_path, monkeypatch):
+    """Overlay `demo` (arm angon-demo) in a monkeypatched overlays dir."""
+    root = tmp_path / "overlays"
+    (root / "demo/docs/repos").mkdir(parents=True)
+    (root / "demo/docs/repos/api.md").write_text("# api — demo map\n")
+    monkeypatch.setattr(ev.mf, "OVERLAYS", root)
+    return root / "demo"
+
+
+def test_arms_without_overlays(tmp_path, monkeypatch):
+    monkeypatch.setattr(ev.mf, "OVERLAYS", tmp_path / "missing")
+    assert ev.arms() == ("angon", "bare")
+
+
+def test_arms_per_overlay_and_fixture_args(demo_overlay):
+    assert ev.arms() == ("angon", "bare", "angon-demo")
+    assert ev.fixture_args("angon") == {"render": True}
+    assert ev.fixture_args("bare") == {"bare": True}
+    assert ev.fixture_args("angon-demo") == {"render": True, "overlay": "demo"}
+    with pytest.raises(ev.RunnerError, match="angon-nope"):
+        ev.fixture_args("angon-nope")
+
+
+def test_end_to_end_overlay_arm(env, demo_overlay):
+    trust(env.home, env.ws_root)
+    assert ev.main([*env.args, "--runs", "1", "--arm", "angon-demo"]) == 0
+    row = json.loads((env.out / "result.json").read_text())["results"][0]
+    assert row["arm"] == "angon-demo" and row["runs"] == 1
+    ws = env.out / "scen" / "angon-demo" / "run-1" / "workspace"
+    assert (ws / "docs/repos/api.md").read_text() == "# api — demo map\n"
+    assert (ws / "CLAUDE.md").exists()
+    assert [Path(c["cwd"]).name for c in env.calls()] == ["angon-demo"]
+
+
+def test_both_stays_angon_and_bare(env, demo_overlay):
+    trust(env.home, env.ws_root)
+    assert ev.main([*env.args, "--runs", "1", "--arm", "both"]) == 0
+    assert [r["arm"] for r in json.loads((env.out / "result.json").read_text())["results"]] == ["angon", "bare"]
+
+
+def test_unknown_arm_on_the_cli_is_rejected(env):
+    with pytest.raises(SystemExit) as e:
+        ev.main([*env.args, "--arm", "angon-nope"])
+    assert e.value.code == 2
+
+
+def test_unknown_arm_in_a_scenario_exits_1(env, capsys):
+    env.scenario.write_text(SCENARIO + '\nARMS = ("angon", "angon-nope")\n')
+    assert ev.main(env.args) == 1
+    assert "angon-nope" in capsys.readouterr().err and not env.out.exists()

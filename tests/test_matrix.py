@@ -37,10 +37,10 @@ def test_matrix_writes_result_for_every_python(tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert result["version"] == (TOOLING / "VERSION").read_text().strip()
     assert result["commit"] and result["ok"] is True
-    assert [r["python"] for r in result["runs"]] == ["3.12", "3.13"]
+    assert [r["python"] for r in result["runs"]] == ["3.12", "3.13", "3.14"]
     assert all(r["counts"] == {"passed": 12, "xfailed": 1} and r["exit_code"] == 0 for r in result["runs"])
     assert result["runs"][0]["summary"] == "12 passed, 1 xfailed in 0.2s"
-    assert calls == [f"run --no-project --python {v} --with pytest pytest -q tests" for v in ("3.12", "3.13")]
+    assert calls == [f"run --no-project --python {v} --with pytest pytest -q tests" for v in ("3.12", "3.13", "3.14")]
 
 
 def test_matrix_fails_when_one_python_fails(tmp_path):

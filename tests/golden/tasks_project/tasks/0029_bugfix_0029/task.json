@@ -1,0 +1,28 @@
+{
+  "id": "0029",
+  "slug": "bugfix_0029",
+  "title": "Bugfix task 0029",
+  "type": "bugfix",
+  "status": "done",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "bugfix/0029-bugfix-0029",
+  "description": "Synthetic bugfix 0029.",
+  "touched": [
+    "angon_tooling_src/modules/tmp-guard",
+    "angon_tooling_src/modules/tasks/bin/prchecks",
+    "angon_tooling_src/modules/session-status",
+    "angon_tooling_src/modules/tasks/skills/angon-new-task",
+    "angon_tooling_src/tests",
+    "angon_tooling_src/CHANGELOG.md"
+  ],
+  "parent": "0002",
+  "depends_on": [
+    "0021"
+  ],
+  "source": "materials",
+  "external_ref": null,
+  "created": "2025-11-14T01:13:24",
+  "updated": "2025-11-16T01:09:43"
+}

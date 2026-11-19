@@ -1,0 +1,19 @@
+{
+  "id": "0052",
+  "slug": "feature_0052",
+  "title": "Feature task 0052",
+  "type": "feature",
+  "status": "idea",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "feature/0052-feature-0052",
+  "description": "Synthetic feature 0052.",
+  "touched": [],
+  "parent": "0003",
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-16T12:15:22",
+  "updated": "2025-11-16T12:15:22"
+}

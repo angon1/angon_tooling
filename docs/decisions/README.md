@@ -14,3 +14,8 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0007 | [Env access modes per repo: allowed, local, forbidden](0007-env-access-modes-per-repo.md) | accepted, narrowed by 0008 | 2026-11-16 |
 | 0008 | [Narrowings of ADR 0005, 0006 and 0007 after the v0.2.0 review](0008-narrowings-after-the-v0-2-0-review.md) | accepted | 2026-11-16 |
 | 0009 | [Evals run on an own headless runner, not `claude plugin eval`](0009-evals-run-on-an-own-headless-runner.md) | accepted | 2026-11-16 |
+| 0010 | [Target structure and naming: `angon/` library, components, stacks, packages; M5 move order](0010-target-structure-and-naming.md) | accepted | 2026-11-16 |
+| 0011 | [The component.json schema: requires, templates; validator in `angon/components.py`](0011-component-json-schema.md) | accepted | 2026-11-17 |
+| 0012 | [Session HUD: statusLine module and state files](0012-session-hud-statusline-module-and-state-files.md) | accepted | 2026-11-17 |
+| 0013 | [Contract model: registry of existing files, frozen copy in the task, `next` gate, `tasks.py close`](0013-contract-model.md) | accepted, narrowed by 0014 | 2026-11-17 |
+| 0014 | [Map form: deterministic code index plus one short narrative page](0014-map-form.md) | accepted | 2026-11-19 |

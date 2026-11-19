@@ -1,11 +1,29 @@
 # tasks
 
 ## Purpose
-Task bookkeeping in `tasks/` (`modules/tasks/bin/tasks.py`): the dependency and parent graph, the queue
-(`next`), what closing a task unlocks (`after_close`) and the status page. This file covers the graph rules
-fixed in task #0025; the rest of the capability is documented when a task changes it.
+Task bookkeeping in `tasks/`: the dependency and parent graph, the queue (`next`), what closing a task unlocks
+(`after_close`) and the status page. The logic is the `angon.tasks` library (`angon/tasks/`); `tasks.py`
+(`modules/tasks/bin/tasks.py`) is its command line. This file covers the graph rules fixed in task #0025; the rest
+of the capability is documented when a task changes it.
 
 ## Requirements
+
+### Requirement: One task API
+Reading, writing and querying task files, the tasks map and the queue SHALL go through the `angon.tasks` library;
+`tasks.py` SHALL only parse arguments, call the library and print its result. A refused operation SHALL raise
+`TaskError` before anything is written; `tasks.py` prints it as `tasks: error: <message>` and exits 1.
+Refs: ADR 0010, task #0059
+
+#### Scenario: same output before and after
+- **GIVEN** the golden tasks project `tests/golden/tasks_project/`, rendered
+- **WHEN** the steps of `scripts/golden.py` `TASK_STEPS` run with the instance's `tasks.py`
+- **THEN** stdout, stderr, exit code and the files each step changed equal `tests/golden/tasks_cli.json`,
+  recorded before `tasks.py` became a thin CLI (re-recorded by task #0083 for the busy-repo rule and `held`)
+
+#### Scenario: library refusal
+- **GIVEN** a plan whose third task has an unknown type
+- **WHEN** `angon.tasks.ops.new_batch` runs
+- **THEN** it raises `TaskError` (`tasks[2]: unknown type ...`) and no task dir exists
 
 ### Requirement: Dead dependencies are reported, never waited on
 `next` and `after_close` SHALL list in `replan` every unfinished task whose own dependency is abandoned or
@@ -48,6 +66,23 @@ Refs: task #0025
 - **GIVEN** milestone 0001 has a planned task 0002 and an idea 0003
 - **WHEN** 0002 is set `done`
 - **THEN** `after_close.parent_complete` names 0001
+
+### Requirement: A milestone whose children are all ideas needs planning
+`next` SHALL list a planned milestone with no pending dependencies in `needs_planning` when none of its children
+is planned work (children with status `idea` do not count), and a task whose only children are ideas SHALL be
+work, not a container. One function, `angon.tasks.graph.readiness`, decides every task's state for `next` and
+for the roadmap.
+Refs: task #0076
+
+#### Scenario: idea-only milestone
+- **GIVEN** milestone 0002 is done, milestone 0003 depends on it and has only the idea children 0004 and 0005
+- **WHEN** `tasks.py next` runs
+- **THEN** `needs_planning` lists 0003 and nothing is ready
+
+#### Scenario: task with an idea under it
+- **GIVEN** planned task 0001 with no dependencies and an idea 0002 under it
+- **WHEN** `tasks.py next` runs
+- **THEN** 0001 is ready
 
 ### Requirement: Starting a task starts its containers
 Setting a task `in_progress` (by `update`, or `new` under a parent) SHALL set its `planned` ancestors to
@@ -100,14 +135,20 @@ Refs: task #0026
 - **THEN** it exits 1 with `use 1 for a batch ref or "0001" for an existing task` and creates nothing
 
 ### Requirement: Concurrent writers lose no updates
-`tasks.py new`, `new-batch` and `update` SHALL hold an exclusive lock on `tasks/.lock` (POSIX `flock`, freed
-when the process ends) while they read and write task files.
-Refs: task #0026
+The write operations of the library (`new_task`, `new_batch`, `update_task`, used by `tasks.py new`,
+`new-batch` and `update`) SHALL hold an exclusive lock on `tasks/.lock` (POSIX `flock`, freed when the process
+ends) while they read and write task files.
+Refs: task #0026, task #0059
 
 #### Scenario: parallel touch
 - **GIVEN** task 0001
 - **WHEN** 20 processes run `tasks.py update 0001 --touch f<i>.py` at the same time
 - **THEN** `touched` of 0001 holds all 20 paths
+
+#### Scenario: parallel touch through the library
+- **GIVEN** task 0001
+- **WHEN** 8 threads call `angon.tasks.ops.update_task(..., "1", touch=["p<i>"])` at the same time
+- **THEN** `touched` of 0001 holds all 8 paths
 
 ### Requirement: touch accumulates paths
 `tasks.py update --touch` SHALL accept repeated flags and comma-separated values, and append each path to
@@ -144,29 +185,56 @@ Decided by: project owner, 2026-11-16, task #0027, task #0050
 - **THEN** it exits 1 saying top-level directories are decided by hand, and neither is deleted
 
 ### Requirement: closing a task records when
-`tasks.py update <id> --status done` SHALL write a `closed` timestamp (ISO, seconds) to `task.json`; any other
-`--status` SHALL remove it. Tasks closed before the field existed have none: readers fall back to `updated`.
-Refs: task #0031
+`tasks.py close <id>` SHALL write a `closed` timestamp (ISO, seconds) to `task.json`; a later `update --status`
+SHALL remove it. Tasks closed before the field existed have none: readers fall back to `updated`.
+Refs: task #0031 · task #0084
 
 #### Scenario: closed is set and cleared
 - **GIVEN** an in-progress task
-- **WHEN** `tasks.py update 1 --status done` runs, then `tasks.py update 1 --status in_progress`
+- **WHEN** `tasks.py close 1` runs, then `tasks.py update 1 --status in_progress`
 - **THEN** `task.json` has `closed` after the first call and no `closed` after the second
+
+### Requirement: close is the one way to done
+`tasks.py close <id>` SHALL be the only command that sets `done`: on green it writes `done` and `closed`, rebuilds
+the map and prints the task with `after_close`, the output `update --status done` had. `update --status done` SHALL
+be refused with a pointer to `close`; `abandoned` and every other status stay on `update`. Without a `contracts`
+registry, and for containers (roadmap, milestone), close runs no checks. A task that is already done is refused.
+Refs: ADR 0013 · task #0084
+
+#### Scenario: update done refused
+- **GIVEN** an in-progress task 0001
+- **WHEN** `tasks.py update 1 --status done` runs
+- **THEN** it exits 1 naming `tasks.py close`, and `task.json` is unchanged
+
+#### Scenario: close without contracts
+- **GIVEN** a config without `contracts` and task 0002, the last child of milestone 0001
+- **WHEN** `tasks.py close 2` runs
+- **THEN** 0002 is done with `closed`, `after_close.parent_complete` names 0001, and no state file is written
+
+#### Scenario: container
+- **GIVEN** an in-progress milestone in a project with a `contracts` registry
+- **WHEN** `tasks.py close` runs on it
+- **THEN** it is done and no contract check runs
 
 ### Requirement: stats report process metrics
 `tasks.py stats [--as-of DATE|DATETIME] [--json]` SHALL read `tasks/` without writing anything and report over
 closed tasks (status done, not roadmap/milestone, closed at or before `--as-of`; a date alone means the end of that
 day; a task created after it is ignored): the number of closed tasks and of code tasks (feature, bugfix, hotfix,
-refactor); of code tasks those with a non-empty `## Tests` section in the memo (HTML comments ignored) and with an
-`implementation_plan.md`; of closed tasks those with a `decisions.md` and those whose `decisions.md` has a
+refactor); of code tasks those whose memo `## Tests` section holds a test result (HTML comments ignored; a count
+`<n> passed` / `<n> failed`, or `OK` / `FAILED`) and those with an `implementation_plan.md`; of closed tasks those with a `decisions.md` and those whose `decisions.md` has a
 `User decided` line with a quote. `--json` SHALL print the same values as `as_of`, `process`, `outcome`,
 `not_available`.
-Refs: task #0031
+Refs: task #0031, task #0056
 
 #### Scenario: counts on a synthetic tasks dir
 - **GIVEN** closed tasks of several types, an open task and a milestone
 - **WHEN** `tasks.py stats --json --as-of 2026-11-10` runs
 - **THEN** the open task and the milestone are not counted and each process metric matches its definition
+
+#### Scenario: a Tests section without a result does not count
+- **GIVEN** a closed code task whose memo `## Tests` section holds only progress lines, no test count, `OK` or `FAILED`
+- **WHEN** `tasks.py stats --json` runs
+- **THEN** that task is not counted in `tests_in_memo`
 
 #### Scenario: as-of cuts the history
 - **GIVEN** a task closed at 2026-11-01T10:00 and a task created on 2026-11-05
@@ -199,8 +267,84 @@ Refs: task #0031
 ### Requirement: unavailable metrics are labeled
 `stats` SHALL print "close checks green first time" and "red CI after a push" as `not available yet` and give them
 as `null` in `--json`, listing both in `not_available`.
-Refs: task #0031
+Refs: task #0031, task #0056
 
 #### Scenario: not available
 - **WHEN** `tasks.py stats` runs
 - **THEN** two lines say `not available yet`
+
+### Requirement: Contract tasks and contract refs
+A task MAY hold `contract` (`{"<contract id>": null | "<sha256>"}`, a contract task) and `contract_ref`
+(`{"<contract id>": "<contract task id>" | "base"}`), set by `tasks.py new|update --contract <id>[,<id>]` and
+`--contract-ref <id>=<task|base>[,...]` or the new-batch keys `"contract": ["<id>"]` and
+`"contract_ref": {"<id>": <earlier ref> | "<id>" | "base"}`. The system SHALL accept only registered contract ids
+(no narrative one in `contract`), refuse a task holding both keys for one id, refuse a ref to a task without
+`contract.<id>`, add each referenced task to `depends_on`, and write neither key when it is unset (no migration).
+`update` replaces a key (`''` removes it) and SHALL refuse to remove a frozen hash.
+Refs: ADR 0013 · task #0082
+
+#### Scenario: a ref adds the dependency
+- **GIVEN** contract task 0001 with `contract.items`
+- **WHEN** `tasks.py new --slug w --repos web --contract-ref items=1` runs
+- **THEN** the new task has `contract_ref: {"items": "0001"}` and `depends_on: ["0001"]`
+
+#### Scenario: invalid contract keys create nothing
+- **GIVEN** a registry with `items` and task 0001 without `contract`
+- **WHEN** `tasks.py new` gets `--contract nope`, or `--contract-ref items=1`, or both `--contract items` and
+  `--contract-ref items=base`
+- **THEN** it exits 1 naming the problem and no task dir is created
+
+#### Scenario: batch refs become real ids
+- **GIVEN** a plan whose ref 1 has `"contract": ["items"]` and ref 2 has `"contract_ref": {"items": 1}`
+- **WHEN** `tasks.py new-batch` runs
+- **THEN** task 2 stores `contract_ref.items` as task 1's real id and depends on it; a ref to a later task or to
+  a task without `contract.items` refuses the whole plan
+
+#### Scenario: a frozen hash stays
+- **GIVEN** a task whose `contract.items` holds a hash
+- **WHEN** `tasks.py update <id> --contract ''` runs
+- **THEN** it exits 1 (frozen, immutable) and the hash is unchanged
+
+### Requirement: One agent per repo in the queue
+`next` and `after_close` SHALL keep out of `parallel` every ready task that touches a repo of an `in_progress`
+work task (planning containers and parents with work children do not hold repos; tasks without repos are never
+held this way), whatever `--parent` scope is asked. `parallel` is picked in id order: a task joins when it shares
+no repo with an earlier pick (tasks without repos share one coordinator slot). `next` SHALL be the first task of
+`parallel` (null when it is empty), and `held` SHALL give `{id: reason}` for every other ready task. The session
+status queue line SHALL count them (`, N held (reasons: /angon-next)`).
+Refs: ADR 0013 · task #0083 · task #0086
+
+#### Scenario: busy repo
+- **GIVEN** task 0003 on api is `in_progress` and the ready tasks 0004 (api, web), 0005 (web), 0006 (web), 0007
+  and 0008 (no repo)
+- **WHEN** `tasks.py next` runs
+- **THEN** `next` is 0005, `parallel` is `["0005", "0007"]` and `held` is
+  `{"0004": "repo api busy (0003 in progress)", "0006": "shares repo web with 0005",
+  "0008": "coordinator slot taken by 0007"}`
+
+### Requirement: Provider and consumer tasks pair only on a frozen contract
+With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a non-narrative contract when one
+touches its provider repo and the other a consumer repo. They SHALL run together only when both hold the same
+`contract_ref.<id>` and it is `"base"` or a `done` task whose `contract.<id>` holds a hash; a missing ref never
+pairs. Two consumers never conflict, and one task spanning provider and consumer is one lane. A held task's
+reason is `contract <id>[, <id>] with <task> (no shared frozen ref)`. Without the `contracts` key nothing is
+checked. An invalid registry makes `next` fail with `contracts: the registry is invalid`.
+Refs: ADR 0013 · task #0083
+
+#### Scenario: no done contract task
+- **GIVEN** the shop registry (`items`: api provides, web consumes), contract task 0010 on api `in_progress`
+  with `contract.items` unset, and ready tasks 0001 (worker), 0003 (api) and 0004 (web)
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001"]` and `held` is `{"0003": "repo api busy (0010 in progress)",
+  "0004": "contract items with 0010 (no shared frozen ref)"}`
+
+#### Scenario: both tasks on the frozen copy
+- **GIVEN** 0010 is `done` with a hash in `contract.items`, and ready tasks 0001 (api) and 0002 (web) both have
+  `contract_ref.items` = `"0010"` (or both `"base"`)
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001", "0002"]`; with refs `"0010"` and `"base"`, or one ref missing, 0002 is held
+
+#### Scenario: no shared contract
+- **GIVEN** the shop registry and ready tasks on api and on worker
+- **WHEN** `tasks.py next` runs
+- **THEN** both are in `parallel`

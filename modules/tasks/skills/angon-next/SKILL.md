@@ -12,9 +12,12 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
 1. The `[angon status]` block from session start, if this session has one. Otherwise run
    `python3 .claude/angon/hooks/session_status.py < /dev/null`.
 2. `python3 .claude/angon/bin/tasks.py next` (add `--parent <id>` if given). It returns:
-   - `next`: the first ready task;
+   - `next`: the first ready task that can start now (null when every ready task is held);
    - `ready`: every ready task with a `why`;
-   - `parallel`: the ready tasks that share no repo;
+   - `parallel`: the ready tasks that can start now together: no repo of an `in_progress` task (1 agent per
+     repo), no shared repo, no contract conflict (ADR 0013);
+   - `held`: `{id: reason}` for every other ready task (`repo api busy (0059 in progress)`,
+     `shares repo web with 0061`, `contract items with 0083 (no shared frozen ref)`);
    - `waiting`: what the rest wait on;
    - `replan`: tasks whose dependency is abandoned or missing (they never become ready by themselves);
    - `needs_planning`: milestones without tasks;
@@ -34,6 +37,8 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
   - One task: "the next task is …".
   - Several: "these can run in parallel: …". They touch different repos and do not depend on each other.
   - Mention how many other tasks are ready and how many are waiting, in one line.
+  - `held` with a busy repo or a contract reason: one line each, `NNNN — <reason>`. A contract reason clears
+    when the contract task is done and both tasks point at it (or at `base`) with `contract_ref`.
 - **Replan** (if `replan` is not empty), before the queue: one line per task, "NNNN depends on abandoned/missing
   MMMM". Ask the user, for each: remove the dependency (the work is dropped for good) or repoint it to the
   replacement task; then `tasks.py update NNNN --depends-on <new list>`. Never leave one.

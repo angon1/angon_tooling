@@ -1,0 +1,20 @@
+{
+  "id": "0009",
+  "slug": "milestone_0009",
+  "title": "Milestone task 0009",
+  "type": "milestone",
+  "status": "planned",
+  "repos": [],
+  "branch": null,
+  "description": "Synthetic milestone 0009.",
+  "touched": [],
+  "parent": "0001",
+  "depends_on": [
+    "0007",
+    "0008"
+  ],
+  "source": "materials",
+  "external_ref": null,
+  "created": "2025-11-14T01:12:28",
+  "updated": "2025-11-14T01:12:28"
+}

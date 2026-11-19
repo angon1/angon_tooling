@@ -1,0 +1,19 @@
+{
+  "id": "0043",
+  "slug": "bugfix_0043",
+  "title": "Bugfix task 0043",
+  "type": "bugfix",
+  "status": "idea",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "bugfix/0043-bugfix-0043",
+  "description": "Synthetic bugfix 0043.",
+  "touched": [],
+  "parent": "0002",
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-14T02:28:35",
+  "updated": "2025-11-14T02:28:35"
+}

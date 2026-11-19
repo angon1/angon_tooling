@@ -82,3 +82,7 @@ TWO_REPOS = [
     {"name": "svc-web", "alias": "web", "path": "svc-web", "description": "Web", "stack": ["react"],
      "profiles": ["react-vite-ts"], "test_command": "npm test"},
 ]
+
+# the repo root first: `angon` is the library package, not scripts/angon.py (ADR 0010)
+sys.path.insert(0, str(TOOLING))
+sys.path.insert(1, str(TOOLING / "scripts"))

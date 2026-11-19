@@ -11,19 +11,20 @@ Start and drive a task. Arguments: `$ARGUMENTS`
 ## 1. Parse
 **Planned task** — `$ARGUMENTS` is a task id (`7`, `0007`, `0007_slug`), several ids, or `next`:
 - `next`: run `python3 .claude/angon/bin/tasks.py next` and use the returned task. If `next` is null, show
-  what the planned tasks are waiting on (`waiting`). If `needs_planning` lists a milestone, say so and run
+  why ready tasks are `held` (busy repo, contract) and what the planned tasks are waiting on (`waiting`). If `needs_planning` lists a milestone, say so and run
   `/angon-plan-tasks --milestone <id>` yourself (it asks for approval before creating anything). Then stop.
 - **Several ids (a parallel set):** they must not share a repo, and none may depend on another (check them
-  against `tasks.py next` → `parallel`). If two collide, say which and start them one after another instead.
+  against `tasks.py next` → `parallel`; `held` says why a task is not in it). If two collide, say which and start
+  them one after another instead.
   - Run steps 1–4 for each task. Show the plans together and get one approval.
   - Implement them in parallel, one specialist per repo (step 5).
   - Test, close and report each task on its own.
 - A `roadmap` or `milestone` is a plan container, not work: never start one. Offer to plan it instead.
-- Read its `task.json` and `memo.md`, plus the parent's `plan.md` if it has a `parent` (for a task under a
+- Run `python3 .claude/angon/bin/tasks.py show <id>` and read its `memo.md`, plus the parent's `plan.md` if it has a `parent` (for a task under a
   milestone also the roadmap's `roadmap.md`).
 - It must be `planned` (otherwise say so and stop) and every id in `depends_on` must be `done`. If a
   dependency is not done, tell the user which one and ask whether to start anyway.
-- Type, slug, repos and branch come from `task.json`. Skip the rest of this step, and in step 3 use the
+- Type, slug, repos and branch come from `tasks.py show`. Skip the rest of this step, and in step 3 use the
   "start a planned task" path.
 
 **Ad-hoc task** — extract the following from `$ARGUMENTS`. Do not split naively by spaces.
@@ -82,7 +83,7 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
 3. For anything bigger than a small fix, write `implementation_plan.md`: steps, files, risks, test strategy.
    Show the plan to the user and wait for approval before implementing.
    Plan code changes **test-first**, in this order:
-   1. the data contract (types, schemas, API shapes; `docs/api-contracts.md` when it crosses a service);
+   1. the data contract (types, schemas, API shapes; across services: the registered contract, step 5);
    2. function and class declarations (signatures, docstrings, no bodies);
    3. unit tests against them, which fail first;
    4. the implementation, until the tests pass.
@@ -107,6 +108,13 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
 ## 5. Implement
 - Delegate repo work to the right specialist subagent if one exists; otherwise do it directly.
   Different repos can be worked on in parallel. Briefs repeat the test-first order from step 4.
+- **Contracts** (config `contracts`): a brief for a task with `contract_ref` carries the contract: for
+  `{"<id>": "<T>"}` the frozen path (`tasks/<T>_*/contract/...`) and the output of
+  `python3 .claude/angon/bin/contracts.py show <id> --task <T>`; for `"base"` the output of
+  `python3 .claude/angon/bin/contracts.py show <id>`. The specialist reads shapes there, never in the other repo.
+- **Barrier:** a task whose repos hold the provider and a consumer of one contract runs the specialists in
+  sequence, provider first (its committed source is what the consumer copies), unless the task has
+  `contract_ref` for that contract.
 - Keep all scratch work in the task dir (`scripts/`, `logs/`, `tmp/`).
 - Log progress briefly in `memo.md`. As you go, record what you touch:
   `python3 .claude/angon/bin/tasks.py update <id> --touch <repo/path> ...`
@@ -148,8 +156,12 @@ PR. A user's "ask me first" wins.
    A behavior change is done only with its features: the delivered requirements and scenarios are in
    `docs/features/` (and its README index), or the OpenSpec change of this task (see the memo) is closed with
    `/angon-openspec close <id>` first.
-2. Run `python3 .claude/angon/bin/tasks.py update <id> --status done --description "<final one-line summary of what changed>"`.
-   Use `abandoned` or `blocked` instead of `done` where that fits. The output ends with `after_close`.
+2. Run `python3 .claude/angon/bin/tasks.py update <id> --description "<final one-line summary of what changed>"`,
+   then `python3 .claude/angon/bin/tasks.py close <id>`. Close is the only way to `done`; with contracts it runs
+   their checks first. Red (exit 1, nothing written): fix the failing check and close again. Pass
+   `--additive <contract> --reason "..."` only for an additive provider source change, and
+   `--skip generate|codegen --reason "..."` only when that command cannot run here. A breaking change needs a new
+   contract task. `abandoned` or `blocked` stay on `update <id> --status ...`. The output ends with `after_close`.
    `after_close.replan` lists the tasks that depend on an abandoned or missing task. Never leave one: for
    each, ask the user whether to remove the dependency (the work is dropped for good) or repoint it to the
    task that replaces it, then `tasks.py update <dependent> --depends-on <new list>`.
@@ -160,8 +172,8 @@ PR. A user's "ask me first" wins.
    record the removals in the memo's Progress log. If it refuses a path, analyse what that path is and
    suggest to the user what to do with it.
 4. **Parent complete** (`after_close.parent_complete` is set):
-   - For a milestone: check its exit criteria (memo) and record the evidence. Then set it `done` with
-     `tasks.py update <id> --status done`.
+   - For a milestone: check its exit criteria (memo) and record the evidence. Then close it with
+     `tasks.py close <id>`.
    - If the roadmap's `roadmap.md` has a status column, update that milestone's row.
    - Repeat one level up: the roadmap is done when all its milestones are.
 5. **What's next.** Don't wait to be asked:

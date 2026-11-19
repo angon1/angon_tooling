@@ -3,9 +3,18 @@ import sys
 
 import pytest
 
-from conftest import TOOLING, run
+from conftest import Project, run
 
-TASKS_PY = TOOLING / "modules" / "tasks" / "bin" / "tasks.py"
+TASKS_PY = None  # the tasks.py of a rendered instance (it loads the library from the instance's lib/)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def instance(tmp_path_factory):
+    global TASKS_PY
+    project = Project(tmp_path_factory.mktemp("instance"))
+    project.config(modules=["core", "tasks"])
+    project.angon("render")
+    TASKS_PY = project.root / ".claude" / "angon" / "bin" / "tasks.py"
 
 
 def stats(root, *args):
@@ -120,14 +129,30 @@ def test_closed_prefers_closed_field_over_updated(root):
     assert js(root)["process"]["closed"] == 4
 
 
-def test_update_done_sets_closed(tmp_path):
+def test_close_sets_closed(tmp_path):
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude/angon.config.json").write_text(json.dumps(
         {"schema_version": 2, "project_name": "d", "modules": ["core", "tasks"], "repos": []}))
     run([sys.executable, str(TASKS_PY), "--project-dir", str(tmp_path), "new", "--slug", "x"])
     meta = lambda: json.loads((tmp_path / "tasks/0001_x/task.json").read_text())
     assert "closed" not in meta()
-    run([sys.executable, str(TASKS_PY), "--project-dir", str(tmp_path), "update", "1", "--status", "done"])
+    run([sys.executable, str(TASKS_PY), "--project-dir", str(tmp_path), "close", "1"])
     assert len(meta()["closed"]) == 19  # ISO seconds, like updated
     run([sys.executable, str(TASKS_PY), "--project-dir", str(tmp_path), "update", "1", "--status", "in_progress"])
     assert "closed" not in meta()
+
+
+@pytest.mark.parametrize("body,expected", [
+    ("- 3 passed", True), ("1425 passed, 1 skipped in 95s", True), ("2 failed, 10 passed", True),
+    ("Ran 6 tests in 0.01s\n\nOK", True), ("FAILED tests/test_x.py::test_y", True),
+    ("- 2026-11-01 implemented the parser, then refactored", False), ("tests run, all good", False),
+    ("ok, looks fine", False), ("", False)])
+def test_tests_in_memo_needs_a_result(body, expected):
+    from angon.tasks.stats import tests_recorded
+    assert tests_recorded(f"# m\n\n## Tests\n<!-- 3 passed -->\n{body}\n\n## Next\n- 5 passed\n") is expected
+
+
+def test_tests_section_with_progress_lines_only_is_not_counted(root):
+    memo = root / "tasks/0001_a/memo.md"
+    memo.write_text("# 0001\n\n## Tests\n<!-- hint -->\n- 2026-11-01 wrote the parser\n- 2026-11-01 review fixes\n")
+    assert js(root)["process"]["tests_in_memo"] == 2

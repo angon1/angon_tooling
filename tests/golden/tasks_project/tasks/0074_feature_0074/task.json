@@ -1,0 +1,20 @@
+{
+  "id": "0074",
+  "slug": "feature_0074",
+  "title": "Zażółć gęślą jaźń — ü",
+  "type": "feature",
+  "status": "in_progress",
+  "repos": [
+    "svc-api",
+    "svc-web"
+  ],
+  "branch": "feature/0074-feature-0074",
+  "description": "Synthetic feature 0074.",
+  "touched": [],
+  "parent": null,
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-15T10:00:00",
+  "updated": "2025-11-15T11:00:00"
+}

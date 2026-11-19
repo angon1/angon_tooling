@@ -1,0 +1,19 @@
+{
+  "id": "0040",
+  "slug": "feature_0040",
+  "title": "Feature task 0040",
+  "type": "feature",
+  "status": "idea",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "feature/0040-feature-0040",
+  "description": "Synthetic feature 0040.",
+  "touched": [],
+  "parent": "0001",
+  "depends_on": [],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-14T01:58:52",
+  "updated": "2025-11-14T01:58:52"
+}

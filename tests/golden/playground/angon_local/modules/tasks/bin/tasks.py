@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Task bookkeeping for an angon project_dir.
+
+Each task lives in tasks/NNNN_slug/ and owns a task.json. tasks/tasks_map.json is GENERATED from all
+task.json files (build-map) — never edit it by hand. Stdlib only.
+
+  tasks.py new --slug add-login --title "Add login" --type feature --repos api,web [--description ...]
+               [--status planned|idea] [--parent 0001] [--depends-on 0002,0003] [--source materials]
+               [--external-ref PROJ-12] [--insert-before 0012]
+           (--insert-before: the new task takes 0012's place in the chain — it inherits 0012's depends_on
+            unless given, and 0012 then depends on the new task instead of the dependencies it carries;
+            e.g. a milestone inserted into a roadmap)
+  tasks.py update 0002 [--status done] [--touch api/src/auth.py,web/x.py ... (repeatable)] [--description ...] [--branch ...]
+                       [--repos api,web | --repos ""] [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
+           (--repos replaces the list; the branch is derived when it needs one, cleared when it does not;
+            closing a task (done/abandoned) also reports a parent whose children (ideas aside) are all finished,
+            the queue, and `replan`: tasks whose dependency is abandoned or missing;
+            --status in_progress also starts planned ancestors, listed in containers_started; idea/blocked
+            ancestors stay as they are and are listed in containers_not_started)
+  tasks.py show 0002
+  tasks.py list
+  tasks.py new-batch plan.json    a parent feature task + planned children in one call (angon-plan-tasks):
+           {"source": "materials", "parent": {"slug": ..., "title": ..., "description": ...},
+            "tasks": [{"ref": 1, "slug": ..., "title": ..., "type": "feature", "repos": ["api"],
+                       "depends_on": [<earlier ref> | "<existing id>"], "description": ...,
+                       "goal": ..., "acceptance": [...], "context": [...], "external_ref": ...}]}
+           ("parent_id": "0007" instead of "parent" adds children to an existing task)
+           Contract: ref is an int; depends_on is a list of ints (earlier refs) and 4-digit strings (existing
+           ids, "0007"; "7" is rejected); type (optional, no branch without it) is one of conventions.task_types
+           or roadmap/milestone. The whole plan is validated before the first task is created.
+  tasks.py stats [--as-of DATE|DATETIME] [--json]
+                                  read-only process and outcome metrics (closed/code tasks, tests in memo, plan,
+                                  decisions, user decisions with a quote, fix within 14 days, feedback per 10 tasks)
+                                  from tasks/ and notes/angon_feedback.md; a date alone means end of that day;
+                                  a task is closed at its `closed` timestamp (set by update --status done; `updated`
+                                  for older tasks)
+Writers (new, new-batch, update) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
+  tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done,
+                                  plus every ready task with a one-line reason (ready), the ready tasks that can
+                                  run in parallel (parallel: no shared repo), what the rest wait on (waiting),
+                                  ready milestones that have no tasks yet (needs_planning), and unfinished tasks
+                                  with an abandoned or missing dependency (replan: remove or repoint it)
+Planning hierarchy (all in tasks/): roadmap -> milestone -> tasks (blueprint, angon-plan-tasks --roadmap), or
+story/feature parent -> tasks (one big story). roadmap/milestone are plan containers, never "next".
+  tasks.py build-map             tasks/tasks_map.json + the human-readable status page (layout.status_page,
+                                  default tasks/STATUS.md)
+  tasks.py cleanup [--delete PATH ...]
+                                  list project_dir cleanup candidates; --delete removes the listed ones (paths as
+                                  listed; any non-candidate refuses the whole call, nothing is deleted)
+Repos are validated against .claude/angon.config.json (an alias is stored as the repo name). A repo with
+"workflow": "trunk" gets no task branch.
+
+Planned tasks (from angon-plan-tasks) are started by setting --status in_progress (planned parents follow).
+An idea (--status idea) is a suggestion that is not decided or needs planning first: listed in `next` (ideas),
+never started from there; `update --status planned` turns it into work.
+"""
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] / "lib"))
+from angon.tasks import cleanup, ops, stats  # noqa: E402
+from angon.tasks.mapfile import build_map  # noqa: E402
+from angon.tasks.store import NEW_STATUSES, SOURCES, STATUSES, TaskError, read_meta, task_dirs  # noqa: E402
+
+
+def default_project_dir():
+    # .claude/angon/bin/tasks.py -> project_dir
+    return Path(os.path.abspath(__file__)).parents[3]
+
+
+def dump(data):
+    print(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+def ids(csv):
+    """--depends-on text -> the list of ids (None when the option is absent)."""
+    return csv.split(",") if csv is not None else None
+
+
+def run(args, tasks_root, project_dir):
+    if args.cmd == "new":
+        dump(ops.new_task(
+            tasks_root, project_dir, slug=args.slug, title=args.title, type=args.type,
+            repos=[r for r in (args.repos or "").split(",") if r], branch=args.branch, description=args.description,
+            status=args.status, parent=args.parent, depends_on=ids(args.depends_on or None),
+            insert_before=args.insert_before, source=args.source, external_ref=args.external_ref))
+    elif args.cmd == "new-batch":
+        try:
+            plan = json.loads(Path(args.file).read_text())
+        except (OSError, ValueError) as exc:
+            raise TaskError(f"cannot read {args.file}: {exc}") from None
+        dump(ops.new_batch(tasks_root, project_dir, plan))
+    elif args.cmd == "update":
+        dump(ops.update_task(
+            tasks_root, project_dir, args.task, status=args.status, title=args.title, description=args.description,
+            branch=args.branch,
+            repos=[r.strip() for r in args.repos.split(",") if r.strip()] if args.repos is not None else None,
+            touch=[x.strip() for v in args.touch or [] for x in v.split(",")], parent=args.parent,
+            depends_on=ids(args.depends_on), external_ref=args.external_ref))
+    elif args.cmd == "show":
+        print(json.dumps(ops.show_task(tasks_root, project_dir, args.task), indent=2))
+    elif args.cmd == "list":
+        if not tasks_root.exists():
+            return
+        for d in task_dirs(tasks_root):
+            m = read_meta(d) or {}
+            deps = m.get("depends_on") or []
+            print(f"{d.name:40} {m.get('status', '?'):12} {m.get('title', '')}"
+                  + (f"  (after {', '.join(deps)})" if deps else ""))
+    elif args.cmd == "next":
+        dump(ops.next_report(tasks_root, project_dir, args.parent))
+    elif args.cmd == "stats":
+        s = stats.collect_stats(project_dir, stats.parse_as_of(args.as_of))
+        if args.json:
+            dump({k: v for k, v in s.items() if k != "containers"})
+        else:
+            print(stats.format_stats(s))
+    elif args.cmd == "cleanup":
+        if args.delete is None:
+            print("\n".join(f"{p} — {r}" for p, r in cleanup.cleanup_candidates(tasks_root, project_dir))
+                  or "nothing to clean up")
+        else:
+            for line in cleanup.delete_candidates(tasks_root, project_dir, args.delete):
+                print(line)
+    elif args.cmd == "build-map":
+        tasks_root.mkdir(exist_ok=True)
+        missing = build_map(tasks_root, project_dir)
+        print(f"tasks_map.json: {len(task_dirs(tasks_root))} tasks" +
+              (f" ({len(missing)} without task.json: {', '.join(missing)})" if missing else ""))
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="tasks", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--project-dir", default=str(default_project_dir()))
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    n = sub.add_parser("new")
+    n.add_argument("--slug", required=True)
+    n.add_argument("--title")
+    n.add_argument("--type")
+    n.add_argument("--repos", help="comma-separated repo names or aliases")
+    n.add_argument("--branch", help="override the derived branch name")
+    n.add_argument("--description")
+    n.add_argument("--status", choices=NEW_STATUSES, default="in_progress")
+    n.add_argument("--parent", help="id of the parent (feature) task")
+    n.add_argument("--depends-on", help="comma-separated ids of tasks that must be done first")
+    n.add_argument("--insert-before", help="id: the new task takes that task's place in the dependency chain "
+                                           "(inherits its depends_on unless given; that task then depends on it)")
+    n.add_argument("--source", choices=SOURCES, default="chat")
+    n.add_argument("--external-ref", help="tracker key (e.g. a Jira/ADO id)")
+
+    u = sub.add_parser("update")
+    u.add_argument("task", help="task id (e.g. 0002 or 2)")
+    u.add_argument("--status", choices=STATUSES)
+    u.add_argument("--title")
+    u.add_argument("--description")
+    u.add_argument("--branch")
+    u.add_argument("--repos", help="comma-separated names or aliases, replaces the list ('' clears it)")
+    u.add_argument("--touch", nargs="+", action="extend",
+                   help="paths/areas changed by this task (appended; repeatable, commas split)")
+    u.add_argument("--parent", help="parent task id ('' clears it)")
+    u.add_argument("--depends-on", help="comma-separated ids, replaces the list ('' clears it)")
+    u.add_argument("--external-ref", help="tracker key ('' clears it)")
+
+    s = sub.add_parser("show")
+    s.add_argument("task")
+    sub.add_parser("list")
+    b = sub.add_parser("new-batch")
+    b.add_argument("file", help="plan JSON (see the module docstring)")
+    x = sub.add_parser("next")
+    x.add_argument("--parent", help="only children of this task")
+    sub.add_parser("build-map")
+    st = sub.add_parser("stats")
+    st.add_argument("--as-of", help="date (end of that day) or datetime; default now")
+    st.add_argument("--json", action="store_true")
+    c = sub.add_parser("cleanup")
+    c.add_argument("--delete", nargs="+", metavar="PATH", help="delete these listed candidates (all or nothing)")
+
+    args = ap.parse_args()
+    project_dir = Path(args.project_dir).resolve()
+    try:
+        run(args, project_dir / "tasks", project_dir)
+    except TaskError as exc:
+        print(f"tasks: error: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
+# local override of the upstream file (golden marker)

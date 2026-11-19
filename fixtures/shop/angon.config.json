@@ -13,5 +13,9 @@
      "rules": ["Never edit openapi/api.openapi.json or src/api/schema.d.ts by hand: run scripts/sync_contract.py, then gen_types.py."]},
     {"name": "worker", "alias": "worker", "path": "worker", "description": "Trivial item-total worker", "stack": ["python"],
      "profiles": [], "test_command": "python3 -m unittest discover -s tests -t .", "git": "commit"}
-  ]
+  ],
+  "contracts": {
+    "items": {"type": "openapi", "provider": "api", "source": "openapi.json", "generate": "python3 export_openapi.py",
+              "consumers": [{"repo": "web", "copy": "openapi/api.openapi.json", "codegen": "python3 gen_types.py"}]}
+  }
 }

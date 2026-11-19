@@ -1,0 +1,21 @@
+{
+  "id": "0065",
+  "slug": "bugfix_0065",
+  "title": "Depends on abandoned",
+  "type": "bugfix",
+  "status": "planned",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "bugfix/0065-bugfix-0065",
+  "description": "Synthetic bugfix 0065.",
+  "touched": [],
+  "parent": null,
+  "depends_on": [
+    "0022"
+  ],
+  "source": "chat",
+  "external_ref": null,
+  "created": "2025-11-15T10:00:00",
+  "updated": "2025-11-15T11:00:00"
+}

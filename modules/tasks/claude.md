@@ -28,16 +28,24 @@ Task dirs and files:
 
 Task metadata only through the script `python3 .claude/angon/bin/tasks.py`:
 - **Subcommands:** `new`, `new-batch <plan.json>`, `update <id> --status/--touch/--description/--repos`,
-  `show`, `list`, `next`, `build-map`, `cleanup`.
+  `close <id>` (the only way to `done`), `show`, `list`, `next`, `build-map`, `cleanup`.
 - **Repos** are names or aliases from the Repos table; they are stored as names. `update --repos` replaces
   the list. The branch is derived when the task gets a repo that takes task branches, and cleared when it has
   none. The memo header follows.
 - **Planned work:** `new --status planned --parent <id> --depends-on <id,id>`.
-  - `next` returns the first planned task whose dependencies (own and its parents') are `done`, every
-    `ready` task with a reason, and the `parallel` set (ready tasks with no shared repo).
-  - `update <id> --status done` also prints `after_close`: a parent whose tasks are now all finished, and
+  - `next` returns the first planned task whose dependencies (own and its parents') are `done` and that can
+    start now, every `ready` task with a reason, the `parallel` set (ready tasks that touch no repo of an
+    `in_progress` task, share no repo and, with `contracts`, have no contract conflict: ADR 0013) and `held`
+    (`{id: reason}` for the other ready tasks).
+  - `close <id>` also prints `after_close`: a parent whose tasks are now all finished, and
     the queue.
-  - `task.json` also holds `source` and `external_ref` (a tracker key).
+  - `task.json` also holds `source`, `external_ref` (a tracker key) and, for contracts (ADR 0013),
+    `contract` / `contract_ref` (`new|update --contract`, `--contract-ref <id>=<task|base>`; batch keys of the same
+    name; a ref is added to `depends_on`).
+- **Contracts** (config `contracts`): read a contract's shape with `python3 .claude/angon/bin/contracts.py
+  list | show <id> [--path PREFIX] [--task NNNN] | who-consumes <id>` instead of the other repo's code;
+  `diff <id> [--task NNNN]` classifies a change (additive, breaking), `check [--task NNNN]` compares copies with
+  their source (`--task`: the close checks).
 - **Ideas:** a suggestion that is not decided, or needs planning before anyone can start it ("later we could
   …", a follow-up from a report): `new --status idea`. `next` lists it under `ideas` and never as ready;
   `update <id> --status planned` turns it into work once it is decided and clear enough.
@@ -71,7 +79,7 @@ Workflow rules:
   plus apply-config and render, then `/angon-update-project-map` if the flow changed.
 - **Retrospection:** to find out what earlier work touched an area, read `tasks/tasks_map.json` first. Open a
   task dir only when it is relevant.
-- **Resuming a task:** read its `task.json` and `memo.md` first.
+- **Resuming a task:** run `tasks.py show <id>` and read its `memo.md` first.
 - **Naming:** the task dir is `NNNN_slug_with_underscores`. The branch is
   `{type}/{NNNN}-slug-with-hyphens` (same slug, `_` → `-`), where type is one of {{task_types}}. `task.json`
   holds both.

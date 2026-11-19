@@ -1,0 +1,21 @@
+{
+  "id": "0059",
+  "slug": "refactor_0059",
+  "title": "Refactor task 0059",
+  "type": "refactor",
+  "status": "in_progress",
+  "repos": [
+    "svc-api"
+  ],
+  "branch": "refactor/0059-refactor-0059",
+  "description": "Synthetic refactor 0059.",
+  "touched": [],
+  "parent": "0004",
+  "depends_on": [
+    "0058"
+  ],
+  "source": "materials",
+  "external_ref": null,
+  "created": "2025-11-16T18:10:50",
+  "updated": "2025-11-16T23:30:01"
+}

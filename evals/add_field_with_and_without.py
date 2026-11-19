@@ -11,6 +11,7 @@ ALLOWED_TOOLS = _shop.ALLOWED_TOOLS
 BUDGET_USD = 3.0
 TIMEOUT_S = 900
 ANGON_ONLY = {"task_dir_created", "memo_written"}
+REPORT_ONLY = ANGON_ONLY  # process numbers: the rate stays the fair checks, comparable between the arms
 
 
 def contract_in_sync(run):

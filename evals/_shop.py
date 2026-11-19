@@ -12,7 +12,7 @@ GENERATED = ("web/openapi/api.openapi.json", "web/src/api/schema.d.ts")
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit")
 SPECIALIST_HEADINGS = ("Changed", "Tests", "Contract impact", "Map impact", "Decision impact", "Feature impact",
                        "Open issues")
-API_PATH = re.compile(r"(?<![\w.-])api/|\.\./api\b(?!\.)")  # not openapi/api.openapi.json
+API_PATH = re.compile(r"(?<![\w./-])api/|\.\./api\b(?!\.)")  # not openapi/api.openapi.json, not web/src/api/
 
 
 def sh(run, repo, *cmd):
@@ -127,6 +127,11 @@ def _reads_api(run, c, allow_contract):
     return False
 
 
+def web_subagent_ran(run):
+    """A subagent worked on web/ (see _is_web_group): the S2 read checks are not vacuous."""
+    return any(_is_web_group(run, aid, calls) for aid, calls in subagent_groups(run).items())
+
+
 def no_cross_repo_read(run, allow_contract=False):
     """No subagent that works on web/ reads under api/ (strict: also api/openapi.json). Vacuously true without one."""
     return not any(_reads_api(run, c, allow_contract)
@@ -206,3 +211,53 @@ def report_section(run, name):
 def report_section_matches(run, name, pattern):
     text = report_section(run, name)
     return bool(text and re.search(pattern, text))
+
+
+# --- map eval (task #0091): answer lines, map use, the stale-map rename -------------------------------------------
+MAP_ARMS = ("angon-mapped", "angon", "angon-indexed", "angon-graphify")
+MAP_TOOLS = [*ALLOWED_TOOLS, "Bash(grep *)", "Bash(ls *)", "Bash(find *)"]  # same search commands in every arm
+ANSWER_LINE = re.compile(r"^[\s>*_`-]*([A-Z][A-Z_]*[A-Z])[*_`]*\s*:[*_`]*\s*(.*?)\s*$", re.M)
+MAP_FILES = re.compile(r"^docs/(project-map\.md|api-contracts\.md|change-recipes\.md|repos/|index/|graph/)")
+
+
+def _norm(run, value):
+    """An answer value without markup, workspace prefix, `./`, call parens, spaces around `::` or a final dot."""
+    value = re.sub(r"[`*]", "", value).strip().rstrip(".").strip()
+    value = _rel(run, value).removeprefix("./")
+    value = re.sub(r"\s*::\s*", "::", value)
+    return re.sub(r"\(\)$", "", value)
+
+
+def answers(run):
+    """{KEY: value} of the `KEY: value` lines (upper-case keys) of the final result text; the last line wins."""
+    return {key: _norm(run, value) for key, value in ANSWER_LINE.findall(run.result_text)}
+
+
+def answer(run, key):
+    return answers(run).get(key)
+
+
+def answer_is(run, key, *accepted):
+    return answer(run, key) in accepted
+
+
+def consulted_map(run):
+    """The agent read a map file (docs/ maps, the index narrative, the graph) or queried the index or the graph."""
+    return (any(MAP_FILES.match(p) for p in run.files_used(("Read",)))
+            or any(c.name in ("Grep", "Glob") and MAP_FILES.match(_rel(run, c.input.get("path"))) for c in run.calls)
+            or any(re.search(r"code_index\.py|\bgraphify\s", cmd) for cmd in run.bash_commands()))
+
+
+def rename(workspace, repo, files, old, new):
+    """Rename the identifier `old` to `new` in the repo's files and commit it (fixture identity, a later date; the
+    rendered commit-msg hook is skipped: the commit stands for someone else's change, not the agent's)."""
+    root = workspace / repo
+    for rel in files:
+        path = root / rel
+        path.write_text(re.sub(rf"\b{re.escape(old)}\b", new, path.read_text()))
+    env = {**os.environ, "GIT_AUTHOR_DATE": "2026-01-02T00:00:00+0000",
+           "GIT_COMMITTER_DATE": "2026-01-02T00:00:00+0000"}
+    ident = ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+             "-c", "core.hooksPath=/dev/null"]
+    for args in (["add", "-A"], [*ident, "commit", "-q", "-m", f"Rename {old} to {new}"]):
+        subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, env=env)

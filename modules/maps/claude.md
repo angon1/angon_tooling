@@ -5,8 +5,9 @@ Read the maps instead of exploring cold. Maps can lag the code: verify a claim b
   @docs/project-map.md
 - **Repo maps** — read one before working in that repo (specialists read theirs themselves):
 {{repo_maps_list}}
-- **Cross-service contracts** — endpoints and payloads between services: `docs/api-contracts.md`.
-  Read it before any change that crosses a service boundary.
+- **Cross-service contracts** — shapes of a registered contract: `python3 .claude/angon/bin/contracts.py show
+  <id>` (config `contracts`). `docs/api-contracts.md` holds what no spec file holds: common rules, enforcers,
+  proxies, mismatches, narrative contracts. Read both before any change that crosses a service boundary.
 - **Change recipes** — cross-repo step lists (repo + file + symbol, in order) for recurring changes:
   `docs/change-recipes.md`. Read it before such a change.
 - **Map conventions:** structure only (no task history, no roadmap state), `file` + `symbol` pointers (never
