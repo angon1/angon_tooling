@@ -340,3 +340,83 @@ def test_trunk_repo_with_touched_paths_needs_a_run(project):
         close(project)
     test(project)
     assert close(project)["status"] == "done"
+
+
+# --- close gate: specialist report (ADR 0018, task #0107) ----------------------------------------------------
+
+def report(project, text="## Changed\n- src/app.py\n\n## Tests\n- 3 passed\n", on=None):
+    """Capture a specialist report of web the way the SubagentStop hook does (repo checked out on `on` meanwhile)."""
+    from angon.tasks import reports
+    if on:
+        run(["git", "-C", str(project / "web"), "checkout", "-q", on])
+    path, warning = reports.capture(project, {"agent_type": "angon-w-specialist", "agent_id": "a1",
+                                              "last_assistant_message": text})
+    if on:
+        run(["git", "-C", str(project / "web"), "checkout", "-q", "-"])
+    assert warning is None
+    return path
+
+
+@pytest.fixture
+def specialists(project):
+    write_cfg(project, {}, modules=["tasks", "specialists"])
+    task(project)
+    change(project, {"src/app.py": "x = 2\n", "tests/test_app.py": "# t\n"})
+    test(project)
+    return project
+
+
+def report_row(out):
+    return next(r for r in out["checks"] if r["check"] == "report")
+
+
+def test_code_change_without_a_report_refuses_naming_the_skip(specialists):
+    with pytest.raises(TaskError) as exc:
+        close(specialists)
+    assert "web report: no specialist report with a ## Tests section (reports/w_*.md)" in str(exc.value)
+    assert "--skip report --reason" in str(exc.value)
+
+
+def test_report_with_tests_on_the_task_branch_closes(specialists):
+    report(specialists)
+    row = report_row(close(specialists))
+    assert row["ok"] is True and row["detail"] == "reports/w_1.md (branch feature/0001-t)"
+
+
+def test_newest_report_with_tests_counts_a_later_follow_up_does_not_hide_it(specialists):
+    report(specialists)
+    report(specialists, text="Answer to a follow-up question, no tests here.")
+    assert report_row(close(specialists))["detail"] == "reports/w_1.md (branch feature/0001-t)"
+
+
+def test_report_without_tests_refuses(specialists):
+    report(specialists, text="## Changed\n- src/app.py\n**Tests:** 3 passed\n")
+    with pytest.raises(TaskError, match="web report: no specialist report with a ## Tests section"):
+        close(specialists)
+
+
+def test_report_captured_on_another_branch_refuses(specialists):
+    report(specialists, on="main")
+    with pytest.raises(TaskError, match=r"web report: reports/w_1.md was captured on main, not feature/0001-t"):
+        close(specialists)
+    report(specialists)  # a newer one on the task branch wins
+    assert report_row(close(specialists))["ok"] is True
+
+
+def test_skip_report_with_reason(specialists):
+    out = close(specialists, skip=["report"], reason="done by the coordinator")
+    assert report_row(out)["skipped"] is True
+    assert meta(specialists)["close_skipped"][0]["check"] == "report"
+
+
+def test_docs_only_change_or_specialists_off_needs_no_report(project):
+    write_cfg(project, {}, modules=["tasks", "specialists"])
+    task(project)
+    change(project, {"docs/a.txt": "a\n", "README.md": "new\n"})
+    test(project)
+    assert all(r["check"] != "report" for r in close(project)["checks"])
+    write_cfg(project, {}, modules=["tasks"])
+    task(project, slug="u")
+    change(project, {"src/app.py": "x = 3\n", "tests/test_app.py": "# u\n"})
+    out = ops.close_task(project / "tasks", project, "2", skip=["test"], reason="r")
+    assert all(r["check"] != "report" for r in out["checks"])

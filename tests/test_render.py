@@ -126,7 +126,7 @@ def test_settings_merge(project):
     project.config(**cfg)
     project.angon("render")
     s = json.loads(project.read(".claude/settings.json"))
-    assert set(s["hooks"]) == {"PreToolUse", "UserPromptSubmit", "SessionStart"}
+    assert set(s["hooks"]) == {"PreToolUse", "UserPromptSubmit", "SessionStart", "SubagentStop"}  # tasks: ADR 0018
     assert len(s["hooks"]["PreToolUse"]) == 4  # tooling-guard (core) + tmp-guard + git-guard + env-guard
     assert s["attribution"] == {"commit": "", "pr": "", "sessionUrl": False}
     allow = s["permissions"]["allow"]
