@@ -31,9 +31,9 @@ Steps 1–6 below are story mode; the roadmap and milestone modes reuse them as 
 - Where the tasks will come from: `chat` (described in conversation), `materials` (files/specs/URLs).
   `tracker` is reserved for a future Jira/ADO source; if the user gives tracker keys, keep them for
   `--external-ref`.
-- Project context: `docs/project-map.md` and `docs/api-contracts.md` (rules, narrative) if they exist, the
-  registered contracts (`python3 .claude/angon/bin/contracts.py list`, shapes with `show <id>`), plus the repo map
-  (`docs/repos/<alias>.md`) and rules (`.claude/rules/angon-repo-<alias>.md`) of every repo the feature may touch.
+- Project context: `docs/project-map.md`, the registered contracts (`python3 .claude/angon/bin/contracts.py list`,
+  shapes with `show <id>`), and the rules (`.claude/rules/angon-repo-<alias>.md`) of every repo the feature may
+  touch; locate code with `code_index.py query|explain`.
   Use **angon-code-searcher** when you need to know where something lives. Do not read whole repos.
 - What the touched repos do now: `<repo>/docs/features/README.md` and the capability files it points to (the
   hub's `docs/project/features/` for cross-repo ones); for a repo with its own specs (`· specs:` in the
@@ -159,7 +159,7 @@ Also started by itself: when `/angon-new-task` closes a milestone's last task, i
 done, planning the next one" and invokes this mode. Nothing is created before the user approves the plan.
 1. Read `<roadmap dir>/roadmap.md`, the milestone's `memo.md` (goal, exit criteria, scope), and what the
    finished milestones taught: their `plan.md`, the memos of their done tasks (Progress log, decisions) and the
-   current maps. The roadmap may need an update — say so before planning.
+   project map. The roadmap may need an update — say so before planning.
 2. Continue with story mode steps 2–6 for this milestone: `"parent_id": "<milestone id>"`, its `plan.md` in
    the milestone dir. If the milestone's scope changed, update its memo and `roadmap.md` too.
 

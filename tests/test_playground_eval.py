@@ -134,7 +134,7 @@ def test_angon_arm_removes_maps_seeds_and_commits_in_the_docs_repo(tmp_path, pri
     ws = mp.make_playground(tmp_path / "ws", "angon", pristine, deps=False)["project_dir"]
     assert (ws / "docs/project-map.md").read_text() != PROJECT_MAP  # render's never-mapped seed
     assert not (ws / "docs/repos/web.md").exists() or "LLM map" not in (ws / "docs/repos/web.md").read_text()
-    assert "LLM map" not in (ws / "docs/api-contracts.md").read_text()
+    assert not (ws / "docs/api-contracts.md").exists()  # no longer seeded (ADR 0014)
     assert (ws / "docs/project/architecture.md").is_file()  # project docs stay
     assert git_out(ws / "p-docs", "log", "-1", "--format=%s").strip() == "eval: arm angon"
     assert mp.dirty_repos(ws) == []

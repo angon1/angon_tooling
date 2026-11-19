@@ -21,8 +21,9 @@ def test_first_render_generates_instance_and_seeds(project):
                 ".claude/skills/angon-plan-tasks/SKILL.md",
                 ".claude/angon/bin/tasks.py", ".claude/angon/manifest.json", "tasks/tasks_map.json"]:
         assert project.exists(rel), rel
-    for rel in ["docs/project-map.md", "docs/api-contracts.md", "docs/repos/api.md", "docs/repos/web.md"]:
-        assert project.exists(rel) and f"* {rel}" in out, rel
+    assert project.exists("docs/project-map.md") and "* docs/project-map.md" in out
+    for rel in ["docs/api-contracts.md", "docs/change-recipes.md", "docs/repos"]:  # dropped by ADR 0014
+        assert not project.exists(rel), rel
 
 
 def test_render_is_idempotent(project):
@@ -35,9 +36,9 @@ def test_render_is_idempotent(project):
 def test_seeds_are_never_overwritten(project):
     full(project)
     project.angon("render")
-    (project.root / "docs/repos/api.md").write_text("mine\n")
+    (project.root / "docs/project-map.md").write_text("mine\n")
     project.angon("render")
-    assert project.read("docs/repos/api.md") == "mine\n"
+    assert project.read("docs/project-map.md") == "mine\n"
 
 
 def test_template_variables_and_generated_note(project):
@@ -81,13 +82,13 @@ def test_disabling_modules_removes_their_files(project):
     claude = project.read("CLAUDE.md")
     for word in ("handoff", "tmp-guard", "Specialists", "Git guard", "@docs/"):
         assert word not in claude, word
-    assert project.exists("docs/repos/api.md")  # seeds are project-owned, kept
+    assert project.exists("docs/project-map.md")  # seeds are project-owned, kept
 
 
 def test_requires_pulls_dependencies(project):
-    project.config(modules=["specialists"])
+    project.config(modules=["session-status"])
     out = project.angon("render").stdout
-    assert "modules: core, maps, specialists" in out
+    assert "modules: core, tasks, session-status" in out
 
 
 def test_errors(project):
@@ -589,34 +590,37 @@ print(json.dumps({{"url": "https://x/pr/1", "statusCheckRollup": [
     assert state.read_text() == "2"
 
 
-def test_check_maps_flags_history_line_pointers_and_long_cells(project):
-    import subprocess
-    import sys
+def test_code_index_lookups_are_allowed_and_build_asks(project):
     project.config(modules=["core", "maps", "permissions"], repos=[TWO_REPOS[0]])
     project.angon("render")
-    lint = lambda: subprocess.run([sys.executable, str(project.root / ".claude/angon/bin/check_maps.py"),
-                                   "--project-dir", str(project.root)], capture_output=True, text=True)
-    seeded = lint()
-    assert seeded.returncode == 0 and "maps clean (4 checked)" in seeded.stdout  # seeds follow the rules
-    m = project.root / "docs/repos/api.md"
-    m.write_text(m.read_text() + "\n## Planned (M3)\n- `app/main.py:42` handler, added in #0042\n"
-                 "- 128 tests pass\n| " + "x" * 300 + " |\nMapped at commit: `abc1234`\n")
-    out = lint()
-    assert out.returncode == 1
-    for needle in ("docs/repos/api.md:", "planned/state section", "line pointer `app/main.py:42`",
-                   "task reference #0042", "volatile fact '128 tests'", "cell/line over 250 chars", "backticked sha"):
-        assert needle in out.stdout, needle
-    assert "Bash(python3 .claude/angon/bin/check_maps.py *)" in project.read(".claude/settings.json")
     settings = project.read(".claude/settings.json")
     assert "Bash(python3 .claude/angon/bin/code_index.py query *)" in settings
     assert "Bash(python3 .claude/angon/bin/code_index.py explain *)" in settings
     assert "code_index.py build" not in settings  # writes the index file: asks
-    assert "## Failure paths" in m.read_text() and project.exists("docs/change-recipes.md")
-    r = project.root / "docs/change-recipes.md"
-    r.write_text(r.read_text() + "\n## New field\n**Order:** api → web\n**api**\n1. x\n\n## New source\n**api**\n")
-    out = lint().stdout
-    assert "recipe 'New source' has no **Order:** line" in out and "'New field'" not in out
-    assert "<Recipe name>" not in out  # the commented-out template is not a recipe
+    assert not project.exists(".claude/angon/bin/check_maps.py") and "check_maps" not in settings
+
+
+def test_render_warns_about_dropped_maps_and_overrides_of_removed_files(project):
+    project.config(modules=["core", "maps"], repos=[TWO_REPOS[0]])
+    project.angon("render")
+    old = {"docs/repos/api.md": "# api map\n", "docs/api-contracts.md": "rules\n", "docs/change-recipes.md": "r\n"}
+    for rel, text in old.items():
+        (project.root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (project.root / rel).write_text(text)
+    gone = "modules/maps/skills/angon-update-repo-map/SKILL.md"
+    manifest = project.root / ".claude/angon/manifest.json"
+    manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "local_overrides": {gone: "0" * 64}}))
+    override = project.root / "angon_local" / gone
+    override.parent.mkdir(parents=True)
+    override.write_text("---\nname: angon-update-repo-map\ndescription: local\n---\nlocal\n")
+    leftover = ("warning: docs/repos, docs/api-contracts.md, docs/change-recipes.md: no longer used (ADR 0014): move "
+                "what is still true (rules, proxies, mismatches) into docs/project-map.md, then delete them")
+    out = project.angon("render").stdout
+    assert leftover in out
+    assert f"warning: angon_local/{gone}: upstream removed this file, so it now renders as a project file" in out
+    out = project.angon("render").stdout
+    assert leftover in out and "upstream removed" not in out  # leftovers: every render; the override: once
+    assert all(project.read(rel) == text for rel, text in old.items())  # project-owned: never deleted
 
 
 def test_models_default_per_role_and_can_be_changed(project):
@@ -683,7 +687,7 @@ def test_spec_repos_are_detected_respected_and_the_openspec_flow_is_opt_in(proje
     project.config(modules=["core", "specialists", "permissions", "openspec"], repos=spec_repos,
                    openspec={"command": "npx -y @fission-ai/openspec@1.14.1"})
     out = project.angon("render").stdout
-    assert "modules: core, maps, specialists, permissions, tasks, openspec" in out
+    assert "modules: core, specialists, permissions, tasks, openspec" in out
     claude = project.read("CLAUDE.md")
     assert "## OpenSpec (task = change)" in claude and "`svc-api/` (api)" in claude
     assert "npx -y @fission-ai/openspec@1.14.1 new change <slug>" in project.read(".claude/skills/angon-openspec/SKILL.md")

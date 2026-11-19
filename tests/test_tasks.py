@@ -149,10 +149,10 @@ PLAN = {"source": "materials",
         "parent": {"slug": "mvp", "title": "MVP", "description": "Skeleton + MVP"},
         "tasks": [
             {"ref": 1, "slug": "contract", "title": "Contract", "type": "feature", "description": "API contract",
-             "acceptance": ["docs/api-contracts.md lists 4 endpoints"]},
+             "acceptance": ["openapi.json lists 4 endpoints"]},
             {"ref": 2, "slug": "api-skeleton", "title": "API skeleton", "type": "feature", "repos": ["api"],
              "depends_on": [1], "description": "FastAPI app", "goal": "Health endpoint and tooling.",
-             "acceptance": ["GET /api/v1/health -> ok", "uv run pytest green"], "context": ["docs/repos/api.md"]},
+             "acceptance": ["GET /api/v1/health -> ok", "uv run pytest green"], "context": ["docs/project-map.md"]},
             {"ref": 3, "slug": "web", "type": "feature", "repos": ["web"], "depends_on": [1, 2]}]}
 
 
@@ -167,7 +167,7 @@ def test_new_batch_creates_parent_children_and_memos(proj):
     memo = proj.read("tasks/0003_api_skeleton/memo.md")
     assert "## Goal\nFastAPI app\n\nHealth endpoint and tooling." in memo
     assert "## Acceptance criteria\n- GET /api/v1/health -> ok\n- uv run pytest green" in memo
-    assert "- docs/repos/api.md" in memo and "<!-- testable" not in memo
+    assert "- docs/project-map.md" in memo and "<!-- testable" not in memo
     assert "<!-- testable" in proj.read("tasks/0004_web/memo.md")
     assert json.loads(proj.read("tasks/0001_mvp/plan.json"))["created"]["tasks"][0]["id"] == "0002"
     assert json.loads(proj.tasks("next", "--parent", "1").stdout)["next"]["id"] == "0002"

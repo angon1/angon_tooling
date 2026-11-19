@@ -535,13 +535,10 @@ def build_context(cfg, enabled):
             f"- **angon-{repo_alias(r)}-specialist** — owns `{r.get('path', r['name'])}/`"
             f" ({r.get('description', '').strip() or ', '.join(r.get('stack', [])) or 'repo'})"
             + (f" · specs: {SPEC_NAMES[r['spec']]}" if r.get("spec") in SPEC_NAMES else "") for r in repos)
-        ctx["repo_maps_list"] = "\n".join(
-            f"  - `{r['name']}` → `docs/repos/{repo_alias(r)}.md`" for r in repos)
     else:
         ctx["repos_table"] = "_No repos yet._"
         ctx["repos_layout"] = "- _(no repos yet)_"
         ctx["specialists_list"] = "- _(no repos yet)_"
-        ctx["repo_maps_list"] = "- _(no repos yet)_"
     ctx["openspec_command"] = (cfg.get("openspec") or {}).get("command", "openspec")
     ctx["openspec_repos"] = ", ".join(f"`{r.get('path', r['name'])}/` ({repo_alias(r)})" for r in repos
                                       if r.get("spec") == "openspec") or "_none yet (repos[].spec)_"
@@ -608,7 +605,7 @@ def db_env_names(spec):
 WORK_DIR_ROLES = {
     "tasks": "one dir per task + generated tasks_map.json",
     "notes": "free-form notes, drafts, scratch that belongs to no task",
-    "docs": "project + repo maps, cross-service contracts, project docs",
+    "docs": "project map, project docs",
 }
 
 
@@ -801,8 +798,7 @@ def dynamic_settings(cfg, enabled):
                       "Bash(.claude/angon/bin/prchecks *)"]  # read-only: polls a PR's checks
             allow += [f"Bash(python3 .claude/angon/bin/contracts.py {c})"  # read-only (ADR 0013)
                       for c in ("list", "list *", "show *", "who-consumes *", "diff *", "check")]  # `check --task` asks
-        if "maps" in enabled:  # read-only lint and code index lookups (`build` writes the index: asks)
-            allow += ["Bash(python3 .claude/angon/bin/check_maps.py)", "Bash(python3 .claude/angon/bin/check_maps.py *)"]
+        if "maps" in enabled:  # read-only code index lookups (`build` writes the index: asks)
             allow += [f"Bash(python3 .claude/angon/bin/code_index.py {c} *)" for c in ("query", "explain")]
         if "ops" in enabled:  # local dev services; nothing here deletes data (down keeps volumes)
             for target in ("help", "up", "down", "restart", "logs", "ps", "status", "test", "fresh-main"):
@@ -1126,6 +1122,9 @@ def inside_project(rel):
     return bool(p.parts) and not p.is_absolute() and ".." not in p.parts
 
 
+MAP_LEFTOVERS = ("docs/repos", "docs/api-contracts.md", "docs/change-recipes.md")  # dropped by ADR 0014
+
+
 def cmd_render(args):
     project_dir = Path(args.project_dir).resolve()
     use_local_overlay(project_dir)
@@ -1193,6 +1192,9 @@ def cmd_render(args):
     warnings += [f"{LOCAL_DIR}/{rel} overrides an upstream file that changed since the override was made: compare "
                  f"and merge (or delete the override if upstream now covers it)"
                  for rel, sha in overrides.items() if rel in old_overrides and old_overrides[rel] != sha]
+    warnings += [f"{LOCAL_DIR}/{rel}: upstream removed this file, so it now renders as a project file: delete it "
+                 f"unless you keep it on purpose" for rel in old_overrides
+                 if LOCAL_ROOT and (LOCAL_ROOT / rel).is_file() and not (TOOLING_ROOT / rel).is_file()]
     if not args.dry_run:
         for rel in seeded:
             (project_dir / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -1242,6 +1244,10 @@ def cmd_render(args):
     if (project_dir / "envs").is_dir():
         print("warning: envs/ is left over from the old env model: move its values into each repo's gitignored "
               ".env yourself, then delete envs/")
+    leftovers = [rel for rel in MAP_LEFTOVERS if (project_dir / rel).exists()]
+    if leftovers:
+        print(f"warning: {', '.join(leftovers)}: no longer used (ADR 0014): move what is still true (rules, proxies, "
+              "mismatches) into docs/project-map.md, then delete them (hub repo: commit it there)")
 
 
 def cmd_apply_config(args):
@@ -1659,8 +1665,8 @@ def setup_guide(cfg, enabled, project_dir, dir_name):
         steps.append("Start the local stack: make up (or ask Claude: /angon-ops). make status shows what runs.\n"
                      "If make says \"not configured yet\", run /angon-ops-setup in Claude first.")
     if "maps" in enabled:
-        steps.append("Build the maps (code orientation for the agents, generated per developer):\n"
-                     "/angon-update-repo-map all, then /angon-update-project-map"
+        steps.append("Build the code index (code orientation for the agents, generated per developer):\n"
+                     "python3 .claude/angon/bin/code_index.py build"
                      + (".\nWith the database running, also /angon-update-db-map all." if "db" in enabled else "."))
     if "tasks" in enabled:
         steps.append("Start working: ask Claude \"what is the next task?\", then \"ok, do it\".")

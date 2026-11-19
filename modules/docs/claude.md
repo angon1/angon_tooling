@@ -53,4 +53,4 @@ Task files are private working notes. What the team should keep goes into versio
   `features-README.md` when the first feature is written). The hub gets
   `how-we-work.md` from there too.
 - Docs change with the code they describe: the specialist updates its repo's docs in the same task, and
-  reports it under "Map impact".
+  reports it under "Changed".

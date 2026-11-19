@@ -73,7 +73,7 @@ file already answers is not asked again; just list it as "taken from <file>".
 3. Modules to enable. Show the list with descriptions from discover. Default: all, except `db` when the
    project has no database (`db` needs the `databases` config, question 11), and `openspec` unless a repo
    uses OpenSpec (question 4). `core` is always on.
-   Some modules pull in others (e.g. `specialists` requires `maps`).
+   Some modules pull in others (e.g. `session-status` requires `tasks`).
 4. The repos table: name, alias, description, profiles, test command, lint command, branches, git level.
    Show it as a table so the user can correct it in one reply.
    - `test_command: null` = the repo has no tests (e.g. a docs repo).
@@ -207,7 +207,7 @@ read_write on a non-local database.
 1. Run `python3 angon_tooling/scripts/angon.py render`.
 2. If it refuses because of pre-existing files (e.g. an old `CLAUDE.md`), show the user the list and ask.
    Only with their yes, re-run with `--adopt`. That backs the files up to `notes/angon_backup/`.
-3. Seeded files (`*` lines in the output, e.g. the maps) are created once and belong to the project. Later
+3. Seeded files (`*` lines in the output, e.g. the project map) are created once and belong to the project. Later
    renders never overwrite them.
 4. If `env` is enabled:
    - Run `.claude/angon/bin/envrun --sync <repo>` for every repo that has a `.env.example` and uses the
@@ -219,16 +219,14 @@ read_write on a non-local database.
    - Run `.claude/angon/bin/envrun --system`. For each missing name, give the user the `export NAME=...`
      line for `~/.bashrc` (they restart Claude Code afterwards).
 
-### 6. First maps (only if `maps` is enabled and some repo has code)
+### 6. Code index and project map (only if `maps` is enabled and some repo has code)
 If `db` is enabled: run `.claude/angon/bin/dbmcp check <db>` for each database. If names are missing, give
 the user its instructions (which names, which repo `.env` or `export` line, the format) and continue — the specialist
-and the maps work once the user has filled them in. If everything is set, offer `/angon-update-db-map all`.
+and the db maps work once the user has filled them in. If everything is set, offer `/angon-update-db-map all`.
 
-Offer to run `/angon-update-repo-map all` and then `/angon-update-project-map`. This costs some tokens, and the user
-decides. For empty repos, the seeded maps are enough until code exists.
-Agents, skills and hooks from this render load only after a restart. Offer both options: **restart first
-(recommended)**, then run the maps with the repo specialists; or run them now, with general-purpose mappers
-that get the specialist briefs pasted in (the map skill describes this).
+Run `python3 .claude/angon/bin/code_index.py build` (about a second, no tokens). Offer `/angon-update-project-map`:
+it costs some tokens, and the user decides. For empty repos, the seeded project map is enough until code exists.
+Skills from this render load only after a restart, so offer the project map for after the restart.
 
 ### 7. Report
 - The modules enabled, the repos table and the files generated.

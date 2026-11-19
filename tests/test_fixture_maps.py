@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from conftest import TOOLING, run
+from conftest import run
 
 import make_fixture as mf  # noqa: E402
 
@@ -28,12 +28,6 @@ def test_overlay_holds_the_maps_only():
     files = sorted(str(p.relative_to(MAPPED)) for p in MAPPED.rglob("*") if p.is_file())
     assert files == sorted(["docs/project-map.md", "docs/api-contracts.md", "docs/change-recipes.md",
                             *(f"docs/repos/{a}.md" for a in ALIASES)])
-
-
-def test_check_maps_is_clean():
-    out = run([sys.executable, str(TOOLING / "modules/maps/bin/check_maps.py"), "--project-dir", str(MAPPED)],
-              check=False)
-    assert out.returncode == 0, out.stdout + out.stderr
 
 
 def test_repo_maps_are_at_the_fixture_head(built):

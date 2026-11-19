@@ -51,7 +51,7 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
 - **Open problems** (if any has no task): one line, "N open problems without a task: OP-x, OP-y", and offer
   to plan them (as tasks in the active milestone, or at the next milestone planning). Don't solve them here.
 - Anything from the status block that needs attention: a dirty repo, a branch that doesn't match its task, a
-  stale instance or map, the `envs/` leftover.
+  stale instance or db map, the `envs/` leftover.
 - End with one question: "Start <id> (or the parallel set)?"
 
 ## 3. On "ok" / "do it" / "rób"
