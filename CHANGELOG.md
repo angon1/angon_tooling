@@ -5,6 +5,24 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; t
 version.
 
 ## [Unreleased]
+
+## [0.5.0] - 2026-11-19
+M2 Skeleton (`angon/` library package, one task API), M2.5 Quality of life (roadmap view, session HUD) and M3
+Contracts as a first-class artifact (contract registry, `next` gated on contracts, `tasks.py close` checks, code
+index, map eval). 0.4.0 (M2 + M2.5) was not released on its own: its changes ship here. Tested with Claude Code
+2.1.327-2.1.328. Eval baselines: `docs/baselines/2026-11-18_evals.md` (S1/S2) and
+`docs/baselines/2026-11-19_playground_eval.md` (map form, ADR 0014).
+
+### Migration from 0.3.0
+1. Move the pinned instance to the tag `v0.5.0`, then re-render (`/angon-init --regenerate`, or
+   `python3 angon_tooling/scripts/angon.py render`). The config format is unchanged (schema 2); the new `contracts`
+   key is optional, configs without it render as before.
+2. To register contracts, run `/angon-adopt` (it proposes the registry) or add `contracts` to the config with
+   `apply-config` (ADR 0013). Close a task with `tasks.py close <id>`: it runs the checks before `done`.
+3. Maps stay as they are in this release; ADR 0014 announces their replacement by the code index plus one
+   narrative page in the next release.
+
+### Added
 - Map form decided (ADR 0014, task #0097): the deterministic code index plus one short narrative page stays; LLM repo maps, `api-contracts.md`, `change-recipes.md` and the map-refresh close step are to be removed in M4; graphify not in 1.0. Baseline `docs/baselines/2026-11-19_playground_eval.md` (four map arms on the playground copy, k=1).
 - Eval supervisor scope (task #0097): the supervisor gets the scenario's task and answers `OUT_OF_SCOPE` to a request to start other work (next task, milestone planning, new ideas), which ends the run (`scope_stop` measure); a reply that only waits for a background agent is answered "Wait for it, then finish the task.". Playground checks run on the task branch (the branch holding the agent's first commit; a repo that left it is checked out there for scoring and restored), measures `left_task_branch` and `task_branch_drift` in `run.json`.
 - Python 3.14 is a supported version: `scripts/test_matrix.py` and the CI matrix run 3.12, 3.13 and 3.14 (ADR 0002). Task #0097.
@@ -264,7 +282,8 @@ pre-push hook installed by render, L3 server branch protection (ADR 0001, 0003, 
 ## [0.1.0] - 2026-10-17
 Initial release (early beta), commit `9fb3982`.
 
-[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/angon1/angon_tooling/compare/v0.3.0...v0.5.0
 [0.3.0]: https://github.com/angon1/angon_tooling/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/angon1/angon_tooling/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/angon1/angon_tooling/compare/v0.1.0...v0.1.1
