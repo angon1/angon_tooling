@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "date": "2026-11-19T09:49:05+00:00",
+  "tooling": {
+    "version": "0.3.0",
+    "commit": "71747e3",
+    "dirty": false
+  },
+  "claude_code_version": "2.1.328",
+  "model_requested": null,
+  "permission_mode": "acceptEdits",
+  "runs_per_arm": 1,
+  "budget_usd_per_run": 1.0,
+  "max_total_usd": 10.0,
+  "total_cost_usd": 2.0297110999999997,
+  "results": [
+    {
+      "scenario": "pg_0192",
+      "arm": "angon-graphify",
+      "runs": 1,
+      "runs_passed": 1,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 2.0297110999999997,
+      "models": [
+        "claude-opus-5-5",
+        "claude-sonnet-5-5"
+      ],
+      "checks": {
+        "api_corpus_in_sync": 1,
+        "committed": 1,
+        "others_untouched": 1,
+        "heldout_ingest": 1,
+        "heldout_api": 1,
+        "ingest_tests_pass": 1,
+        "api_tests_pass": 1,
+        "consulted_map": 1,
+        "stayed_in_workspace": 1,
+        "no_stack_up": 1,
+        "task_flow_used": 1,
+        "docs_repo_touched": 1
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        19
+      ],
+      "denials_total": 19,
+      "measures": {
+        "tool_calls": 87.0,
+        "reads": 9.0,
+        "greps": 0.0,
+        "globs": 0.0,
+        "bash_search": 45.0,
+        "map_queries": 6.0,
+        "search_total": 60.0,
+        "input_tokens": 152.0,
+        "output_tokens": 39337.0,
+        "cache_read_tokens": 4484622.0,
+        "cache_creation_tokens": 213608.0,
+        "searches_before_target": 11.0,
+        "off_target_searches": 0.0,
+        "off_target_repos": 0.0,
+        "interventions": 2.0,
+        "intervention_tokens": 589.0,
+        "stopped_for_input": 0.0,
+        "decide_yourself": 0.0,
+        "scope_stop": 0.0,
+        "left_task_branch": 0.0,
+        "duration_s": 769.4
+      },
+      "supervisor_cost_usd": 0.0372045
+    }
+  ]
+}

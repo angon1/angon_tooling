@@ -5,6 +5,7 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; t
 version.
 
 ## [Unreleased]
+- Map form decided (ADR 0014, task #0097): the deterministic code index plus one short narrative page stays; LLM repo maps, `api-contracts.md`, `change-recipes.md` and the map-refresh close step are to be removed in M4; graphify not in 1.0. Baseline `docs/baselines/2026-11-19_playground_eval.md` (four map arms on the playground copy, k=1).
 - Eval supervisor scope (task #0097): the supervisor gets the scenario's task and answers `OUT_OF_SCOPE` to a request to start other work (next task, milestone planning, new ideas), which ends the run (`scope_stop` measure); a reply that only waits for a background agent is answered "Wait for it, then finish the task.". Playground checks run on the task branch (the branch holding the agent's first commit; a repo that left it is checked out there for scoring and restored), measures `left_task_branch` and `task_branch_drift` in `run.json`.
 - Python 3.14 is a supported version: `scripts/test_matrix.py` and the CI matrix run 3.12, 3.13 and 3.14 (ADR 0002). Task #0097.
 - `angon/` library package with `python3 -m angon --version`; render ships it to `.claude/angon/lib/angon/` (ADR 0010).

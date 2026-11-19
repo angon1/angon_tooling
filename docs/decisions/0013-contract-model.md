@@ -1,6 +1,7 @@
 # 0013 — Contract model
 
-- **Status:** accepted
+- **Status:** accepted; narrowed by [0014](0014-map-form.md) (`docs/api-contracts.md` dropped; section 6 prose
+  moves to the narrative page or the registry)
 - **Date:** 2026-11-17
 - **Decided by:** project owner, 2026-11-17, task #0077
 
