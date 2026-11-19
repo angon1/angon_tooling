@@ -15,7 +15,7 @@ a project map with a code index, and guards. It is rendered into a project direc
   release (the release gate, ADR 0002).
 - `angon/` — the library (ADR 0010): importable stdlib-only Python, new code goes here; `python3 -m angon`
   (`cli.py`). Render copies it whole to `.claude/angon/lib/angon/` in every instance. `angon/tasks/` is the task
-  logic (`store`, `graph`, `mapfile`, `ops`, `gate` (the close gate, ADR 0017), `stats`, `cleanup`, `roadmap` + `roadmap_render`); `modules/tasks/bin/tasks.py` and
+  logic (`store`, `graph`, `mapfile`, `ops`, `gate` (the close gate, ADR 0017), `reports` (subagent report capture, ADR 0018), `stats`, `cleanup`, `roadmap` + `roadmap_render`); `modules/tasks/bin/tasks.py` and
   `roadmap.py` are thin CLIs over
   it that finds `lib/` from its own path (ADR 0010). Other code moves in M5; the repo root must come first on
   `sys.path`, because `scripts/angon.py` is also importable as `angon`.
@@ -44,7 +44,7 @@ a project map with a code index, and guards. It is rendered into a project direc
 
 ## Data flow
 `.claude/angon.config.json` of a project → `render` → generated instance files in that project. At run time
-Claude Code calls the instance's hooks (guards, session status, context monitor) and skills, and the skills
+Claude Code calls the instance's hooks (guards, session status, context monitor, report capture) and skills, and the skills
 call the instance's scripts (`tasks.py` and others). Project-specific changes live in `angon_local/` and
 replace upstream files at render.
 
@@ -65,4 +65,5 @@ replace upstream files at render.
 - [0014 Map form: deterministic code index plus one short narrative page](decisions/0014-map-form.md)
 - [0015 Hard checks over prompt rules: the M4 coverage table](decisions/0015-hard-checks-over-prompt-rules.md) (proposed)
 - [0016 Contract model amendments: spanning tasks and a missing `contract_ref`](decisions/0016-contract-model-amendments.md)
-- [0017 Close gate: recorded check runs at the branch tree](decisions/0017-close-gate-recorded-check-runs-at-the-branch-tree.md)
+- [0017 Close gate: recorded check runs at the branch tree](decisions/0017-close-gate-recorded-check-runs-at-the-branch-tree.md) (amended by 0018)
+- [0018 Specialist report capture: SubagentStop hook, close check `report`](decisions/0018-specialist-report-capture.md)

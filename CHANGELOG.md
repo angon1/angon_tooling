@@ -15,6 +15,11 @@ version.
   `test-paths` (code without a test change) and `spec` (OpenSpec / Spec Kit repo without a spec change). It runs
   without a `contracts` registry too. New config keys `repos[].close_checks` and `repos[].test_paths`.
 - Specialists record their final test run with `tasks.py test <id> --repo <repo>` (with the `tasks` module).
+- Report capture (ADR 0018, task #0107): a `SubagentStop` hook (`tasks` module) saves a subagent's final report
+  (the `SubagentHandback` message, else the last message) verbatim with a git header (branch, head, dirty) to
+  `tasks/NNNN_slug/reports/<alias>_<n>.md` for `angon-<alias>-specialist`, or `<agent_type>_<n>.md` while one task is
+  in progress. With `specialists`, close check `report`: a code change needs a report with `## Tests` captured on
+  the task branch (`--skip report --reason`).
 
 ### Removed
 - The maps ADR 0014 dropped (task #0105): LLM repo maps `docs/repos/<alias>.md` and `/angon-update-repo-map`,
@@ -23,7 +28,10 @@ version.
   specialists' "Map impact" report line. `specialists` no longer requires `maps`.
 
 ### Changed
-- `tasks.py close --skip` takes any check name (`test`, `lint`, `test-paths`, `spec`, `generate`, `codegen`, a
+- The specialist report uses Markdown headings (`## Changed`, `## Tests`, `## Contract impact`, `## Decision impact`,
+  `## Feature impact`, `## Open issues`) and is the agent's final message; specialists never write report files.
+  Task #0107.
+- `tasks.py close --skip` takes any check name (`test`, `lint`, `test-paths`, `spec`, `report`, `generate`, `codegen`, a
   close_check), with `--reason`. `generate`/`codegen` run only in task repos with a diff (also
   `contracts.py check --task`). The new-task skill and the Commits rule run `tasks.py test` instead of composing the
   test command. Task #0106.
