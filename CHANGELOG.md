@@ -28,7 +28,7 @@ version.
 - `model` per task (task #0109): `tasks.py new|update --model sonnet|opus|haiku` and the `new-batch` key `model`;
   `angon-new-task` passes it as the Agent `model` parameter of the specialist.
 - Concurrent coordinator warning (task #0109): the statusLine and session status touch
-  `.claude/angon/state/sessions/<session_id>`; session status warns when another session was active within 10 min.
+  `.claude/angon/state/sessions/<session_id>`; session status warns when another session was active within 2 min.
 - Standing orders (task #0109): session status prints the `## Standing orders` section of in-progress milestone
   memos (max 10 lines); `angon-next` and `angon-new-task` start the next task without asking when an order covers it.
 - `angon-next` and the `angon-new-task` report read branch, PR and CI state from `tasks.py pr-state <id>` (task #0109).

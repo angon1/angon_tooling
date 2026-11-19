@@ -181,13 +181,13 @@ def test_session_status_warns_about_another_active_coordinator_session(proj):
     assert "Another coordinator session" not in out
     assert (sessions / "me-1").exists()  # session status touches its own id too
     (sessions / "other-session-42").touch()
-    os.utime(sessions / "other-session-42", (time.time() - 125,) * 2)
+    os.utime(sessions / "other-session-42", (time.time() - 65,) * 2)
     out = proj.hook("session_status.py", {"session_id": "me-1"}).stdout
-    assert ("⚠ Another coordinator session is active in this project_dir (other-se, 2 min ago): two writers in one "
+    assert ("⚠ Another coordinator session is active in this project_dir (other-se, 1 min ago): two writers in one "
             "repo collide. Tell the user before writing to a repo.") in out
     assert "Another coordinator session" not in proj.hook("session_status.py", {"session_id": "me-1",
                                                                                 "source": "clear"}).stdout
-    os.utime(sessions / "other-session-42", (time.time() - 601,) * 2)
+    os.utime(sessions / "other-session-42", (time.time() - 121,) * 2)
     assert "Another coordinator session" not in proj.hook("session_status.py", {"session_id": "me-1"}).stdout
 
 

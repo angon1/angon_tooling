@@ -38,12 +38,12 @@ def test_touch_never_raises(tmp_path):
     sessions.touch(tmp_path, "me")  # no exception
 
 
-def test_others_lists_other_sessions_younger_than_ten_minutes(tmp_path):
+def test_others_lists_other_sessions_younger_than_two_minutes(tmp_path):
     now = time.time()
-    for sid, age in (("me", 0), ("0123456789abcdef", 180), ("stale", sessions.ACTIVE_SECONDS + 5)):
+    for sid, age in (("me", 0), ("0123456789abcdef", 90), ("stale", sessions.ACTIVE_SECONDS + 5)):
         sessions.touch(tmp_path, sid)
         os.utime(tmp_path / sessions.DIR_REL / sid, (now - age,) * 2)
-    assert sessions.others(tmp_path, "me", now) == [("01234567", 3)]
+    assert sessions.others(tmp_path, "me", now) == [("01234567", 1)]
     assert sessions.others(tmp_path / "nowhere", "me", now) == []
 
 

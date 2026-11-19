@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 DIR_REL = ".claude/angon/state/sessions"
-ACTIVE_SECONDS = 600
+ACTIVE_SECONDS = 120  # the statusLine touches every 30 s; a short window keeps a quick restart from warning
 PRUNE_SECONDS = 86400
 SHORT = 8
 
