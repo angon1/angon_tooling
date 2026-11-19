@@ -1,0 +1,52 @@
+# session-status
+
+## Purpose
+The `[angon status]` block the SessionStart hook (`modules/session-status/hooks/session_status.py`) adds to a new
+session's context. This file covers what task #0109 added; the rest of the block (tasks, queue, repos, contracts, PRs to
+retarget, version, stale instance) is documented in `hud.md`, `contracts.md` and `claude-code-compat.md`.
+
+## Requirements
+
+### Requirement: Concurrent coordinator warning
+The statusLine (`hud`, on every refresh) and session status SHALL touch an empty file
+`.claude/angon/state/sessions/<session_id>` (logic `angon/sessions.py`; files older than one day are deleted then).
+Session status SHALL add one line when another session id was seen within 10 minutes:
+`⚠ Another coordinator session is active in this project_dir (<first 8 chars of its id>, N min ago): two writers in one
+repo collide. Tell the user before writing to a repo.` It SHALL say nothing after `/clear` (event `source` `clear`: the
+previous id is the same session), and a heartbeat failure SHALL never break the status or the HUD.
+Refs: task #0109 (review 7.3)
+
+#### Scenario: second session
+- **GIVEN** a heartbeat file of session `other-session-42` touched 2 minutes ago
+- **WHEN** session `me-1` starts
+- **THEN** the status has `⚠ Another coordinator session is active in this project_dir (other-se, 2 min ago): …`
+
+#### Scenario: old heartbeat
+- **GIVEN** the other session's file is older than 10 minutes, or the session starts after `/clear`
+- **WHEN** session status runs
+- **THEN** there is no warning
+
+### Requirement: Standing orders
+For each in-progress milestone whose `memo.md` has a `## Standing orders` section, session status SHALL print
+`Standing orders (milestone <id> <title>, tasks/<dir>/memo.md):` and the section's non-blank lines verbatim, indented,
+at most 10, then `… (N more lines in tasks/<dir>/memo.md)`. When an order covers starting the next task, `angon-next`
+and `angon-new-task` (after a close) SHALL start it without the "Start?" question, naming the order. A standing order
+never widens a repo's git level and never allows a merge.
+Refs: task #0109 (review Y9, ADR 0005)
+
+#### Scenario: orders shown
+- **GIVEN** in-progress milestone 0001 `M4` whose memo has `## Standing orders` with `- push + PR after every task
+  without asking`
+- **WHEN** a session starts
+- **THEN** the status has `Standing orders (milestone 0001 M4, tasks/0001_m4/memo.md):` followed by
+  `  - push + PR after every task without asking`
+
+#### Scenario: capped
+- **GIVEN** the section has 14 non-blank lines
+- **WHEN** a session starts
+- **THEN** 10 lines are shown, then `  … (4 more lines in tasks/0001_m4/memo.md)`
+
+#### Scenario: planned milestone
+- **GIVEN** a planned (not started) milestone with a `## Standing orders` section
+- **WHEN** a session starts
+- **THEN** its orders are not shown

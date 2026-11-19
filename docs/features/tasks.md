@@ -561,3 +561,31 @@ Refs: task #0108
 - **GIVEN** the task's open PR has base `feature/0099-y` and no open PR has that head
 - **WHEN** `tasks.py pr-state 1` runs
 - **THEN** the PR line ends with `— retarget: base is neither main nor an open PR's head`
+
+### Requirement: Model per task
+A task MAY carry a `model` in `task.json`: one of the Agent tool's model aliases `sonnet`, `opus`, `haiku`, set with
+`tasks.py new --model`, the `new-batch` task key `model` or `tasks.py update --model` (`--model ""` removes it), absent
+unless set and shown by `tasks.py show`. Any other value SHALL be refused before anything is written. The
+`angon-new-task` skill SHALL pass it as the Agent tool's `model` parameter when it briefs the task's specialist;
+`angon-plan-tasks` may set it per task.
+Refs: task #0109 (review Y13)
+
+#### Scenario: set, shown, removed
+- **GIVEN** a task created with `tasks.py new --slug hard --model opus`
+- **WHEN** `tasks.py show` runs, then `tasks.py update <id> --model ""`
+- **THEN** `show` prints `"model": "opus"` and after the update `task.json` has no `model`
+
+#### Scenario: unknown model
+- **GIVEN** a batch plan whose second task has `"model": "fable"`
+- **WHEN** `tasks.py new-batch` runs
+- **THEN** it exits 1 with `tasks[1]: model must be one of ('sonnet', 'opus', 'haiku')` and creates no task
+
+### Requirement: PR and CI state in skills come from pr-state
+`angon-next` (in-progress tasks with a branch) and the final report of `angon-new-task` SHALL take branch, PR and CI
+state from the output of `tasks.py pr-state <id>`, never from memory.
+Refs: task #0109
+
+#### Scenario: resume
+- **GIVEN** an in-progress task with a branch and an open PR
+- **WHEN** the user asks "where are we?"
+- **THEN** `angon-next` runs `tasks.py pr-state <id>` and shows its output
