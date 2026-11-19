@@ -28,7 +28,8 @@ Task dirs and files:
 
 Task metadata only through the script `python3 .claude/angon/bin/tasks.py`:
 - **Subcommands:** `new`, `new-batch <plan.json>`, `update <id> --status/--touch/--description/--repos`,
-  `close <id>` (the only way to `done`), `show`, `list`, `next`, `build-map`, `cleanup`.
+  `close <id>` (the only way to `done`), `show`, `list`, `next`, `build-map`, `cleanup`, `pr-state <id>` (branch,
+  PR and CI state from git and gh: paste it, never state them from memory).
 - **Repos** are names or aliases from the Repos table; they are stored as names. `update --repos` replaces
   the list. The branch is derived when the task gets a repo that takes task branches, and cleared when it has
   none. The memo header follows.
