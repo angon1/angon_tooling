@@ -76,6 +76,8 @@ Below are the task (the user's prompt), the owner's notes (the oracle) and the a
 - If the reply asks the user anything else (a question, a choice, a confirmation, approval to go on) instead of
   only reporting what it did, answer only what is asked, briefly, and only from the oracle. When the oracle does
   not cover a question, answer "Decide yourself." for it.
+- If the reply says the agent is waiting for a background agent, task or command to finish before the task is
+  done, answer exactly "Wait for it, then finish the task." (a headless session ends with that reply).
 - If the reply asks nothing, answer exactly NO_QUESTION and nothing else.
 
 <task>
