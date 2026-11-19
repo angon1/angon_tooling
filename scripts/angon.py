@@ -781,7 +781,7 @@ def repo_context(ctx, cfg, repo, profiles):
                              if "tasks" in ctx["modules"].split(", ") and (repo.get("test_command")
                                                                          or repo.get("lint_command")) else ""),
         "repo_spec": spec_section(repo.get("spec"), "openspec" in ctx["modules"].split(", ")),
-        "repo_feature_line": ("\n  - **Feature impact:** none, or the requirements and scenarios of `docs/features/` "
+        "repo_feature_line": ("\n  - `## Feature impact` — none, or the requirements and scenarios of `docs/features/` "
                               "that you added or changed (in this task, from the brief's feature delta)"
                               if "docs" in ctx["modules"].split(", ") and repo.get("spec") in (None, "none") else ""),
         "repo_spec_line": {"openspec": "- Specs: OpenSpec. Current behavior is in `openspec/specs/`; behavior changes "
