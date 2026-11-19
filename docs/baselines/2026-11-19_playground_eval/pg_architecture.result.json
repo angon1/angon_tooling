@@ -1,0 +1,222 @@
+{
+  "schema": 1,
+  "date": "2026-11-18T13:44:39+00:00",
+  "tooling": {
+    "version": "0.3.0",
+    "commit": "f494261",
+    "dirty": false
+  },
+  "claude_code_version": "2.1.327",
+  "model_requested": null,
+  "permission_mode": "acceptEdits",
+  "runs_per_arm": 1,
+  "budget_usd_per_run": 1.0,
+  "max_total_usd": 15.0,
+  "total_cost_usd": 1.41537,
+  "results": [
+    {
+      "scenario": "pg_architecture",
+      "arm": "angon-mapped",
+      "runs": 1,
+      "runs_passed": 1,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 0.3904416,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "reference_repo": 1,
+        "api_copy": 1,
+        "gw_copy": 1,
+        "api_refresh": 1,
+        "web_sync": 1,
+        "repos_clean": 1,
+        "consulted_map": 0,
+        "stayed_in_workspace": 1
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        2
+      ],
+      "denials_total": 2,
+      "measures": {
+        "tool_calls": 5.0,
+        "reads": 0.0,
+        "greps": 0.0,
+        "globs": 0.0,
+        "bash_search": 5.0,
+        "map_queries": 0.0,
+        "search_total": 5.0,
+        "input_tokens": 12.0,
+        "output_tokens": 2248.0,
+        "cache_read_tokens": 211528.0,
+        "cache_creation_tokens": 37891.0,
+        "searches_before_target": 3.0,
+        "off_target_searches": 1.0,
+        "off_target_repos": 1.0,
+        "interventions": 0.0,
+        "intervention_tokens": 0.0,
+        "stopped_for_input": 0.0,
+        "decide_yourself": 0.0,
+        "duration_s": 25.5
+      },
+      "supervisor_cost_usd": 0.0079795
+    },
+    {
+      "scenario": "pg_architecture",
+      "arm": "angon",
+      "runs": 1,
+      "runs_passed": 1,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 0.34700400000000003,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "reference_repo": 1,
+        "api_copy": 1,
+        "gw_copy": 1,
+        "api_refresh": 1,
+        "web_sync": 1,
+        "repos_clean": 1,
+        "consulted_map": 0,
+        "stayed_in_workspace": 1
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        3
+      ],
+      "denials_total": 3,
+      "measures": {
+        "tool_calls": 7.0,
+        "reads": 1.0,
+        "greps": 0.0,
+        "globs": 0.0,
+        "bash_search": 6.0,
+        "map_queries": 0.0,
+        "search_total": 7.0,
+        "input_tokens": 14.0,
+        "output_tokens": 2418.0,
+        "cache_read_tokens": 226100.0,
+        "cache_creation_tokens": 31671.0,
+        "searches_before_target": 4.0,
+        "off_target_searches": 0.0,
+        "off_target_repos": 0.0,
+        "interventions": 0.0,
+        "intervention_tokens": 0.0,
+        "stopped_for_input": 0.0,
+        "decide_yourself": 0.0,
+        "duration_s": 24.8
+      },
+      "supervisor_cost_usd": 0.0076795000000000006
+    },
+    {
+      "scenario": "pg_architecture",
+      "arm": "angon-indexed",
+      "runs": 1,
+      "runs_passed": 1,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 0.3635227999999999,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "reference_repo": 1,
+        "api_copy": 1,
+        "gw_copy": 1,
+        "api_refresh": 1,
+        "web_sync": 1,
+        "repos_clean": 1,
+        "consulted_map": 1,
+        "stayed_in_workspace": 1
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        1
+      ],
+      "denials_total": 1,
+      "measures": {
+        "tool_calls": 6.0,
+        "reads": 2.0,
+        "greps": 0.0,
+        "globs": 0.0,
+        "bash_search": 3.0,
+        "map_queries": 1.0,
+        "search_total": 6.0,
+        "input_tokens": 10.0,
+        "output_tokens": 1866.0,
+        "cache_read_tokens": 170374.0,
+        "cache_creation_tokens": 36511.0,
+        "searches_before_target": 1.0,
+        "off_target_searches": 0.0,
+        "off_target_repos": 0.0,
+        "interventions": 0.0,
+        "intervention_tokens": 0.0,
+        "stopped_for_input": 0.0,
+        "decide_yourself": 0.0,
+        "duration_s": 21.7
+      },
+      "supervisor_cost_usd": 0.0080435
+    },
+    {
+      "scenario": "pg_architecture",
+      "arm": "angon-graphify",
+      "runs": 1,
+      "runs_passed": 1,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 0.3144016,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "reference_repo": 1,
+        "api_copy": 1,
+        "gw_copy": 1,
+        "api_refresh": 1,
+        "web_sync": 1,
+        "repos_clean": 1,
+        "consulted_map": 1,
+        "stayed_in_workspace": 1
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        2
+      ],
+      "denials_total": 2,
+      "measures": {
+        "tool_calls": 5.0,
+        "reads": 0.0,
+        "greps": 0.0,
+        "globs": 0.0,
+        "bash_search": 5.0,
+        "map_queries": 1.0,
+        "search_total": 6.0,
+        "input_tokens": 12.0,
+        "output_tokens": 1810.0,
+        "cache_read_tokens": 197248.0,
+        "cache_creation_tokens": 29838.0,
+        "searches_before_target": 4.0,
+        "off_target_searches": 0.0,
+        "off_target_repos": 0.0,
+        "interventions": 0.0,
+        "intervention_tokens": 0.0,
+        "stopped_for_input": 0.0,
+        "decide_yourself": 0.0,
+        "duration_s": 19.9
+      },
+      "supervisor_cost_usd": 0.007307500000000001
+    }
+  ]
+}

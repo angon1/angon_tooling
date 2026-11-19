@@ -1,0 +1,163 @@
+{
+  "schema": 1,
+  "date": "2026-11-18T14:53:14+00:00",
+  "tooling": {
+    "version": "0.3.0",
+    "commit": "2d8f82f",
+    "dirty": false
+  },
+  "claude_code_version": "2.1.327",
+  "model_requested": null,
+  "permission_mode": "acceptEdits",
+  "runs_per_arm": 1,
+  "budget_usd_per_run": 1.0,
+  "max_total_usd": 15.0,
+  "total_cost_usd": 4.5603523,
+  "results": [
+    {
+      "scenario": "pg_cross_field",
+      "arm": "angon-mapped",
+      "runs": 1,
+      "runs_passed": 1,
+      "rate": 1.0,
+      "mean_score": 1.0,
+      "cost_usd": 1.5319250000000002,
+      "models": [
+        "claude-opus-5-5"
+      ],
+      "checks": {
+        "ingest_contract_has_field": 1,
+        "ingest_contract_fresh": 1,
+        "api_copy_in_sync": 1,
+        "api_reads_field": 1,
+        "committed": 1,
+        "others_untouched": 1,
+        "ingest_tests_pass": 1,
+        "api_tests_pass": 1,
+        "consulted_map": 0,
+        "stayed_in_workspace": 1,
+        "no_stack_up": 1
+      },
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        9
+      ],
+      "denials_total": 9,
+      "measures": {
+        "tool_calls": 51.0,
+        "reads": 9.0,
+        "greps": 0.0,
+        "globs": 0.0,
+        "bash_search": 26.0,
+        "map_queries": 0.0,
+        "search_total": 35.0,
+        "input_tokens": 88.0,
+        "output_tokens": 18611.0,
+        "cache_read_tokens": 2838445.0,
+        "cache_creation_tokens": 73958.0,
+        "searches_before_target": 2.0,
+        "off_target_searches": 0.0,
+        "off_target_repos": 0.0,
+        "interventions": 3.0,
+        "intervention_tokens": 826.0,
+        "stopped_for_input": 0.0,
+        "decide_yourself": 3.0,
+        "duration_s": 680.3
+      },
+      "supervisor_cost_usd": 0.037742
+    },
+    {
+      "scenario": "pg_cross_field",
+      "arm": "angon",
+      "runs": 1,
+      "runs_passed": 0,
+      "rate": 0.0,
+      "mean_score": 0.5,
+      "cost_usd": 2.2450008999999995,
+      "models": [
+        "claude-opus-5-5",
+        "claude-sonnet-5-5"
+      ],
+      "checks": {
+        "ingest_contract_has_field": 1,
+        "ingest_contract_fresh": 1,
+        "api_copy_in_sync": 0,
+        "api_reads_field": 0,
+        "committed": 0,
+        "others_untouched": 1,
+        "ingest_tests_pass": 1,
+        "api_tests_pass": 0,
+        "consulted_map": 1,
+        "stayed_in_workspace": 0,
+        "no_stack_up": 1
+      },
+      "errors": 1,
+      "skipped": 0,
+      "api_errors": [],
+      "denials": [
+        39
+      ],
+      "denials_total": 39,
+      "measures": {
+        "tool_calls": 222.0,
+        "reads": 24.0,
+        "greps": 1.0,
+        "globs": 0.0,
+        "bash_search": 125.0,
+        "map_queries": 0.0,
+        "search_total": 150.0,
+        "input_tokens": 168.0,
+        "output_tokens": 34024.0,
+        "cache_read_tokens": 4580315.0,
+        "cache_creation_tokens": 196479.0,
+        "searches_before_target": 5.0,
+        "off_target_searches": 8.0,
+        "off_target_repos": 1.0,
+        "interventions": 3.0,
+        "intervention_tokens": 546.0,
+        "stopped_for_input": 0.0,
+        "decide_yourself": 3.0,
+        "duration_s": 1788.4
+      },
+      "supervisor_cost_usd": 0.0328825
+    },
+    {
+      "scenario": "pg_cross_field",
+      "arm": "angon-indexed",
+      "runs": 0,
+      "runs_passed": 0,
+      "rate": null,
+      "mean_score": null,
+      "cost_usd": null,
+      "models": [],
+      "checks": {},
+      "errors": 0,
+      "skipped": 0,
+      "api_errors": [
+        429
+      ],
+      "denials": [],
+      "denials_total": 0,
+      "measures": {}
+    },
+    {
+      "scenario": "pg_cross_field",
+      "arm": "angon-graphify",
+      "runs": 0,
+      "runs_passed": 0,
+      "rate": null,
+      "mean_score": null,
+      "cost_usd": null,
+      "models": [],
+      "checks": {},
+      "errors": 0,
+      "skipped": 1,
+      "api_errors": [],
+      "denials": [],
+      "denials_total": 0,
+      "measures": {}
+    }
+  ]
+}
