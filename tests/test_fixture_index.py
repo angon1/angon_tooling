@@ -57,12 +57,9 @@ def test_render_keeps_the_overlay_and_session_start_works(built):
     root = built["project_dir"]
     for rel in ("CLAUDE.local.md", "docs/index/code-index.json", "docs/index/narrative.md"):
         assert (root / rel).read_bytes() == (INDEXED / rel).read_bytes(), rel
-    # the repo maps are render's unfilled seeds (arm (c) carries no LLM maps): session start names them as
-    # never mapped, and CLAUDE.local.md tells the agent to ignore that
     out = run([sys.executable, str(root / ".claude/angon/hooks/session_status.py")], stdin="{}",
               env={"CLAUDE_PROJECT_DIR": str(root)}).stdout
-    assert "[angon status]" in out and "api: never mapped" in out, out
-    assert "never mapped" in (root / "CLAUDE.local.md").read_text()
+    assert "[angon status]" in out and "never mapped" not in out, out  # no repo maps any more (ADR 0014)
 
 
 def test_instance_answers_from_the_committed_index(built):

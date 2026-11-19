@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SessionStart hook: print a compact project status, which Claude Code adds to the session context.
 
-Deterministic and cheap: reads config/manifest/the task store/maps and asks git. Never fails the session.
+Deterministic and cheap: reads config/manifest/the task store/db maps and asks git. Never fails the session.
 """
 import hashlib
 import json
@@ -127,61 +127,6 @@ def newest_handoff(project_dir, name):
     return f"tasks/{name}/{found[-1]}" if found else None
 
 
-MAP_PATHS = ("docs/repos", "docs/project-map.md", "docs/api-contracts.md", "docs/change-recipes.md", "docs/db")
-
-
-def map_excludes(project_dir, repo_dir, cfg):
-    """Pathspec excludes for a repo that holds the maps themselves (a docs/hub repo): committing a map or the
-    status page must not make that repo's own map stale. [] for every other repo."""
-    real_repo = os.path.realpath(repo_dir)
-    status_page = ((cfg.get("layout") or {}).get("status_page")) or "tasks/STATUS.md"
-    out = []
-    for rel in MAP_PATHS + (status_page,):
-        real = os.path.realpath(os.path.join(project_dir, rel))
-        if real.startswith(real_repo + os.sep):
-            out.append(f":(exclude){os.path.relpath(real, real_repo)}")
-    return out
-
-
-MAPPED_RE = re.compile(r"Mapped at commit:\s*`?([0-9a-f]{7,40}|-)`?")
-RELEASE_ONLY_FILES = re.compile(r"(^|/)(uv\.lock|poetry\.lock|Pipfile\.lock|package-lock\.json|pnpm-lock\.yaml|"
-                                r"yarn\.lock|CHANGELOG(\.md)?)$")
-VERSION_FILES = re.compile(r"(^|/)(pyproject\.toml|package\.json)$")
-VERSION_LINE = re.compile(r'^[+-]\s*"?version"?\s*[:=]\s*"[^"]*",?\s*$')
-
-
-def map_lag(repo_dir, mapped, excludes):
-    """Why a repo map lags HEAD, or None when the code it describes is unchanged. Compares trees, not commit
-    counts: a merge of the very branch the map was made on, release-only commits (version bumps, lock files,
-    changelog) and map/status commits in a hub repo (excludes) do not make a map stale. In a hub repo only
-    structure counts: an edit of an existing Markdown page (roadmap, open problems) is content, not structure."""
-    if git(repo_dir, "cat-file", "-e", f"{mapped}^{{commit}}") is None:
-        return "map commit unknown in this clone: fetch, or refresh the map"
-    try:
-        on_head = subprocess.run(["git", "-C", repo_dir, "merge-base", "--is-ancestor", mapped, "HEAD"],
-                                 capture_output=True, timeout=5).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        on_head = True
-    spec = ["--", "."] + excludes
-    changed = []
-    for ln in (git(repo_dir, "diff", "--name-status", "--no-renames", mapped, "HEAD", *spec) or "").splitlines():
-        st, _, f = ln.partition("\t")
-        if f and not (excludes and st == "M" and f.endswith(".md")):
-            changed.append(f)
-    changed = [f for f in changed if not RELEASE_ONLY_FILES.search(f)]
-    version_files = [f for f in changed if VERSION_FILES.search(f)]
-    if version_files:
-        diff = git(repo_dir, "diff", "-U0", mapped, "HEAD", "--", *version_files) or ""
-        body = [ln for ln in diff.splitlines() if ln[:1] in "+-" and not ln.startswith(("+++", "---"))]
-        if all(VERSION_LINE.match(ln) for ln in body):
-            changed = [f for f in changed if f not in version_files]
-    if not changed:
-        return None
-    if not on_head:
-        return f"map made on a commit not in HEAD history (unmerged branch?); {len(changed)} file(s) differ"
-    return f"{len(changed)} file(s) changed since: " + ", ".join(changed[:3]) + (", …" if len(changed) > 3 else "")
-
-
 REVISION_RE = re.compile(r"^revision\s*(?::\s*[\w\[\], |]+)?=\s*['\"]([^'\"]+)['\"]", re.M)
 DOWN_RE = re.compile(r"^down_revision\s*(?::[^=]+)?=\s*(.+)$", re.M)
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
@@ -295,7 +240,7 @@ def status(project_dir):
     except Exception as exc:  # a broken registry or git must not hide the rest of the status
         lines.append(f"Contracts unavailable: {exc}")
 
-    repo_lines, map_lines, spec_lines = [], [], []
+    repo_lines, spec_lines = [], []
     for repo in cfg.get("repos", []):
         path = repo.get("path", repo["name"])
         repo_dir = os.path.join(project_dir, path)
@@ -319,26 +264,13 @@ def status(project_dir):
         spec = spec_line(repo, repo_dir)
         if spec:
             spec_lines.append(spec)
-
-        map_path = os.path.join(project_dir, "docs/repos", f"{alias}.md")
-        if head and os.path.exists(map_path):
-            with open(map_path) as f:
-                m = MAPPED_RE.search(f.read())
-            mapped = m.group(1) if m else "-"
-            if mapped == "-":
-                map_lines.append(f"  - {alias}: never mapped from code (run /angon-update-repo-map {alias})")
-            elif not head.startswith(mapped) and not mapped.startswith(head):
-                why = map_lag(repo_dir, mapped, map_excludes(project_dir, repo_dir, cfg))
-                if why:
-                    map_lines.append(f"  - {alias}: map at {mapped}, HEAD {head} ({why})")
     if repo_lines:
         lines.append("Repos:")
         lines += repo_lines
     if spec_lines:
         lines.append("Specs:")
         lines += spec_lines
-    if "db" in cfg.get("modules", []):
-        map_lines += db_map_lines(project_dir, cfg)
+    map_lines = db_map_lines(project_dir, cfg) if "db" in cfg.get("modules", []) else []
     if map_lines:
         lines.append("Stale maps:")
         lines += map_lines

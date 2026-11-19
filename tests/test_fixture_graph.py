@@ -59,7 +59,7 @@ def test_render_keeps_the_overlay_and_session_start_works(tmp_path):
         assert (root / rel).read_bytes() == (GRAPHIFY / rel).read_bytes(), rel
     out = run([sys.executable, str(root / ".claude/angon/hooks/session_status.py")], stdin="{}",
               env={"CLAUDE_PROJECT_DIR": str(root)}).stdout
-    assert "[angon status]" in out and "api: never mapped" in out, out
+    assert "[angon status]" in out and "never mapped" not in out, out  # no repo maps any more (ADR 0014)
     assert all(run(["git", "-C", str(root / r), "status", "--porcelain"]).stdout == "" for r in mf.REPOS)
 
 
