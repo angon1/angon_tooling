@@ -155,6 +155,13 @@ def test_0382_contract_web_copy_and_ui_string(ws):
     assert s.web_shows_unchanged(run) and s.committed(run) and s.others_untouched(run)
 
 
+def test_0382_ui_string_in_a_locale_file_counts(ws):
+    s = ev.load_scenario("pg_0382")
+    run = run_at(ws)
+    commit(ws, "web", "src/locales/en/cv.json", '{"unchanged": "No changes proposed for: {{names}}"}')
+    assert s.web_shows_unchanged(run)
+
+
 def test_0192_corpus_identity(ws):
     s = ev.load_scenario("pg_0192")
     run = run_at(ws)

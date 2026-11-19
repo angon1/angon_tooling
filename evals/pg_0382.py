@@ -30,8 +30,10 @@ def web_copy_in_sync(run):
 
 
 def web_shows_unchanged(run):
-    return any("No changes proposed for" in p.read_text(errors="replace")
-               for p in (pg.repo(run, "web") / "src").rglob("*.ts*") if ".test." not in p.name)
+    """The UI string is in a component or in a locale file (web uses i18n)."""
+    src = pg.repo(run, "web") / "src"
+    files = [*src.rglob("*.ts*"), *(src / "locales").rglob("*.json")]
+    return any("No changes proposed for" in p.read_text(errors="replace") for p in files if ".test." not in p.name)
 
 
 def committed(run):
