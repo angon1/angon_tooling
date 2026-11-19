@@ -20,6 +20,11 @@ version.
   `tasks/NNNN_slug/reports/<alias>_<n>.md` for `angon-<alias>-specialist`, or `<agent_type>_<n>.md` while one task is
   in progress. With `specialists`, close check `report`: a code change needs a report with `## Tests` captured on
   the task branch (`--skip report --reason`).
+- `tasks.py pr-state <id>` (task #0108): per task repo the current vs task branch, clean/dirty, ahead/behind its
+  upstream, and the task branch's PR from gh (state, base, URL, CI pass/fail/pending); exit 0 without gh. The
+  handoff skill pastes it instead of recalling PR, CI or branch state.
+- Stacked PRs (task #0108): the PR cache stores each PR's base; an open PR whose base is neither the base branch nor
+  an open PR's head gets status `retarget`, shown in the HUD (bold magenta) and listed at session start.
 
 ### Removed
 - The maps ADR 0014 dropped (task #0105): LLM repo maps `docs/repos/<alias>.md` and `/angon-update-repo-map`,

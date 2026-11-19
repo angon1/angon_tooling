@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] / "lib"))
+from angon import prs  # noqa: E402
 from angon.contracts import check as contracts_check  # noqa: E402
 from angon.tasks.graph import queue  # noqa: E402
 from angon.tasks.store import all_meta, load_config, read_meta, task_dirs  # noqa: E402
@@ -211,6 +212,15 @@ def spec_line(repo, repo_dir):
     return None
 
 
+def retarget_lines(project_dir):
+    """Open PRs the HUD's PR cache flags `retarget` (task #0108); reads the cache only (no gh), nothing when stale."""
+    rows = [f"  - {repo} #{pr.get('number')} {pr.get('url')} (base {pr.get('base')})"
+            for repo, repo_prs in prs.read(project_dir).items() if isinstance(repo_prs, list)
+            for pr in repo_prs if isinstance(pr, dict) and pr.get("status") == "retarget"]
+    head = "PRs to retarget (base branch merged or closed; `gh pr edit <n> --base <base branch>`):"
+    return [head] + rows if rows else []
+
+
 def status(project_dir):
     cfg = load_json(os.path.join(project_dir, ".claude/angon.config.json")) or {}
     lines = []
@@ -267,6 +277,7 @@ def status(project_dir):
     if repo_lines:
         lines.append("Repos:")
         lines += repo_lines
+    lines += retarget_lines(project_dir)
     if spec_lines:
         lines.append("Specs:")
         lines += spec_lines

@@ -535,3 +535,29 @@ Refs: ADR 0013 · ADR 0016 · task #0083 · task #0103
 - **GIVEN** the shop registry and ready tasks on api and on worker
 - **WHEN** `tasks.py next` runs
 - **THEN** both are in `parallel`
+
+### Requirement: PR state from a command
+`tasks.py pr-state <id>` SHALL print, as plain text with a dated header, for each task repo its current branch against
+the task branch, clean or the number of uncommitted changes, ahead/behind its upstream (local refs, no fetch), and the
+task branch's pull request from `gh pr view` (number, state OPEN/MERGED/CLOSED, base, URL, CI `pass`/`fail`/`pending`
+with counts or `none`), plus `retarget` for an open PR whose base is neither the base branch nor an open PR's head. It
+SHALL exit 0 when `gh` is missing, offline or finds no PR, saying so in the PR line. The handoff pastes this output
+instead of recalling PR, CI or branch state.
+Refs: task #0108
+
+#### Scenario: open PR with green CI
+- **GIVEN** task 0001 on repo `r1`, branch `feature/0001-x` checked out, clean, one commit ahead of its upstream `main`,
+  and an open PR #83 on `main` with two passed checks
+- **WHEN** `tasks.py pr-state 1` runs
+- **THEN** it prints `r1: feature/0001-x (task branch), clean, upstream main ahead 1 behind 0` and
+  `  PR #83 OPEN base main https://… — CI pass 2/2`
+
+#### Scenario: no gh
+- **GIVEN** `gh` is not installed
+- **WHEN** `tasks.py pr-state 1` runs
+- **THEN** the PR line is `  PR: gh not available` and the exit code is 0
+
+#### Scenario: parent of a stacked PR merged
+- **GIVEN** the task's open PR has base `feature/0099-y` and no open PR has that head
+- **WHEN** `tasks.py pr-state 1` runs
+- **THEN** the PR line ends with `— retarget: base is neither main nor an open PR's head`

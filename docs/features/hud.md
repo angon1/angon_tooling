@@ -101,11 +101,11 @@ Refs: ADR 0012 · ADR 0013 · task #0086
 
 ### Requirement: PR lines
 The HUD SHALL print, after the git lines, one line per open pull request of all configured repos (not only those of the shown tasks) as
-`#N - url - title - status` (status `draft`, `open`, `mergeable` or `conflicts`; the URL is plain text), PRs on a shown
+`#N - url - title - status` (status `draft`, `open`, `mergeable`, `conflicts` or `retarget`; the URL is plain text), PRs on a shown
 task's branch first, at most 3 lines and then `+N PRs`. It SHALL shorten the title before anything else so that the status
 stays visible. It SHALL show the lines also when no task is in progress or no shown task has a repo, and nothing when there
 is no data or the data is older than 300 s.
-Refs: ADR 0012 · task #0067, #0073
+Refs: ADR 0012 · task #0067, #0073, #0108
 
 #### Scenario: PRs of the task's repo
 - **GIVEN** task `0001` with repo `src` on branch `feature/0001-t` and a fresh cache with a draft PR #1 and a PR #2 on `feature/0001-t`
@@ -122,6 +122,11 @@ Refs: ADR 0012 · task #0067, #0073
 - **WHEN** the status line runs
 - **THEN** three PR lines and `+2 PRs` are printed
 
+#### Scenario: stacked PR whose parent merged
+- **GIVEN** a fresh cache with an open PR #5 of status `retarget`
+- **WHEN** the status line runs
+- **THEN** its line is `#5 - <url> - <title> - retarget` (bold magenta)
+
 #### Scenario: cache too old
 - **GIVEN** a cache written more than 300 s ago
 - **WHEN** the status line runs
@@ -131,13 +136,31 @@ Refs: ADR 0012 · task #0067, #0073
 The PR cache `.claude/angon/state/prs.json` SHALL be written only by a detached refresher (`python3 -m angon.prs <project_dir>`),
 atomically, and the status line SHALL only read it and never wait for `gh`. When the cache is missing or older than 60 s the
 status line SHALL start one refresher (whatever the repos of the shown tasks), and SHALL NOT start another while the marker `.claude/angon/state/prs.started` is younger
-than 30 s. A repo for which `gh` is missing, fails or prints invalid JSON SHALL have no PRs.
-Refs: ADR 0012 · task #0067, #0073
+than 30 s. A repo for which `gh` is missing, fails or prints invalid JSON SHALL have no PRs. Each cached PR SHALL
+carry its base branch, and an open PR whose base is neither the repo's base branch (`repos[].base_branch`, else
+`conventions.base_branch`, else `main`) nor the head of another open PR of the repo (its parent was merged or closed)
+SHALL get status `retarget`.
+Refs: ADR 0012 · task #0067, #0073, #0108
 
 #### Scenario: stale cache
 - **GIVEN** no `prs.json` (with or without a task or its repo)
 - **WHEN** the status line runs twice within 30 s
 - **THEN** the first run returns at once without PR lines, `gh` is called once in the background, and a later run shows the PRs
+
+#### Scenario: stacked PRs
+- **GIVEN** open PRs `f1` (base `main`), `f2` (base `f1`) and `f3` (base `f0`, merged and gone)
+- **WHEN** the refresher runs
+- **THEN** `f3` has status `retarget`, `f1` and `f2` keep theirs
+
+### Requirement: Retarget reminder at session start
+Session status SHALL list the open PRs the cache flags `retarget` (`<repo> #N <url> (base <branch>)`) under
+`PRs to retarget`, reading only the cache (no `gh` call) and nothing when the cache is older than 300 s.
+Refs: task #0108
+
+#### Scenario: retarget PR in a fresh cache
+- **GIVEN** a fresh cache with PR #5 of `svc-api` flagged `retarget` on base `feature/a`
+- **WHEN** a session starts
+- **THEN** the status has `PRs to retarget (…):` and `  - svc-api #5 <url> (base feature/a)`
 
 #### Scenario: gh fails
 - **GIVEN** `gh` exits with an error or is not installed

@@ -160,6 +160,20 @@ def test_session_status_runs_the_binding_check_and_names_drift(proj):
     assert "  - items → web: pending 0001 (a planned contract change, half merged; informative)" in out
 
 
+def test_session_status_lists_prs_to_retarget_from_the_cache(proj):
+    import time
+    state = proj.root / ".claude/angon/state/prs.json"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    row = {"number": 5, "title": "t", "url": "https://h/5", "branch": "feature/b", "base": "feature/a"}
+    state.write_text(json.dumps({"written_at": time.time(), "repos": {
+        "svc-api": [{**row, "status": "retarget"}, {**row, "number": 6, "url": "https://h/6", "status": "open"}]}}))
+    out = proj.hook("session_status.py", {}).stdout
+    assert "PRs to retarget (base branch merged or closed; `gh pr edit <n> --base <base branch>`):" in out
+    assert "  - svc-api #5 https://h/5 (base feature/a)" in out and "#6" not in out
+    state.write_text(json.dumps({"written_at": time.time() - 3600, "repos": {"svc-api": [{**row, "status": "retarget"}]}}))
+    assert "retarget" not in proj.hook("session_status.py", {}).stdout  # too old: not shown
+
+
 def test_session_status_newest_handoff_by_mtime(proj):
     proj.tasks("new", "--type", "feature", "--slug", "y", "--repos", "svc-web")
     d = proj.root / "tasks/0001_y"

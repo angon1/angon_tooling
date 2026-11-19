@@ -32,6 +32,8 @@ The handoff must point to these files, not duplicate them.
 ## Where we are
 <current milestone/step; what is done; what is in progress, with its exact state>
 
+<output of `python3 .claude/angon/bin/tasks.py pr-state <id>`, pasted as is in a code block>
+
 ## Settled — do not re-ask
 <bullets of decisions made with the user — each with the user's words quoted, linking to decisions.md ids where they exist>
 
@@ -47,7 +49,8 @@ The handoff must point to these files, not duplicate them.
 ## Gotchas
 <anything surprising learned in this session that is not captured elsewhere: failed approaches, environment quirks>
 ```
-Keep it tight: facts, paths and decisions, no narration. A reader with zero context must be able to continue.
+Branch, PR and CI state come only from that `pr-state` output, never from memory: run it while writing the handoff
+(it exits 0 and says so when gh is missing or offline). Keep it tight: facts, paths and decisions, no narration. A reader with zero context must be able to continue.
 
 ## 4. Cleanup
 Run `python3 .claude/angon/bin/tasks.py cleanup`. If it lists anything, show the list once; for a `logs/` over 5 MB

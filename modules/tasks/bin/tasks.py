@@ -40,6 +40,10 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
            close_skipped). Green: a contract task freezes its contracts, the task is done (closed, after_close as
            above), the contracts state file is rewritten
   tasks.py show 0002
+  tasks.py pr-state 0002          per task repo: current vs task branch, clean/dirty, ahead/behind its upstream (local
+                                  refs), and the task branch's PR from gh (number, state, base, url, CI pass/fail/
+                                  pending, `retarget` when an open PR's base is neither the base branch nor an open
+                                  PR's head); plain text to paste into a handoff or memo; exit 0 also without gh
   tasks.py list
   tasks.py new-batch plan.json    a parent feature task + planned children in one call (angon-plan-tasks):
            {"source": "materials", "parent": {"slug": ..., "title": ..., "description": ...},
@@ -88,6 +92,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] / "lib"))
+from angon import prs  # noqa: E402
 from angon.tasks import cleanup, ops, stats  # noqa: E402
 from angon.tasks.mapfile import build_map  # noqa: E402
 from angon.tasks.store import NEW_STATUSES, SOURCES, STATUSES, TaskError, read_meta, task_dirs  # noqa: E402
@@ -153,6 +158,8 @@ def run(args, tasks_root, project_dir):
                             reason=args.reason))
     elif args.cmd == "show":
         print(json.dumps(ops.show_task(tasks_root, project_dir, args.task), indent=2))
+    elif args.cmd == "pr-state":
+        print("\n".join(prs.pr_state(tasks_root, project_dir, args.task)))
     elif args.cmd == "list":
         if not tasks_root.exists():
             return
@@ -237,6 +244,8 @@ def main():
 
     s = sub.add_parser("show")
     s.add_argument("task")
+    ps = sub.add_parser("pr-state")
+    ps.add_argument("task", help="task id (e.g. 0002 or 2)")
     sub.add_parser("list")
     b = sub.add_parser("new-batch")
     b.add_argument("file", help="plan JSON (see the module docstring)")
