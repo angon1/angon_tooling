@@ -185,4 +185,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:  # exit 1 would let the command through: fail closed
+        print(f"tmp-guard: crashed ({type(e).__name__}: {e}) — blocked to be safe; if the command is fine, "
+              "run it yourself with `! <command>`.", file=sys.stderr)
+        sys.exit(2)

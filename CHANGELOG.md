@@ -51,6 +51,11 @@ version.
   only that. The CLAUDE.md fragment of `maps` sends agents to `contracts.py list|show` and to
   `code_index.py query|explain` (build when missing). Task #0105.
 
+### Fixed
+- The PreToolUse guards (tooling, env, git, tmp) fail closed: an uncaught exception exits 2 with a
+  `<guard>: crashed (...) — blocked to be safe` message instead of exit 1, which Claude Code let through.
+  git-guard also blocks when a git lookup times out, instead of counting the branch as "not the base". Task #0110.
+
 ### Migration from 0.5.0
 1. Re-render (`/angon-init --regenerate`, or `python3 angon_tooling/scripts/angon.py render`). It removes the
    generated `/angon-update-repo-map` skill and `check_maps.py`.

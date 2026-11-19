@@ -298,9 +298,13 @@ def git_invocation(toks):
 
 
 def git_out(cwd, global_opts, *args):
-    """stdout of `git <global_opts> <args>` run in cwd, "" when it fails."""
+    """stdout of `git <global_opts> <args>` run in cwd, "" when it fails (no repo there: the checked command cannot
+    run either). A timeout blocks: the answer is unknown, and "" would count as "not the base branch"."""
     try:
         out = subprocess.run(["git", *global_opts, *args], cwd=cwd, capture_output=True, text=True, timeout=5)
+    except subprocess.TimeoutExpired:
+        block(f"`git {' '.join(args)}` did not answer in 5 s, so the guard cannot tell whether the command moves the "
+              f"base branch.")
     except (OSError, subprocess.SubprocessError):
         return ""
     return out.stdout.strip() if out.returncode == 0 else ""
@@ -750,4 +754,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:  # exit 1 would let the command through: fail closed
+        print(f"git-guard: crashed ({type(e).__name__}: {e}) — blocked to be safe; if the command is fine, "
+              "run it yourself with `! <command>`.", file=sys.stderr)
+        sys.exit(2)
