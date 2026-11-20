@@ -420,3 +420,92 @@ def test_docs_only_change_or_specialists_off_needs_no_report(project):
     change(project, {"src/app.py": "x = 3\n", "tests/test_app.py": "# u\n"})
     out = ops.close_task(project / "tasks", project, "2", skip=["test"], reason="r")
     assert all(r["check"] != "report" for r in out["checks"])
+
+
+# --- commit gate (ADR 0019) ---------------------------------------------------------------------------------------
+
+def stage(project, files):
+    change(project, files, do_commit=False)
+    run(["git", "-C", str(project / "web"), "add", "-A"])
+
+
+def commit_gate(project):
+    return gate.commit_gate(project, project / "web")
+
+
+def test_commit_gate_blocks_without_a_record_and_names_the_fix(project):
+    task(project)
+    stage(project, {"src/app.py": "x = 2\n"})
+    msg = commit_gate(project)
+    assert "task 0001" in msg and "test: no run" in msg
+    assert "python3 .claude/angon/bin/tasks.py test 0001 --repo w" in msg
+
+
+def test_commit_gate_passes_a_green_record_at_the_index_tree(project):
+    task(project)
+    stage(project, {"src/app.py": "x = 2\n"})
+    test(project)
+    assert commit_gate(project) is None
+
+
+def test_commit_gate_blocks_a_stale_or_red_record(project):
+    task(project)
+    stage(project, {"src/app.py": "x = 2\n"})
+    test(project)
+    stage(project, {"src/app.py": "x = 3\n"})
+    assert "test: stale" in commit_gate(project)
+    write_cfg(project, {"test_command": "false"})
+    test(project)
+    assert "test: red at" in commit_gate(project)
+
+
+def test_commit_gate_blocks_when_the_tested_tree_had_more_files(project):
+    """The record holds the working tree with untracked files; a commit without them is not the tested tree."""
+    task(project)
+    stage(project, {"src/app.py": "x = 2\n"})
+    (project / "web/scratch.txt").write_text("s\n")
+    test(project)
+    assert "test: stale" in commit_gate(project)
+
+
+def test_commit_gate_requires_lint_when_configured(project):
+    write_cfg(project, {"lint_command": "true"})
+    task(project)
+    stage(project, {"src/app.py": "x = 2\n"})
+    test(project, check_name="test")
+    msg = commit_gate(project)
+    assert "lint: no run" in msg and "test:" not in msg
+
+
+def test_commit_gate_passes_without_a_task_or_a_test_command(project):
+    stage(project, {"src/app.py": "x = 2\n"})
+    assert commit_gate(project) is None  # main, no task
+    branch(project / "web", "feature/other")
+    assert commit_gate(project) is None  # a branch no task holds
+    write_cfg(project, {"test_command": ""})
+    task(project)
+    assert commit_gate(project) is None
+
+
+def test_commit_gate_passes_finished_tasks_detached_head_and_merges(project):
+    task(project)
+    stage(project, {"src/app.py": "x = 2\n"})
+    m = meta(project)
+    store.write_meta(store.find_task(project / "tasks", "1"), {**m, "status": "abandoned"})
+    assert commit_gate(project) is None
+    store.write_meta(store.find_task(project / "tasks", "1"), m)
+    head = run(["git", "-C", str(project / "web"), "rev-parse", "HEAD"]).stdout.strip()
+    (project / "web/.git/MERGE_HEAD").write_text(head + "\n")
+    assert commit_gate(project) is None
+    (project / "web/.git/MERGE_HEAD").unlink()
+    run(["git", "-C", str(project / "web"), "checkout", "-q", "--detach"])
+    assert commit_gate(project) is None
+
+
+def test_commit_gate_cli_exit_codes(project):
+    task(project)
+    stage(project, {"src/app.py": "x = 2\n"})
+    proc = tasks_cli(project, "commit-gate", str(project / "web"))
+    assert proc.returncode == 1 and "angon pre-commit: blocked" in proc.stderr
+    test(project)
+    assert tasks_cli(project, "commit-gate", str(project / "web")).returncode == 0

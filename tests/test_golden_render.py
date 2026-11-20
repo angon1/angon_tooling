@@ -56,9 +56,14 @@ def per_repo(aliases, docs=""):
             **{f"{docs}{s}": st for s, st in SEEDS.items()}}
 
 
+def pre_commit(repos):
+    """The git pre-commit hook of the commit gate (ADR 0019) in each branch repo."""
+    return {f"{r}/.git/hooks/pre-commit": "added" for r in repos}
+
+
 PER_CASE = {
-    "shop": per_repo(("api", "web", "worker")),
-    "playground": {**per_repo(("api", "web", "docs"), docs="pg-docs/"),
+    "shop": {**per_repo(("api", "web", "worker")), **pre_commit(("api", "web", "worker"))},
+    "playground": {**per_repo(("api", "web", "docs"), docs="pg-docs/"), **pre_commit(("pg-api", "pg-web")),
                    ".claude/angon/hooks/env_guard.py": "changed",  # shop has no env module
                    ".claude/skills/angon-update-db-map/SKILL.md": "changed"},
 }

@@ -70,7 +70,8 @@ def test_every_pattern_has_a_hook_subject():
 def test_rendered_hook_accepts_matching_subject_per_pattern(tmp_path, name):
     """The rendered hook itself (not only the regex) on a message file, for every known format."""
     hook = tmp_path / "commit-msg"
-    hook.write_text(angon.git_hook_text("commit-msg", {"conventions": {"commit_format": angon.COMMIT_PATTERNS[name][1]}}))
+    cfg = {"conventions": {"commit_format": angon.COMMIT_PATTERNS[name][1]}}
+    hook.write_text(angon.git_hook_text("commit-msg", cfg, tmp_path))
     msg = tmp_path / "msg"
     msg.write_text(f"{HOOK_SUBJECTS[name]}\n\nBody.\n")
     proc = run(["sh", str(hook), str(msg)], env=GIT_ENV, check=False)

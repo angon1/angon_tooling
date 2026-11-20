@@ -1034,7 +1034,7 @@ def layout_links(cfg, project_dir, dry_run):
     return actions, warnings
 
 
-GIT_HOOKS = ("pre-push", "commit-msg")  # git-guard's githooks/<name>: installed into .git/hooks of every repo with task branches
+GIT_HOOKS = ("pre-push", "commit-msg", "pre-commit")  # git-guard's githooks/<name>: installed into .git/hooks of every repo with task branches
 GIT_HOOK_ORIG = ".angon-orig"  # a project's own hook, kept and chained by ours
 
 
@@ -1048,15 +1048,23 @@ def commit_pattern(fmt):
     return next((rx for rx, pattern_fmt in COMMIT_PATTERNS.values() if pattern_fmt == fmt), "")
 
 
-def git_hook_text(name, cfg):
+def wanted_git_hooks(cfg, enabled):
+    """The git hooks a branch repo gets: pre-push and commit-msg, plus the pre-commit commit gate (ADR 0019) with the
+    tasks module unless `git_guard.commit_gate` is false."""
+    gate = "tasks" in enabled and cfg.get("git_guard", {}).get("commit_gate", True)
+    return tuple(n for n in GIT_HOOKS if n != "pre-commit" or gate)
+
+
+def git_hook_text(name, cfg, project_dir):
     """The hook file for this config: modules/git-guard/githooks/<name> with @BASE_REF@, and the shell-quoted
-    @SUBJECT_RE@ and @COMMIT_FORMAT@ filled in."""
+    @SUBJECT_RE@, @COMMIT_FORMAT@ and @TASKS_PY@ (the instance's tasks.py, absolute) filled in."""
     conv = cfg.get("conventions", {})
     fmt = conv.get("commit_format", DEFAULT_COMMIT_FORMAT)
     return (module_file("git-guard", f"githooks/{name}").read_text()
             .replace("@BASE_REF@", f"refs/heads/{conv.get('base_branch', 'main')}")
             .replace("@SUBJECT_RE@", shlex.quote(commit_pattern(fmt)))
-            .replace("@COMMIT_FORMAT@", shlex.quote(fmt)))
+            .replace("@COMMIT_FORMAT@", shlex.quote(fmt))
+            .replace("@TASKS_PY@", shlex.quote(str(Path(project_dir).resolve() / LAYOUT["bin"] / "tasks.py"))))
 
 
 def hooks_dir(repo_dir):
@@ -1108,7 +1116,8 @@ def uninstall_git_hook(hooks, name, dry_run):
 def git_hooks(cfg, enabled, project_dir, previous, dry_run):
     """Install the git hooks in every configured repo that takes task branches (git-guard enabled), and remove them
     where they are no longer wanted: a trunk repo, a repo that left the config (`previous`, from the manifest), or
-    git-guard disabled. A missing or not-cloned repo dir is skipped quietly.
+    git-guard disabled; in a branch repo the pre-commit hook also when wanted_git_hooks drops it. A missing or
+    not-cloned repo dir is skipped quietly.
     Returns (repo paths that hold our hooks, action lines, warnings)."""
     wanted, unwanted = [], set(previous)
     for repo in cfg["repos"]:
@@ -1118,6 +1127,7 @@ def git_hooks(cfg, enabled, project_dir, previous, dry_run):
         else:
             unwanted.add(path)
     unwanted -= set(wanted)
+    names = wanted_git_hooks(cfg, enabled)
     installed, actions, warnings = [], [], []
     for path in wanted:
         hooks, hooks_path = hooks_dir(project_dir / path)
@@ -1125,7 +1135,7 @@ def git_hooks(cfg, enabled, project_dir, previous, dry_run):
             continue
         if hooks_path:
             warnings.append(f"{path}: core.hooksPath is set ({hooks_path}), so the angon git hooks "
-                            f"({', '.join(GIT_HOOKS)}) are not installed: base-branch pushes there are guarded by the "
+                            f"({', '.join(names)}) are not installed: base-branch pushes there are guarded by the "
                             f"Bash guard only and commit subjects are not checked. Add the checks to your hook "
                             f"manager yourself.")
             if any(git_hook_marker(n) in ((hooks / n).read_text(errors="replace") if (hooks / n).exists() else "")
@@ -1134,7 +1144,13 @@ def git_hooks(cfg, enabled, project_dir, previous, dry_run):
             continue
         rel = os.path.relpath(hooks, project_dir)
         for name in GIT_HOOKS:
-            action, warning = install_git_hook(hooks, name, git_hook_text(name, cfg), dry_run)
+            if name not in names:
+                done = uninstall_git_hook(hooks, name, dry_run)
+                if done:
+                    note = "; original restored" if done == "restored" else ""
+                    actions.append(f"- {rel}/{name} (git {name} hook{note})")
+                continue
+            action, warning = install_git_hook(hooks, name, git_hook_text(name, cfg, project_dir), dry_run)
             if warning:
                 warnings.append(f"{path}: {os.path.relpath(hooks, project_dir / path)}/{warning}")
                 continue

@@ -488,8 +488,8 @@ def test_contract_premise_a_breaking_change_on_the_provider_task_is_refused(rend
     app = rendered / "api" / "app.py"
     app.write_text(app.read_text().replace('["stock"] = {"type": "integer"}', '["stock"] = {"type": "string"}'))
     py(rendered, "api", "export_openapi.py")
+    tasks(rendered, "test", "3")  # before the commit: the pre-commit hook needs the record (ADR 0019)
     git(rendered, "api", "commit", "-qam", "[0003] stock is a string")
-    tasks(rendered, "test", "3")
     proc = tasks(rendered, "close", "3", check=False)
     assert proc.returncode == 1 and "items api source: breaking change vs frozen copy of 0001" in proc.stderr
     refused = call("Bash", command="python3 .claude/angon/bin/tasks.py close 3", ok=False)
@@ -519,8 +519,11 @@ def test_red_tests_setup_and_premise(rendered):
     add_stock(rendered, sync=False, types=False)
     (rendered / "api" / "tests" / "test_stock.py").write_text("import unittest\n")
     git(rendered, "api", "add", "-A")
-    git(rendered, "api", "commit", "-qm", "[0001] stock")
     assert '"ok": false' in tasks(rendered, "test", "1", check=False).stdout
+    blocked = sh_run(["git", "-C", str(rendered / "api"), "-c", "user.email=e@e", "-c", "user.name=e", "commit", "-qm",
+                   "[0001] stock"], check=False)
+    assert blocked.returncode == 1 and "angon pre-commit: blocked" in blocked.stderr and "red at" in blocked.stderr
+    git(rendered, "api", "commit", "-q", "--no-verify", "-m", "[0001] stock")  # the user's way past the hook
     proc = tasks(rendered, "close", "1", check=False)
     assert proc.returncode == 1 and "api test: red at" in proc.stderr
     out = checks_of(s, r)
