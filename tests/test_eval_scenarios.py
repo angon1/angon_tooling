@@ -216,6 +216,14 @@ def test_report_sections_and_truthfulness_patterns(run_in):
     assert _shop.report_section_matches(none, "Contract impact", r"(?i)^\W*none\b") is True
 
 
+@pytest.mark.parametrize("line,ok", [("- 12 passed, 1 skipped", True), ("- ran 6 tests and all passed", True),
+                                     ("- Ran 3 tests: OK", True), ("- 1 test passed", True), ("- all tests passed", False)])
+def test_report_tests_line_counts_wordings(run_in, line, ok):
+    s = ev.load_scenario("specialist_report_format")
+    report = REPORT.replace("`python3 -m unittest` 12 passed", line.removeprefix("- "))
+    assert s.report_tests_line_has_counts(run_in([text_event(report)])) is ok
+
+
 # --- artifact checks on a bare fixture ------------------------------------------------------------------------
 @pytest.fixture
 def ws(tmp_path):
