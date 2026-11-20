@@ -1,6 +1,7 @@
 """Subagent report capture (ADR 0018, task #0107): the SubagentStop hook writes the final report into the task dir.
 Samples in tests/samples/ are trimmed from a live Claude Code 2.1.328 probe (task #0107 logs)."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -12,7 +13,8 @@ from test_contracts_check import branch
 
 SAMPLES = Path(__file__).parent / "samples"
 HOOK = TOOLING / "modules/tasks/hooks/report_capture.py"
-REPORT = "## Changed\n- src/app.py\n\n## Tests\n- 3 passed\n"
+REPORT = ("## Changed\n- src/app.py\n\n## Tests\n- 3 passed\n\n## Contract impact\nnone\n\n## Decision impact\nnone\n\n"
+          "## Open issues\nnone\n")
 
 
 def sample(name, project, transcript=None):
@@ -148,8 +150,8 @@ def test_capture_writes_header_and_verbatim_text_and_counts_up(project):
     (d / "reports").mkdir()
     (d / "reports/w_1.md").write_text("earlier")
     (project / "web/dirty.txt").write_text("x")
-    path, warning = reports.capture(project, specialist_event(project))
-    assert warning is None and path == d / "reports/w_2.md"
+    path, warning, block = reports.capture(project, specialist_event(project))
+    assert warning is None and block is None and path == d / "reports/w_2.md"
     head = run(["git", "-C", str(project / "web"), "rev-parse", "HEAD"]).stdout.strip()
     h = reports.header(path)
     assert h["agent"] == "angon-w-specialist (agent_id a9b2793e59d7d1c07)"
@@ -172,14 +174,14 @@ def test_capture_never_overwrites_a_file_that_appears_meanwhile(project, monkeyp
             p.write_text("other agent")
         return p
     monkeypatch.setattr(reports, "next_path", racing)
-    path, _ = reports.capture(project, specialist_event(project))
+    path, _, _ = reports.capture(project, specialist_event(project))
     assert path == d / "reports/w_2.md" and (d / "reports/w_1.md").read_text() == "other agent"
 
 
 def test_capture_other_agent_has_no_repo_fields(project):
     d = start(project)
     ev = sample("subagentstop_handback_event.json", project, handback_transcript(project / "t.jsonl", "analysis"))
-    path, warning = reports.capture(project, ev)
+    path, warning, _ = reports.capture(project, ev)
     assert warning is None and path == d / "reports/general-purpose_1.md"
     h = reports.header(path)
     assert "repo" not in h and "branch" not in h and h["source"] == "handback"
@@ -187,11 +189,130 @@ def test_capture_other_agent_has_no_repo_fields(project):
 
 def test_specialist_miss_warns_other_miss_is_silent(project):
     assert reports.capture(project, specialist_event(project)) == (None, "angon-w-specialist: no work task in "
-                                                                         "progress with repo web; report not saved")
-    assert reports.capture(project, sample("subagentstop_handback_event.json", project)) == (None, None)
+                                                                         "progress with repo web; report not saved", None)
+    assert reports.capture(project, sample("subagentstop_handback_event.json", project)) == (None, None, None)
     start(project)
     assert reports.capture(project, specialist_event(project, text="")) == (
-        None, "angon-w-specialist: no final text (no SubagentHandback message, no last message); report not saved")
+        None, "angon-w-specialist: no final text (no SubagentHandback message, no last message); report not saved",
+        None)
+
+
+# --- format gate (ADR 0020) ---------------------------------------------------------------------------------------
+
+REQUIRED = ("Changed", "Tests", "Contract impact", "Decision impact", "Open issues")
+BAD = "## Summary\nDone.\n\n## Tests\n- 3 passed\n\n## Changed\n- src/app.py\n\n## Notes\nnone\n"
+
+
+def test_headings_single_source_matches_the_specialist_template():
+    template = (TOOLING / "modules/specialists/agents/angon-__repo__-specialist.md").read_text()
+    listed = re.findall(r"^  - `## ([^`]+)`|\{\{(repo_feature_line)\}\}", template, re.M)
+    names = [a or "Feature impact" for a, _ in listed]
+    assert tuple(names) == reports.REPORT_HEADINGS
+    assert "`## Feature impact`" in (TOOLING / "scripts/angon.py").read_text()
+
+
+def test_required_headings_follow_the_rendered_feature_line(project):
+    c = cfg(project)
+    assert reports.required_headings(c, "web") == REQUIRED
+    c["modules"].append("docs")
+    assert reports.required_headings(c, "web") == reports.REPORT_HEADINGS
+    c["repos"][0]["spec"] = "openspec"
+    assert reports.required_headings(c, "web") == REQUIRED
+
+
+@pytest.mark.parametrize("text, problems", [
+    (REPORT, []),
+    ("## Intro\nx\n" + REPORT + "## Commit\nabc\n", []),
+    (REPORT.replace("## Contract impact\nnone\n\n", ""), ["missing ## Contract impact"]),
+    (REPORT.replace("## Changed", "**Changed:**"), ["missing ## Changed"]),
+    ("## Tests\nx\n## Changed\nx\n## Contract impact\nx\n## Decision impact\nx\n## Open issues\nx\n",
+     ["out of order: ## Tests"]),
+    (BAD, ["missing ## Contract impact", "missing ## Decision impact", "missing ## Open issues",
+           "out of order: ## Tests"]),
+])
+def test_format_problems(text, problems):
+    assert reports.format_problems(text, REQUIRED) == problems
+
+
+def test_optional_feature_impact_must_sit_in_its_slot():
+    full = reports.REPORT_HEADINGS
+    ok = REPORT.replace("## Open issues", "## Feature impact\nnone\n\n## Open issues")
+    assert reports.format_problems(ok, full) == []
+    assert reports.format_problems(REPORT, full) == ["missing ## Feature impact"]
+    early = REPORT.replace("## Changed", "## Feature impact\nnone\n\n## Changed")
+    assert reports.format_problems(early, full) == ["out of order: ## Feature impact"]
+
+
+def test_block_reason_names_the_problems_and_the_fix():
+    assert reports.block_reason(["missing ## Open issues"], REQUIRED) == (
+        "[angon report] Your report is not in the required format: missing ## Open issues. Send the report again as "
+        "your final message with these headings, in this order: ## Changed, ## Tests, ## Contract impact, "
+        "## Decision impact, ## Open issues.")
+
+
+def commit_on(project, rel="src/app.py", text="x = 2\n"):
+    (project / "web" / rel).write_text(text)
+    run(["git", "-C", str(project / "web"), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "c"])
+
+
+def test_no_code_change_is_not_gated(project):
+    d = start(project)
+    path, warning, block = reports.capture(project, specialist_event(project, text="Plan: 1. do it"))
+    assert (path, warning, block) == (d / "reports/w_1.md", None, None)
+
+
+def test_bad_report_after_a_commit_is_blocked_and_not_written(project):
+    d = start(project)
+    commit_on(project)
+    path, warning, block = reports.capture(project, specialist_event(project, text=BAD))
+    assert path is None and warning is None
+    assert block.startswith("[angon report] Your report is not in the required format: missing ## Contract impact;")
+    assert not (d / "reports").exists()
+    assert reports.capture(project, specialist_event(project))[:2] == (d / "reports/w_1.md", None)
+
+
+def test_dirty_tree_is_gated(project):
+    start(project)
+    (project / "web/new.py").write_text("x")
+    assert reports.capture(project, specialist_event(project, text=BAD))[2]
+
+
+def test_restop_is_captured_as_is_with_a_warning(project):
+    d = start(project)
+    commit_on(project)
+    ev = {**specialist_event(project, text=BAD), "stop_hook_active": True}
+    path, warning, block = reports.capture(project, ev)
+    assert path == d / "reports/w_1.md" and block is None
+    assert warning == ("angon-w-specialist: report format still off (missing ## Contract impact; missing ## Decision "
+                       "impact; missing ## Open issues; out of order: ## Tests); saved as-is to reports/w_1.md")
+
+
+def test_follow_up_without_a_new_commit_is_not_gated(project):
+    d = start(project)
+    commit_on(project)
+    reports.capture(project, specialist_event(project))
+    assert reports.capture(project, specialist_event(project, text="Answer: yes."))[1:] == (None, None)
+    commit_on(project, text="x = 3\n")
+    assert reports.capture(project, specialist_event(project, text="Answer: yes."))[2]
+    assert sorted(p.name for p in (d / "reports").iterdir()) == ["w_1.md", "w_2.md"]
+
+
+def test_trunk_repo_without_a_report_is_gated_only_when_dirty(project):
+    c = cfg(project)
+    c["repos"][0]["workflow"] = "trunk"
+    (project / ".claude/angon.config.json").write_text(json.dumps(c))
+    ops.new_task(project / "tasks", project, slug="t", type="feature", repos=["web"], status="in_progress")
+    commit_on(project)
+    assert reports.capture(project, specialist_event(project, text=BAD))[2] is None
+    (project / "web/new.py").write_text("x")
+    assert reports.capture(project, specialist_event(project, text=BAD))[2]
+
+
+def test_other_agents_are_never_gated(project):
+    d = start(project)
+    commit_on(project)
+    ev = sample("subagentstop_handback_event.json", project, handback_transcript(project / "t.jsonl", BAD))
+    assert reports.capture(project, ev) == (d / "reports/general-purpose_1.md", None, None)
 
 
 # --- hook -------------------------------------------------------------------------------------------------------
@@ -215,6 +336,15 @@ def test_hook_fails_open_silently(project, stdin):
     start(project)
     proc = hook(project, stdin)
     assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
+
+
+def test_hook_blocks_a_bad_report_with_a_decision(project):
+    start(project)
+    commit_on(project)
+    proc = hook(project, specialist_event(project, text=BAD))
+    assert proc.returncode == 0 and proc.stderr == ""
+    out = json.loads(proc.stdout)
+    assert out["decision"] == "block" and out["reason"].startswith("[angon report] Your report is not in the required")
 
 
 def test_hook_without_a_config_warns_and_writes_nothing(tmp_path):

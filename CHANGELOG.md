@@ -45,6 +45,12 @@ version.
   with task branches. On the branch of an open task it rejects a commit unless the newest `tasks.py test` records of
   `test` and `lint` are green at the tree being committed (`git write-tree`); new subcommand
   `tasks.py commit-gate <repo dir>`. New config key `git_guard.commit_gate` (default true; false: no hook).
+- Report format gate (ADR 0020, task #0122): the report capture hook checks a specialist's report on an
+  implementation stop (dirty repo, or HEAD moved since its last report) for the `## Changed` … `## Open issues`
+  headings in order (one source: `angon/tasks/reports.py` `REPORT_HEADINGS`). A mismatch blocks `SubagentStop` once
+  with the missing / out-of-order headings; the re-stop is captured as-is with an `[angon report]` warning.
+- `tasks.py test` prints each run's last 3 non-empty output lines as `summary`, green runs too, so a report can cite
+  the test counts without opening the log (task #0122).
 
 ### Removed
 - The maps ADR 0014 dropped (task #0105): LLM repo maps `docs/repos/<alias>.md` and `/angon-update-repo-map`,

@@ -223,11 +223,11 @@ the repo (default: `test` and `lint` of every task repo that configures them; `-
 `repos[].close_checks` name) and append `{repo, check, cmd, head_sha, tree, ok, at}` to `task.json` `test_runs`
 (`tree`: the working tree incl. uncommitted and untracked files), one line per run under the memo's `## Tests`
 (``<time> tasks.py test: <repo> <check> OK|FAILED at <sha7> — `<cmd>` ``) and the output to
-`logs/test_<alias>_<check>.log`. It SHALL print `{"runs", "ok"}` (a red run adds the last 20 output lines as
-`tail`) and exit 1 when a run is red. A repo outside the task or a check no selected repo configures is refused.
+`logs/test_<alias>_<check>.log`. It SHALL print `{"runs", "ok"}`, each run with its last 3 non-empty output lines
+as `summary` (a red run adds the last 20 output lines as `tail`) and exit 1 when a run is red. A repo outside the task or a check no selected repo configures is refused.
 The newest `test` and `lint` records SHALL also gate commits on the task branch (`tasks.py commit-gate`, run by the
 git pre-commit hook: see git-guard).
-Refs: ADR 0017, ADR 0019 · task #0106, task #0121
+Refs: ADR 0017, ADR 0019 · task #0106, task #0121, task #0122
 
 #### Scenario: the record gates a commit
 - **GIVEN** task 0001 on `web` with its branch checked out and a staged change
@@ -239,6 +239,11 @@ Refs: ADR 0017, ADR 0019 · task #0106, task #0121
 - **WHEN** `tasks.py test 1` runs
 - **THEN** it exits 0, `test_runs` holds one record with the tree of the working tree, the memo's Tests section
   has ``web test OK at <sha7> — `true` ``, and `logs/test_w_test.log` exists
+
+#### Scenario: green run prints a summary
+- **GIVEN** `test_command` printing `a`, `b`, an empty line, `3 passed`, an empty line
+- **WHEN** `tasks.py test 1` runs
+- **THEN** the run's `summary` is `a`, `b`, `3 passed` (the counts line reaches the caller without the log)
 
 #### Scenario: red run
 - **GIVEN** `test_command: "echo boom; false"`
@@ -327,9 +332,9 @@ the highest existing n; a file is never overwritten). The text is the last `Suba
 agent transcript, else `last_assistant_message`. A header written by the hook comes first: agent and agent_id,
 repo, `branch`, `head` and `dirty` read from git at capture, `captured` (UTC), `source` (`handback` |
 `last_message`), then a `---` line. With no single task, an unknown alias or no text it SHALL write nothing and
-print one `[angon report]` systemMessage. The hook SHALL always exit 0: bad input or any error writes nothing and
-prints nothing.
-Refs: ADR 0018 · task #0107
+print one `[angon report]` systemMessage. The hook SHALL always exit 0 (a format block is a stdout decision, see
+the report format gate): bad input or any error writes nothing and prints nothing.
+Refs: ADR 0018, ADR 0020 · task #0107, task #0122
 
 #### Scenario: one task with the repo
 - **GIVEN** task 0001 in progress with repo web (alias w) and `reports/w_1.md`
@@ -348,7 +353,41 @@ Refs: ADR 0018 · task #0107
 - **THEN** no file is written and one `[angon report] ... 2 work tasks in progress with repo web (0001, 0002)`
   warning is printed
 
-### Requirement: Non-specialist report capture
+### Requirement: Report format gate
+On an implementation stop of `angon-<alias>-specialist` (the repo is dirty, or HEAD differs from the `head` of its
+newest report; no report yet: from the base branch tip; trunk: dirty only), the capture hook SHALL check the text for
+the Markdown headings `## Changed`, `## Tests`, `## Contract impact`, `## Decision impact`, (`## Feature impact`
+where the template renders it), `## Open issues` in this order; other headings are allowed. On a mismatch it SHALL
+print `{"decision": "block", "reason": ...}` naming the missing and out-of-order headings and the required list, and
+write nothing. On the re-stop (`stop_hook_active`) it SHALL write the report as-is and print one `[angon report]`
+systemMessage. Other agents are never blocked.
+Refs: ADR 0020 · task #0122
+
+#### Scenario: missing heading after a commit
+- **GIVEN** task 0001 in progress with repo web (alias w) and a commit on its branch
+- **WHEN** `angon-w-specialist` stops with a report without `## Contract impact`
+- **THEN** the hook blocks with `missing ## Contract impact` in the reason and no report file is written
+
+#### Scenario: re-stop
+- **GIVEN** the same report and `stop_hook_active: true`
+- **WHEN** the agent stops again
+- **THEN** `reports/w_1.md` holds it as-is and one `[angon report] ... report format still off` warning is printed
+
+#### Scenario: plan-only stop
+- **GIVEN** a clean repo at the base branch tip and no report yet
+- **WHEN** `angon-w-specialist` stops with a plan in any format
+- **THEN** it is captured and not blocked
+
+#### Scenario: extra headings
+- **GIVEN** a report with the required headings in order plus `## Summary` and `## Commit`
+- **WHEN** the specialist stops after a commit
+- **THEN** it is captured and not blocked
+
+#### Scenario: other agents
+- **GIVEN** a commit on the task branch
+- **WHEN** a `general-purpose` agent hands back text off the format
+- **THEN** it is captured to `reports/general-purpose_1.md` and not blocked
+
 Best effort: a `SubagentStop` of any other agent type (not `Explore`, `angon-code-searcher`, `angon-log-reader`,
 `claude-code-guide`, `statusline-setup`, `fork`) SHALL be captured to `reports/<agent_type>_<n>.md` (header
 without repo fields) when exactly one work task is in progress in the project; otherwise nothing is written and

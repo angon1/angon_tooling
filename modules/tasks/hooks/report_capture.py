@@ -3,8 +3,9 @@
 
 angon-<alias>-specialist -> tasks/NNNN_slug/reports/<alias>_<n>.md of the single in-progress task with that repo;
 other agents (not angon.tasks.reports.SKIP_TYPES) -> reports/<agent_type>_<n>.md when exactly one work task is in
-progress. A specialist with no target prints one `[angon report]` systemMessage. Never blocks: always exit 0 (exit 2
-would keep the subagent running); bad input or any error prints nothing and writes nothing.
+progress. A specialist with no target prints one `[angon report]` systemMessage. A specialist's implementation stop
+with a report off the format is blocked once with `{"decision": "block", "reason": ...}` (ADR 0020). Always exit 0;
+bad input or any error prints nothing and writes nothing.
 """
 import json
 import os
@@ -19,8 +20,10 @@ def main():
         event = json.load(sys.stdin)
         project_dir = Path(os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd())
         from angon.tasks import reports
-        _, warning = reports.capture(project_dir, event)
-        if warning:
+        _, warning, block = reports.capture(project_dir, event)
+        if block:
+            print(json.dumps({"decision": "block", "reason": block}))
+        elif warning:
             print(json.dumps({"systemMessage": f"[angon report] {warning}"}))
     except Exception:
         pass

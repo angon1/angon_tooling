@@ -3,7 +3,8 @@ reads it back (gate `report` row).
 
 File: tasks/NNNN_slug/reports/<prefix>_<n>.md, prefix = the repo alias for `angon-<alias>-specialist`, else the
 agent_type; n counts up from 1 and a file is never overwritten. Content: a header written here (agent, repo, branch,
-head, dirty, captured, source), a `---` line, then the agent's text verbatim.
+head, dirty, captured, source), a `---` line, then the agent's text verbatim. A specialist's report off the format
+(REPORT_HEADINGS) on an implementation stop is blocked once instead (ADR 0020).
 """
 import datetime as dt
 import json
@@ -11,14 +12,25 @@ import re
 import subprocess
 from pathlib import Path
 
-from angon.tasks.store import PLANNING_TYPES, read_meta, repo_names, task_dirs
+from angon.contracts.check import base_branch
+from angon.tasks.store import PLANNING_TYPES, read_meta, repo_names, task_dirs, trunk_repos
 
 # helper and locator agents never write a report worth keeping; `fork` inherits the coordinator's context
 SKIP_TYPES = ("Explore", "angon-code-searcher", "angon-log-reader", "claude-code-guide", "statusline-setup", "fork")
 SPECIALIST_RE = re.compile(r"^angon-(.+)-specialist$")
-TESTS_RE = re.compile(r"^##\s+Tests\b", re.M)
+# the specialist report format (ADR 0018), in order; Feature impact only where the template renders it (ADR 0020)
+REPORT_HEADINGS = ("Changed", "Tests", "Contract impact", "Decision impact", "Feature impact", "Open issues")
+OPTIONAL_HEADINGS = ("Feature impact",)
 SEPARATOR = "\n---\n"
 HANDBACK_TOOL = "SubagentHandback"
+
+
+def heading_re(name: str) -> re.Pattern:
+    """A Markdown report heading `## Name` (bold or `###` do not count)."""
+    return re.compile(rf"^##[ \t]+{re.escape(name)}\b", re.M)
+
+
+TESTS_RE = heading_re("Tests")
 
 
 def report_text(event: dict) -> tuple[str, str] | None:
@@ -83,35 +95,94 @@ def _git(path: Path, *args) -> str | None:
     return proc.stdout.strip() if proc.returncode == 0 else None
 
 
+def numbered(folder: Path, prefix: str) -> list[tuple[int, Path]]:
+    """[(n, path)] of reports/<prefix>_<n>.md, newest (highest n) first."""
+    return sorted(((int(m.group(1)), p) for p in folder.glob(f"{prefix}_*.md")
+                   if (m := re.fullmatch(rf"{re.escape(prefix)}_(\d+)\.md", p.name))), reverse=True)
+
+
 def next_path(folder: Path, prefix: str) -> Path:
     """reports/<prefix>_<n>.md with n = 1 + the highest existing n of that prefix."""
-    taken = [int(m.group(1)) for p in folder.glob(f"{prefix}_*.md")
-             if (m := re.fullmatch(rf"{re.escape(prefix)}_(\d+)\.md", p.name))]
-    return folder / f"{prefix}_{max(taken, default=0) + 1}.md"
+    found = numbered(folder, prefix)
+    return folder / f"{prefix}_{found[0][0] + 1 if found else 1}.md"
 
 
-def capture(project_dir: Path, event: dict) -> tuple[Path | None, str | None]:
-    """Write the report of a SubagentStop event. Returns (written path or None, warning or None)."""
+# --- format gate (ADR 0020) ---------------------------------------------------------------------------------------
+
+def required_headings(cfg: dict, repo: str) -> tuple[str, ...]:
+    """The report headings the repo's specialist must use, in order: Feature impact only where the specialist
+    template renders it (the docs module on and no specs of the repo's own, scripts/angon.py `repo_feature_line`)."""
+    entry = next((r for r in cfg.get("repos", []) if r["name"] == repo), {})
+    feature = "docs" in (cfg.get("modules") or []) and entry.get("spec") in (None, "none")
+    return tuple(h for h in REPORT_HEADINGS if feature or h not in OPTIONAL_HEADINGS)
+
+
+def format_problems(text: str, required: tuple[str, ...]) -> list[str]:
+    """What keeps `text` off the report format: `missing ## X` and `out of order: ## Y, ...`; [] when every
+    required heading is there in order. Other headings are allowed anywhere."""
+    pos = {h: m.start() for h in required if (m := heading_re(h).search(text))}
+    problems = [f"missing ## {h}" for h in required if h not in pos]
+    late, high = [], -1
+    for h in (h for h in required if h in pos):
+        if pos[h] < high:
+            late.append(f"## {h}")
+        high = max(high, pos[h])
+    return problems + ([f"out of order: {', '.join(late)}"] if late else [])
+
+
+def block_reason(problems: list[str], required: tuple[str, ...]) -> str:
+    """The SubagentStop block reason shown to the specialist: what is off and how to fix it."""
+    return (f"[angon report] Your report is not in the required format: {'; '.join(problems)}. Send the report again "
+            f"as your final message with these headings, in this order: {', '.join(f'## {h}' for h in required)}.")
+
+
+def code_changed(repo_dir: Path, head: str | None, dirty: str, prev_head: str | None, base: str | None) -> bool:
+    """An implementation stop: the repo is dirty, or HEAD moved since the previous report of this specialist (none
+    yet: HEAD differs from the base branch `base`; None for a trunk repo). Unknown git state: False (fail-open)."""
+    if dirty == "yes":
+        return True
+    if not head:
+        return False
+    if prev_head:
+        return head != prev_head
+    base_sha = base and _git(repo_dir, "rev-parse", "--verify", "-q", f"{base}^{{commit}}")
+    return bool(base_sha) and head != base_sha
+
+
+def capture(project_dir: Path, event: dict) -> tuple[Path | None, str | None, str | None]:
+    """Write the report of a SubagentStop event. Returns (written path or None, warning or None, block reason or
+    None). A specialist's implementation stop (code_changed) with a report off the format is blocked once: nothing
+    is written and the reason goes back to the agent; on the re-stop (`stop_hook_active`) it is written as-is with a
+    warning (ADR 0020)."""
     agent_type = event.get("agent_type") or ""
     cfg = json.loads((project_dir / ".claude/angon.config.json").read_text()) \
         if (project_dir / ".claude/angon.config.json").exists() else {}
     where = target(project_dir / "tasks", cfg, agent_type)
     if not isinstance(where, tuple):
-        return None, where and f"{agent_type}: {where}; report not saved"
+        return None, where and f"{agent_type}: {where}; report not saved", None
     task_dir, prefix, repo = where
     found = report_text(event)
     if not found:
         return None, (f"{agent_type}: no final text (no {HANDBACK_TOOL} message, no last message); report not saved"
-                      if repo else None)
+                      if repo else None), None
     text, source = found
+    folder = task_dir / "reports"
     fields = [("agent", f"{agent_type} (agent_id {event.get('agent_id') or '?'})")]
+    problems = []
     if repo:
         path = project_dir / next((r.get("path") or r["name"] for r in cfg.get("repos", []) if r["name"] == repo))
+        head = _git(path, "rev-parse", "HEAD")
+        dirty = "?" if (st := _git(path, "status", "--porcelain")) is None else "yes" if st else "no"
         fields += [("repo", repo), ("branch", _git(path, "rev-parse", "--abbrev-ref", "HEAD") or "?"),
-                   ("head", _git(path, "rev-parse", "HEAD") or "?"),
-                   ("dirty", "?" if (st := _git(path, "status", "--porcelain")) is None else "yes" if st else "no")]
+                   ("head", head or "?"), ("dirty", dirty)]
+        prev = numbered(folder, prefix)
+        base = None if repo in trunk_repos(cfg) else base_branch(cfg, repo)
+        if code_changed(path, head, dirty, prev and header(prev[0][1]).get("head"), base):
+            required = required_headings(cfg, repo)
+            problems = format_problems(text, required)
+            if problems and not event.get("stop_hook_active"):
+                return None, None, block_reason(problems, required)
     fields += [("captured", dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")), ("source", source)]
-    folder = task_dir / "reports"
     folder.mkdir(exist_ok=True)
     while True:
         path = next_path(folder, prefix)
@@ -119,7 +190,8 @@ def capture(project_dir: Path, event: dict) -> tuple[Path | None, str | None]:
             with open(path, "x") as f:
                 f.write(f"# Report {path.stem} — task {task_dir.name[:4]}\n"
                         + "".join(f"- {k}: {v}\n" for k, v in fields) + SEPARATOR.lstrip("\n") + text)
-            return path, None
+            return path, (f"{agent_type}: report format still off ({'; '.join(problems)}); saved as-is to "
+                          f"reports/{path.name}" if problems else None), None
         except FileExistsError:
             continue
 
@@ -133,8 +205,7 @@ def header(path: Path) -> dict:
 def close_row(task_dir: Path, alias: str, repo: str, branch: str) -> dict:
     """Gate row `report` of one repo: the newest reports/<alias>_<n>.md whose body has a `## Tests` section must have
     been captured on `branch` (the header's branch; its head is information only)."""
-    found = sorted(((int(m.group(1)), p) for p in task_dir.glob(f"reports/{alias}_*.md")
-                    if (m := re.fullmatch(rf"{re.escape(alias)}_(\d+)\.md", p.name))), reverse=True)
+    found = numbered(task_dir / "reports", alias)
     skip = '; a fallback (general-purpose) specialist or your own change: --skip report --reason "..."'
     for _, path in found:
         if TESTS_RE.search(path.read_text().partition(SEPARATOR)[2]):

@@ -80,13 +80,20 @@ def test_green_run_is_recorded_with_memo_line_and_log(project):
     assert {k for k in rec} == {"repo", "check", "cmd", "head_sha", "tree", "ok", "at"}
     assert (rec["repo"], rec["check"], rec["cmd"], rec["ok"]) == ("web", "test", "true", True)
     assert len(rec["head_sha"]) == 40 and rec["tree"] == gate.tree_of(project / "web")
-    assert out["runs"][0]["log"] == "tasks/0001_t/logs/test_w_test.log"
+    assert out["runs"][0]["log"] == "tasks/0001_t/logs/test_w_test.log" and "tail" not in out["runs"][0]
     assert (project / out["runs"][0]["log"]).exists()
     text = memo(project)
     line = next(x for x in text.splitlines() if "tasks.py test:" in x)
     assert f"web test OK at {rec['head_sha'][:7]} — `true`" in line
     assert text.index(line) < text.index("## Notes")  # inside the Tests section
     assert store.read_meta(store.find_task(project / "tasks", "1"))["test_runs"] == [rec]
+
+
+def test_green_run_prints_summary_of_last_non_empty_lines(project):
+    write_cfg(project, {"test_command": "echo a; echo b; echo; echo '3 passed'; echo"})
+    task(project)
+    out = test(project)
+    assert out["ok"] is True and out["runs"][0]["summary"] == "a\nb\n3 passed"
 
 
 def test_red_run_is_recorded_with_tail_and_exit_1(project):
@@ -349,11 +356,12 @@ def report(project, text="## Changed\n- src/app.py\n\n## Tests\n- 3 passed\n", o
     from angon.tasks import reports
     if on:
         run(["git", "-C", str(project / "web"), "checkout", "-q", on])
-    path, warning = reports.capture(project, {"agent_type": "angon-w-specialist", "agent_id": "a1",
-                                              "last_assistant_message": text})
+    # stop_hook_active: past the format gate (ADR 0020); what is tested here is close
+    path, _, block = reports.capture(project, {"agent_type": "angon-w-specialist", "agent_id": "a1",
+                                               "last_assistant_message": text, "stop_hook_active": True})
     if on:
         run(["git", "-C", str(project / "web"), "checkout", "-q", "-"])
-    assert warning is None
+    assert block is None
     return path
 
 
