@@ -96,6 +96,7 @@ CLOSED = '{\n  "id": "0002",\n  "status": "done"\n}'
     (call("Bash", command=f"{TASKS} close 2", out="Permission denied", error=True), 0, 0),
     (call("Bash", command=f"{TASKS} close 2 2>&1 | tail", out="tasks: error: task 0002 is already done"), 0, 0),
     (call("Bash", command=f"{TASKS} show 2", out=CLOSED), 0, 0),
+    (call("Bash", command=f"ls tasks; {TASKS} close --help", out="usage: tasks.py close [-h] task"), 0, 0),  # smoke
     (call("Bash", "toolu_sub", command=f"cd /w/ws && {TASKS} close 3", out=REFUSED, error=True), 1, 0),
 ])
 def test_close_measures(events, refusals, closed):
