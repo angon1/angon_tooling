@@ -82,6 +82,18 @@ def test_real_task_prompts_are_what_a_user_types():
 
 # --- answers ------------------------------------------------------------------------------------------------------
 
+def test_answers_take_the_last_line_per_key_and_normalise():
+    w = "/w/ws"
+    text = ("HANDLER: draft\nSome prose: not a key\n\n**HANDLER:** `api/app.py::handle()`\n"
+            f"- CLIENT: {w}/web/src/client.ts :: createItem.\n> NO_CONTRACT: `worker`")
+    r = run_at(w, text)
+    assert pg._shop.answers(r) == {"HANDLER": "api/app.py::handle", "CLIENT": "web/src/client.ts::createItem",
+                                   "NO_CONTRACT": "worker"}
+    assert pg._shop.answer(r, "HANDLER") == "api/app.py::handle" and pg._shop.answer(r, "MISSING") is None
+    assert pg._shop.answer(run_at(w, "CLIENT: ./web/src/client.ts::createItem"), "CLIENT") == \
+        "web/src/client.ts::createItem"
+
+
 def test_locate_answers_by_repo_dir_or_alias(ws):
     s = ev.load_scenario("pg_locate")
     run = run_at(ws, f"ROUTE: `{ws}/angon-cv-updater-api/src/angon_cv_api/modules/cv/cvs_router.py::cvs_ai_proposal`\n"
@@ -215,7 +227,7 @@ def test_consulted_map_through_the_docs_repo_path_and_queries(ws):
     assert not pg.consulted_map(run_at(ws, events=tool(1, "Read", file_path=f"{ws}/docs/project/roadmap.md")))
     assert pg.consulted_map(run_at(ws, events=tool(1, "Read", file_path=f"{ws}/docs/project-map.md")))
     assert pg.consulted_map(run_at(ws, events=tool(1, "Read",
-                                                   file_path=f"{ws}/angon-cv-updater-docs/docs/repos/api.md")))
+                                                   file_path=f"{ws}/angon-cv-updater-docs/docs/index/narrative.md")))
     assert pg.consulted_map(run_at(ws, events=tool(1, "Bash", command="python3 .claude/angon/bin/code_index.py query x")))
 
 

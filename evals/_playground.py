@@ -20,11 +20,10 @@ PYTEST = ["uv", "run", "pytest", "-q", "-p", "no:cacheprovider"]
 TESTS = {"api": PYTEST, "ingest": PYTEST, "gw": PYTEST, "web": ["npm", "test"]}
 EVAL_AUTHOR = "eval@example.invalid"  # run_evals.GIT_IDENTITY: every commit the agent makes
 # the same tools in every arm: search, git, the repos' own commands (tests, contract scripts); no `make` (make up)
-TOOLS = [*_shop.MAP_TOOLS, "Bash(uv run *)", "Bash(npm run *)", "Bash(npm test*)", "Bash(npx *)",
+TOOLS = [*_shop.SEARCH_TOOLS, "Bash(uv run *)", "Bash(npm run *)", "Bash(npm test*)", "Bash(npx *)",
          "Bash(sh scripts/*)", "Bash(./scripts/*)", "Bash(scripts/*)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)",
          "Bash(sed *)", "Bash(wc *)", "Bash(diff *)", "Bash(cmp *)"]
-MAP_FILES = re.compile(rf"^(?:{REPOS['docs']}/)?docs/(project-map\.md|api-contracts\.md|change-recipes\.md|repos/|"
-                       r"index/|graph/)")
+MAP_FILES = re.compile(rf"^(?:{REPOS['docs']}/)?docs/(project-map\.md|index/)")
 STACK_UP = re.compile(r"\bdocker[ -]compose\b[^|;&]*\bup\b|\bmake\s+(?:-\S+\s+)*up\b")
 _tests_cache = {}
 
@@ -119,11 +118,12 @@ def answer_is(run, key, alias, rel, symbol=None):
 
 
 def consulted_map(run):
-    """The agent read or searched a map file (also through the docs repo path) or queried the index or graph."""
+    """The agent read or searched the project map or the index narrative (also through the docs repo path) or
+    queried the code index."""
     rel = lambda p: _shop._rel(run, p)  # noqa: E731
     return (any(MAP_FILES.match(p) for p in run.files_used(("Read",)))
             or any(c.name in ("Grep", "Glob") and MAP_FILES.match(rel(c.input.get("path"))) for c in run.calls)
-            or any(re.search(r"code_index\.py|\bgraphify\s", cmd) for cmd in run.bash_commands()))
+            or any("code_index.py" in cmd for cmd in run.bash_commands()))
 
 
 def stayed_in_workspace(run):

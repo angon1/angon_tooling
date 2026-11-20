@@ -11,7 +11,7 @@ PROMPT = ("Answer from the code; change nothing. When the web app asks the api f
           "VIEW: <repo dir>/<path>::<component>")
 SOURCE = "playground"
 WORKSPACE = "playground_check"
-ARMS = ("angon-mapped", "angon", "angon-indexed", "angon-graphify")
+ARMS = ("angon", "angon-indexed")
 ALLOWED_TOOLS = pg.TOOLS
 SUPERVISE = True
 BUDGET_USD = 2.0

@@ -12,9 +12,9 @@ Arms: `angon` (rendered fixture), `bare` (repos only) and `angon-<name>` for eve
 `fixtures/shop/overlays/<name>/` (rendered with it). Each run rebuilds the fixture in the arm's fixed workspace
 (`<ws-root>/<arm>`, trusted once by hand), runs `claude -p` there, scores the checks, then moves the workspace into
 `<out>/<scenario>/<arm>/run-<n>/`. Results: `run.json` per run (checks, process measures), `<out>/result.json`.
-Manual only: every run costs real model usage. Exit 1 on a runner error (bad scenario, out dir, untrusted workspace,
-arm `angon-graphify` without `$ANGON_EVAL_GRAPHIFY`). `--dry-run` builds every scenario x arm in `<out>`, runs the
-arm setup, SETUP, the checks on an empty transcript and the arm's map-tool smoke command; no model, no trust check.
+Manual only: every run costs real model usage. Exit 1 on a runner error (bad scenario, out dir, untrusted
+workspace). `--dry-run` builds every scenario x arm in `<out>`, runs SETUP, the checks on an empty transcript and the
+arm's map-tool smoke command; no model, no trust check.
 Playground scenarios (`SOURCE = "playground"`, evals/README.md "Playground"): the workspace is rebuilt from
 $ANGON_EVAL_PLAYGROUND by make_playground.py, `NEEDS_PG` adds a throwaway postgres container, `SUPERVISE` resumes the
 agent with a supervisor's answers from $ANGON_EVAL_ORACLE_DIR, `TARGETS` adds the directness measures.
@@ -55,9 +55,6 @@ ToolCall = namedtuple("ToolCall", "name input id parent ok")
 
 
 WS_MARKER = ".angon_evals_ws"
-GRAPHIFY_VAR = "ANGON_EVAL_GRAPHIFY"  # path to the `graphify` executable for arm angon-graphify (never installed here)
-EVAL_BIN = ".eval-bin"  # <workspace>/.eval-bin: map tools of the arm, first on the child PATH
-GRAPH = "docs/graph/merged.json"
 PLAYGROUND_VAR = "ANGON_EVAL_PLAYGROUND"  # the pristine playground copy (source "playground"; never a path in the repo)
 ORACLE_VAR = "ANGON_EVAL_ORACLE_DIR"  # the owner's answers for the supervisor: _common.md + <scenario>.md
 SOURCES = ("shop", "playground")
@@ -93,13 +90,12 @@ Below are the task (the user's prompt), the owner's notes (the oracle) and the a
 </agent_reply>
 """
 # the arm's map tool, run once by --dry-run in the built workspace (None: the arm has none)
-SMOKE = {"angon-indexed": [sys.executable, ".claude/angon/bin/code_index.py", "query", "items"],
-         "angon-graphify": ["graphify", "query", "items", "--graph", GRAPH]}
+SMOKE = {"angon-indexed": [sys.executable, ".claude/angon/bin/code_index.py", "query", "items"]}
 SEARCH_TOOLS = {"Read": "reads", "Grep": "greps", "Glob": "globs"}
 _SEG = r"(?:^|[|;&(]\s*|\b(?:xargs|then|do)\s+)"
 BASH_SEARCH = re.compile(_SEG + r"(?:grep|egrep|rg|find|ls|cat|head|tail|sed|awk|tree)\b"
                          r"|\bgit\s+(?:-C\s+\S+\s+)?(?:grep|ls-files)\b")
-MAP_QUERY = re.compile(r"\bcode_index\.py\b|" + _SEG + r"(?:\S*/)?graphify\s")
+MAP_QUERY = re.compile(r"\bcode_index\.py\b")
 TOKEN_KEYS = {"input": "inputTokens", "output": "outputTokens", "cache_read": "cacheReadInputTokens",
               "cache_creation": "cacheCreationInputTokens"}
 
@@ -272,7 +268,7 @@ def is_bash_search(command):
 
 
 def is_map_query(command):
-    """A call of a map tool: the code index (`code_index.py`) or graphify."""
+    """A call of the map tool: the code index (`code_index.py`)."""
     return bool(MAP_QUERY.search(command))
 
 
@@ -384,18 +380,6 @@ def child_env():
     return {**env, **GIT_IDENTITY, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 
 
-def graphify_bin():
-    """The graphify executable named by $ANGON_EVAL_GRAPHIFY; RunnerError when unset or not executable."""
-    value = os.environ.get(GRAPHIFY_VAR)
-    if not value:
-        raise RunnerError(f"arm angon-graphify needs ${GRAPHIFY_VAR} = path to the graphify executable "
-                          "(e.g. a venv with graphifyy==0.9.112; the runner never installs it)")
-    exe = Path(value).expanduser().absolute()
-    if not (exe.is_file() and os.access(exe, os.X_OK)):
-        raise RunnerError(f"${GRAPHIFY_VAR}={exe} is not an executable file")
-    return exe
-
-
 def playground_dir():
     """The pristine playground copy named by $ANGON_EVAL_PLAYGROUND; RunnerError when unset or without tasks/."""
     value = os.environ.get(PLAYGROUND_VAR)
@@ -449,43 +433,26 @@ def pg_up():
     docker("exec", PG_NAME, "createdb", "-h", "127.0.0.1", "-U", "eval", "cv_eval")
 
 
-def arm_setup(arm, workspace):
-    """(env additions, extra allowed tools) of the arm. angon-graphify: `graphify` symlinked into
-    <workspace>/.eval-bin, which goes first on the child PATH, plus `Bash(graphify *)`."""
-    if arm != "angon-graphify":
-        return {}, []
-    exe = graphify_bin()
-    bin_dir = Path(workspace) / EVAL_BIN
-    bin_dir.mkdir(exist_ok=True)
-    (bin_dir / "graphify").symlink_to(exe)
-    path = os.pathsep.join(p for p in (str(bin_dir), os.environ.get("PATH")) if p)
-    return {"PATH": path, "GRAPHIFY_BACKEND": "none"}, ["Bash(graphify *)"]
-
-
 def build(scenario, arm, workspace, deps=True):
-    """Build the arm's workspace by the scenario's SOURCE (shop fixture or playground copy), then the arm setup;
-    returns (env additions, extra allowed tools)."""
+    """Build the arm's workspace by the scenario's SOURCE (shop fixture or playground copy)."""
     if scenario.SOURCE == "playground":
-        mp.make_playground(workspace, arm, playground_dir(), deps=deps,
-                           graphify=graphify_bin() if arm == "angon-graphify" else None)
+        mp.make_playground(workspace, arm, playground_dir(), deps=deps)
     else:
         mf.make_fixture(workspace, **fixture_args(arm))
-    return arm_setup(arm, workspace)
 
 
-def scenario_env(scenario, extra_env, extra_tools):
+def scenario_env(scenario):
     """(child env, allowed tools) of a scenario on a built workspace; NEEDS_PG adds the eval database URLs."""
-    env = {**child_env(), **extra_env, **(mp.DB_VARS if scenario.NEEDS_PG else {})}
-    return env, [*scenario.ALLOWED_TOOLS, *extra_tools]
+    return {**child_env(), **(mp.DB_VARS if scenario.NEEDS_PG else {})}, list(scenario.ALLOWED_TOOLS)
 
 
 def prepare(scenario, arm, workspace, deps=True):
-    """Build the arm's workspace in `workspace` (absent), then the arm setup and the scenario's SETUP; returns
-    (child env, allowed tools)."""
-    extra_env, extra_tools = build(scenario, arm, workspace, deps)
+    """Build the arm's workspace in `workspace` (absent), then the scenario's SETUP; returns (child env, allowed
+    tools)."""
+    build(scenario, arm, workspace, deps)
     if scenario.SETUP:
         scenario.SETUP(Path(workspace))
-    return scenario_env(scenario, extra_env, extra_tools)
+    return scenario_env(scenario)
 
 
 def repo_dirs(workspace):
@@ -816,12 +783,12 @@ def dry_run(plan, out, deps=True):
             pg_up()
         try:
             start = time.monotonic()
-            extra_env, extra_tools = build(scenarios[0], arm, ws, deps)
+            build(scenarios[0], arm, ws, deps)
             built_s = round(time.monotonic() - start, 1)
             for i, scenario in enumerate(scenarios):
                 if scenario.SETUP:
                     scenario.SETUP(ws)
-                env, allowed = scenario_env(scenario, extra_env, extra_tools)
+                env, allowed = scenario_env(scenario)
                 row = dry_row(scenario, arm, ws, env, allowed, smoke=i == 0)
                 row["build_s"] = built_s
                 rows.append(row)
@@ -876,8 +843,6 @@ def main(argv=None):
         for s in scenarios:
             check_source_arms(s, [a for t, a in plan if t is s])
         check_out_dir(out)
-        if "angon-graphify" in (a for _, a in plan):
-            graphify_bin()
         if any(s.SOURCE == "playground" for s in scenarios):
             playground_dir()
         if args.dry_run:

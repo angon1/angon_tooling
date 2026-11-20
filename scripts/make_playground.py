@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 """Build one map-eval workspace from a pristine copy of a real angon project (the "playground") into an empty dir.
 
-    python3 scripts/make_playground.py <target> --arm ARM --pristine DIR [--no-deps] [--graphify EXE]
+    python3 scripts/make_playground.py <target> --arm ARM --pristine DIR [--no-deps]
 
 The pristine copy is a project_dir whose repos are plain local clones (no remote) plus its tasks/ (see
 evals/README.md, "Playground"). Steps: copy it (symlinks kept), point `angon_tooling` at this checkout, set the eval
-`contracts` (evals/playground/contracts.json) and every repo's git level to `commit` in the config, render; then the
-arm's map form: `angon-mapped` keeps the project's maps; `angon`, `angon-indexed` and `angon-graphify` delete them,
-render again (never-mapped seeds); what render changed in the docs repo is committed in every arm; `angon-indexed` adds the code index and a short
-narrative, `angon-graphify` a graphify graph (both untracked via the docs repo's .git/info/exclude) and their rules in
-CLAUDE.local.md. Then the api repo gets an env file pointing at the eval database (`DB_VARS`) and, unless --no-deps,
+`contracts` (evals/playground/contracts.json) and every repo's git level to `commit` in the config, render; then
+both arms delete the project's old maps and render again (the seeded project map); what render changed in the docs
+repo is committed; `angon-indexed` adds the code index and a short narrative (untracked via the docs repo's
+.git/info/exclude) and its rules in CLAUDE.local.md. Then the api repo gets an env file pointing at the eval database (`DB_VARS`) and, unless --no-deps,
 the repos' dependencies are installed. Every repo must end clean. No model usage.
 """
 import argparse
@@ -20,14 +19,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-import make_graphify_overlay as mgo
 import make_indexed_overlay as mio
 
 TOOLING = Path(__file__).resolve().parent.parent
 PLAYGROUND = TOOLING / "evals" / "playground"
-ARMS = ("angon-mapped", "angon", "angon-indexed", "angon-graphify")
+ARMS = ("angon", "angon-indexed")
 MAPS = ("docs/project-map.md", "docs/api-contracts.md", "docs/change-recipes.md")  # + docs/repos/*.md
-UNTRACKED = ("/docs/index/", "/docs/graph/")  # docs repo: index and graph are build output, never committed
+UNTRACKED = ("/docs/index/",)  # docs repo: the index is build output, never committed
 DB_REPO = "api"
 DB_URL = "postgresql+psycopg://eval:eval@127.0.0.1:55432/cv_eval"
 DB_VARS = {"DATABASE_URL": DB_URL, "TEST_DATABASE_URL": DB_URL + "_test"}
@@ -77,7 +75,7 @@ def commit_all(repo, message):
 
 
 def remove_maps(project_dir):
-    """Delete the project's maps (MAPS and docs/repos/*.md) and render again (never-mapped seeds)."""
+    """Delete the project's maps (MAPS and docs/repos/*.md) and render again (the seeded project map)."""
     project_dir = Path(project_dir)
     for rel in MAPS:
         (project_dir / rel).unlink(missing_ok=True)
@@ -111,26 +109,6 @@ def add_index(project_dir, pristine, name):
     append_rules(project_dir, "indexed.md")
 
 
-def add_graph(project_dir, graphify):
-    """angon-graphify: graphify AST graph of every repo (tagged by alias), merged into docs/graph/merged.json."""
-    project_dir = Path(project_dir)
-    work = project_dir / ".eval-graph"
-    env = mgo.graphify_env()
-
-    def g(*args):
-        subprocess.run([str(graphify), *args], check=True, capture_output=True, text=True, env=env, cwd=work)
-    work.mkdir()
-    graphs = []
-    for alias, path in repos(project_dir).items():
-        g("extract", str(path), "--code-only", "--out", str(work / alias))
-        graphs.append(str(work / alias / "graphify-out" / "graph.json"))
-    out = project_dir / "docs" / "graph" / "merged.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    g("merge-graphs", *graphs, "--out", str(out))
-    shutil.rmtree(work)
-    append_rules(project_dir, "graphify.md")
-
-
 def write_db_env(repo):
     """The repo's env file: its example file with DB_VARS set (replaced, or appended when missing)."""
     repo = Path(repo)
@@ -158,16 +136,14 @@ def dirty_repos(project_dir):
     return [a for a, p in repos(project_dir).items() if _run(["git", "status", "--porcelain"], p)]
 
 
-def make_playground(target, arm, pristine, deps=True, graphify=None):
+def make_playground(target, arm, pristine, deps=True):
     """Build the arm's workspace in `target` (absent or empty) from `pristine`; returns {"project_dir", "repos"}.
 
-    `graphify` is the graphify executable (required for angon-graphify). Raises ValueError for an unknown arm or a
-    missing graphify, FileExistsError for a non-empty target, RuntimeError when a repo is dirty at the end.
+    Raises ValueError for an unknown arm, FileExistsError for a non-empty target, RuntimeError when a repo is dirty
+    at the end.
     """
     if arm not in ARMS:
         raise ValueError(f"arm {arm!r} is not a playground arm (known: {', '.join(ARMS)})")
-    if arm == "angon-graphify" and graphify is None:
-        raise ValueError("arm angon-graphify needs the graphify executable")
     target, pristine = Path(target).resolve(), Path(pristine).resolve()
     if target.exists() and any(target.iterdir()):
         raise FileExistsError(f"{target} is not empty")
@@ -181,15 +157,11 @@ def make_playground(target, arm, pristine, deps=True, graphify=None):
     configure(target)
     render(target)
     name = json.loads((target / ".claude" / "angon.config.json").read_text())["project_name"]
-    if arm != "angon-mapped":
-        remove_maps(target)
-    commit_all(docs_repo(target), f"eval: arm {arm}")  # render rewrites the status page; (b)-(d): maps removed
-    if arm in ("angon-indexed", "angon-graphify"):
-        exclude_build_output(target)
+    remove_maps(target)
+    commit_all(docs_repo(target), f"eval: arm {arm}")  # render rewrites the status page; old maps removed
     if arm == "angon-indexed":
+        exclude_build_output(target)
         add_index(target, pristine, name)
-    if arm == "angon-graphify":
-        add_graph(target, graphify)
     all_repos = repos(target)
     if DB_REPO in all_repos:
         write_db_env(all_repos[DB_REPO])
@@ -207,10 +179,9 @@ def main(argv=None):
     ap.add_argument("--arm", required=True, choices=ARMS)
     ap.add_argument("--pristine", required=True, help="the pristine playground copy")
     ap.add_argument("--no-deps", action="store_true", help="skip uv sync / npm ci")
-    ap.add_argument("--graphify", help="graphify executable (arm angon-graphify)")
     args = ap.parse_args(argv)
     try:
-        out = make_playground(args.target, args.arm, args.pristine, deps=not args.no_deps, graphify=args.graphify)
+        out = make_playground(args.target, args.arm, args.pristine, deps=not args.no_deps)
     except (FileExistsError, ValueError, RuntimeError) as e:
         print(f"make_playground: {e}", file=sys.stderr)
         return 1

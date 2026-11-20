@@ -1,6 +1,6 @@
 """Playground source of the map eval (task #0097): the workspace builder per arm, the runner's playground parts
 (SOURCE/WORKSPACE/NEEDS_PG, eval postgres, pruning, pristine guard), the directness measures and the supervisor loop.
-No model and no docker: a tiny fake pristine in tmp_path, a fake `claude` and `graphify`, subprocess mocked."""
+No model and no docker: a tiny fake pristine in tmp_path, a fake `claude`, subprocess mocked."""
 import json
 import os
 import subprocess
@@ -68,18 +68,6 @@ def fake_pristine(root):
     return root
 
 
-FAKE_GRAPHIFY = f"""#!{sys.executable}
-import json, os, sys
-args = sys.argv[1:]
-out = args[args.index("--out") + 1]
-if args[0] == "extract":
-    os.makedirs(os.path.join(out, "graphify-out"))
-    open(os.path.join(out, "graphify-out", "graph.json"), "w").write(json.dumps({{"repo": args[1]}}))
-else:
-    open(out, "w").write(json.dumps({{"merged": args[1:-2]}}))
-"""
-
-
 @pytest.fixture(scope="module")
 def pristine(tmp_path_factory):
     return fake_pristine(tmp_path_factory.mktemp("pg") / "pristine")
@@ -91,20 +79,10 @@ def playground(tmp_path, monkeypatch):
     pg = tmp_path / "playground-files"
     pg.mkdir()
     (pg / "contracts.json").write_text(json.dumps(CONTRACTS))
-    for name in ("indexed.md", "graphify.md"):
-        (pg / name).write_text((mp.PLAYGROUND / name).read_text())
+    (pg / "indexed.md").write_text((mp.PLAYGROUND / "indexed.md").read_text())
     monkeypatch.setattr(mp, "PLAYGROUND", pg)
     monkeypatch.setattr(mp, "DEPS", {})
     return pg
-
-
-@pytest.fixture
-def graphify(tmp_path):
-    exe = tmp_path / "gbin" / "graphify"
-    exe.parent.mkdir()
-    exe.write_text(FAKE_GRAPHIFY)
-    exe.chmod(0o755)
-    return exe
 
 
 def git_out(repo, *args):
@@ -113,28 +91,21 @@ def git_out(repo, *args):
 
 # --- make_playground ----------------------------------------------------------------------------------------------
 
-def test_mapped_arm_keeps_maps_sets_config_and_db_env(tmp_path, pristine, playground):
-    out = mp.make_playground(tmp_path / "ws", "angon-mapped", pristine, deps=False)
+def test_angon_arm_sets_config_db_env_removes_maps_and_commits_in_the_docs_repo(tmp_path, pristine, playground):
+    out = mp.make_playground(tmp_path / "ws", "angon", pristine, deps=False)
     ws = out["project_dir"]
     assert set(out["repos"]) == {"api", "web", "docs"}
     assert (ws / "angon_tooling").resolve() == mp.TOOLING
     cfg = json.loads((ws / ".claude/angon.config.json").read_text())
     assert cfg["contracts"] == CONTRACTS and {r["git"] for r in cfg["repos"]} == {"commit"}
-    for rel in (*mp.MAPS, "docs/repos/api.md"):
-        assert (ws / rel).read_text() == (pristine / rel).read_text()
     assert (ws / "CLAUDE.md").is_file() and (ws / "CLAUDE.local.md").read_text() == "# Local rules\n- owner rule\n"
     env_lines = (ws / "p-api" / ENV_FILE).read_text().splitlines()
     assert f"DATABASE_URL={mp.DB_VARS['DATABASE_URL']}" in env_lines and "OTHER=1" in env_lines
     assert f"TEST_DATABASE_URL={mp.DB_VARS['TEST_DATABASE_URL']}" in env_lines
-    assert mp.dirty_repos(ws) == []
     assert git_out(ws / "p-api", "rev-parse", "HEAD") == git_out(pristine / "p-api", "rev-parse", "HEAD")
-
-
-def test_angon_arm_removes_maps_seeds_and_commits_in_the_docs_repo(tmp_path, pristine, playground):
-    ws = mp.make_playground(tmp_path / "ws", "angon", pristine, deps=False)["project_dir"]
-    assert (ws / "docs/project-map.md").read_text() != PROJECT_MAP  # render's never-mapped seed
-    assert not (ws / "docs/repos/web.md").exists() or "LLM map" not in (ws / "docs/repos/web.md").read_text()
-    assert not (ws / "docs/api-contracts.md").exists()  # no longer seeded (ADR 0014)
+    assert (ws / "docs/project-map.md").read_text() != PROJECT_MAP  # render's seed
+    assert not (ws / "docs/repos").exists() or not any((ws / "docs/repos").iterdir())
+    assert not (ws / "docs/api-contracts.md").exists() and not (ws / "docs/change-recipes.md").exists()
     assert (ws / "docs/project/architecture.md").is_file()  # project docs stay
     assert git_out(ws / "p-docs", "log", "-1", "--format=%s").strip() == "eval: arm angon"
     assert mp.dirty_repos(ws) == []
@@ -155,16 +126,6 @@ def test_indexed_arm_adds_index_narrative_and_rules_untracked(tmp_path, pristine
     assert q.returncode == 0 and "p-api/app.py" in q.stdout
 
 
-def test_graphify_arm_merges_one_graph_per_repo(tmp_path, pristine, playground, graphify):
-    ws = mp.make_playground(tmp_path / "ws", "angon-graphify", pristine, deps=False, graphify=graphify)["project_dir"]
-    merged = json.loads((ws / "docs/graph/merged.json").read_text())["merged"]
-    assert [Path(p).parent.parent.name for p in merged] == ["api", "web", "docs"]
-    assert not (ws / ".eval-graph").exists() and "graphify query" in (ws / "CLAUDE.local.md").read_text()
-    assert mp.dirty_repos(ws) == []
-    with pytest.raises(ValueError, match="graphify"):
-        mp.make_playground(tmp_path / "ws2", "angon-graphify", pristine, deps=False)
-
-
 def test_refuses_bare_a_non_empty_target_and_a_dirty_result(tmp_path, pristine, playground):
     with pytest.raises(ValueError, match="bare"):
         mp.make_playground(tmp_path / "a", "bare", pristine, deps=False)
@@ -175,14 +136,14 @@ def test_refuses_bare_a_non_empty_target_and_a_dirty_result(tmp_path, pristine, 
     dirty = fake_pristine(tmp_path / "dirty")
     (dirty / "p-web" / "stray.txt").write_text("x")
     with pytest.raises(RuntimeError, match="web"):
-        mp.make_playground(tmp_path / "b", "angon-mapped", dirty, deps=False)
+        mp.make_playground(tmp_path / "b", "angon", dirty, deps=False)
 
 
 def test_deps_run_per_repo_only_when_asked(tmp_path, pristine, playground, monkeypatch):
     monkeypatch.setattr(mp, "DEPS", {"api": ["mkdir", ".venv"], "web": ["mkdir", "node_modules"]})
-    ws = mp.make_playground(tmp_path / "ws", "angon-mapped", pristine, deps=True)["project_dir"]
+    ws = mp.make_playground(tmp_path / "ws", "angon", pristine, deps=True)["project_dir"]
     assert (ws / "p-api/.venv").is_dir() and (ws / "p-web/node_modules").is_dir()
-    ws2 = mp.make_playground(tmp_path / "ws2", "angon-mapped", pristine, deps=False)["project_dir"]
+    ws2 = mp.make_playground(tmp_path / "ws2", "angon", pristine, deps=False)["project_dir"]
     assert not (ws2 / "p-api/.venv").exists()
 
 
@@ -199,7 +160,7 @@ def test_scenario_defaults_and_validation(tmp_path):
     assert (s.SOURCE, s.WORKSPACE, s.NEEDS_PG, s.TARGETS, s.SUPERVISE) == ("shop", None, False, None, False)
     assert ev.workspace_name(s, "angon") == "angon"
     s = ev.load_scenario(scenario_file(tmp_path, 'SOURCE = "playground"\nWORKSPACE = "pgw"\n'
-                                                 'ARMS = ("angon-mapped", "angon")\n'))
+                                                 'ARMS = ("angon", "angon-indexed")\n'))
     assert ev.workspace_name(s, "angon") == "pgw"
     with pytest.raises(ev.RunnerError, match="SOURCE"):
         ev.load_scenario(scenario_file(tmp_path, 'SOURCE = "elsewhere"\n'))
@@ -465,7 +426,7 @@ PROMPT = "Answer."
 SOURCE = "playground"
 WORKSPACE = "pgw"
 NEEDS_PG = True
-ARMS = ("angon-mapped", "angon")
+ARMS = ("angon", "angon-indexed")
 TARGETS = {"repos": ("p-api",), "files": (r"p-api/app\\.py",), "neutral": ("p-docs",)}
 
 def api_clean(run):
@@ -510,7 +471,7 @@ def test_playground_runs_share_one_trusted_workspace_with_a_db_and_are_pruned(e2
     calls = [json.loads(line) for line in e2e.log.read_text().splitlines()]
     assert [Path(c["cwd"]).name for c in calls] == ["pgw", "pgw"]
     assert e2e.pg == ["up", "down", "up", "down"]
-    for arm in ("angon-mapped", "angon"):
+    for arm in ("angon", "angon-indexed"):
         run_dir = e2e.out / "pg_demo" / arm / "run-1"
         rec = json.loads((run_dir / "run.json").read_text())
         assert rec["passed"] and rec["pristine_changed"] is False
@@ -532,7 +493,7 @@ def test_pg_down_runs_when_the_build_fails(e2e, monkeypatch):
 def test_playground_dry_run_builds_each_arm_once_and_deletes_it(e2e, capsys):
     assert ev.main([*e2e.args, "--dry-run", "--no-deps"]) == 0
     report = json.loads((e2e.out / "dry-run.json").read_text())
-    assert [(r["scenario"], r["arm"]) for r in report["plan"]] == [("pg_demo", "angon-mapped"), ("pg_demo", "angon")]
+    assert [(r["scenario"], r["arm"]) for r in report["plan"]] == [("pg_demo", "angon"), ("pg_demo", "angon-indexed")]
     assert all(r["ok"] for r in report["plan"]) and all(c["passed"] for r in report["plan"] for c in r["checks"])
     assert e2e.pg == ["up", "down", "up", "down"] and not e2e.log.exists()
     assert not (e2e.out / "playground" / "angon" / "workspace").exists()

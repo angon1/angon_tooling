@@ -41,6 +41,12 @@ version.
   `docs/api-contracts.md` with the `narrative` contract type, `docs/change-recipes.md`, the `check_maps.py` lint,
   the map refresh at task close, the repo-map staleness check of session status (database maps keep theirs) and the
   specialists' "Map impact" report line. `specialists` no longer requires `maps`.
+- Retired map-eval arms and scenarios (task #0115, ADR 0014): arms `angon-mapped` (a) and `angon-graphify` (d) with
+  their fixture overlays, `scripts/make_graphify_overlay.py`, `ANGON_EVAL_GRAPHIFY`, `make_playground.py --graphify`
+  and the runner's arm setup; the shop scenarios `map_locate`, `map_locate_stale`, `map_one_repo`, `map_cross_repo`,
+  `map_architecture`. Their results stay in `docs/baselines/`. The `pg_*` scenarios run on `angon` and
+  `angon-indexed`; `specialist_contract_read` (S2) runs on `angon`; `make_indexed_overlay.py` regenerates the index
+  only (the narrative is committed by hand); the eval report headings drop "Map impact".
 
 ### Changed
 - Lean `CLAUDE.md` (task #0112, ADR 0015 "Where the remaining prompt rules live"): the rendered `CLAUDE.md` of the
