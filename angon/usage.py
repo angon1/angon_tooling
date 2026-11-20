@@ -16,6 +16,7 @@ MAX_AGE = 900
 WINDOWS = ("five_hour", "seven_day")
 DEFAULT_WARN_AT = 90
 DEFAULT_WARN_AT_HIGH = 85
+DEFAULT_WARN_AT_WEEKLY = 90
 HIGH_CONTEXT_TOKENS = 200_000
 TOKEN_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
@@ -114,6 +115,11 @@ def warn_at(cfg, high_context):
     if high_context:
         return threshold(cfg, "usage_warn_at_high_context", DEFAULT_WARN_AT_HIGH)
     return threshold(cfg, "usage_warn_at", DEFAULT_WARN_AT)
+
+
+def warn_at_weekly(cfg):
+    """The 7d warn level in percent: `hud.usage_warn_at_weekly` (90); the context size does not change it."""
+    return threshold(cfg, "usage_warn_at_weekly", DEFAULT_WARN_AT_WEEKLY)
 
 
 def session_context_tokens(state, session_id):

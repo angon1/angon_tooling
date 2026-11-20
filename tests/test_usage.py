@@ -12,6 +12,9 @@ from conftest import ALL_MODULES, run
 NOW = 1_800_000_000
 
 
+LEVELS = {"five_hour": 90, "seven_day": 90}
+
+
 def rl(five=None, seven=None, reset5=NOW + 3600, reset7=NOW + 86400):
     out = {}
     if five is not None:
@@ -90,6 +93,8 @@ def test_warn_at_defaults_and_config():
     cfg = {"hud": {"usage_warn_at": 80, "usage_warn_at_high_context": 70}}
     assert usage.warn_at(cfg, False) == 80 and usage.warn_at(cfg, True) == 70
     assert usage.warn_at({"hud": {"usage_warn_at": "x", "usage_warn_at_high_context": 0}}, True) == 85
+    assert usage.warn_at_weekly({}) == 90 and usage.warn_at_weekly({"hud": {"usage_warn_at_weekly": 75}}) == 75
+    assert usage.warn_at_weekly({"hud": {"usage_warn_at_weekly": 101}}) == 90
 
 
 def test_session_context_tokens(tmp_path):
@@ -107,18 +112,19 @@ def test_session_context_tokens(tmp_path):
 def test_usage_text_and_colors(tmp_path):
     state = {"rate_limits": rl(72, 31, reset5=NOW)}
     local = __import__("time").strftime("%H:%M", __import__("time").localtime(NOW))
-    assert hud.usage_text(state, 90, color=False) == f"5h 72% ↻{local} · 7d 31%"
+    assert hud.usage_text(state, LEVELS, color=False) == f"5h 72% ↻{local} · 7d 31%"
     D, R = "\033[2m", "\033[0m"
-    assert hud.usage_text(state, 90) == (f"{D}5h {R}\033[33m72%{R}{D} ↻{local}{R}{D} · {R}{D}7d {R}{D}31%{R}")
-    assert f"{D}5h {R}\033[1;31m95%{R}" in hud.usage_text({"rate_limits": rl(95)}, 90)
-    calm = hud.usage_text({"rate_limits": rl(40, 50)}, 90)
+    assert hud.usage_text(state, LEVELS) == (f"{D}5h {R}\033[33m72%{R}{D} ↻{local}{R}{D} · {R}{D}7d {R}{D}31%{R}")
+    assert f"{D}5h {R}\033[1;31m95%{R}" in hud.usage_text({"rate_limits": rl(95)}, LEVELS)
+    calm = hud.usage_text({"rate_limits": rl(40, 50)}, LEVELS)
     assert "\033[32m40%" in calm and f"{D}7d {R}{D}50%{R}" in calm
-    assert f"{D}7d {R}\033[33m75%{R}" in hud.usage_text({"rate_limits": rl(40, 75)}, 90)
+    assert f"{D}7d {R}\033[33m75%{R}" in hud.usage_text({"rate_limits": rl(40, 75)}, LEVELS)
 
 
 @pytest.mark.parametrize("state", [None, {}, {"rate_limits": {}}])
 def test_usage_text_absent_shows_nothing(state):
-    assert hud.usage_text(state, 90) == ""
+    assert hud.usage_text(state, LEVELS) == ""
+    assert "\033[1;31m65%" in hud.usage_text({"rate_limits": rl(40, 65)}, {"five_hour": 90, "seven_day": 60})
 
 
 def test_render_appends_usage_to_model_line(tmp_path):
@@ -223,9 +229,46 @@ def test_hook_expired_window_is_silent(rendered):
     assert prompt(rendered).stdout == ""
 
 
-def test_hook_only_five_hour_warns(rendered):
-    usage.update(rendered.root, stdin(None, 99), now=__import__("time").time())
+def write_weekly(project, seven, five=None, reset7=None):
+    now = int(__import__("time").time())
+    usage.update(project.root, stdin(five, seven, reset5=now + 3600, reset7=reset7 or now + 86400), now=now)
+
+
+@pytest.mark.parametrize("pct,warns", [(89.9, False), (90, True)])
+def test_hook_weekly_window_warns_at_its_level(rendered, pct, warns):
+    write_weekly(rendered, pct)
+    out = prompt(rendered).stdout
+    assert out.startswith("[angon usage] The weekly usage window is at") is warns
+    if warns:
+        assert "warn level 90%" in out and "5h" not in out and "/angon-handoff" in out
+
+
+def test_hook_weekly_level_ignores_high_context(rendered):
+    write_state(rendered, 10, tokens=250_000)
+    write_weekly(rendered, 87)
     assert prompt(rendered).stdout == ""
+
+
+def test_hook_weekly_config_threshold(rendered):
+    cfg = json.loads(rendered.read(".claude/angon.config.json"))
+    cfg["hud"] = {"usage_warn_at_weekly": 60}
+    (rendered.root / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    write_weekly(rendered, 65, five=95)
+    out = prompt(rendered).stdout
+    assert "The 5h usage window is at 95% (warn level 90%) and the weekly usage window is at 65% (warn level 60%)" in out
+
+
+def test_hook_weekly_once_per_window_independent_of_five_hour(rendered):
+    now = int(__import__("time").time())
+    write_weekly(rendered, 95, reset7=now + 86400)
+    assert "weekly" in prompt(rendered).stdout
+    write_weekly(rendered, 96, five=50, reset7=now + 86400)
+    assert prompt(rendered).stdout == ""
+    write_weekly(rendered, 96, five=92, reset7=now + 86400)  # the 5h window crosses: warns for 5h only
+    out = prompt(rendered).stdout
+    assert out.startswith("[angon usage] The 5h usage window") and "weekly" not in out
+    write_weekly(rendered, 91, reset7=now + 86400 * 7)  # a new weekly window
+    assert "weekly" in prompt(rendered).stdout
 
 
 def test_hook_once_per_crossing_then_rearmed(rendered):
@@ -276,7 +319,7 @@ def usage_message(pct):
     spec = importlib.util.spec_from_file_location("usage_guard", os.path.join(os.path.dirname(__file__), "..", "modules/hud/hooks/usage_guard.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.message(pct, 90, None, "")
+    return mod.message([("five_hour", pct, 90)], None, "")
 
 
 def test_post_tool_use_below_level_is_silent(rendered):
