@@ -116,10 +116,10 @@ Refs: ADR 0014 · task #0105
 
 ### Requirement: Indexed fixture overlay
 The fixture overlay `indexed` SHALL hold the index of the shop fixture, a short narrative (`docs/index/narrative.md`:
-the Product, Request flow and Local run sections of the `mapped` overlay's project map) and a `CLAUDE.local.md`
-that sends agents to `query` / `explain` before Glob/Grep. `scripts/make_indexed_overlay.py` regenerates both
-generated files; the committed index MUST equal a fresh build. The overlay is the eval arm `angon-indexed`.
-Refs: task #0090
+Product, Request flow and Local run sections, committed by hand) and a `CLAUDE.local.md` that sends agents to
+`query` / `explain` before Glob/Grep. `scripts/make_indexed_overlay.py` regenerates the index; the committed index
+MUST equal a fresh build. The overlay is the eval arm `angon-indexed`.
+Refs: task #0090, task #0115
 
 #### Scenario: fixture changed
 - **GIVEN** a change to a shop fixture repo
