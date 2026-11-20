@@ -2,6 +2,8 @@
 touches `tasks/` (F10), briefs carry the frozen contract (F11); the maps ADR 0014 dropped are gone (task #0105)."""
 import re
 
+import pytest
+from angon.contracts.cli import main
 from conftest import TOOLING
 
 PROSE = sorted(p for d in ("modules", "profiles") for p in (TOOLING / d).rglob("*.md"))
@@ -54,11 +56,14 @@ def test_new_task_briefs_carry_the_frozen_contract_and_the_barrier():
     assert "contracts.py show" in agent and "never from the other repo's code" in agent
 
 
-def test_tasks_fragment_lists_every_contracts_command():
-    text = flat(TOOLING / "modules/tasks/claude.md")
-    for cmd in ("list", "show <id> [--path PREFIX] [--task NNNN]", "who-consumes <id>", "diff <id> [--task NNNN]",
-                "check [--task NNNN]"):
-        assert cmd in text, cmd
+def test_contracts_help_lists_every_command_and_the_task_rules_point_to_it(capsys):
+    """Task #0112: the command reference is the script's own help; the task rules point to it."""
+    assert "`contracts.py --help`" in flat(TOOLING / "modules/tasks/rules/angon-tasks.md")
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    text = capsys.readouterr().out
+    for cmd in ("list", "show", "who-consumes", "diff", "check"):
+        assert re.search(rf"^\s+{cmd}\s", text, flags=re.M), cmd
 
 
 def test_no_instruction_sets_done_through_update():

@@ -28,10 +28,9 @@ Nothing under `.claude/` is edited by agents — the harness guards it, and ango
 - Different repos can be worked on in parallel. Never run two writers in the same repo at once.
 
 ## Skills — use them, don't improvise
-When a request matches a row below (in any language or wording), invoke that skill with the Skill tool
-instead of doing the work by hand — the skills carry the project's rules, scripts and safety checks. If a
-skill does not fit the situation, say why before working around it. A row marked **user-only** is a skill you
-cannot invoke: reply with the exact command for the user to type, and do nothing else.
+When a request matches a row below (in any language or wording), invoke that skill instead of doing the work
+by hand: the skills carry the project's rules, scripts and safety checks. If one does not fit, say why before
+working around it. A **user-only** row: reply with the exact command for the user to type, nothing else.
 
 {{skills_routing}}
 
@@ -47,7 +46,7 @@ cannot invoke: reply with the exact command for the user to type, and do nothing
 ## Git rules
 - Base branch: `{{base_branch}}`. A repo marked "trunk" in the Repos table has no task branches: work happens
   directly on the base branch.
-- How much git you do without asking is set **per repo** (column `git` in the Repos table, config `repos[].git`):
+- How much git you do without asking is set **per repo** (column `git` in the Repos table):
   - `ask`: commit and push **only when the user explicitly asks, every single time**. An earlier "push it" does
     not carry forward.
   - `commit`: commit each green logical step of a task without asking (green: the repo's test and lint
@@ -55,33 +54,17 @@ cannot invoke: reply with the exact command for the user to type, and do nothing
   - `push`: as `commit`, plus push the task branch and open its PR without asking (a trunk repo: push the base
     branch). Put the PR link in your reply.
   A user's "ask me first" in the conversation wins over the level for as long as they say.
-  With the permissions module, Claude Code itself prompts for a commit or push the level does not allow; run
-  them as `git -C <repo> ...` so the repo's own level applies.
+- Run git from project_dir as `git -C <repo> ...`: the permission rules apply each repo's level to that form.
 - At every level: **never merge a PR** into the base branch, by any means (merging is a human action), and never
   force-push the base branch.
 - Never comment on or reply to PRs/issues unless explicitly asked.
 
 ## Changing the tooling
-Tooling is regenerated, never patched in place. Who owns what:
-- **generated** (`CLAUDE.md`, `.claude/`, the status page, `docs/db/`, `angon-get-fresh-main.sh`): render
-  overwrites them. Never edit them.
-- **project map** (`docs/project-map.md`): seeded once, then project content, written only through
-  `/angon-update-project-map`.
-- **project-owned** (the seeded `Makefile`, `setup_<project>.sh`, `CLAUDE.local.md`, `angon_local/`, the names
-  in `layout.keep_in_project_dir`): written once, then the project's. Edit them freely. The tooling never checks
-  them for age or freshness, and never flags them as misplaced.
-- `angon_tooling/` is the upstream starting point: **do not edit it** from this project (a guard hook blocks it).
-- A project change that only sets a value, a list or a level (keep a file in project_dir, a lint command, how much
-  git autonomy a repo gets) is a **config key**, not a copied file. Look for the key first (README of
-  angon_tooling); if there is none, log it as feedback and only then override a file.
-- The project's own tooling changes go to **`angon_local/`** — same layout as angon_tooling
-  (`angon_local/profiles/<name>.md`, `angon_local/modules/<module>/<path>`, or a whole new module). A file there
-  replaces the upstream file at the same path; copy the upstream file first, then edit the copy. Then run
-  `python3 angon_tooling/scripts/angon.py render`. `angon_local/` is shared by `/angon-get-setup-script`.
-  When an overridden upstream file changes later, render prints one warning: compare and merge the override.
-- Config changes: copy `.claude/angon.config.json` to `notes/angon.config.draft.json`, edit it, then
-  `python3 angon_tooling/scripts/angon.py apply-config notes/angon.config.draft.json` and render.
-- Ideas that would help every project go to `notes/angon_feedback.md` (for upstream).
-- Working on your own fork of angon_tooling? `"tooling": {"editable": true}` in the config lifts the guard.
-- Personal overrides go in `.claude/settings.local.json` and `CLAUDE.local.md`, which angon never touches.
+Tooling is regenerated, never patched in place:
+- **generated** (`CLAUDE.md`, `.claude/`, the status page, `docs/db/`, `angon-get-fresh-main.sh`): never edit them.
+- **project map** (`docs/project-map.md`): written only through `/angon-update-project-map`.
+- **project-owned** (`Makefile`, `setup_<project>.sh`, `CLAUDE.local.md`, `angon_local/`): edit freely.
+- `angon_tooling/` is upstream: **do not edit it** (a guard hook blocks it).
+How to change the project's tooling (config keys, `angon_local/` overrides, apply-config, render):
+`.claude/rules/angon-tooling.md`; read it first.
 Enabled modules: {{modules}}.

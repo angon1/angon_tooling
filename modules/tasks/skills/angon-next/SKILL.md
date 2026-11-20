@@ -65,7 +65,8 @@ Invoke `/angon-new-task` with exactly what you proposed:
 - continuing in-progress work → resume that task: read its memo and handoff, and continue from the
   handoff's next step.
 
-When resuming in-progress work, propose the session name first (rule in CLAUDE.md): `/name <task dir name>`.
+When resuming in-progress work, propose the session name first ("Session name" in .claude/rules/angon-tasks.md):
+`/name <task dir name>`.
 For a new task, `/angon-new-task` proposes it.
 
 If the user picks a different task, start that one. Never start anything before the user's go (a standing order

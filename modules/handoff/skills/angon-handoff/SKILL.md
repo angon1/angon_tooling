@@ -53,7 +53,7 @@ Branch, PR and CI state come only from that `pr-state` output, never from memory
 (it exits 0 and says so when gh is missing or offline). Keep it tight: facts, paths and decisions, no narration. A reader with zero context must be able to continue.
 
 ## 4. Cleanup
-Run the cleanup of "Keep project_dir clean" in CLAUDE.md; record the removals in the memo.
+Run the cleanup of "Keep project_dir clean" in .claude/rules/angon-tasks.md; record the removals in the memo.
 
 ## 5. Give the user the switch instructions
 Print a short message in the user's language:

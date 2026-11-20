@@ -43,6 +43,15 @@ version.
   specialists' "Map impact" report line. `specialists` no longer requires `maps`.
 
 ### Changed
+- Lean `CLAUDE.md` (task #0112, ADR 0015 "Where the remaining prompt rules live"): the rendered `CLAUDE.md` of the
+  `shop` fixture goes from 4380 to 1903 words. It keeps role, routing and the hard rules; enforced rules are one
+  sentence plus a pointer. Workflow rules move to path-scoped rules files: `.claude/rules/angon-tasks.md` (new,
+  `tasks/**`: session name, task files, recording decisions, naming and commits, fresh base, cleanup),
+  `.claude/rules/angon-docs.md` (the full ADR, features and docs rules; paths narrowed to `docs/decisions`,
+  `docs/features`, `architecture.md`, `docs/project/`) and `.claude/rules/angon-tooling.md` (new: config keys,
+  `angon_local/` overrides, apply-config). The skills read them at the step that needs them. The `tasks.py` and
+  `contracts.py` command reference is their `--help`. New tests: every rules file is path-scoped; pointers to
+  sections and `.claude/...md` paths resolve.
 - One source per rule (task #0111): the git levels are explained only in "Git rules" of `CLAUDE.md` (the specialist
   agent and repo rule name the level and point there); the test-first order lives in the specialist agent; ADR
   steps, the close cleanup and the replan of dependents point to their sources ("ADR flow inside a task", "Keep
