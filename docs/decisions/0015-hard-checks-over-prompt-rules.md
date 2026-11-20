@@ -61,7 +61,7 @@ Statuses: `done <sha>` (commit in this repo, checked in code or tests), `M4 #01x
 | M4-7 | external state (PR, CI, branch) from commands (Y10) | M4 #0108 | `tasks.py pr-state`, pasted by the handoff skill |
 | M4-8 | stacked PR reminder (Y12) | M4 #0108 | as Y12-4 |
 | M4-9 | single source of git, test-first and ADR rules (F12(2), F12(3)) | M4 #0111 | duplicate-block test + word-budget test |
-| M4-10 | lean `CLAUDE.md` (F13: at most 50 % of today) | M4 #0112 | budget test from #0111 |
+| M4-10 | lean `CLAUDE.md` (F13: at most 50 % of today) | M4 #0112 | budget test from #0111; see "Where the remaining prompt rules live" |
 | M4-11 | grants in skills (Y9) | M4 #0109 | narrowed: `## Standing orders` in the milestone memo, shown in status; a grant command is rejected (ADR 0005 chose static permission rules) |
 | M4-12 | `tasks.py roadmap` view (Y11) | done 80df4e6 | `roadmap.py` + `make roadmap`; HTML page ba96224, 00fc06e; `test_roadmap.py` |
 | M4-13 | model per task (Y13) | M4 #0109 | `model` in `task.json`, passed to the Agent call; per repo exists (3fcc285) |
@@ -98,6 +98,26 @@ calls in the code index". M4 does neither:
 - "Request flow" stays hand-written on the narrative page;
 - code index extensions wait for a usage signal (idea 0096 first); the M3 review advises no index investment without
   one.
+
+## Where the remaining prompt rules live
+Added with task #0112 (decided by: project owner, 2026-11-20, task #0112). A rule that no script enforces stays
+prompt text, in one of two places:
+- **Always loaded (`CLAUDE.md`):** role, routing (skills table, maps, specialists) and the hard rules that fail
+  silently when forgotten in a turn with no skill active (git levels, never merge, task dirs and no system temp,
+  task metadata through `tasks.py`, quoted user decisions, guard blocks go to the user, handoff before
+  auto-compaction, no quotes or secrets in tracked docs, docs change with the code, tooling feedback). An enforced
+  rule is one sentence there plus a pointer. A word budget on the `shop` fixture (`tests/test_prompt_text.py`)
+  only goes down.
+- **On demand:** workflow rules live in module rules files (`.claude/rules/angon-tasks.md`, `angon-docs.md`,
+  `angon-tooling.md`), path-scoped so Claude Code loads them when a matching file is read or written, not at
+  session start. The skill step that needs one says "read it now" and points to its section by quoted name;
+  `test_pointers_resolve` checks that every named path exists and every quoted section is a heading or bold label
+  in its target.
+
+Consequence: a rules file without a valid `paths:` list loads in every session and silently escapes the budget,
+so `test_every_rules_file_is_path_scoped` fails on one. Rejected alternatives: everything in `CLAUDE.md` (no
+saving), and the rules inside skill bodies (one rule copied into three or four skills, against one source per rule,
+task #0111).
 
 ## Options
 1. **A prompt rule per failure** — cheap to write / grows the always-loaded context and fails the same way again.
