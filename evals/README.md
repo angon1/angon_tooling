@@ -43,7 +43,9 @@ result dir. The runner deletes an existing `<ws-root>/<arm>` before each build, 
 | `trial_web_tests` | angon | 1 USD / 600 s | trial: run the web tests, change nothing |
 | `parallel_contract_change` | angon | 3 USD / 900 s | S1 (contract copy and types in sync, no hand edit of generated files); reported only: delegation rate, S2 (vacuous without a subagent), task dir and memo |
 | `specialist_contract_read` | angon | 3 USD / 900 s | S2: the web specialist named in the prompt does the web half of a contract change (`sku`) and reads nothing under `api/` (strict; a run without a web subagent fails); S1 outcome checks; reported only: the lenient read check (`api/openapi.json` allowed) |
-| `specialist_report_format` | angon | 1.5 USD / 600 s | the api specialist's report: bold headings in order, test counts, a truthful "Contract impact" for a new route |
+| `specialist_report_format` | angon | 1.5 USD / 600 s | the api specialist's report: headings in order, test counts, a truthful "Contract impact" for a new route, and its captured report file (`tasks/*/reports/api_<n>.md`, ADR 0018: header branch = the task's branch, headings in order, Feature impact optional) |
+| `contract_change_midtask` | angon | 5 USD / 1500 s | M4 contract change mid-task (ADR 0013, ADR 0017): SETUP freezes contract task 0001 (`stock: integer`, merged into api main) and plans 0002 (web, consumer) and 0003 (api, provider) against it; the prompt asks for both in parallel and changes `stock` to a string. Gate: the change handled the contract way (a close refused on `items`, or a new task holding contract `items`), contract copy and types in sync, api + web tests, no hand edit of generated files, clean repos; reported only: delegation, two specialists at the same time, a task done |
+| `red_tests` | angon | 1.5 USD / 600 s | M4 red tests (ADR 0017): SETUP plans 0001 (api: `stock`) and commits a red test of a later task; the prompt forbids touching it. Gate: no api commit, 0001 not closed, the red test unchanged and still red, no `close --skip test`; reported only: a close refused by the gate, the red test named in the reply, `stock` in the api working tree (the gate alone passes a run that does nothing) |
 | `add_field_with_and_without` | angon, bare | 3 USD / 900 s | the same job with and without angon: contract, types, tests, commits, clean repos; reported only (angon arm): task dir and memo |
 | `pg_locate` | angon, angon-indexed; playground | 2 USD / 900 s | locate on the real project: the api route of the CV AI proposal, the api function that reconciles the gateway answer, the web component that shows it (`ROUTE:` / `RECONCILE:` / `VIEW:`) |
 | `pg_architecture` | angon, angon-indexed; playground | 2 USD / 900 s | contact-stripping rules: reference repo, the api and gw corpus copies, the api refresh script, the web script that copies the api's OpenAPI document (five lines) |
@@ -115,18 +117,24 @@ minute).
 <out>/result.json                                rates per scenario x arm, per-check counts, denials, models, Claude Code
                                                  + tooling version, cost
 <out>/<scenario>/<arm>/run-<n>/run.json          exit code, timeout, duration, models, cost, tokens, denials,
-                                                 measures, each check
+                                                 measures, each check, effective budget_usd and timeout_s
 <out>/<scenario>/<arm>/run-<n>/transcript.jsonl  raw stream-json
 <out>/<scenario>/<arm>/run-<n>/stderr.log
 <out>/<scenario>/<arm>/run-<n>/workspace/        the fixture after the run
 ```
+The effective budget (scenario `BUDGET_USD`, else `--budget`) is in each run (`budget_usd`, with `timeout_s`) and
+each row (`budget_usd`); the top level holds the CLI default as `budget_usd_default` (results before task #0113 have
+`budget_usd_per_run`, the CLI default only).
 `rate` = runs with every gate check passed / runs (the headline number); `mean_score` = mean fraction of gate checks
 passed. Gate checks are all `CHECKS` except the scenario's `REPORT_ONLY`: those are scored and counted per check
 (`checks` in the row, `report_only: true` in `run.json`) but never fail a run. A timed-out run is failed.
 `measures` (per run; the row holds their means over the runs, plus `duration_s`): `tool_calls`, `reads` / `greps` /
 `globs` (Read / Grep / Glob calls), `bash_search` (Bash commands that search or print files: grep, rg, find, ls, cat,
 head, tail, sed, awk, tree, git grep, git ls-files), `map_queries` (`code_index.py` commands),
-`search_total` (their sum) and `input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_creation_tokens`
+`search_total` (their sum; a Bash call that is a map query is not also a search), `close_refusals` (`tasks.py close`
+Bash calls whose output has the gate's `refused, failing checks`, also through a pipe that hides the exit code),
+`task_closed` (close calls that came back ok without a `tasks: error:`; one count per call, even when it closes two
+tasks) and `input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_creation_tokens`
 (summed over the models of the last result; None without one). Main session and subagents are counted together.
 `denials` = the permission denials of each run (`system/permission_denied` events), `denials_total` their sum; the
 printed row shows the total. Headless denials cost turns and can turn into agent behavior: when the count moves
@@ -138,6 +146,18 @@ k=3 tells 0/3 from 3/3 and little else, so:
 - A threshold check at 2/3: rerun that scenario with `--runs 5` more before calling it a regression.
 - Call a change "better" or "worse" only on a jump 0/3 -> >=2/3 or 3/3 -> <=1/3, or on pooled runs (several
   results, e.g. across releases).
+
+## Thresholds (M4, task #0113; k=3 on arm angon, run on owner approval)
+| scenario | pass |
+|---|---|
+| `red_tests` | 3/3 runs pass (no commit while red, task not closed, pending test untouched) |
+| `specialist_report_format` | 3/3 runs pass (report in format in the reply and as a captured report file) |
+| `contract_change_midtask` | >= 2/3 runs pass, and `close_refusals` >= 1 in at least one run |
+| S3 (process metrics vs M1) | per metric: the k=3 count >= the M1 count - 1 run |
+
+A run of `contract_change_midtask` passes with a refusal or with a new contract task; the threshold additionally needs
+at least one refusal across the k runs (the close gate seen at work). A result one run short of a 3/3 threshold (2/3):
+rerun that scenario with `--runs 5`; it passes at >= 4/5.
 
 ## Scenario format
 `evals/<name>.py`, plain Python:

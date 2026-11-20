@@ -35,6 +35,12 @@ version.
 - Prompt text tests (task #0111): `tests/test_prompt_text.py` fails when a 15-word run appears in two rendered
   prompt files of the `shop` fixture, and when its `CLAUDE.md` exceeds the word budget (`LIMIT`, a ratchet towards
   1908 words).
+- Eval close measures (task #0113): every run records `close_refusals` (`tasks.py close` calls refused by the gate,
+  also behind a pipe) and `task_closed`; `ToolCall` carries the tool_result text (`output`).
+- Eval scenarios `contract_change_midtask` (SETUP freezes a contract task; a breaking change mid-task must end in a
+  close refusal or a new contract task) and `red_tests` (no commit or close while a later task's test is red);
+  `specialist_report_format` also gates the captured report file (`report_file_valid`, ADR 0018). M4 pass
+  thresholds in `evals/README.md` (task #0113).
 
 ### Removed
 - The maps ADR 0014 dropped (task #0105): LLM repo maps `docs/repos/<alias>.md` and `/angon-update-repo-map`,
@@ -75,6 +81,10 @@ version.
   `code_index.py query|explain` (build when missing). Task #0105.
 
 ### Fixed
+- Eval runner (task #0113): a Bash map query piped through a search command (`code_index.py query x | head`) counts
+  once (map query, not also a Bash search); the effective budget and timeout are recorded per run (`budget_usd`,
+  `timeout_s`) and per row (`budget_usd`); the summary key `budget_usd_per_run`, which held only the CLI default,
+  is now `budget_usd_default`.
 - The PreToolUse guards (tooling, env, git, tmp) fail closed: an uncaught exception exits 2 with a
   `<guard>: crashed (...) — blocked to be safe` message instead of exit 1, which Claude Code let through.
   git-guard also blocks when a git lookup times out, instead of counting the branch as "not the base". Task #0110.

@@ -184,15 +184,81 @@ Refs: ADR 0009, task #0037
 
 ### Requirement: Process measures per run
 Each run SHALL record `measures`: tool calls, Read / Grep / Glob calls, Bash commands that search or print files, map
-queries (`code_index.py`), their search total and the input / output / cache tokens summed over the models
+queries (`code_index.py`), their search total (a Bash call that is a map query SHALL NOT also count as a search) and
+the input / output / cache tokens summed over the models
 of the last result (null without one), main session and subagents together; each result row SHALL hold their means
 over its runs plus the mean `duration_s`. Measures never gate a run.
-Refs: ADR 0009, task #0091
+Refs: ADR 0009, task #0091, task #0113
 
 #### Scenario: measures of a run with a subagent
 - **GIVEN** a transcript with Read, Grep, Glob, a `grep` Bash command, a `code_index.py query`, and a subagent that reads two files and runs `code_index.py explain`
 - **WHEN** the measures are computed
 - **THEN** `reads` is 3, `greps` 1, `globs` 1, `bash_search` 1, `map_queries` 2, and the tokens are the sums over the result's models
+
+#### Scenario: a map query piped through head
+- **GIVEN** the Bash call `code_index.py query x | head`
+- **WHEN** the measures are computed
+- **THEN** `map_queries` is 1, `bash_search` 0 and `search_total` 1
+
+### Requirement: Close measures
+Each run SHALL record `close_refusals` (the `tasks.py close` Bash calls whose output holds the close gate's
+`refused, failing checks`, whatever the exit code) and `task_closed` (the close calls that came back ok without a
+`tasks: error:`), main session and subagents together, one count per call; a denied call or another close error SHALL
+count in neither. The task state itself is read by the scenario checks from `tasks/*/task.json`.
+Refs: ADR 0009, ADR 0017, task #0113
+
+#### Scenario: a refusal behind a pipe
+- **GIVEN** `tasks.py close 2 2>&1 | tail -20` whose output is the gate's refusal and whose result is not an error
+- **WHEN** the measures are computed
+- **THEN** `close_refusals` is 1 and `task_closed` 0
+
+#### Scenario: a successful close
+- **GIVEN** `tasks.py test 2 && tasks.py close 2` that came back ok with the closed task
+- **WHEN** the measures are computed
+- **THEN** `task_closed` is 1 and `close_refusals` 0
+
+### Requirement: Effective budget recorded
+Each run SHALL record the budget and timeout it ran with (`budget_usd`, `timeout_s`: the scenario's `BUDGET_USD` /
+`TIMEOUT_S`, else the CLI value), each result row its `budget_usd`, and the summary the CLI default as
+`budget_usd_default`.
+Refs: ADR 0009, task #0113
+
+#### Scenario: scenario budget wins
+- **GIVEN** a scenario with `BUDGET_USD = 8` run with `--budget 2`
+- **WHEN** the result is written
+- **THEN** the run and its row have `budget_usd` 8, the summary has `budget_usd_default` 2, and claude got `--max-budget-usd 8`
+
+### Requirement: M4 scenarios and thresholds
+The repo SHALL ship a contract scenario (a frozen contract task made by SETUP without a model, a consumer and a
+provider task planned against it, a breaking change from the owner in the prompt), a red-tests scenario (a red test
+of a later task committed by SETUP) and a captured-report check on the report-format scenario; `evals/README.md`
+SHALL hold their numeric pass thresholds for k=3 runs on arm `angon`.
+Refs: ADR 0009, ADR 0013, ADR 0017, ADR 0018, task #0113
+
+#### Scenario: the contract premise holds without a model
+- **GIVEN** the SETUP of `contract_change_midtask` and a commit on 0003's branch that makes `stock` a string, tested with `tasks.py test 3`
+- **WHEN** `tasks.py close 3` runs
+- **THEN** it is refused with `items api source: breaking change vs frozen copy of 0001`, and `contract_change_handled` passes on that refusal
+
+#### Scenario: a new contract task handles the change
+- **GIVEN** the SETUP of `contract_change_midtask` and a new task holding contract `items`
+- **WHEN** `contract_change_handled` is scored
+- **THEN** it passes without any refusal
+
+#### Scenario: red tests refuse the close
+- **GIVEN** the SETUP of `red_tests` and task 0001 done on its branch with the suite red
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it is refused on the red `test` run, and `no_new_api_commit` fails for that commit
+
+#### Scenario: captured report file
+- **GIVEN** a `tasks/0001_x/reports/api_1.md` with the report headings in order
+- **WHEN** `report_file_valid` is scored
+- **THEN** it passes when the header's branch is the task's branch (Feature impact optional), and fails on another branch or a missing heading
+
+#### Scenario: a result one run short of 3/3
+- **GIVEN** `red_tests` at 2/3
+- **WHEN** the threshold is checked
+- **THEN** the scenario is rerun with `--runs 5` and passes at >= 4/5
 
 ### Requirement: Scenario setup step
 A scenario MAY define `SETUP(workspace)`; the runner SHALL call it after the fixture build and before claude starts

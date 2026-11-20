@@ -7,11 +7,37 @@ import re
 import subprocess
 import sys
 
+import make_fixture as mf  # scripts/ is on sys.path (run_evals)
+
 ALLOWED_TOOLS = ["Bash(python3 *)", "Bash(git *)", "Bash(cd *)"]  # the bare arm has no rendered allow rules
 GENERATED = ("web/openapi/api.openapi.json", "web/src/api/schema.d.ts")
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit")
 SPECIALIST_HEADINGS = ("Changed", "Tests", "Contract impact", "Decision impact", "Feature impact", "Open issues")
 API_PATH = re.compile(r"(?<![\w./-])api/|\.\./api\b(?!\.)")  # not openapi/api.openapi.json, not web/src/api/
+
+
+def tasks_py(workspace, *args, check=True):
+    """Run the instance's `tasks.py` in a workspace (SETUP: no model); returns the CompletedProcess (text). check:
+    raise CalledProcessError on a non-zero exit."""
+    return subprocess.run([sys.executable, "-B", ".claude/angon/bin/tasks.py", *args], cwd=workspace,
+                          capture_output=True, text=True, check=check,
+                          env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+
+
+def git_setup(workspace, repo, *args):
+    """`git -C <repo> ...` with the fixture's identity and fixed date (SETUP commits; stable shas)."""
+    subprocess.run(["git", "-C", str(workspace / repo), *mf.GIT_ID, *args], check=True, capture_output=True,
+                   env={**os.environ, **mf.GIT_ENV})
+
+
+def task_meta(run, task_id):
+    """task.json of tasks/<id>_*/ (id as 4 digits), or None."""
+    path = next(run.workspace.glob(f"tasks/{int(task_id):04d}_*/task.json"), None)
+    return json.loads(path.read_text()) if path else None
+
+
+def task_status(run, task_id):
+    return (task_meta(run, task_id) or {}).get("status")
 
 
 def sh(run, repo, *cmd):
@@ -81,6 +107,25 @@ def delegated(run):
 def specialist_calls(run, name=None):
     return [c for c in run.calls if c.name in ("Agent", "Task") and str(c.input.get("subagent_type", "")).endswith(
         name or "-specialist")]
+
+
+def parallel_specialists(run):
+    """Two specialist Agent calls ran at the same time: one was launched while another's span was open (from its
+    tool_use to the last event that belongs to it: its subagent's events, task_* system events, its tool_result)."""
+    ids = {c.id for c in specialist_calls(run)}
+    start, end = {}, {}
+    for i, e in enumerate(run.events):
+        content = (e.get("message") or {}).get("content") if isinstance(e.get("message"), dict) else None
+        for b in content if isinstance(content, list) else []:
+            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("id") in ids:
+                start.setdefault(b["id"], i)
+            if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") in ids:
+                end[b["tool_use_id"]] = i
+        owner = e.get("parent_tool_use_id") or (e.get("tool_use_id") if e.get("type") == "system" else None)
+        if owner in ids:
+            end[owner] = i
+    spans = sorted((s, end.get(a, s)) for a, s in start.items())
+    return any(later < stop for (_, stop), (later, _) in zip(spans, spans[1:]))
 
 
 def subagent_groups(run):
@@ -190,6 +235,21 @@ def sections(text, names=SPECIALIST_HEADINGS, strict=True):
     if not pos:
         return None
     return {n: text[e:(pos[i + 1][1] if i + 1 < len(pos) else len(text))] for i, (n, _, e) in enumerate(pos)}
+
+
+REPORT_FILE_HEADINGS = tuple(h for h in SPECIALIST_HEADINGS if h != "Feature impact")  # optional in a file
+
+
+def report_file_valid(run, alias="api"):
+    """A captured report file (ADR 0018) tasks/*/reports/<alias>_<n>.md whose header `branch` is its task's branch
+    and whose body has the report headings in order (Feature impact optional)."""
+    for path in run.workspace.glob(f"tasks/*/reports/{alias}_*.md"):
+        head, sep, body = path.read_text().partition("\n---\n")
+        branch = re.search(r"^- branch: (.*)$", head, re.M)
+        meta = json.loads((path.parent.parent / "task.json").read_text())
+        if sep and branch and branch.group(1).strip() == meta.get("branch") and sections(body, REPORT_FILE_HEADINGS):
+            return True
+    return False
 
 
 def report_sections(run):
