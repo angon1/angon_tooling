@@ -50,8 +50,8 @@ TRUST_HINT = ("trust it once: mkdir -p {ws} && cd {ws} && claude  (accept the tr
               "means a parent dir is trusted, which `claude -p` does not inherit: pick a --ws-root outside it")
 
 # parent: id of the Agent call (None = main session); ok: its tool_result came back without is_error
-# (False when denied, blocked by a hook, failed, or no result was recorded).
-ToolCall = namedtuple("ToolCall", "name input id parent ok")
+# (False when denied, blocked by a hook, failed, or no result was recorded); output: the tool_result's text.
+ToolCall = namedtuple("ToolCall", "name input id parent ok output", defaults=("",))
 
 
 WS_MARKER = ".angon_evals_ws"
@@ -96,6 +96,9 @@ _SEG = r"(?:^|[|;&(]\s*|\b(?:xargs|then|do)\s+)"
 BASH_SEARCH = re.compile(_SEG + r"(?:grep|egrep|rg|find|ls|cat|head|tail|sed|awk|tree)\b"
                          r"|\bgit\s+(?:-C\s+\S+\s+)?(?:grep|ls-files)\b")
 MAP_QUERY = re.compile(r"\bcode_index\.py\b")
+CLOSE_CALL = re.compile(r"\btasks\.py\s+close\s+\d")  # a task id: not `close --help`
+CLOSE_REFUSED = "refused, failing checks"  # the close gate's TaskError (angon/tasks/ops.py _close_checks)
+CLOSE_ERROR = "tasks: error:"  # every TaskError of the tasks.py CLI
 TOKEN_KEYS = {"input": "inputTokens", "output": "outputTokens", "cache_read": "cacheReadInputTokens",
               "cache_creation": "cacheCreationInputTokens"}
 
@@ -125,6 +128,9 @@ class Run:
 
     def files_used(self, tools=FILE_TOOLS):
         return files_used(self.calls, self.workspace, tools)
+
+    def close_calls(self, outcome=None):
+        return close_calls(self.calls, outcome)
 
 
 def arms():
@@ -207,10 +213,36 @@ def tool_calls(events):
                 for block in (e.get("message") or {}).get("content") or []:
                     if isinstance(block, dict) and block.get("type") == block_type:
                         yield e, block
-    errors = {b.get("tool_use_id"): bool(b.get("is_error")) for _, b in blocks("user", "tool_result")}
+    results = {b.get("tool_use_id"): b for _, b in blocks("user", "tool_result")}
     return [ToolCall(b.get("name"), b.get("input") or {}, b.get("id"), e.get("parent_tool_use_id"),
-                     errors.get(b.get("id")) is False)
+                     b.get("id") in results and not results[b.get("id")].get("is_error"),
+                     result_text(results.get(b.get("id"), {}).get("content")))
             for e, b in blocks("assistant", "tool_use")]
+
+
+def result_text(content):
+    """A tool_result's content as text: a string as is, a list of blocks joined by their `text`."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(b.get("text") or "" for b in content if isinstance(b, dict))
+    return ""
+
+
+def close_outcome(call):
+    """`refused` (the close gate refused: its text in the output, also when a pipe hid the exit code), `closed` (the
+    call came back ok without a tasks.py error) or None (not a `tasks.py close` Bash call; denied, failed or another
+    close error). One outcome per call, also when it closes two tasks (a documented limit)."""
+    if call.name != "Bash" or not CLOSE_CALL.search(call.input.get("command", "")):
+        return None
+    if CLOSE_REFUSED in call.output:
+        return "refused"
+    return "closed" if call.ok and CLOSE_ERROR not in call.output else None
+
+
+def close_calls(calls, outcome=None):
+    """The `tasks.py close` Bash calls with an outcome (close_outcome), or only those with `outcome`."""
+    return [c for c in calls if (o := close_outcome(c)) and (outcome is None or o == outcome)]
 
 
 def files_used(calls, workspace, tools=FILE_TOOLS):
@@ -326,15 +358,18 @@ def directness(run, targets, repos):
 
 
 def measures(run, targets=None, repos=()):
-    """Process measures of a run (main session + subagents): tool calls, Read/Grep/Glob calls, Bash searches, map
-    queries, their search total, and tokens summed over the models (None without a result event); with `targets`
+    """Process measures of a run (main session + subagents): tool calls, Read/Grep/Glob calls, Bash searches (a map
+    query is not also a search), map queries, their search total, close calls refused by the gate (close_refusals)
+    and successful (task_closed), and tokens summed over the models (None without a result event); with `targets`
     (the scenario's TARGETS) and the workspace's repo dir names also the directness measures."""
     calls = run.calls
     m = {"tool_calls": len(calls), **{key: sum(c.name == tool for c in calls) for tool, key in SEARCH_TOOLS.items()}}
     commands = bash_commands(calls)
-    m["bash_search"] = sum(map(is_bash_search, commands))
     m["map_queries"] = sum(map(is_map_query, commands))
+    m["bash_search"] = sum(is_bash_search(c) and not is_map_query(c) for c in commands)  # one count per call
     m["search_total"] = sum(m[k] for k in ("reads", "greps", "globs", "bash_search", "map_queries"))
+    m["close_refusals"] = len(close_calls(calls, "refused"))
+    m["task_closed"] = len(close_calls(calls, "closed"))
     tokens = run.meta["tokens"] or {}
     m.update({f"{k}_tokens": tokens.get(k) for k in TOKEN_KEYS})
     if targets:
@@ -704,7 +739,8 @@ def run_once(scenario, arm, index, workspace, run_dir, model, budget, timeout):
     shutil.move(workspace, run_dir / "workspace")
     run_score, passed = verdict(checks, facts["timed_out"])
     meta = {k: v for k, v in run.meta.items() if k != "result_text"}
-    record = {"scenario": scenario.NAME, "arm": arm, "index": index, "exit_code": facts["exit_code"],
+    record = {"scenario": scenario.NAME, "arm": arm, "index": index, "budget_usd": budget, "timeout_s": timeout,
+              "exit_code": facts["exit_code"],
               "timed_out": facts["timed_out"], "duration_s": facts["duration_s"], **meta, "measures": m,
               "checks": checks, "score": run_score, "passed": passed}
     if scenario.SUPERVISE:
@@ -730,6 +766,7 @@ def summarize(scenario_name, arm, runs, skipped=0, api_errors=()):
     denials = [len(r["permission_denials"] or []) for r in runs]
     supervisor = [r["supervisor_cost_usd"] for r in runs if r.get("supervisor_cost_usd") is not None]
     row = {"scenario": scenario_name, "arm": arm, "runs": len(runs), "runs_passed": passed,
+            "budget_usd": runs[0].get("budget_usd") if runs else None,  # effective: scenario BUDGET_USD or --budget
             "rate": passed / len(runs) if runs else None,
             "mean_score": sum(r["score"] for r in runs) / len(runs) if runs else None,
             "cost_usd": sum(costs) if costs else None,
@@ -889,7 +926,7 @@ def main(argv=None):
     result = {"schema": 1, "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "tooling": tooling_state(), "claude_code_version": claude_version(records),
               "model_requested": args.model, "permission_mode": PERMISSION_MODE, "runs_per_arm": args.runs,
-              "budget_usd_per_run": args.budget, "max_total_usd": args.max_total_usd, "total_cost_usd": total,
+              "budget_usd_default": args.budget, "max_total_usd": args.max_total_usd, "total_cost_usd": total,
               "results": rows}
     (out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     print(f"total cost {total:.3f} USD -> {out / 'result.json'}")

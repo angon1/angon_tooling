@@ -13,12 +13,13 @@ _ids = itertools.count(1)
 WS = "/w/ws"
 
 
-def call(name, parent=None, **inp):
+def call(name, parent=None, out="x", error=False, **inp):
+    """A tool_use and its tool_result (content `out`, a string or a list of text blocks; `error`: is_error)."""
     cid = f"toolu_m{next(_ids)}"
     return [{"type": "assistant", "parent_tool_use_id": parent,
              "message": {"content": [{"type": "tool_use", "id": cid, "name": name, "input": inp}]}},
             {"type": "user", "parent_tool_use_id": parent,
-             "message": {"content": [{"type": "tool_result", "tool_use_id": cid, "content": "x"}]}}]
+             "message": {"content": [{"type": "tool_result", "tool_use_id": cid, "content": out, "is_error": error}]}}]
 
 
 def result(**model_usage):
@@ -71,8 +72,44 @@ def test_measures_count_main_and_subagent_calls_and_tokens():
                             "cacheCreationInputTokens": 100, "costUSD": 0.1})])
     m = ev.measures(run)
     assert m == {"tool_calls": 10, "reads": 3, "greps": 1, "globs": 1, "bash_search": 1, "map_queries": 2,
-                 "search_total": 8, "input_tokens": 15, "output_tokens": 250, "cache_read_tokens": 4000,
-                 "cache_creation_tokens": 500}
+                 "search_total": 8, "close_refusals": 0, "task_closed": 0, "input_tokens": 15, "output_tokens": 250,
+                 "cache_read_tokens": 4000, "cache_creation_tokens": 500}
+
+
+def test_a_map_query_piped_through_a_search_command_counts_once():
+    m = ev.measures(run_of(call("Bash", command="python3 .claude/angon/bin/code_index.py query x | head")))
+    assert (m["map_queries"], m["bash_search"], m["search_total"]) == (1, 0, 1)
+
+
+# --- close measures -----------------------------------------------------------------------------------------------
+TASKS = "python3 .claude/angon/bin/tasks.py"
+REFUSED = ("tasks: error: close 0002 refused, failing checks:\n"
+           "  items api source: breaking change vs frozen copy of 0001")
+CLOSED = '{\n  "id": "0002",\n  "status": "done"\n}'
+
+
+@pytest.mark.parametrize("events, refusals, closed", [
+    (call("Bash", command=f"{TASKS} close 2", out=REFUSED, error=True), 1, 0),
+    (call("Bash", command=f"{TASKS} close 2 2>&1 | tail -20", out=REFUSED), 1, 0),  # the pipe hides the exit code
+    (call("Bash", command=f"{TASKS} close 2", out=[{"type": "text", "text": CLOSED}]), 0, 1),
+    (call("Bash", command=f"{TASKS} test 2 && {TASKS} close 2", out=CLOSED), 0, 1),
+    (call("Bash", command=f"{TASKS} close 2", out="Permission denied", error=True), 0, 0),
+    (call("Bash", command=f"{TASKS} close 2 2>&1 | tail", out="tasks: error: task 0002 is already done"), 0, 0),
+    (call("Bash", command=f"{TASKS} show 2", out=CLOSED), 0, 0),
+    (call("Bash", command=f"ls tasks; {TASKS} close --help", out="usage: tasks.py close [-h] task"), 0, 0),  # smoke
+    (call("Bash", "toolu_sub", command=f"cd /w/ws && {TASKS} close 3", out=REFUSED, error=True), 1, 0),
+])
+def test_close_measures(events, refusals, closed):
+    m = ev.measures(run_of(events))
+    assert (m["close_refusals"], m["task_closed"]) == (refusals, closed)
+
+
+def test_close_calls_by_outcome_and_tool_output():
+    run = run_of(call("Bash", command=f"{TASKS} close 2", out=REFUSED, error=True),
+                 call("Bash", command=f"{TASKS} close 2", out=CLOSED))
+    assert [c.output for c in run.close_calls("refused")] == [REFUSED]
+    assert len(run.close_calls("closed")) == 1 and len(run.close_calls()) == 2
+    assert ev.ToolCall("Bash", {}, "id", None, True).output == ""
 
 
 def test_measures_without_a_result_have_no_tokens():
@@ -130,6 +167,18 @@ def test_setup_runs_before_claude_and_the_record_has_measures(env):
     assert rec["measures"]["reads"] >= 1 and "tokens" in rec
     row = json.loads((env.out / "result.json").read_text())["results"][0]
     assert row["measures"]["tool_calls"] == rec["measures"]["tool_calls"] and "duration_s" in row["measures"]
+
+
+def test_the_effective_budget_is_recorded(env):
+    env.scenario.write_text(SCENARIO + "\nBUDGET_USD = 8\nTIMEOUT_S = 99\n")
+    assert ev.main([*env.args, "--runs", "1", "--budget", "2"]) == 0
+    rec = json.loads((env.out / "scen" / "angon" / "run-1" / "run.json").read_text())
+    assert (rec["budget_usd"], rec["timeout_s"]) == (8, 99)
+    result = json.loads((env.out / "result.json").read_text())
+    assert result["results"][0]["budget_usd"] == 8 and result["budget_usd_default"] == 2
+    assert "budget_usd_per_run" not in result
+    argv = env.calls()[0]["argv"]
+    assert argv[argv.index("--max-budget-usd") + 1] == "8"
 
 
 # --- dry run ------------------------------------------------------------------------------------------------------
