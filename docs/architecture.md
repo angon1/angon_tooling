@@ -9,7 +9,8 @@ a project map with a code index, and guards. It is rendered into a project direc
 - `scripts/angon.py` — the CLI: config validation and migration (`apply-config`), `discover`, and `render`,
   which generates `CLAUDE.md` and `.claude/` of a project from the enabled modules and records what it wrote
   in a manifest (with the tooling commit and the `VERSION`). With git-guard enabled it also installs the git
-  `pre-push` hook (L2, ADR 0001 / 0003) and the `commit-msg` hook (commit subject format, ADR 0006) into
+  `pre-push` hook (L2, ADR 0001 / 0003), the `commit-msg` hook (commit subject format, ADR 0006) and, with the
+  `tasks` module, the `pre-commit` commit gate (green `tasks.py test` record at the committed tree, ADR 0019) into
   `.git/hooks` of every repo that takes task branches; `.git/hooks` is local and untracked.
 - `scripts/test_matrix.py` — runs the tests on every supported Python and writes the result attached to a
   release (the release gate, ADR 0002).
@@ -65,5 +66,6 @@ replace upstream files at render.
 - [0014 Map form: deterministic code index plus one short narrative page](decisions/0014-map-form.md)
 - [0015 Hard checks over prompt rules: the M4 coverage table](decisions/0015-hard-checks-over-prompt-rules.md) (proposed)
 - [0016 Contract model amendments: spanning tasks and a missing `contract_ref`](decisions/0016-contract-model-amendments.md)
-- [0017 Close gate: recorded check runs at the branch tree](decisions/0017-close-gate-recorded-check-runs-at-the-branch-tree.md) (amended by 0018)
+- [0017 Close gate: recorded check runs at the branch tree](decisions/0017-close-gate-recorded-check-runs-at-the-branch-tree.md) (amended by 0018, extended by 0019)
 - [0018 Specialist report capture: SubagentStop hook, close check `report`](decisions/0018-specialist-report-capture.md)
+- [0019 Commit gate: the pre-commit hook requires the green record of ADR 0017](decisions/0019-commit-gate-pre-commit-hook-requires-the-green-record.md)

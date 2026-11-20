@@ -3,7 +3,8 @@
 `tasks.py test` runs a repo's configured commands verbatim (test_command, lint_command, repos[].close_checks) and
 records each run with the tree of the working tree it ran on; `close` runs nothing and requires, for every task repo
 with a diff, a green record whose tree equals the committed tree of the task branch (trunk: the base branch).
-Diff = `git diff base...branch` of committed refs; a trunk repo has no reliable diff, so its `touched` paths count."""
+Diff = `git diff base...branch` of committed refs; a trunk repo has no reliable diff, so its `touched` paths count.
+The commit gate (ADR 0019) asks the same of a commit: the git pre-commit hook calls `tasks.py commit-gate`."""
 import os
 import subprocess
 from fnmatch import fnmatchcase
@@ -11,7 +12,7 @@ from pathlib import Path
 
 from angon.contracts.check import base_branch, git, task_branch
 from angon.tasks import reports
-from angon.tasks.store import TaskError, find_task, trunk_repos
+from angon.tasks.store import FINISHED, PLANNING_TYPES, TaskError, all_meta, find_task, load_config, trunk_repos
 
 # check names a close_check cannot take: the built-in checks and the contract command checks
 RESERVED = ("test", "lint", "test-paths", "spec", "report", "generate", "codegen")
@@ -142,3 +143,56 @@ def gate_rows(project_dir: Path, cfg: dict, meta: dict, changed: dict, skip=()) 
         if r["check"] in skip:
             r.update(ok=True, detail="skipped", skipped=True)
     return rows
+
+
+# --- commit gate (ADR 0019): the git pre-commit hook --------------------------------------------------------------
+
+IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")  # under the git dir
+
+
+def task_for_branch(project_dir: Path, cfg: dict, repo_dir: Path, branch: str):
+    """(meta, repo name) of the open work task whose branch is `branch` in the configured branch repo at `repo_dir`;
+    None for an unconfigured or trunk repo, the base branch, or no such task."""
+    target = Path(repo_dir).resolve()
+    repo = next((r["name"] for r in cfg.get("repos", [])
+                 if (Path(project_dir) / r.get("path", r["name"])).resolve() == target), None)
+    if repo is None or repo in trunk_repos(cfg) or branch == base_branch(cfg, repo):
+        return None
+    tasks_root = Path(project_dir) / "tasks"
+    metas = all_meta(tasks_root) if tasks_root.is_dir() else {}
+    return next(((m, repo) for m in metas.values() if m.get("branch") == branch and repo in (m.get("repos") or [])
+                 and m.get("status") not in FINISHED and m.get("type") not in PLANNING_TYPES), None)
+
+
+def commit_gate(project_dir: Path, repo_dir: Path) -> str | None:
+    """None when a commit in `repo_dir` may proceed, else the blocked message. The commit's tree (`git write-tree` of
+    the index git hands the hook, also for `commit -a` / `commit <paths>`) needs, for the task of the current branch,
+    the newest test and lint record (when configured) green at that tree. Passes: detached HEAD, a merge, rebase,
+    cherry-pick or revert in progress, a branch with no open task, a repo with no test or lint command."""
+    proc = git(repo_dir, "symbolic-ref", "-q", "--short", "HEAD")
+    if proc.returncode != 0:
+        return None
+    if any(Path(repo_dir, _git_out(repo_dir, "rev-parse", "--git-path", n)).exists() for n in IN_PROGRESS):
+        return None
+    cfg = load_config(Path(project_dir))
+    found = task_for_branch(project_dir, cfg, repo_dir, proc.stdout.decode().strip())
+    if found is None:
+        return None
+    meta, repo = found
+    required = [n for n in ("test", "lint") if n in commands(repo_entry(cfg, repo))]
+    if not required:
+        return None
+    tree = _git_out(repo_dir, "write-tree")
+    problems = []
+    for name in required:
+        run = newest_run(meta, repo, name)
+        if run and run["ok"] and run["tree"] == tree:
+            continue
+        problems.append(f"{name}: " + ("no run" if not run else f"red at {run['head_sha'][:7]}" if not run["ok"] else
+                                       f"stale (tested tree at {run['head_sha'][:7]} differs: edits since the run, "
+                                       "unstaged or untracked files)"))
+    if not problems:
+        return None
+    return (f"angon pre-commit: blocked: task {meta['id']} has no green record for the tree being committed "
+            f"({'; '.join(problems)}).\nRun `python3 .claude/angon/bin/tasks.py test {meta['id']} --repo "
+            f"{alias(cfg, repo)}`, then commit exactly the tested tree. Only the user may bypass this with --no-verify.")

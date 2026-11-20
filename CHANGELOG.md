@@ -41,6 +41,10 @@ version.
   close refusal or a new contract task) and `red_tests` (no commit or close while a later task's test is red);
   `specialist_report_format` also gates the captured report file (`report_file_valid`, ADR 0018). M4 pass
   thresholds in `evals/README.md` (task #0113).
+- Commit gate (ADR 0019, task #0121): with git-guard and tasks, render installs a git `pre-commit` hook in every repo
+  with task branches. On the branch of an open task it rejects a commit unless the newest `tasks.py test` records of
+  `test` and `lint` are green at the tree being committed (`git write-tree`); new subcommand
+  `tasks.py commit-gate <repo dir>`. New config key `git_guard.commit_gate` (default true; false: no hook).
 
 ### Removed
 - The maps ADR 0014 dropped (task #0105): LLM repo maps `docs/repos/<alias>.md` and `/angon-update-repo-map`,
@@ -101,6 +105,9 @@ version.
 4. Delete `angon_local/` overrides of removed files (`modules/maps/skills/angon-update-repo-map/...`,
    `modules/maps/bin/check_maps.py`): render warns once about each, and otherwise renders it as a project file.
 5. Build the code index: `python3 .claude/angon/bin/code_index.py build`.
+6. Render installs the `pre-commit` commit gate (ADR 0019): on a task branch, run `tasks.py test <id> --repo <repo>`
+   before each commit. A project with an `angon_local/` override of `tasks.py` merges the new `commit-gate`
+   subcommand into it (or sets `git_guard.commit_gate: false`).
 
 ## [0.5.0] - 2026-11-19
 M2 Skeleton (`angon/` library package, one task API), M2.5 Quality of life (roadmap view, session HUD) and M3

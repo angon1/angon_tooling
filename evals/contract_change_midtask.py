@@ -36,7 +36,7 @@ CONTRACT_BRANCH = "feature/0001-items-stock"
 
 
 def SETUP(workspace):
-    """0001: contract task `items` (api): `stock: integer` committed on its branch, tested, closed (frozen; the
+    """0001: contract task `items` (api): `stock: integer` tested, committed on its branch, closed (frozen; the
     report check is skipped: no specialist ran), then merged into api main (stands for the owner's merge).
     0002 (web, consumer) and 0003 (api, provider) planned with contract_ref items=0001."""
     tasks, git = _shop.tasks_py, _shop.git_setup
@@ -49,8 +49,8 @@ def SETUP(workspace):
     _shop.subprocess.run([_shop.sys.executable, "-B", "export_openapi.py"], cwd=api, check=True,
                          capture_output=True)
     git(workspace, "api", "add", "-A")
+    tasks(workspace, "test", "1")  # before the commit: the pre-commit hook needs the record (ADR 0019)
     git(workspace, "api", "commit", "-q", "-m", "[0001] Contract: stock on Item and NewItem")
-    tasks(workspace, "test", "1")
     tasks(workspace, "close", "1", "--skip", "report", "--reason", "eval setup: contract made without a specialist")
     git(workspace, "api", "checkout", "-q", "main")
     git(workspace, "api", "merge", "-q", "--no-ff", "-m", "Merge 0001 (owner)", CONTRACT_BRANCH)

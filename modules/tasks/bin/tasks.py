@@ -42,6 +42,10 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
            a check by name (test, lint, test-paths, spec, generate, codegen, a close_check; stored in
            close_skipped). Green: a contract task freezes its contracts, the task is done (closed, after_close as
            above), the contracts state file is rewritten
+  tasks.py commit-gate <repo dir>
+           run by the git pre-commit hook (ADR 0019): exit 1 with the reason on stderr when the open task of the
+           repo's current branch has no green test (and lint) record at the tree being committed (`git write-tree`);
+           exit 0 for detached HEAD, a merge/rebase/cherry-pick/revert in progress, a branch with no open task
   tasks.py show 0002
   tasks.py pr-state 0002          per task repo: current vs task branch, clean/dirty, ahead/behind its upstream (local
                                   refs), and the task branch's PR from gh (number, state, base, url, CI pass/fail/
@@ -97,7 +101,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] / "lib"))
 from angon import prs  # noqa: E402
-from angon.tasks import cleanup, ops, stats  # noqa: E402
+from angon.tasks import cleanup, gate, ops, stats  # noqa: E402
 from angon.tasks.mapfile import build_map  # noqa: E402
 from angon.tasks.store import NEW_STATUSES, SOURCES, STATUSES, TaskError, read_meta, task_dirs  # noqa: E402
 
@@ -156,6 +160,11 @@ def run(args, tasks_root, project_dir):
         out = ops.test_task(tasks_root, project_dir, args.task, repo=args.repo, check_name=args.check)
         dump(out)
         if not out["ok"]:
+            sys.exit(1)
+    elif args.cmd == "commit-gate":
+        blocked = gate.commit_gate(project_dir, Path(args.repo_dir))
+        if blocked:
+            print(blocked, file=sys.stderr)
             sys.exit(1)
     elif args.cmd == "close":
         dump(ops.close_task(tasks_root, project_dir, args.task, additive=args.additive or [], skip=args.skip or [],
@@ -253,6 +262,8 @@ def main():
     ps = sub.add_parser("pr-state")
     ps.add_argument("task", help="task id (e.g. 0002 or 2)")
     sub.add_parser("list")
+    cg = sub.add_parser("commit-gate")
+    cg.add_argument("repo_dir", help="the repo's top level (the git pre-commit hook passes its cwd)")
     b = sub.add_parser("new-batch")
     b.add_argument("file", help="plan JSON (see the module docstring)")
     x = sub.add_parser("next")

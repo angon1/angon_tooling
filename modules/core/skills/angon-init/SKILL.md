@@ -180,7 +180,7 @@ not missed. Then:
   "models": {"coordinator": "opus", "specialists": "sonnet", "helpers": "haiku"},
   "handoff": {"warn_at_tokens": [200000, 400000]},
   "tmp_guard": {"allow": []},
-  "git_guard": {"hide_attribution": true},
+  "git_guard": {"hide_attribution": true, "commit_gate": true},
   "permissions": {"allow": [], "ask": [], "deny": []},
   "tooling": {"editable": false},
   "env": {"access": "forbidden"},
