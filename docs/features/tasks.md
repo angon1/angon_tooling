@@ -225,7 +225,14 @@ the repo (default: `test` and `lint` of every task repo that configures them; `-
 (``<time> tasks.py test: <repo> <check> OK|FAILED at <sha7> — `<cmd>` ``) and the output to
 `logs/test_<alias>_<check>.log`. It SHALL print `{"runs", "ok"}` (a red run adds the last 20 output lines as
 `tail`) and exit 1 when a run is red. A repo outside the task or a check no selected repo configures is refused.
-Refs: ADR 0017 · task #0106
+The newest `test` and `lint` records SHALL also gate commits on the task branch (`tasks.py commit-gate`, run by the
+git pre-commit hook: see git-guard).
+Refs: ADR 0017, ADR 0019 · task #0106, task #0121
+
+#### Scenario: the record gates a commit
+- **GIVEN** task 0001 on `web` with its branch checked out and a staged change
+- **WHEN** `tasks.py commit-gate web` runs before and after a green `tasks.py test 1` of that tree
+- **THEN** it first exits 1 with `angon pre-commit: blocked` and `test: no run` on stderr, then exits 0
 
 #### Scenario: green run recorded
 - **GIVEN** task 0001 on `web` with `test_command: "true"`

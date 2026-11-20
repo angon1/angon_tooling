@@ -9,7 +9,7 @@ import golden
 SHINGLE = 15  # words: long enough that shared phrasing ("run the repo's test command") is not a copied rule
 # Tooling regression ratchet on a fixed fixture (`shop`), not a limit on a user's project (F13 target 1908 words,
 # task #0112): lower LIMIT to the measured count whenever a change cuts words; never raise it to fit new text.
-LIMIT = 1903
+LIMIT = 1902
 
 
 @pytest.fixture(scope="module")

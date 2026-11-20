@@ -743,6 +743,12 @@ def spec_section(spec, flow):
     return ""
 
 
+def commit_gated(cfg, ctx, repo):
+    """True when render installs the pre-commit commit gate (ADR 0019) in this repo."""
+    enabled = ctx["modules"].split(", ")
+    return "git-guard" in enabled and repo.get("workflow") != "trunk" and "pre-commit" in wanted_git_hooks(cfg, enabled)
+
+
 def repo_context(ctx, cfg, repo, profiles):
     names = repo.get("profiles", [])
     unknown = [n for n in names if n not in profiles]
@@ -770,8 +776,10 @@ def repo_context(ctx, cfg, repo, profiles):
         "repo_profiles_knowledge": joined("knowledge"),
         "repo_extra_rules": "\n".join(f"- {r}" for r in repo.get("rules", [])) or "_None._",
         "specialist_model": repo.get("model") or ctx["specialist_model"],
-        "repo_test_record": (f" Record the final run with `python3 .claude/angon/bin/tasks.py test <task id> --repo "
-                             f"{repo['name']}` (task id from the brief): close needs a green record at the branch HEAD."
+        "repo_test_record": (f" Run them with `python3 .claude/angon/bin/tasks.py test <task id> --repo {repo['name']}` "
+                             f"(task id from the brief) before each commit: "
+                             f"{'the commit and ' if commit_gated(cfg, ctx, repo) else ''}"
+                             f"close need a green record of the committed tree."
                              if "tasks" in ctx["modules"].split(", ") and (repo.get("test_command")
                                                                          or repo.get("lint_command")) else ""),
         "repo_spec": spec_section(repo.get("spec"), "openspec" in ctx["modules"].split(", ")),

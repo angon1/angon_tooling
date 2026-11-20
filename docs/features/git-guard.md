@@ -310,6 +310,43 @@ Refs: ADR 0006, ADR 0008, task #0024, task #0050
 - **WHEN** anyone commits there
 - **THEN** no subject is checked: trunk repos get no git hooks
 
+### Requirement: A commit on a task branch needs a green test record of its tree
+With the `tasks` module, render SHALL install a git pre-commit hook next to the pre-push hook (same repos, chaining,
+update, removal and `core.hooksPath` rules) unless `git_guard.commit_gate` is false. On a branch that is the `branch`
+of an open work task holding the repo, the hook SHALL reject the commit unless the newest `tasks.py test` record of
+`test` and of `lint` (when configured) is green with a `tree` equal to `git write-tree` of the index being committed;
+the message SHALL name the task, each failing check and `tasks.py test <id> --repo <alias>`. It SHALL pass on a branch
+with no open task, on detached HEAD, during a merge, rebase, cherry-pick or revert, and in a repo with no test or lint
+command.
+Refs: ADR 0019, ADR 0017, task #0121
+
+#### Scenario: tested tree is committed
+- **GIVEN** task 0001 on `feature/0001-x` in a repo with a test command, and `tasks.py test 1` green on the working tree
+- **WHEN** anyone commits exactly that tree (also `--amend` or `-a`)
+- **THEN** the commit is made
+
+#### Scenario: no, red or stale record
+- **GIVEN** the same task with no record, a red newest record, or a record of another tree (edits since the run,
+  unstaged or untracked files)
+- **WHEN** anyone commits on the task branch
+- **THEN** git rejects the commit; the message says `no run`, `red at <sha7>` or `stale` and names
+  `python3 .claude/angon/bin/tasks.py test 0001 --repo <alias>`; only the user may bypass it with `--no-verify`
+
+#### Scenario: no task behind the branch
+- **GIVEN** a repo on its base branch, on a branch no open task holds, or on detached HEAD
+- **WHEN** anyone commits
+- **THEN** the commit is made without a check
+
+#### Scenario: opt-out and missing tasks module
+- **GIVEN** `git_guard.commit_gate: false`, or a project without the `tasks` module
+- **WHEN** render runs
+- **THEN** no pre-commit hook is installed, and an installed one is removed (a chained original is restored)
+
+#### Scenario: trunk repo (documented limit)
+- **GIVEN** a repo with `workflow: trunk`
+- **WHEN** anyone commits there
+- **THEN** no record is checked: trunk repos get no git hooks, and close stays their gate
+
 ### Requirement: No git from the work dirs tasks/ and notes/
 The guard SHALL block every git command whose directory (the cwd after the line's `cd`, or its `-C` path) resolves
 with `realpath` inside `<project_dir>/tasks` or `<project_dir>/notes`, or inside their targets when they are

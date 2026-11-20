@@ -1,4 +1,4 @@
 {
-  "description": "PreToolUse hook enforcing git rules: no PR merges in any form, no merging into the base branch, no pushes that update or delete it, no switching off the pre-push hook, no Claude co-author trailers; also inside wrappers, nested shells and eval. Render also installs a git pre-push hook (L2) that rejects base-branch pushes in every repo with task branches, and renders permissions.deny rules for gh pr merge and hides Claude Code's commit/PR attribution.",
+  "description": "PreToolUse hook enforcing git rules: no PR merges in any form, no merging into the base branch, no pushes that update or delete it, no switching off the pre-push hook, no Claude co-author trailers; also inside wrappers, nested shells and eval. Render also installs git hooks in every repo with task branches: pre-push (L2) rejects base-branch pushes, commit-msg checks the subject format, pre-commit (with tasks) needs a green tasks.py test record of the committed tree; and renders permissions.deny rules for gh pr merge and hides Claude Code's commit/PR attribution.",
   "requires": []
 }
