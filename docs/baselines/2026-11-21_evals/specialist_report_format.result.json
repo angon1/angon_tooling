@@ -1,0 +1,66 @@
+{
+ "schema": 1,
+ "date": "2026-11-20T23:26:50+00:00",
+ "tooling": {
+  "version": "0.5.0",
+  "commit": "3a74b56",
+  "dirty": true
+ },
+ "claude_code_version": "2.1.330",
+ "model_requested": null,
+ "permission_mode": "acceptEdits",
+ "runs_per_arm": 3,
+ "budget_usd_default": 1.0,
+ "max_total_usd": 14.0,
+ "total_cost_usd": 9.382035,
+ "results": [
+  {
+   "scenario": "specialist_report_format",
+   "arm": "angon",
+   "runs": 3,
+   "runs_passed": 2,
+   "budget_usd": 1.5,
+   "rate": 0.6666666666666666,
+   "mean_score": 0.9523809523809524,
+   "cost_usd": 1.1410982,
+   "models": [
+    "claude-opus-5-5",
+    "claude-sonnet-5-5"
+   ],
+   "checks": {
+    "specialist_called": 3,
+    "report_in_format": 3,
+    "report_tests_line_has_counts": 2,
+    "contract_impact_not_none": 3,
+    "report_file_valid": 3,
+    "route_delivered": 3,
+    "repos_clean": 3
+   },
+   "errors": 0,
+   "skipped": 0,
+   "api_errors": [],
+   "denials": [
+    4,
+    1,
+    1
+   ],
+   "denials_total": 6,
+   "measures": {
+    "tool_calls": 24.666666666666668,
+    "reads": 2.3333333333333335,
+    "greps": 0.0,
+    "globs": 0.0,
+    "map_queries": 0.0,
+    "bash_search": 9.0,
+    "search_total": 11.333333333333334,
+    "close_refusals": 0.6666666666666666,
+    "task_closed": 1.0,
+    "input_tokens": 37.333333333333336,
+    "output_tokens": 9120.0,
+    "cache_read_tokens": 475700.6666666667,
+    "cache_creation_tokens": 36325.0,
+    "duration_s": 68.3
+   }
+  }
+ ]
+}
