@@ -20,6 +20,7 @@ EXPECTED = {
     ".claude/angon/lib/angon/contracts/openapi.py": "changed",
     ".claude/angon/lib/angon/contracts/registry.py": "changed",
     ".claude/angon/lib/angon/hud.py": "changed",
+    ".claude/angon/lib/angon/usage.py": "changed",
     ".claude/angon/lib/angon/prs.py": "changed",
     ".claude/angon/lib/angon/sessions.py": "added",
     ".claude/angon/lib/angon/tasks/gate.py": "added",

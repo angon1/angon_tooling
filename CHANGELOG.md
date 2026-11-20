@@ -51,6 +51,9 @@ version.
   with the missing / out-of-order headings; the re-stop is captured as-is with an `[angon report]` warning.
 - `tasks.py test` prints each run's last 3 non-empty output lines as `summary`, green runs too, so a report can cite
   the test counts without opening the log (task #0122).
+- Weekly usage guard (task #0124): the `usage_guard` hook also warns when the weekly window reaches
+  `hud.usage_warn_at_weekly` (new config key, default 90; no high-context variant), once per session and weekly reset;
+  the HUD shows the 7d value bold red from that level.
 
 ### Removed
 - The maps ADR 0014 dropped (task #0105): LLM repo maps `docs/repos/<alias>.md` and `/angon-update-repo-map`,

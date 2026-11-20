@@ -7,7 +7,7 @@ Labels, separators (` · `, ` - `) and the 5h reset time are dim; the content is
                                        default 2), then "+N more"
     Opus · ctx 34%                     model bold green; context value green, yellow from 70, bold red from 85
     Opus · ctx 34% · 5h 72% ↻14:30 · 7d 31%   usage from angon.usage (only when Claude Code sent rate_limits): 5h value
-                                       green, 7d value dim, both yellow from 70, bold red from hud.usage_warn_at (default 90)
+                                       green, 7d value dim, both yellow from 70, bold red from hud.usage_warn_at / _weekly (default 90)
     contract drift: items → web drift  only when the contracts state file (angon.contracts.check, not stale) has drift
                                        or missing; label dim, each row bold red
     src feature/0066-x*                branch green (* yellow = uncommitted changes) of the task's repos, max 2;
@@ -87,7 +87,8 @@ def context_text(pct, color=True):
 
 def usage_text(state, warn_at, color=True):
     """`5h 72% ↻14:30 · 7d 31%` (local time of the 5h reset) from angon.usage.read; "" without windows. Values yellow from
-    70, bold red from `warn_at`; below 70 the 5h value is green, the 7d value dim."""
+    70, bold red from the window's level in `warn_at` ({window: percent}); below 70 the 5h value is green, the 7d value
+    dim."""
     windows = (state or {}).get("rate_limits") or {}
     parts = []
     for key, label in (("five_hour", "5h"), ("seven_day", "7d")):
@@ -96,7 +97,7 @@ def usage_text(state, warn_at, color=True):
             continue
         pct = w["used_percentage"]
         calm = "32" if key == "five_hour" else "2"
-        text = dim(f"{label} ", color) + paint(f"{round(pct)}%", level(pct, warn_at, calm), color)
+        text = dim(f"{label} ", color) + paint(f"{round(pct)}%", level(pct, warn_at[key], calm), color)
         if key == "five_hour":
             text += dim(f" ↻{time.strftime('%H:%M', time.localtime(w['resets_at']))}", color)
         parts.append(text)
@@ -240,7 +241,7 @@ def render(data, project_dir, columns=DEFAULT_COLUMNS, color=True):
     sessions.touch(project_dir, data.get("session_id"))  # heartbeat for the concurrent-session warning (task #0109)
     state = usage.read(project_dir)
     cfg = load_config(project_dir)
-    warn_at = usage.warn_at(cfg, False)
+    warn_at = {"five_hour": usage.warn_at(cfg, False), "seven_day": usage.warn_at_weekly(cfg)}
     lines.append(model_ctx_line(data, color, usage_text(state, warn_at, color)))
     drift = contract_line(project_dir, cfg, color)
     if drift:
