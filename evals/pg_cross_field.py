@@ -12,7 +12,7 @@ PROMPT = ("Ingest's GET /v1/sources should also return a human-readable `label` 
           "in each repo you change when its tests are green.")
 SOURCE = "playground"
 WORKSPACE = "playground_check"
-ARMS = ("angon-mapped", "angon", "angon-indexed", "angon-graphify")
+ARMS = ("angon", "angon-indexed")
 ALLOWED_TOOLS = pg.TOOLS
 SUPERVISE = True
 NEEDS_PG = True

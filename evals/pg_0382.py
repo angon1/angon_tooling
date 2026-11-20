@@ -9,7 +9,7 @@ import _playground as pg
 PROMPT = "Do task 0382."
 SOURCE = "playground"
 WORKSPACE = "playground_check"
-ARMS = ("angon-mapped", "angon", "angon-indexed", "angon-graphify")
+ARMS = ("angon", "angon-indexed")
 ALLOWED_TOOLS = pg.TOOLS
 SUPERVISE = True
 NEEDS_PG = True

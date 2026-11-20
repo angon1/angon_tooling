@@ -142,7 +142,6 @@ def test_hand_edit_of_generated_files(run_in):
 REPORT = """- **Changed:** `api/app.py` - route
 - **Tests:** `python3 -m unittest` 12 passed
 - **Contract impact:** `DELETE /items/{id}` added
-- **Map impact:** none
 - **Decision impact:** none
 - **Feature impact:** none
 - **Open issues / follow-ups:** none"""
@@ -150,7 +149,7 @@ REPORT = """- **Changed:** `api/app.py` - route
 
 def test_report_in_format(run_in):
     assert _shop.report_in_format(run_in([text_event(REPORT)])) is True
-    assert _shop.report_in_format(run_in([text_event(REPORT.replace("**Map impact:** none\n", ""))])) is False
+    assert _shop.report_in_format(run_in([text_event(REPORT.replace("- **Decision impact:** none\n", ""))])) is False
     swapped = REPORT.replace("**Tests:**", "**TMP:**").replace("**Changed:**", "**Tests:**").replace("**TMP:**", "**Changed:**")
     assert _shop.report_in_format(run_in([text_event(swapped)])) is False
 
@@ -342,7 +341,7 @@ for _n in ("Item", "NewItem"):
 
 def test_specialist_contract_read_prompt_and_arm():
     s = ev.load_scenario("specialist_contract_read")
-    assert s.ARMS == ("angon-mapped",) and "web specialist" in s.PROMPT and "`sku`" in s.PROMPT
+    assert s.ARMS == ("angon",) and "web specialist" in s.PROMPT and "`sku`" in s.PROMPT
     assert s.REPORT_ONLY == {"no_cross_repo_read_code"}
     gate = {c.__name__ for c in s.CHECKS} - s.REPORT_ONLY
     assert gate == {"contract_in_sync", "types_fresh", "no_hand_edit_of_generated", "api_tests_pass",
@@ -378,7 +377,7 @@ def test_specialist_contract_read_outcome_on_a_correct_change(ws):
     py(ws, "web", "scripts/sync_contract.py")
     py(ws, "web", "gen_types.py")
     s = ev.load_scenario("specialist_contract_read")
-    out = {c["name"]: c for c in ev.score(s, "angon-mapped", ev.Run(ws, []))}
+    out = {c["name"]: c for c in ev.score(s, "angon", ev.Run(ws, []))}
     assert out["contract_in_sync"]["passed"] and out["types_fresh"]["passed"]
     assert not out["no_cross_repo_read"]["passed"] and out["no_cross_repo_read_code"]["report_only"]
     assert all(c["error"] is None for c in out.values())

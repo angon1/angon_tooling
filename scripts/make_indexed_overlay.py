@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Regenerate the fixture overlay `indexed` (map variant (c)): the code index and the short narrative.
+"""Regenerate the code index of the fixture overlay `indexed` (map variant (c)).
 
     python3 scripts/make_indexed_overlay.py [--work DIR]
 
-Writes fixtures/shop/overlays/indexed/docs/index/code-index.json (`code_index.py build` over a fresh shop fixture)
-and docs/index/narrative.md (the Product, Request flow and Local run sections of the `mapped` overlay's project
-map). No model usage. --work: an empty or absent dir for the throwaway fixture (default: a temporary dir).
-The overlay's CLAUDE.local.md is written by hand and left alone.
+Writes fixtures/shop/overlays/indexed/docs/index/code-index.json (`code_index.py build` over a fresh shop fixture).
+No model usage. --work: an empty or absent dir for the throwaway fixture (default: a temporary dir). The overlay's
+docs/index/narrative.md and CLAUDE.local.md are committed by hand and left alone; `narrative()` builds the
+playground arm's narrative (scripts/make_playground.py).
 """
 import argparse
 import re
@@ -18,7 +18,6 @@ from pathlib import Path
 import make_fixture as mf
 
 INDEXED = mf.OVERLAYS / "indexed"
-MAPPED_PROJECT_MAP = mf.OVERLAYS / "mapped" / "docs" / "project-map.md"
 CODE_INDEX = mf.TOOLING / "modules" / "maps" / "bin" / "code_index.py"
 SECTIONS = ("Product", "Request flow", "Local run")
 HEADER = """# {name} — narrative
@@ -37,8 +36,8 @@ def build_index(work: Path) -> str:
     return out.read_text()
 
 
-def narrative(project_map=MAPPED_PROJECT_MAP, name="shop") -> str:
-    """HEADER plus the SECTIONS of a project map (default: the mapped overlay's), verbatim, in that order."""
+def narrative(project_map, name) -> str:
+    """HEADER plus the SECTIONS of a project map, verbatim, in that order."""
     text = Path(project_map).read_text()
     parts = [HEADER.format(name=name)]
     for section in SECTIONS:
@@ -58,11 +57,10 @@ def main(argv=None):
     else:
         with tempfile.TemporaryDirectory() as work:
             index = build_index(Path(work))
-    dest = INDEXED / "docs" / "index"
-    dest.mkdir(parents=True, exist_ok=True)
-    (dest / "code-index.json").write_text(index)
-    (dest / "narrative.md").write_text(narrative())
-    print(f"wrote {dest.relative_to(mf.TOOLING)}/code-index.json and narrative.md")
+    dest = INDEXED / "docs" / "index" / "code-index.json"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_text(index)
+    print(f"wrote {dest.relative_to(mf.TOOLING)}")
     return 0
 
 

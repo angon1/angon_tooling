@@ -5,4 +5,3 @@
 - For one symbol and its direct neighbours (members, importers, contract edges, callers in other repos): `python3 .claude/angon/bin/code_index.py explain <symbol>` (full docstring too; `repo:name` when it is ambiguous).
 - For the overview (product, request flow, local run) read `docs/index/narrative.md`.
 - Exit 3 = ambiguous (candidates listed), exit 4 = no match: then fall back to Glob/Grep.
-- The maps (`docs/project-map.md`, `docs/repos/`, `docs/api-contracts.md`, `docs/change-recipes.md`) stay unfilled on purpose here: ignore "never mapped" in the session status and do not run the map skills.

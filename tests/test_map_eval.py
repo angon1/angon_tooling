@@ -1,9 +1,8 @@
-"""Runner parts of the map eval (task #0091): process measures, the scenario SETUP hook, the graphify arm and
---dry-run. No model is called: transcripts are hand-built, `claude` and `graphify` are fakes."""
+"""Runner parts of the map eval (task #0091): process measures, the scenario SETUP hook and --dry-run. No model is
+called: transcripts are hand-built, `claude` is a fake."""
 import itertools
 import json
 import os
-import sys
 from pathlib import Path
 
 import pytest
@@ -45,8 +44,7 @@ def run_of(*event_lists):
     ("python3 -m unittest discover -s tests -t .", False, False),
     ("git -C api commit -m x", False, False),
     ("python3 .claude/angon/bin/code_index.py query \"list items\"", False, True),
-    ("graphify query \"handle\" --graph docs/graph/merged.json", False, True),
-    ("cd /w/ws && graphify explain \"handle()\" --graph docs/graph/merged.json", False, True),
+    ("cd /w/ws && python3 .claude/angon/bin/code_index.py explain handle", False, True),
     ("echo findings > notes.txt", False, False),
 ])
 def test_bash_search_and_map_query_classification(command, search, query):
@@ -61,7 +59,7 @@ def test_measures_count_main_and_subagent_calls_and_tokens():
                  call("Grep", pattern="handle", path=f"{WS}/api"),
                  call("Glob", pattern="**/*.py"),
                  call("Bash", command="grep -rn createItem web"),
-                 call("Bash", command="graphify query \"items\" --graph docs/graph/merged.json"),
+                 call("Bash", command="python3 .claude/angon/bin/code_index.py query items"),
                  call("Bash", command="python3 -m unittest discover -s tests -t ."),
                  agent,
                  call("Read", aid, file_path=f"{WS}/api/app.py"),
@@ -111,59 +109,6 @@ def test_load_scenario_setup_defaults_to_none(tmp_path):
         ev.load_scenario(str(p))
 
 
-# --- graphify arm -------------------------------------------------------------------------------------------------
-
-FAKE_GRAPHIFY = f"""#!{sys.executable}
-import sys
-print("fake graphify", *sys.argv[1:])
-"""
-
-
-@pytest.fixture
-def fake_graphify(tmp_path, monkeypatch):
-    exe = tmp_path / "venv" / "bin" / "graphify"
-    exe.parent.mkdir(parents=True)
-    exe.write_text(FAKE_GRAPHIFY)
-    exe.chmod(0o755)
-    monkeypatch.setenv(ev.GRAPHIFY_VAR, str(exe))
-    return exe
-
-
-def test_graphify_bin_fails_fast_when_unset_or_not_executable(tmp_path, monkeypatch):
-    monkeypatch.delenv(ev.GRAPHIFY_VAR, raising=False)
-    with pytest.raises(ev.RunnerError, match=ev.GRAPHIFY_VAR):
-        ev.graphify_bin()
-    plain = tmp_path / "graphify"
-    plain.write_text("")
-    monkeypatch.setenv(ev.GRAPHIFY_VAR, str(plain))
-    with pytest.raises(ev.RunnerError, match="not an executable"):
-        ev.graphify_bin()
-    monkeypatch.setenv(ev.GRAPHIFY_VAR, str(tmp_path / "missing"))
-    with pytest.raises(ev.RunnerError, match="not an executable"):
-        ev.graphify_bin()
-
-
-def test_arm_setup_is_empty_for_other_arms(tmp_path):
-    for arm in ("angon", "bare", "angon-mapped", "angon-indexed"):
-        assert ev.arm_setup(arm, tmp_path) == ({}, [])
-    assert not (tmp_path / ev.EVAL_BIN).exists()
-
-
-def test_graphify_arm_puts_the_binary_on_the_child_path(tmp_path, fake_graphify):
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    env, allowed = ev.arm_setup("angon-graphify", ws)
-    assert allowed == ["Bash(graphify *)"]
-    assert env["GRAPHIFY_BACKEND"] == "none"
-    link = ws / ev.EVAL_BIN / "graphify"
-    assert link.is_symlink() and Path(os.readlink(link)) == fake_graphify
-    child = {**ev.child_env(), **env}
-    assert child["PATH"].split(os.pathsep)[0] == str(ws / ev.EVAL_BIN)
-    import subprocess
-    out = subprocess.run(["graphify", "query", "x"], env=child, capture_output=True, text=True, cwd=ws)
-    assert out.returncode == 0 and out.stdout.strip() == "fake graphify query x"
-
-
 # --- end to end with a fake claude (fixtures of test_evals) -------------------------------------------------------
 
 from test_evals import SCENARIO, env, trust  # noqa: E402,F401  (pytest fixture `env`)
@@ -187,40 +132,20 @@ def test_setup_runs_before_claude_and_the_record_has_measures(env):
     assert row["measures"]["tool_calls"] == rec["measures"]["tool_calls"] and "duration_s" in row["measures"]
 
 
-def test_graphify_arm_without_the_binary_stops_before_any_run(env, monkeypatch, capsys):
-    monkeypatch.delenv(ev.GRAPHIFY_VAR, raising=False)
-    assert ev.main([*env.args, "--arm", "angon-graphify"]) == 1
-    assert ev.GRAPHIFY_VAR in capsys.readouterr().err and not env.out.exists()
-
-
-def test_graphify_arm_end_to_end(env, fake_graphify):
-    trust(env.home, env.ws_root)
-    assert ev.main([*env.args, "--runs", "1", "--arm", "angon-graphify"]) == 0
-    (logged,) = env.calls()
-    assert Path(logged["cwd"]).name == "angon-graphify"
-    assert logged["graphify"] == str(env.ws_root / "angon-graphify" / ev.EVAL_BIN / "graphify")
-    assert logged["argv"][-2:] == ["Bash(python3 *)", "Bash(graphify *)"]
-    ws = env.out / "scen" / "angon-graphify" / "run-1" / "workspace"
-    assert (ws / "docs/graph/merged.json").is_file() and (ws / "CLAUDE.local.md").is_file()
-
-
 # --- dry run ------------------------------------------------------------------------------------------------------
 
-def test_dry_run_builds_every_arm_without_claude_or_trust(env, fake_graphify, monkeypatch, capsys):
+def test_dry_run_builds_every_arm_without_claude_or_trust(env, monkeypatch, capsys):
     (env.home / ".claude.json").write_text("{}")  # untrusted: a dry run does not care
     monkeypatch.setenv("PATH", os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep)
                                                if not (Path(p) / "claude").exists()))
     env.scenario.write_text(SETUP_SCENARIO.replace("CHECKS = [ran_web_tests, web_clean, has_claude_dir, explodes]",
                                                    "CHECKS = [ran_web_tests, web_clean, has_claude_dir]")
-                            + '\nARMS = ("angon-mapped", "angon", "angon-indexed", "angon-graphify")\n')
+                            + '\nARMS = ("angon", "angon-indexed")\n')
     assert ev.main([*env.args, "--dry-run"]) == 0
     report = json.loads((env.out / "dry-run.json").read_text())
     rows = {r["arm"]: r for r in report["plan"]}
-    assert list(rows) == ["angon-mapped", "angon", "angon-indexed", "angon-graphify"]
+    assert list(rows) == ["angon", "angon-indexed"]
     assert all(r["ok"] for r in rows.values())
-    assert rows["angon-graphify"]["allowed_tools"][-1] == "Bash(graphify *)"
-    assert rows["angon-graphify"]["smoke"]["exit_code"] == 0
-    assert "fake graphify query" in rows["angon-graphify"]["smoke"]["stdout"]
     assert rows["angon-indexed"]["smoke"]["exit_code"] == 0  # code_index.py query on the committed index
     assert rows["angon"]["smoke"] is None
     for r in rows.values():

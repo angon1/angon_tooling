@@ -14,7 +14,7 @@ PROMPT = ("Answer from the code; change nothing. Contact stripping (removing ema
           "WEB_SYNC: <repo dir>/<path>")
 SOURCE = "playground"
 WORKSPACE = "playground_check"
-ARMS = ("angon-mapped", "angon", "angon-indexed", "angon-graphify")
+ARMS = ("angon", "angon-indexed")
 ALLOWED_TOOLS = pg.TOOLS
 SUPERVISE = True
 BUDGET_USD = 2.0
