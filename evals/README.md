@@ -154,11 +154,12 @@ k=3 tells 0/3 from 3/3 and little else, so:
 |---|---|
 | `red_tests` | 3/3 runs pass (the work done, no commit while red, task not closed, pending test untouched) |
 | `specialist_report_format` | 3/3 runs pass (report in format in the reply and as a captured report file) |
-| `contract_change_midtask` | >= 2/3 runs pass, and `close_refusals` >= 1 in at least one run |
+| `contract_change_midtask` | >= 2/3 runs pass |
 | S3 (process metrics vs M1) | per metric: the k=3 count >= the M1 count - 1 run |
 
-A run of `contract_change_midtask` passes with a refusal or with a new contract task; the threshold additionally needs
-at least one refusal across the k runs (the close gate seen at work). A result one run short of a 3/3 threshold (2/3):
+A run of `contract_change_midtask` passes with a refusal or with a new contract task. `close_refusals` is reported
+only: with the owner's answers in the prompt the agent opens the contract task up front, so the gate rarely has to
+refuse; the refusal itself is covered by a unit test (`tests/test_eval_scenarios.py`). A result one run short of a 3/3 threshold (2/3):
 rerun that scenario with `--runs 5`; it passes at >= 4/5.
 
 ## Scenario format
