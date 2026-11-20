@@ -223,11 +223,11 @@ the repo (default: `test` and `lint` of every task repo that configures them; `-
 `repos[].close_checks` name) and append `{repo, check, cmd, head_sha, tree, ok, at}` to `task.json` `test_runs`
 (`tree`: the working tree incl. uncommitted and untracked files), one line per run under the memo's `## Tests`
 (``<time> tasks.py test: <repo> <check> OK|FAILED at <sha7> — `<cmd>` ``) and the output to
-`logs/test_<alias>_<check>.log`. It SHALL print `{"runs", "ok"}` (a red run adds the last 20 output lines as
-`tail`) and exit 1 when a run is red. A repo outside the task or a check no selected repo configures is refused.
+`logs/test_<alias>_<check>.log`. It SHALL print `{"runs", "ok"}`, each run with its last 3 non-empty output lines
+as `summary` (a red run adds the last 20 output lines as `tail`) and exit 1 when a run is red. A repo outside the task or a check no selected repo configures is refused.
 The newest `test` and `lint` records SHALL also gate commits on the task branch (`tasks.py commit-gate`, run by the
 git pre-commit hook: see git-guard).
-Refs: ADR 0017, ADR 0019 · task #0106, task #0121
+Refs: ADR 0017, ADR 0019 · task #0106, task #0121, task #0122
 
 #### Scenario: the record gates a commit
 - **GIVEN** task 0001 on `web` with its branch checked out and a staged change
@@ -239,6 +239,11 @@ Refs: ADR 0017, ADR 0019 · task #0106, task #0121
 - **WHEN** `tasks.py test 1` runs
 - **THEN** it exits 0, `test_runs` holds one record with the tree of the working tree, the memo's Tests section
   has ``web test OK at <sha7> — `true` ``, and `logs/test_w_test.log` exists
+
+#### Scenario: green run prints a summary
+- **GIVEN** `test_command` printing `a`, `b`, an empty line, `3 passed`, an empty line
+- **WHEN** `tasks.py test 1` runs
+- **THEN** the run's `summary` is `a`, `b`, `3 passed` (the counts line reaches the caller without the log)
 
 #### Scenario: red run
 - **GIVEN** `test_command: "echo boom; false"`

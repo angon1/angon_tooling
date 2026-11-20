@@ -49,6 +49,8 @@ version.
   implementation stop (dirty repo, or HEAD moved since its last report) for the `## Changed` … `## Open issues`
   headings in order (one source: `angon/tasks/reports.py` `REPORT_HEADINGS`). A mismatch blocks `SubagentStop` once
   with the missing / out-of-order headings; the re-stop is captured as-is with an `[angon report]` warning.
+- `tasks.py test` prints each run's last 3 non-empty output lines as `summary`, green runs too, so a report can cite
+  the test counts without opening the log (task #0122).
 
 ### Removed
 - The maps ADR 0014 dropped (task #0105): LLM repo maps `docs/repos/<alias>.md` and `/angon-update-repo-map`,
