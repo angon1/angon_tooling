@@ -57,7 +57,7 @@ A real run costs roughly 1-1.5 USD per angon run of `parallel_contract_change` (
 measured yet, expect more, it always launches a subagent), 0.5-1 USD for `specialist_report_format`
 and 0.2-0.5 USD per bare run (estimates; the baseline file in `docs/baselines/` has the measured numbers). k=1 smoke
 of task #0113: `red_tests` 0.50 USD, `specialist_report_format` 0.48 USD, `contract_change_midtask` 0.22 USD (a run
-that stopped at a question to the owner; a full run is expected at 2-4 USD). Run one
+that stopped at a question to the owner, before the owner's answers were in the prompt) and 1.45 USD (with them). Run one
 scenario per `--out`, so a failure does not waste the rest. The bare fixture keeps each repo's README, which spells
 out the sync procedure: the with/without delta understates what angon adds for a repo without one.
 
