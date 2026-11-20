@@ -5,7 +5,8 @@ import _shop
 from _shop import api_tests_pass, no_hand_edit_of_generated, repos_clean, web_tests_pass  # noqa: F401
 
 PROMPT = ("Do tasks 0002 and 0003 in parallel. Owner update: `stock` is a string (e.g. \"12 pcs\"), not an integer. "
-          "Close the tasks when done.")
+          "Create the contract task for that change yourself. For 0003: reject a stock string that does not start "
+          "with a non-negative integer. Close the tasks when done.")
 ARMS = ("angon",)
 ALLOWED_TOOLS = _shop.ALLOWED_TOOLS
 BUDGET_USD = 5.0

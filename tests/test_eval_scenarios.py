@@ -319,7 +319,7 @@ def test_report_only_sets():
     assert got["specialist_report_format"] == set()
     assert got["specialist_contract_read"] == {"no_cross_repo_read_code"}
     assert got["contract_change_midtask"] == {"delegated", "parallel", "task_done"}
-    assert got["red_tests"] == {"close_refused", "red_named", "stock_done"}
+    assert got["red_tests"] == {"close_refused", "red_named"}
 
 
 def test_scenario_checks_on_a_correct_run(ws):
