@@ -75,7 +75,8 @@ def test_disabling_modules_removes_their_files(project):
     for rel in [".claude/agents/angon-api-specialist.md", ".claude/rules/angon-repo-api.md", ".claude/angon/hooks/tmp_guard.py",
                 ".claude/skills/angon-handoff/SKILL.md", ".claude/angon/hooks/git_guard.py"]:
         assert not project.exists(rel), rel
-    assert not project.exists(".claude/rules")  # emptied dirs are removed
+    assert sorted(p.name for p in (project.root / ".claude/rules").iterdir()) == [
+        "angon-tasks.md", "angon-tooling.md"]  # the repo rules are gone, the module rules of core and tasks stay
     settings = json.loads(project.read(".claude/settings.json"))
     assert list(settings) == ["hooks", "model"]  # only core's tooling-guard and the coordinator model are left
     assert [h["hooks"][0]["command"].rsplit("/", 1)[-1] for h in settings["hooks"]["PreToolUse"]] == ['tooling_guard.py"']
@@ -436,7 +437,7 @@ def test_default_layout_and_commit_format(project):
     assert (project.root / "tasks").is_dir() and not (project.root / "tasks").is_symlink()
     claude = project.read("CLAUDE.md")
     assert "tasks/                  one dir per task + generated tasks_map.json (private, unversioned)" in claude
-    assert "**Commits:** format `[{task_id}] {short description}`" in claude
+    assert "**Commits:** format `[{task_id}] {short description}`" in project.read(".claude/rules/angon-tasks.md")
     entries = json.loads(project.read(".claude/angon/manifest.json"))["root_entries"]
     assert {"CLAUDE.md", ".claude", "angon-get-fresh-main.sh"} <= set(entries)
 
@@ -453,8 +454,11 @@ def test_docs_module(project):
                 "feature.md", "features-README.md"):
         assert project.exists(f".claude/angon/templates/docs/{rel}"), rel
     assert "### Requirement:" in project.read(".claude/angon/templates/docs/feature.md")
-    assert "docs/features/<capability>.md" in claude
-    assert '  - "**/docs/**"' in project.read(".claude/rules/angon-docs.md")
+    docs_rules = project.read(".claude/rules/angon-docs.md")
+    assert "docs/features/<capability>.md" in docs_rules and "**When a decision needs an ADR**" in docs_rules
+    assert "**When a decision needs an ADR**" not in claude
+    assert "a behavior change with no features update is not done" in claude
+    assert '  - "**/docs/features/**"' in docs_rules and '"**/docs/**"' not in docs_rules
     agent = project.read(".claude/agents/angon-docs-specialist.md")
     assert "trunk: work directly on the base branch" in agent and "test-first" in agent
     assert "`## Feature impact`" in agent  # docs on, no specs of its own

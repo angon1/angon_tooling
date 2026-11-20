@@ -72,8 +72,8 @@ and `tmp/`, and rebuilds `tasks/tasks_map.json`.
 Then, for each affected repo: `git -C <repo> checkout -b <branch>`. A repo marked **trunk** in the Repos table
 gets no branch: work on its base branch. A task whose repos are all trunk has `branch: null`.
 
-**Session name:** once the task dir exists, propose the session name (rule in CLAUDE.md), e.g.
-"Session name: `/name 0007_login_form`". A parallel set gets one name for all its tasks. Do not wait for it.
+**Session name:** once the task dir exists, propose the session name ("Session name" in
+.claude/rules/angon-tasks.md), e.g. "Session name: `/name 0007_login_form`". A parallel set gets one name for all its tasks. Do not wait for it.
 
 ## 4. Memo and plan
 1. Fill in the Goal and Context sections of `memo.md`. Use **angon-code-searcher** to locate the relevant code.
@@ -85,10 +85,11 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
    Plan code changes **test-first**: contract → declarations → failing unit tests → implementation (spelled out
    in the specialist's brief; tools from the repo's profiles). Docs-only and analysis tasks skip this.
 4. Record non-obvious choices in `decisions.md` as they are made — user decisions with the user's words quoted
-   (the decision rule in CLAUDE.md).
-5. **ADR candidates** (only if CLAUDE.md has a "Project docs" section): check the plan and the decisions
-   against "When a decision needs an ADR" there and handle each candidate per "ADR flow inside a task", also
-   for a decision made later in the task. No candidates → say so in one line of the plan.
+   ("Recording decisions" in .claude/rules/angon-tasks.md).
+5. **ADR candidates** (only if CLAUDE.md has a "Project docs" section): read `.claude/rules/angon-docs.md` now.
+   Check the plan and the decisions against "When a decision needs an ADR" in .claude/rules/angon-docs.md and
+   handle each candidate per its "ADR flow inside a task", also for a decision made later in the task. No
+   candidates → say so in one line of the plan.
 6. **Features / specs** — only if the task changes behavior. Read what the repo says it does now: its
    `docs/features/` (with a "Project docs" section in CLAUDE.md), or its own specs (`· specs:` in the
    Specialists list). The plan includes the delta (per requirement: ADDED / MODIFIED / REMOVED, with
@@ -146,8 +147,8 @@ What you do without asking follows each repo's `git` level ("Git rules" in CLAUD
    If the task added or changed a migration and the project has databases (`docs/db/README.md`), apply it
    locally and run `/angon-update-db-map <db>`.
    With a "Project docs" section in CLAUDE.md: every decision in `decisions.md` that meets the ADR criteria
-   has its ADR per "ADR flow inside a task", and `architecture.md` matches what changed (modules, data flow).
-   Missing → write it now, in this task.
+   has its ADR per "ADR flow inside a task" in .claude/rules/angon-docs.md, and `architecture.md` matches what
+   changed (modules, data flow). Missing → write it now, in this task.
    If a decision in this task changed a repo's role or the project's scope, check the repo descriptions in
    `.claude/angon.config.json` and the project map. Propose the config update (draft → apply-config →
    render) before closing.
@@ -165,7 +166,8 @@ What you do without asking follows each repo's `git` level ("Git rules" in CLAUD
    contract task. `abandoned` or `blocked` stay on `update <id> --status ...`. The output ends with `after_close`.
    `after_close.replan` not empty → resolve each task as the "Replan" step of `/angon-next` says; never leave
    one.
-3. **Cleanup:** as "Keep project_dir clean" in CLAUDE.md says; record the removals in the memo's Progress log.
+3. **Cleanup:** as "Keep project_dir clean" in .claude/rules/angon-tasks.md says; record the removals in the memo's
+   Progress log.
 4. **Parent complete** (`after_close.parent_complete` is set):
    - For a milestone: check its exit criteria (memo) and record the evidence. Then close it with
      `tasks.py close <id>`.
