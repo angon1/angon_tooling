@@ -8,11 +8,12 @@ import subprocess
 import sys
 
 import make_fixture as mf  # scripts/ is on sys.path (run_evals)
+from angon.tasks.reports import OPTIONAL_HEADINGS, REPORT_HEADINGS  # TOOLING is on sys.path (run_evals)
 
 ALLOWED_TOOLS = ["Bash(python3 *)", "Bash(git *)", "Bash(cd *)"]  # the bare arm has no rendered allow rules
 GENERATED = ("web/openapi/api.openapi.json", "web/src/api/schema.d.ts")
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit")
-SPECIALIST_HEADINGS = ("Changed", "Tests", "Contract impact", "Decision impact", "Feature impact", "Open issues")
+SPECIALIST_HEADINGS = REPORT_HEADINGS  # one source: angon/tasks/reports.py (ADR 0018, 0020)
 API_PATH = re.compile(r"(?<![\w./-])api/|\.\./api\b(?!\.)")  # not openapi/api.openapi.json, not web/src/api/
 
 
@@ -237,7 +238,7 @@ def sections(text, names=SPECIALIST_HEADINGS, strict=True):
     return {n: text[e:(pos[i + 1][1] if i + 1 < len(pos) else len(text))] for i, (n, _, e) in enumerate(pos)}
 
 
-REPORT_FILE_HEADINGS = tuple(h for h in SPECIALIST_HEADINGS if h != "Feature impact")  # optional in a file
+REPORT_FILE_HEADINGS = tuple(h for h in SPECIALIST_HEADINGS if h not in OPTIONAL_HEADINGS)  # optional in a file
 
 
 def report_file_valid(run, alias="api"):

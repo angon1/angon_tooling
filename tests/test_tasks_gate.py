@@ -349,11 +349,12 @@ def report(project, text="## Changed\n- src/app.py\n\n## Tests\n- 3 passed\n", o
     from angon.tasks import reports
     if on:
         run(["git", "-C", str(project / "web"), "checkout", "-q", on])
-    path, warning = reports.capture(project, {"agent_type": "angon-w-specialist", "agent_id": "a1",
-                                              "last_assistant_message": text})
+    # stop_hook_active: past the format gate (ADR 0020); what is tested here is close
+    path, _, block = reports.capture(project, {"agent_type": "angon-w-specialist", "agent_id": "a1",
+                                               "last_assistant_message": text, "stop_hook_active": True})
     if on:
         run(["git", "-C", str(project / "web"), "checkout", "-q", "-"])
-    assert warning is None
+    assert block is None
     return path
 
 
