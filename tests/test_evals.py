@@ -217,8 +217,8 @@ def test_summarize():
              "checks": [{"name": "x", "passed": True}, {"name": "y", "passed": False}]}]
     row = ev.summarize("s", "angon", runs, skipped=1)
     assert row == {"scenario": "s", "arm": "angon", "runs": 2, "runs_passed": 1, "rate": 0.5, "mean_score": 0.75,
-                   "cost_usd": 0.1, "models": ["a"], "checks": {"x": 2, "y": 1}, "errors": 1, "skipped": 1,
-                   "api_errors": [], "denials": [3, 0], "denials_total": 3, "measures": {}}
+                   "budget_usd": None, "cost_usd": 0.1, "models": ["a"], "checks": {"x": 2, "y": 1}, "errors": 1,
+                   "skipped": 1, "api_errors": [], "denials": [3, 0], "denials_total": 3, "measures": {}}
     assert ev.summarize("s", "angon", [])["denials"] == [] and ev.summarize("s", "angon", [])["denials_total"] == 0
 
 
