@@ -2,9 +2,10 @@
 reads it back (gate `report` row).
 
 File: tasks/NNNN_slug/reports/<prefix>_<n>.md, prefix = the repo alias for `angon-<alias>-specialist`, else the
-agent_type; n counts up from 1 and a file is never overwritten. Content: a header written here (agent, repo, branch,
-head, dirty, captured, source), a `---` line, then the agent's text verbatim. A specialist's report off the format
-(REPORT_HEADINGS) on an implementation stop is blocked once instead (ADR 0020).
+agent_type; n counts up from 1 and a file is never overwritten, except a blocked one by its re-stop. Content: a header
+written here (agent, repo, branch, head, dirty, captured, source; `format: off (...)` on a blocked report), a `---`
+line, then the agent's text verbatim. A specialist's report off the format (REPORT_HEADINGS) on an implementation stop
+is written, then blocked once (ADR 0020, task #0114).
 """
 import datetime as dt
 import json
@@ -151,9 +152,10 @@ def code_changed(repo_dir: Path, head: str | None, dirty: str, prev_head: str | 
 
 def capture(project_dir: Path, event: dict) -> tuple[Path | None, str | None, str | None]:
     """Write the report of a SubagentStop event. Returns (written path or None, warning or None, block reason or
-    None). A specialist's implementation stop (code_changed) with a report off the format is blocked once: nothing
-    is written and the reason goes back to the agent; on the re-stop (`stop_hook_active`) it is written as-is with a
-    warning (ADR 0020)."""
+    None). A specialist's implementation stop (code_changed) with a report off the format is written with a
+    `format: off (...)` header line, then blocked once (the reason goes back to the agent; a block that does not
+    resume it still leaves the report on disk). The re-stop (`stop_hook_active`) of the same agent overwrites that
+    file: as-is with a warning when still off (ADR 0020, task #0114)."""
     agent_type = event.get("agent_type") or ""
     cfg = json.loads((project_dir / ".claude/angon.config.json").read_text()) \
         if (project_dir / ".claude/angon.config.json").exists() else {}
@@ -168,30 +170,35 @@ def capture(project_dir: Path, event: dict) -> tuple[Path | None, str | None, st
     text, source = found
     folder = task_dir / "reports"
     fields = [("agent", f"{agent_type} (agent_id {event.get('agent_id') or '?'})")]
-    problems = []
+    problems, block, blocked = [], None, None
+    prev = numbered(folder, prefix)
+    if event.get("stop_hook_active") and prev and header(prev[0][1]).get("format", "").startswith("off") \
+            and header(prev[0][1]).get("agent") == fields[0][1]:
+        blocked, prev = prev[0][1], prev[1:]  # the re-stop replaces its blocked report
     if repo:
         path = project_dir / next((r.get("path") or r["name"] for r in cfg.get("repos", []) if r["name"] == repo))
         head = _git(path, "rev-parse", "HEAD")
         dirty = "?" if (st := _git(path, "status", "--porcelain")) is None else "yes" if st else "no"
         fields += [("repo", repo), ("branch", _git(path, "rev-parse", "--abbrev-ref", "HEAD") or "?"),
                    ("head", head or "?"), ("dirty", dirty)]
-        prev = numbered(folder, prefix)
         base = None if repo in trunk_repos(cfg) else base_branch(cfg, repo)
         if code_changed(path, head, dirty, prev and header(prev[0][1]).get("head"), base):
             required = required_headings(cfg, repo)
             problems = format_problems(text, required)
             if problems and not event.get("stop_hook_active"):
-                return None, None, block_reason(problems, required)
+                block = block_reason(problems, required)
     fields += [("captured", dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")), ("source", source)]
+    if block:
+        fields.append(("format", f"off ({'; '.join(problems)})"))
     folder.mkdir(exist_ok=True)
     while True:
-        path = next_path(folder, prefix)
+        path = blocked or next_path(folder, prefix)
         try:
-            with open(path, "x") as f:
+            with open(path, "w" if blocked else "x") as f:
                 f.write(f"# Report {path.stem} — task {task_dir.name[:4]}\n"
                         + "".join(f"- {k}: {v}\n" for k, v in fields) + SEPARATOR.lstrip("\n") + text)
             return path, (f"{agent_type}: report format still off ({'; '.join(problems)}); saved as-is to "
-                          f"reports/{path.name}" if problems else None), None
+                          f"reports/{path.name}" if problems and not block else None), block
         except FileExistsError:
             continue
 

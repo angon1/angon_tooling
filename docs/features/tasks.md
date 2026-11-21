@@ -347,7 +347,7 @@ Refs: ADR 0017 · task #0106
 ### Requirement: Specialist report capture
 With the `tasks` module, a `SubagentStop` event of `angon-<alias>-specialist` SHALL write the agent's final text
 verbatim to `tasks/NNNN_slug/reports/<alias>_<n>.md` of the single in-progress work task with that repo (n = 1 +
-the highest existing n; a file is never overwritten). The text is the last `SubagentHandback` message in the
+the highest existing n; a file is never overwritten, except a blocked report by its re-stop). The text is the last `SubagentHandback` message in the
 agent transcript, else `last_assistant_message`. A header written by the hook comes first: agent and agent_id,
 repo, `branch`, `head` and `dirty` read from git at capture, `captured` (UTC), `source` (`handback` |
 `last_message`), then a `---` line. With no single task, an unknown alias or no text it SHALL write nothing and
@@ -377,20 +377,24 @@ On an implementation stop of `angon-<alias>-specialist` (the repo is dirty, or H
 newest report; no report yet: from the base branch tip; trunk: dirty only), the capture hook SHALL check the text for
 the Markdown headings `## Changed`, `## Tests`, `## Contract impact`, `## Decision impact`, (`## Feature impact`
 where the template renders it), `## Open issues` in this order; other headings are allowed. On a mismatch it SHALL
-print `{"decision": "block", "reason": ...}` naming the missing and out-of-order headings and the required list, and
-write nothing. On the re-stop (`stop_hook_active`) it SHALL write the report as-is and print one `[angon report]`
-systemMessage. Other agents are never blocked.
-Refs: ADR 0020 · task #0122
+first write the report with a `format: off (...)` header line, then print `{"decision": "block", "reason": ...}`
+naming the missing and out-of-order headings and the required list (a block that does not resume the agent still
+leaves the report on disk). On the re-stop (`stop_hook_active`) of the same agent it SHALL overwrite that file: as-is
+with one `[angon report]` systemMessage when still off, without the `format` line when fixed. Other agents are never
+blocked.
+Refs: ADR 0020 · task #0122 · task #0114
 
 #### Scenario: missing heading after a commit
 - **GIVEN** task 0001 in progress with repo web (alias w) and a commit on its branch
 - **WHEN** `angon-w-specialist` stops with a report without `## Contract impact`
-- **THEN** the hook blocks with `missing ## Contract impact` in the reason and no report file is written
+- **THEN** `reports/w_1.md` holds the report with `format: off (missing ## Contract impact; ...)` and the hook
+  blocks with `missing ## Contract impact` in the reason
 
 #### Scenario: re-stop
-- **GIVEN** the same report and `stop_hook_active: true`
+- **GIVEN** the blocked `reports/w_1.md` and the same report with `stop_hook_active: true`
 - **WHEN** the agent stops again
-- **THEN** `reports/w_1.md` holds it as-is and one `[angon report] ... report format still off` warning is printed
+- **THEN** `reports/w_1.md` is overwritten with it as-is, no `w_2.md` is written, and one
+  `[angon report] ... report format still off` warning is printed
 
 #### Scenario: plan-only stop
 - **GIVEN** a clean repo at the base branch tip and no report yet

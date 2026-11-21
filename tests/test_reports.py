@@ -261,14 +261,41 @@ def test_no_code_change_is_not_gated(project):
     assert (path, warning, block) == (d / "reports/w_1.md", None, None)
 
 
-def test_bad_report_after_a_commit_is_blocked_and_not_written(project):
+def test_bad_report_after_a_commit_is_written_then_blocked(project):
     d = start(project)
     commit_on(project)
     path, warning, block = reports.capture(project, specialist_event(project, text=BAD))
-    assert path is None and warning is None
+    assert path == d / "reports/w_1.md" and warning is None
     assert block.startswith("[angon report] Your report is not in the required format: missing ## Contract impact;")
-    assert not (d / "reports").exists()
-    assert reports.capture(project, specialist_event(project))[:2] == (d / "reports/w_1.md", None)
+    assert reports.header(path)["format"].startswith("off (missing ## Contract impact;")
+    assert path.read_text().endswith(BAD)  # a block that never resumes the agent still leaves the report on disk
+
+
+def test_restop_after_a_block_overwrites_the_blocked_file(project):
+    d = start(project)
+    commit_on(project)
+    reports.capture(project, specialist_event(project, text=BAD))
+    restop = {**specialist_event(project), "stop_hook_active": True}
+    assert reports.capture(project, restop) == (d / "reports/w_1.md", None, None)
+    assert sorted(p.name for p in (d / "reports").iterdir()) == ["w_1.md"]
+    assert "format" not in reports.header(d / "reports/w_1.md") and (d / "reports/w_1.md").read_text().endswith(REPORT)
+
+
+def test_restop_still_off_overwrites_with_a_warning(project):
+    d = start(project)
+    commit_on(project)
+    reports.capture(project, specialist_event(project, text=BAD))
+    path, warning, block = reports.capture(project, {**specialist_event(project, text=BAD), "stop_hook_active": True})
+    assert (path, block) == (d / "reports/w_1.md", None) and "saved as-is to reports/w_1.md" in warning
+    assert sorted(p.name for p in (d / "reports").iterdir()) == ["w_1.md"]
+
+
+def test_a_blocked_file_of_another_agent_is_not_overwritten(project):
+    d = start(project)
+    commit_on(project)
+    reports.capture(project, specialist_event(project, text=BAD))
+    other = {**specialist_event(project), "stop_hook_active": True, "agent_id": "other"}
+    assert reports.capture(project, other)[0] == d / "reports/w_2.md"
 
 
 def test_dirty_tree_is_gated(project):
@@ -294,7 +321,7 @@ def test_follow_up_without_a_new_commit_is_not_gated(project):
     assert reports.capture(project, specialist_event(project, text="Answer: yes."))[1:] == (None, None)
     commit_on(project, text="x = 3\n")
     assert reports.capture(project, specialist_event(project, text="Answer: yes."))[2]
-    assert sorted(p.name for p in (d / "reports").iterdir()) == ["w_1.md", "w_2.md"]
+    assert sorted(p.name for p in (d / "reports").iterdir()) == ["w_1.md", "w_2.md", "w_3.md"]  # w_3: blocked
 
 
 def test_trunk_repo_without_a_report_is_gated_only_when_dirty(project):
