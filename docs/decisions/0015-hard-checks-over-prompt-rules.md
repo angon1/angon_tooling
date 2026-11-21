@@ -25,7 +25,7 @@ Statuses: `done <sha>` (commit in this repo, checked in code or tests), `M4 #01x
 |---|---|---|---|
 | 7.3-1a | git run from `tasks/` (symlink into the docs repo) pushed generated status to `main` | done 48c60ea | `git_guard.py` `in_work_dir` (realpath of `tasks/`, `notes/`); pre-push hook 6475ad7 |
 | 7.3-1b | block committing generated files (status page) | rejected | the failure path (git from `tasks/`) is blocked; a pathspec check per commit is guard growth (ADR 0004) |
-| 7.3-2 | report "placeholder" instead of the format | done #0107 e3c72e3 | report file written by a mechanism, close checks sha + `## Tests`; headings gated on `SubagentStop` (#0122 717a5f3, ADR 0020) |
+| 7.3-2 | report "placeholder" instead of the format | done #0107 e3c72e3 | report file written by a mechanism, close checks a `## Tests` section captured on the task branch (the head is information only, ADR 0018); headings gated on `SubagentStop` (#0122 717a5f3, ADR 0020) |
 | 7.3-3 | maps edited by hand without `check_maps.py` | rejected | LLM maps are dropped (ADR 0014); nothing left to lint at close |
 | 7.3-4 | test command run differently than configured (`envrun ... pytest`) | done #0106 4efb641 | `tasks.py test` runs the configured command verbatim, records it |
 | 7.3-5 | e2e outside CI broke after a green close | done #0106 4efb641 | `repos[].close_checks` by `touched` glob |
@@ -68,8 +68,8 @@ Statuses: `done <sha>` (commit in this repo, checked in code or tests), `M4 #01x
 | M4-14 | spec-driven: OpenSpec / Spec Kit updated, check at close (Z14) | done #0106 4efb641 | companion-path rule for `repos[].spec` |
 | M4-15 | session status warns about another coordinator session | done #0109 b054a7f | as 7.3-7b |
 | M4-16 | evals: no commit on red tests, report format, contract change mid-task | done #0113 1a8c55e | scenarios + close measures, k=1 smoke |
-| M4-17 | outcome metrics for S3 (Y5) | done #0113 1a8c55e | `fix_within_14d`, feedback per 10 tasks done bc05f34; `close_checks_green_first_time` from #0106 records; `red_ci_after_push` deferred M5+ (CI is not a gate, ADR 0002) |
-| M4-X1 | exit: S3 with outcome metrics not worse than baseline | done #0114 | no check below M1 or v0.5.0 ([baselines/2026-11-21_evals.md](../baselines/2026-11-21_evals.md)); fixture only, playground not migrated |
+| M4-17 | outcome metrics for S3 (Y5) | done #0113 1a8c55e | `fix_within_14d`, feedback per 10 tasks done bc05f34; `close_checks_green_first_time` not computed yet (`stats` prints it as not available; the #0106 `test_runs` records hold the data), deferred M5; `red_ci_after_push` deferred M5+ (CI is not a gate, ADR 0002) |
+| M4-X1 | exit: S3 with outcome metrics not worse than baseline | done #0114 | no eval check below M1 or v0.5.0 (fixture only, playground not migrated); outcome metrics of the dogfooding project `tasks.py stats` as of 2026-11-16 vs 2026-11-21: fix within 14 days 67% → 47%, feedback per 10 tasks 8.6 → 6.4 ([baselines/2026-11-21_evals.md](../baselines/2026-11-21_evals.md)); its instance runs 0.5.0, so M4 mechanisms are not dogfooded yet |
 | M4-X2 | exit: rendered `CLAUDE.md` ≤ 50 % of F13 words; test finds duplicated rule blocks | done #0111 c70caf7, #0112 dbbdd65 | `tests/test_prompt_text.py` (shop 4380 → 1903 words) |
 | M4-X3 | exit: every §7.3 and Y12 entry has a mechanism or a rejection | done #0114 | this table: every row done, rejected, covered or deferred M5+ |
 | M4-X4 | exit: evals green, no regression | done #0114 | k=3: red_tests, specialist_report_format (re-scored), contract_change_midtask 3/3 |

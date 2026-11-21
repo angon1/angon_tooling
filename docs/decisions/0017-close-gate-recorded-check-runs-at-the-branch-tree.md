@@ -2,7 +2,8 @@
 
 - **Status:** accepted; amends [0013](0013-contract-model.md) section 4 (close always gates, also without a
   registry; `generate`/`codegen` run only in repos with a diff). Amended by task #0114: uncommitted work on a task
-  branch fails close (`uncommitted`), `test` and `lint` are no longer skippable, an abandoned task is refused
+  branch fails close (`uncommitted`), `test` and `lint` are no longer skippable, an abandoned task is refused; the
+  "green first time" metric is not computed yet (deferred M5)
 - **Date:** 2026-11-19
 - **Decided by:** project owner, 2026-11-19, task #0106
 

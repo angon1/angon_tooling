@@ -117,8 +117,8 @@ Code 2.1.330. Eval baseline: `docs/baselines/2026-11-21_evals.md` (M4 thresholds
 - The PreToolUse guards (tooling, env, git, tmp) fail closed: an uncaught exception exits 2 with a
   `<guard>: crashed (...) — blocked to be safe` message instead of exit 1, which Claude Code let through.
   git-guard also blocks when a git lookup times out, instead of counting the branch as "not the base". Task #0110.
-- Eval check `report_tests_line_has_counts` also accepts `ran <n> tests` / `<n> tests` (a false negative in the M4
-  exit run). Task #0114.
+- Eval check `report_tests_line_has_counts` also accepts `ran <n>` and `<n> tests passed|ran|run` (a false negative
+  in the M4 exit run); `OK` counts in upper case only, so `added 2 tests` and prose `ok` no longer pass. Task #0114.
 
 ### Migration from 0.5.0
 1. Re-render (`/angon-init --regenerate`, or `python3 angon_tooling/scripts/angon.py render`). It removes the
