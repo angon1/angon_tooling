@@ -64,7 +64,7 @@ replace upstream files at render.
 - [0012 Session HUD: statusLine module and state files](decisions/0012-session-hud-statusline-module-and-state-files.md)
 - [0013 Contract model: registry, frozen copy, `next` gate, `tasks.py close`](decisions/0013-contract-model.md) (partly superseded by 0016, amended by 0017)
 - [0014 Map form: deterministic code index plus one short narrative page](decisions/0014-map-form.md)
-- [0015 Hard checks over prompt rules: the M4 coverage table](decisions/0015-hard-checks-over-prompt-rules.md) (proposed)
+- [0015 Hard checks over prompt rules: the M4 coverage table](decisions/0015-hard-checks-over-prompt-rules.md)
 - [0016 Contract model amendments: spanning tasks and a missing `contract_ref`](decisions/0016-contract-model-amendments.md)
 - [0017 Close gate: recorded check runs at the branch tree](decisions/0017-close-gate-recorded-check-runs-at-the-branch-tree.md) (amended by 0018, extended by 0019)
 - [0018 Specialist report capture: SubagentStop hook, close check `report`](decisions/0018-specialist-report-capture.md) (extended by 0020)

@@ -6,6 +6,12 @@ version.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-21
+M4 Consistency: what depended on model obedience is enforced by scripts (ADR 0015, accepted: every synthesis §7.3,
+Y12 and M4 roadmap entry has a mechanism or a recorded rejection), the always-loaded `CLAUDE.md` is lean (shop
+fixture 4380 → 1903 words, workflow rules in path-scoped rules files), and the evals measure it. Tested with Claude
+Code 2.1.330. Eval baseline: `docs/baselines/2026-11-21_evals.md` (M4 thresholds met, S3 no regression vs M1).
+
 ### Added
 - `tasks.py test <id> [--repo R] [--check NAME]` runs the configured test, lint or close-check command verbatim and
   records the run (`task.json` `test_runs`, a memo Tests line, `logs/test_<alias>_<check>.log`). Task #0106,
@@ -101,6 +107,8 @@ version.
 - The PreToolUse guards (tooling, env, git, tmp) fail closed: an uncaught exception exits 2 with a
   `<guard>: crashed (...) — blocked to be safe` message instead of exit 1, which Claude Code let through.
   git-guard also blocks when a git lookup times out, instead of counting the branch as "not the base". Task #0110.
+- Eval check `report_tests_line_has_counts` also accepts `ran <n> tests` / `<n> tests` (a false negative in the M4
+  exit run). Task #0114.
 
 ### Migration from 0.5.0
 1. Re-render (`/angon-init --regenerate`, or `python3 angon_tooling/scripts/angon.py render`). It removes the
@@ -394,7 +402,8 @@ pre-push hook installed by render, L3 server branch protection (ADR 0001, 0003, 
 ## [0.1.0] - 2026-10-17
 Initial release (early beta), commit `9fb3982`.
 
-[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/angon1/angon_tooling/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/angon1/angon_tooling/compare/v0.3.0...v0.5.0
 [0.3.0]: https://github.com/angon1/angon_tooling/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/angon1/angon_tooling/compare/v0.1.1...v0.2.0
