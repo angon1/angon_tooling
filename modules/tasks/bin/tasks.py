@@ -32,15 +32,16 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
            under the memo's ## Tests and the output in logs/test_<alias>_<check>.log; prints {"runs", "ok"};
            exit 1 when a run is red (ADR 0017)
   tasks.py close 0002 [--additive items --reason "..."] [--skip CHECK --reason "..."]
-           the one way to done (ADR 0013, 0017): for every task repo with a diff (git diff base...branch; trunk:
-           touched) it needs a green `test` record at the committed branch tree for test, lint and each
+           the one way to done (ADR 0013, 0017): an abandoned task is refused; a branch repo on its task branch
+           with uncommitted or untracked files fails `uncommitted`; for every task repo with a diff (git diff
+           base...branch; trunk: touched) it needs a green `test` record at the committed branch tree for test, lint and each
            repos[].close_checks whose paths match, a test-path change with a code change (test-paths) and an
            openspec/ or specs/ change in a spec repo (spec); with a `contracts` registry also the contract checks
            (contracts.py check --task; generate/codegen only in repos with a diff). It runs nothing but contract
            commands. Red: exit 1 naming every failing check, nothing written. --additive accepts an additive
            provider source change (agent decision line in the task's decisions.md; breaking never passes); --skip
-           a check by name (test, lint, test-paths, spec, generate, codegen, a close_check; stored in
-           close_skipped). Green: a contract task freezes its contracts, the task is done (closed, after_close as
+           a check by name (test-paths, spec, report, generate, codegen, a close_check; never test, lint or
+           uncommitted; stored in close_skipped, listed as `skipped`). Green: a contract task freezes its contracts, the task is done (closed, after_close as
            above), the contracts state file is rewritten
   tasks.py commit-gate <repo dir>
            run by the git pre-commit hook (ADR 0019): exit 1 with the reason on stderr when the open task of the
@@ -248,8 +249,8 @@ def main():
     cl.add_argument("--additive", action="append", metavar="CONTRACT",
                     help="accept an additive provider source change of this contract (repeatable; needs --reason)")
     cl.add_argument("--skip", action="append", metavar="CHECK",
-                    help="do not require this check: test, lint, test-paths, spec, generate, codegen or a close_check "
-                         "name (repeatable; needs --reason; stored in close_skipped)")
+                    help="do not require this check: test-paths, spec, report, generate, codegen or a close_check name "
+                         "(never test, lint or uncommitted; repeatable; needs --reason; stored in close_skipped)")
     cl.add_argument("--reason", help="why --additive / --skip")
 
     t = sub.add_parser("test")

@@ -198,9 +198,15 @@ Refs: task #0031 · task #0084
 `tasks.py close <id>` SHALL be the only command that sets `done`: on green it writes `done` and `closed`, rebuilds
 the map and prints the task with `after_close`, the output `update --status done` had. `update --status done` SHALL
 be refused with a pointer to `close`; `abandoned` and every other status stay on `update`. A work task passes the
-close gate first (requirements below), also without a `contracts` registry; containers (roadmap, milestone) and
-abandoned tasks run no checks. A task that is already done is refused.
-Refs: ADR 0013 · ADR 0017 · task #0084 · task #0106
+close gate first (requirements below), also without a `contracts` registry; containers (roadmap, milestone) run no
+checks. A task that is already done, or abandoned, is refused (abandoned is final: `update --status in_progress`
+reopens it).
+Refs: ADR 0013 · ADR 0017 · task #0084 · task #0106 · task #0114
+
+#### Scenario: abandoned task refused
+- **GIVEN** task 0001 set to `abandoned` with `update`
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it exits 1 naming `abandoned`, and the task stays abandoned
 
 #### Scenario: update done refused
 - **GIVEN** an in-progress task 0001
@@ -257,10 +263,13 @@ For every task repo with a diff (`git diff <base>...<task branch>` of the commit
 refused), `tasks.py close` SHALL require for `test` (when `test_command` is set) and `lint` (when `lint_command` is
 set) a newest record that is green and whose `tree` equals the committed tree of the task branch (trunk: base). A
 missing, red or stale record fails as `<repo> <check>: no run | red at <sha> | stale (...)` with the exact
-`tasks.py test <id> --repo <alias> --check <check>` to run. `--skip <check> --reason "..."` SHALL accept the check
-in every repo of the task and append `{check, reason, at}` to `close_skipped`; a name that is no check, or that
-matches no row of the task, is refused. Close runs no test command.
-Refs: ADR 0017 · task #0106
+`tasks.py test <id> --repo <alias> --check <check>` to run. A branch repo that is on its task branch with a dirty
+working tree (tracked changes or untracked, non-ignored files) SHALL fail as `<repo> uncommitted: uncommitted work
+on <branch>: commit or stash, then tasks.py test <id>`, also when it has no diff. `--skip <check> --reason "..."`
+SHALL accept the check in every repo of the task, append `{check, reason, at}` to `close_skipped` and list the
+skipped checks of the call as `skipped` in the output; `test`, `lint` and `uncommitted` are never skipped, and a
+name that is no check, or that matches no row of the task, is refused. Close runs no test command.
+Refs: ADR 0017 · task #0106 · task #0114
 
 #### Scenario: test, then commit
 - **GIVEN** task 0001 whose changes are tested with `tasks.py test 1` before they are committed
@@ -273,14 +282,24 @@ Refs: ADR 0017 · task #0106
 - **THEN** it exits 1 with `web test: stale` and writes nothing
 
 #### Scenario: skip with a reason
+- **GIVEN** a diff that changes `src/app.py` only, with a green test record
+- **WHEN** `tasks.py close 1 --skip test-paths --reason "config only"` runs
+- **THEN** the task is done, `close_skipped` holds `test-paths` with the reason and the output lists it in `skipped`
+
+#### Scenario: test and lint are never skipped
 - **GIVEN** a diff and no run
 - **WHEN** `tasks.py close 1 --skip test --reason "suite needs the GPU box"` runs
-- **THEN** the task is done and `close_skipped` holds `test` with the reason
+- **THEN** it exits 1 with `--skip test: never skipped` and the `tasks.py test` command to run, and writes nothing
 
-#### Scenario: no diff needs nothing
-- **GIVEN** a task branch without commits
+#### Scenario: clean tree and no diff needs nothing
+- **GIVEN** a task branch without commits and a clean working tree
 - **WHEN** `tasks.py close 1` runs
 - **THEN** the task is done with no `checks`
+
+#### Scenario: uncommitted work refused
+- **GIVEN** a task branch without commits, checked out, with an uncommitted change or an untracked file
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it exits 1 with `web uncommitted` and the fix (commit or stash, then `tasks.py test`), and writes nothing
 
 #### Scenario: trunk repo
 - **GIVEN** a trunk repo `web` and a task with `touched: ["web/src/app.py"]`

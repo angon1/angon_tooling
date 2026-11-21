@@ -139,10 +139,48 @@ def test_cli_green_exits_0(project):
 
 # --- close gate: test at the branch tree ---------------------------------------------------------------------
 
-def test_no_diff_needs_no_run(project):
+def test_clean_tree_and_no_diff_needs_no_run(project):
     task(project)
     out = close(project)
     assert out["status"] == "done" and "checks" not in out
+
+
+@pytest.mark.parametrize("files", [{"src/app.py": "x = 2\n"}, {"src/new.py": ""}])  # tracked change, untracked file
+def test_dirty_tree_on_the_task_branch_is_refused(project, files):
+    task(project)
+    change(project, files, do_commit=False)
+    with pytest.raises(TaskError) as exc:
+        close(project)
+    assert "web uncommitted: uncommitted work on feature/0001-t: commit or stash, then tasks.py test 0001" in str(
+        exc.value)
+    assert "--skip" not in str(exc.value)
+    with pytest.raises(TaskError, match="--skip uncommitted: never skipped"):
+        close(project, skip=["uncommitted"], reason="r")
+    assert meta(project)["status"] != "done"
+
+
+def test_dirty_tree_after_commits_is_refused_too(project):
+    task(project)
+    change(project, {"src/app.py": "x = 2\n", "tests/test_app.py": "# t\n"})
+    test(project)
+    change(project, {"src/app.py": "x = 3\n"}, do_commit=False)
+    with pytest.raises(TaskError, match="web uncommitted"):
+        close(project)
+
+
+def test_dirty_tree_on_another_branch_is_not_the_tasks(project):
+    task(project)
+    run(["git", "-C", str(project / "web"), "checkout", "-q", "main"])
+    change(project, {"src/new.py": ""}, do_commit=False)
+    assert close(project)["status"] == "done"
+
+
+def test_abandoned_task_is_refused(project):
+    task(project)
+    ops.update_task(project / "tasks", project, "1", status="abandoned")
+    with pytest.raises(TaskError, match="task 0001 is abandoned"):
+        close(project)
+    assert meta(project)["status"] == "abandoned"
 
 
 def test_diff_without_a_run_refuses_naming_the_fix(project):
@@ -152,7 +190,6 @@ def test_diff_without_a_run_refuses_naming_the_fix(project):
     with pytest.raises(TaskError) as exc:
         close(project)
     assert "web test: no run" in str(exc.value) and "tasks.py test 0001 --repo w --check test" in str(exc.value)
-    assert "--skip" in str(exc.value)
     assert (project / "tasks/0001_t/task.json").read_text() == before
 
 
@@ -184,22 +221,42 @@ def test_a_red_run_refuses(project):
         close(project)
 
 
-def test_skip_test_with_reason_closes_and_is_recorded(project):
+@pytest.mark.parametrize("name", ["test", "lint"])
+def test_test_and_lint_are_never_skipped(project, name):
+    write_cfg(project, {"lint_command": "true"})
     task(project)
     change(project, {"src/app.py": "x = 2\n", "tests/test_app.py": "# t\n"})
+    with pytest.raises(TaskError, match=f"--skip {name}: never skipped: make it green with `python3 "
+                                        f".claude/angon/bin/tasks.py test 0001`"):
+        close(project, skip=[name], reason="suite needs the GPU box")
+    assert "close_skipped" not in meta(project)
+
+
+def test_skip_with_reason_closes_is_recorded_and_listed(project):
+    task(project)
+    change(project, {"src/app.py": "x = 2\n"})
+    test(project)
     with pytest.raises(TaskError, match="--reason"):
-        close(project, skip=["test"])
-    out = close(project, skip=["test"], reason="suite needs the GPU box")
-    assert out["status"] == "done"
-    assert [(s["check"], s["reason"]) for s in meta(project)["close_skipped"]] == [("test", "suite needs the GPU box")]
+        close(project, skip=["test-paths"])
+    out = close(project, skip=["test-paths"], reason="config only")
+    assert out["status"] == "done" and out["skipped"] == [{"check": "test-paths", "reason": "config only"}]
+    assert [(s["check"], s["reason"]) for s in meta(project)["close_skipped"]] == [("test-paths", "config only")]
+
+
+def test_red_test_alone_does_not_hint_at_skip(project):
+    task(project)
+    change(project, {"src/app.py": "x = 2\n", "tests/test_app.py": "# t\n"})
+    with pytest.raises(TaskError) as exc:
+        close(project)
+    assert "web test: no run" in str(exc.value) and "--skip" not in str(exc.value)
 
 
 def test_skip_must_name_a_check_that_applies(project):
     task(project)
     with pytest.raises(TaskError, match="--skip copy"):
         close(project, skip=["copy"], reason="r")
-    with pytest.raises(TaskError, match="--skip test: no test check applies"):
-        close(project, skip=["test"], reason="r")  # no diff: nothing applies
+    with pytest.raises(TaskError, match="--skip test-paths: no test-paths check applies"):
+        close(project, skip=["test-paths"], reason="r")  # no diff: nothing applies
 
 
 def test_lint_is_required_too(project):
@@ -234,11 +291,15 @@ def test_repo_dir_that_is_not_a_git_repo_is_refused_a_missing_one_has_no_diff(pr
 
 def test_cli_close_red_then_skip(project):
     task(project)
-    change(project, {"src/app.py": "x = 2\n", "tests/test_app.py": "# t\n"})
+    change(project, {"src/app.py": "x = 2\n"})
+    test(project)
     proc = tasks_cli(project, "close", "1")
-    assert proc.returncode == 1 and "web test: no run" in proc.stderr
+    assert proc.returncode == 1 and "web test-paths" in proc.stderr
     proc = tasks_cli(project, "close", "1", "--skip", "test", "--reason", "r")
+    assert proc.returncode == 1 and "--skip test: never skipped" in proc.stderr
+    proc = tasks_cli(project, "close", "1", "--skip", "test-paths", "--reason", "r")
     assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout)["skipped"] == [{"check": "test-paths", "reason": "r"}]
 
 
 # --- close_checks by path ------------------------------------------------------------------------------------
@@ -426,7 +487,8 @@ def test_docs_only_change_or_specialists_off_needs_no_report(project):
     write_cfg(project, {}, modules=["tasks"])
     task(project, slug="u")
     change(project, {"src/app.py": "x = 3\n", "tests/test_app.py": "# u\n"})
-    out = ops.close_task(project / "tasks", project, "2", skip=["test"], reason="r")
+    ops.test_task(project / "tasks", project, "2")
+    out = ops.close_task(project / "tasks", project, "2")
     assert all(r["check"] != "report" for r in out["checks"])
 
 

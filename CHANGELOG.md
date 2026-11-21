@@ -91,10 +91,17 @@ Code 2.1.330. Eval baseline: `docs/baselines/2026-11-21_evals.md` (M4 thresholds
 - The specialist report uses Markdown headings (`## Changed`, `## Tests`, `## Contract impact`, `## Decision impact`,
   `## Feature impact`, `## Open issues`) and is the agent's final message; specialists never write report files.
   Task #0107.
-- `tasks.py close --skip` takes any check name (`test`, `lint`, `test-paths`, `spec`, `report`, `generate`, `codegen`, a
-  close_check), with `--reason`. `generate`/`codegen` run only in task repos with a diff (also
-  `contracts.py check --task`). The new-task skill and the Commits rule run `tasks.py test` instead of composing the
-  test command. Task #0106.
+- `tasks.py close --skip` takes a check name (`test-paths`, `spec`, `report`, `generate`, `codegen`, a close_check),
+  with `--reason`. `generate`/`codegen` run only in task repos with a diff (also `contracts.py check --task`). The
+  new-task skill and the Commits rule run `tasks.py test` instead of composing the test command. Task #0106.
+- `tasks.py close` never skips `test` or `lint`: `--skip test|lint` is refused with the `tasks.py test` command to
+  run, and a failure of only these checks no longer hints at `--skip`. The output lists the checks skipped by the
+  call as `skipped` (task #0114, M4 review F3).
+- `tasks.py close` refuses uncommitted work: a branch repo on its task branch with tracked changes or untracked files
+  fails the new check `uncommitted` ("commit or stash, then tasks.py test"), also with no committed diff, and it is
+  never skipped; before, a task with only uncommitted work closed with zero checks (task #0114, M4 review F1).
+- `tasks.py close` refuses an abandoned task (abandoned is final; `update --status in_progress` reopens it); before,
+  it turned it into `done` without the gate (task #0114, M4 review F2).
 - `docs/project-map.md` is one short page (Product, Request flow, Local run); `/angon-update-project-map` writes
   only that. The CLAUDE.md fragment of `maps` sends agents to `contracts.py list|show` and to
   `code_index.py query|explain` (build when missing). Task #0105.

@@ -156,14 +156,15 @@ What you do without asking follows each repo's `git` level ("Git rules" in CLAUD
    `docs/features/` (and its README index), or the OpenSpec change of this task (see the memo) is closed with
    `/angon-openspec close <id>` first.
 2. Run `python3 .claude/angon/bin/tasks.py update <id> --description "<final one-line summary of what changed>"`,
-   then `python3 .claude/angon/bin/tasks.py close <id>`. Close is the only way to `done`. For every repo with a
-   diff it needs a green `tasks.py test` record at the branch HEAD (test, lint, and each `close_checks` entry whose
-   paths match), a test-path change next to a code change, an `openspec/` (`specs/`) change in a spec repo, and
-   (specialists module, code change) a specialist report with a `## Tests` section captured on the task branch;
+   then `python3 .claude/angon/bin/tasks.py close <id>`. Close is the only way to `done`. Uncommitted work on a
+   task branch fails it (`uncommitted`). For every repo with a diff it needs a green `tasks.py test` record at the
+   branch HEAD (test, lint, and each `close_checks` entry whose paths match), a test-path change next to a code
+   change, an `openspec/` (`specs/`) change in a spec repo, and (specialists module, code change) a specialist report with a `## Tests` section captured on the task branch;
    with contracts it also runs their checks. Red (exit 1, nothing written): run what it names, fix, close again.
    Pass `--additive <contract> --reason "..."` only for an additive provider source change, and
-   `--skip <check> --reason "..."` only when that check cannot apply or run here. A breaking change needs a new
-   contract task. `abandoned` or `blocked` stay on `update <id> --status ...`. The output ends with `after_close`.
+   `--skip <check> --reason "..."` only when that check cannot apply or run here; `test`, `lint` and
+   `uncommitted` are never skipped. A breaking change needs a new contract task. `abandoned` or `blocked` stay on
+   `update <id> --status ...`; an abandoned task is never closed. The output ends with `after_close`.
    `after_close.replan` not empty → resolve each task as the "Replan" step of `/angon-next` says; never leave
    one.
 3. **Cleanup:** as "Keep project_dir clean" in .claude/rules/angon-tasks.md says; record the removals in the memo's
