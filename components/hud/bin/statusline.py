@@ -8,18 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] / "lib"))
-
-
-def main():
-    try:
-        from angon import hud
-        # .claude/angon/bin/statusline.py -> project_dir
-        project_dir = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path(os.path.abspath(__file__)).parents[3])
-        return hud.main(sys.stdin.read(), project_dir, os.environ)
-    except Exception as e:
-        print(f"angon hud: {type(e).__name__}")
-        return 0
-
+from angon.hud import statusline  # noqa: E402
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(statusline(project_dir=Path(os.path.abspath(__file__)).parents[3]))

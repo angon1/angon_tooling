@@ -19,8 +19,10 @@ Each call also touches the session heartbeat (angon.sessions) that session statu
 Nothing here raises for bad input: main() prints one short line and returns 0.
 """
 import json
+import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -266,3 +268,12 @@ def main(stdin_text, project_dir, env):
         lines = [fit(f"angon hud: {type(e).__name__}", columns)]
     print("\n".join(lines))
     return 0
+
+
+def statusline(project_dir):
+    """Entry of statusline.py: CLAUDE_PROJECT_DIR or `project_dir`, the statusLine JSON on stdin; never fails."""
+    try:
+        return main(sys.stdin.read(), Path(os.environ.get("CLAUDE_PROJECT_DIR") or project_dir), os.environ)
+    except Exception as e:
+        print(f"angon hud: {type(e).__name__}")
+        return 0

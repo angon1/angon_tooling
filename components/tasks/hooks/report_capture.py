@@ -7,27 +7,12 @@ progress. A specialist with no target prints one `[angon report]` systemMessage.
 with a report off the format is written, then blocked once with `{"decision": "block", "reason": ...}` (ADR 0020,
 task #0114). Always exit 0; bad input or any error prints nothing and writes nothing.
 """
-import json
 import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] / "lib"))
-
-
-def main():
-    try:
-        event = json.load(sys.stdin)
-        project_dir = Path(os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd())
-        from angon.tasks import reports
-        _, warning, block = reports.capture(project_dir, event)
-        if block:
-            print(json.dumps({"decision": "block", "reason": block}))
-        elif warning:
-            print(json.dumps({"systemMessage": f"[angon report] {warning}"}))
-    except Exception:
-        pass
-
+from angon.tasks.reports import hook  # noqa: E402
 
 if __name__ == "__main__":
-    main()
+    sys.exit(hook())
