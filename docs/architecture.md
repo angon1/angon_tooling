@@ -5,6 +5,8 @@ A layer over a project's repositories for Claude Code: a coordinator, one specia
 a project map with a code index, and guards. It is rendered into a project directory from a config and never writes tracked files into the repos.
 
 ## Structure
+What is where on one page, and how to add a component or a stack: [developer.md](developer.md).
+
 - `install.sh` — puts the tooling next to a project and prepares the first run.
 - `scripts/angon.py` — the public CLI command, a launcher (repo root on `sys.path`, then `angon.cli.main`; ADR
   0010 step 2, task #0135). The same CLI runs as `python3 -m angon`. The logic lives in `angon/config/` (`base`:

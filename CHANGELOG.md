@@ -32,6 +32,11 @@ version.
   concurrent runs in one repo do not race on it (task #0127, M4 review F11).
 
 ### Changed
+- `docs/developer.md` (task #0133): one page for developers: what is where (every top-level entry, checked against
+  `git ls-files` by `tests/test_developer_doc.py`), the `angon/` subpackages, how to add a component or a stack,
+  how to test. README "Development" links it; its test, fixture and eval notes moved there.
+- `angon --help` names the `contracts` passthrough and describes the manifest accurately (the stale "fully owned by
+  this script" sentence is gone).
 - Stack rules and repo-specific rules (`repos[].rules`) render only in the path-scoped repo rule
   (`.claude/rules/angon-repo-<alias>.md`); the specialist agent no longer repeats them and points to the file, which
   loads when the specialist reads a file of its repo (task #0132). `tests/test_prompt_text.py` now treats an agent and

@@ -8,10 +8,11 @@ Subcommands:
   render      (re)generate the instance from <project_dir>/.claude/angon.config.json
   export-setup  write setup_<project>.sh: a shareable script that recreates this project_dir elsewhere
               (clones angon_tooling + all repos, installs the config and angon_local/, install.sh)
+  contracts   the contract registry: list, show, who-consumes, diff, check (`contracts --help`)
   --version   print the tooling version (the VERSION file)
 
-Stdlib only. The instance is fully owned by this script: every generated file is recorded in
-.claude/angon/manifest.json, and files that are no longer produced (e.g. a disabled component) are removed.
+Stdlib only. render records every file it generates in .claude/angon/manifest.json and removes the files it no
+longer produces (e.g. of a disabled component); files outside the manifest are never overwritten silently.
 """
 import argparse
 import sys
