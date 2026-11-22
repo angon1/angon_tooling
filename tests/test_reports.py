@@ -208,7 +208,7 @@ def test_headings_single_source_matches_the_specialist_template():
     listed = re.findall(r"^  - `## ([^`]+)`|\{\{(repo_feature_line)\}\}", template, re.M)
     names = [a or "Feature impact" for a, _ in listed]
     assert tuple(names) == reports.REPORT_HEADINGS
-    assert "`## Feature impact`" in (TOOLING / "scripts/angon.py").read_text()
+    assert "`## Feature impact`" in (TOOLING / "angon/render/context.py").read_text()
 
 
 def test_required_headings_follow_the_rendered_feature_line(project):

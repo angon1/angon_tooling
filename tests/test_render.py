@@ -3,6 +3,10 @@ import re
 
 import pytest
 
+from angon.config import export_setup
+from angon.config.discover import infer_commit_convention
+from angon.config.load import git_level
+from angon.render.context import git_level_rules
 from conftest import ALL_MODULES, TOOLING, TWO_REPOS, git_repo
 
 
@@ -245,16 +249,11 @@ def test_discover_deep_infers_conventions(project):
 
 
 def test_commit_convention_without_a_dominant_pattern():
-    import importlib.util
-    from conftest import ANGON
-    spec = importlib.util.spec_from_file_location("angon", ANGON)
-    angon = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(angon)
-    out = angon.infer_commit_convention(["feat(api): x", "fix: y", "chore!: z", "random"])
+    out = infer_commit_convention(["feat(api): x", "fix: y", "chore!: z", "random"])
     assert out["dominant"] == "conventional" and out["matches"] == {"conventional": 3}
-    assert angon.infer_commit_convention(["a", "b", "#1: c"])["dominant"] is None
-    assert angon.infer_commit_convention([])["dominant"] is None
-    bracket = angon.infer_commit_convention(["[0001] skeleton", "[0002] api"])
+    assert infer_commit_convention(["a", "b", "#1: c"])["dominant"] is None
+    assert infer_commit_convention([])["dominant"] is None
+    bracket = infer_commit_convention(["[0001] skeleton", "[0002] api"])
     assert bracket["dominant"] == "bracket-id" and bracket["proposed_commit_format"] == "[{task_id}] {short description}"
 
 
@@ -472,12 +471,8 @@ def test_docs_module(project):
     assert "no hub repo is configured" in project.read("CLAUDE.md")
 
 
-def test_tooling_ref_pins_a_feature_branch_and_warns_when_unpushed(tmp_path):
-    import importlib.util
-    from conftest import ANGON, run
-    spec = importlib.util.spec_from_file_location("angon_ref", ANGON)
-    angon = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(angon)
+def test_tooling_ref_pins_a_feature_branch_and_warns_when_unpushed(tmp_path, monkeypatch):
+    from conftest import run
     origin = tmp_path / "origin.git"
     run(["git", "init", "-q", "--bare", "-b", "main", str(origin)])
     clone = tmp_path / "tooling"
@@ -486,15 +481,15 @@ def test_tooling_ref_pins_a_feature_branch_and_warns_when_unpushed(tmp_path):
     git("commit", "-q", "--allow-empty", "-m", "one")
     git("push", "-q", "origin", "main")
     git("remote", "set-head", "origin", "main")
-    angon.TOOLING_ROOT = clone
+    monkeypatch.setattr(export_setup, "TOOLING_ROOT", clone)
     warnings = []
-    assert angon.tooling_ref(warnings) == "" and warnings == []
+    assert export_setup.tooling_ref(warnings) == "" and warnings == []
     git("checkout", "-q", "-b", "feature")
     git("commit", "-q", "--allow-empty", "-m", "two")
     git("push", "-q", "origin", "feature")
-    assert angon.tooling_ref(warnings) == "feature" and "rendered from branch feature" in warnings[-1]
+    assert export_setup.tooling_ref(warnings) == "feature" and "rendered from branch feature" in warnings[-1]
     git("commit", "-q", "--allow-empty", "-m", "three")
-    assert angon.tooling_ref(warnings) == "feature" and "is not pushed" in warnings[-1]
+    assert export_setup.tooling_ref(warnings) == "feature" and "is not pushed" in warnings[-1]
 
 
 def test_discover_finds_the_stack_of_monorepo_subprojects(project):
@@ -706,15 +701,6 @@ def test_spec_repos_are_detected_respected_and_the_openspec_flow_is_opt_in(proje
     assert "spec must be one of openspec, speckit" in project.angon("render", check=False).stderr
 
 
-def load_angon():
-    import importlib.util
-    from conftest import ANGON
-    spec = importlib.util.spec_from_file_location("angon", ANGON)
-    angon = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(angon)
-    return angon
-
-
 def both(cmd):
     return {f"Bash({cmd})", f"Bash({cmd} *)"}
 
@@ -729,7 +715,7 @@ def rules_for(*commands):
     ("push", ["commit", "add", "push"], []),
 ])
 def test_git_level_rules_per_level(level, allowed, asked):
-    allow, ask = load_angon().git_level_rules({"repos": [{"name": "svc", "git": level}]})
+    allow, ask = git_level_rules({"repos": [{"name": "svc", "git": level}]})
     pr_allowed = level == "push"
     assert set(allow) == rules_for(*[f"git -C svc {v}" for v in allowed],  # cwd git forms: never allow
                                    *(["gh pr create"] if pr_allowed else []))
@@ -738,41 +724,39 @@ def test_git_level_rules_per_level(level, allowed, asked):
 
 
 def test_git_level_default_is_commit():
-    angon = load_angon()
-    assert angon.git_level({"name": "svc"}) == "commit"
-    allow, ask = angon.git_level_rules({"repos": [{"name": "svc"}]})
+    assert git_level({"name": "svc"}) == "commit"
+    allow, ask = git_level_rules({"repos": [{"name": "svc"}]})
     assert "Bash(git -C svc commit *)" in allow and "Bash(git -C svc push *)" in ask
 
 
 def test_git_level_rules_use_nested_repo_path():
-    allow, ask = load_angon().git_level_rules({"repos": [{"name": "api", "path": "services/api", "git": "commit"}]})
+    allow, ask = git_level_rules({"repos": [{"name": "api", "path": "services/api", "git": "commit"}]})
     assert "Bash(git -C services/api commit *)" in allow and "Bash(git -C services/api push)" in ask
     assert not any("git -C api " in r for r in allow + ask)
 
 
 def test_git_level_cwd_forms_take_strictest_level():
-    allow, ask = load_angon().git_level_rules({"repos": [{"name": "a", "git": "push"}, {"name": "b", "git": "commit"}]})
+    allow, ask = git_level_rules({"repos": [{"name": "a", "git": "push"}, {"name": "b", "git": "commit"}]})
     assert both("git -C a push") <= set(allow) and both("git -C b push") <= set(ask)
     assert both("git push") | both("gh pr create") <= set(ask)
     assert not both("git commit") & set(allow + ask)  # allowed by the strictest level: no cwd rule at all
-    allow, ask = load_angon().git_level_rules({"repos": [{"name": "a", "git": "push"}, {"name": "b", "git": "ask"}]})
+    allow, ask = git_level_rules({"repos": [{"name": "a", "git": "push"}, {"name": "b", "git": "ask"}]})
     assert both("git commit") <= set(ask) and not any(r.startswith("Bash(git add") for r in allow)
-    assert load_angon().git_level_rules({"repos": []}) == ([], [])
+    assert git_level_rules({"repos": []}) == ([], [])
 
 
 @pytest.mark.parametrize("levels", [["ask"], ["commit"], ["push"], ["push", "commit"], ["push", "push"]])
 def test_git_level_cwd_forms_never_allowed(levels):
     """S8 (task 0050): `git commit|add|push` without -C runs in any directory, so it is never an allow rule;
     `gh pr create` (no -C form) stays allowed only when every repo is at level push."""
-    allow, ask = load_angon().git_level_rules({"repos": [{"name": f"r{i}", "git": lv} for i, lv in enumerate(levels)]})
+    allow, ask = git_level_rules({"repos": [{"name": f"r{i}", "git": lv} for i, lv in enumerate(levels)]})
     assert not any(r.startswith(("Bash(git commit", "Bash(git add", "Bash(git push")) for r in allow)
     assert (both("gh pr create") <= set(allow)) == (set(levels) == {"push"})
 
 
 def test_git_level_trunk_repo_same_rules():
-    angon = load_angon()
-    branches = angon.git_level_rules({"repos": [{"name": "svc", "git": "commit"}]})
-    trunk = angon.git_level_rules({"repos": [{"name": "svc", "git": "commit", "workflow": "trunk"}]})
+    branches = git_level_rules({"repos": [{"name": "svc", "git": "commit"}]})
+    trunk = git_level_rules({"repos": [{"name": "svc", "git": "commit", "workflow": "trunk"}]})
     assert trunk == branches
 
 

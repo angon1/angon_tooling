@@ -83,6 +83,6 @@ TWO_REPOS = [
      "profiles": ["react-vite-ts"], "test_command": "npm test"},
 ]
 
-# the repo root first: `angon` is the library package, not scripts/angon.py (ADR 0010)
+# the repo root first: `angon` is the library package; scripts/angon.py is only its CLI launcher (ADR 0010)
 sys.path.insert(0, str(TOOLING))
 sys.path.insert(1, str(TOOLING / "scripts"))

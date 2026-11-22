@@ -1,26 +1,17 @@
 """The git commit-msg hook render installs (ADR 0006): the commit subject follows conventions.commit_format."""
-import importlib.util
 import json
 import stat
 import subprocess
 
 import pytest
 
-from conftest import ANGON, run
+from angon.config.base import COMMIT_PATTERNS, DEFAULT_COMMIT_FORMAT
+from angon.render.githooks import commit_pattern, git_hook_text
+from conftest import run
 from test_pre_push import GIT_ENV, git, l2_project
 
 HOOK = ".git/hooks/commit-msg"
 BLOCKED = "angon commit-msg: blocked"
-
-
-def load_angon():
-    spec = importlib.util.spec_from_file_location("angon_commit_msg", ANGON)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-angon = load_angon()
 
 
 @pytest.fixture
@@ -48,11 +39,11 @@ SUBJECTS = ["[0024] Add hook", "[12]x", "feat: x", "feat(api)!: x", "fix(): y", 
             "[ABC-1] x", "#12: x", "#12 x", "# 12 x", "chore x", "x"]
 
 
-@pytest.mark.parametrize("name", list(angon.COMMIT_PATTERNS))
+@pytest.mark.parametrize("name", list(COMMIT_PATTERNS))
 def test_patterns_are_posix_ere(tmp_path, name):
     """grep -E (the hook) and Python re (discover) agree on every pattern."""
     import re
-    rx = angon.COMMIT_PATTERNS[name][0]
+    rx = COMMIT_PATTERNS[name][0]
     for subject in SUBJECTS:
         grep = subprocess.run(["grep", "-Eq", "--", rx], input=subject + "\n", text=True).returncode == 0
         assert grep == bool(re.match(rx, subject)), (rx, subject)
@@ -63,15 +54,15 @@ HOOK_SUBJECTS = {"conventional": "feat(api): x", "ticket-prefix": "ABC-12: x", "
 
 
 def test_every_pattern_has_a_hook_subject():
-    assert set(HOOK_SUBJECTS) == set(angon.COMMIT_PATTERNS)
+    assert set(HOOK_SUBJECTS) == set(COMMIT_PATTERNS)
 
 
-@pytest.mark.parametrize("name", list(angon.COMMIT_PATTERNS))
+@pytest.mark.parametrize("name", list(COMMIT_PATTERNS))
 def test_rendered_hook_accepts_matching_subject_per_pattern(tmp_path, name):
     """The rendered hook itself (not only the regex) on a message file, for every known format."""
     hook = tmp_path / "commit-msg"
-    cfg = {"conventions": {"commit_format": angon.COMMIT_PATTERNS[name][1]}}
-    hook.write_text(angon.git_hook_text("commit-msg", cfg, tmp_path))
+    cfg = {"conventions": {"commit_format": COMMIT_PATTERNS[name][1]}}
+    hook.write_text(git_hook_text("commit-msg", cfg, tmp_path))
     msg = tmp_path / "msg"
     msg.write_text(f"{HOOK_SUBJECTS[name]}\n\nBody.\n")
     proc = run(["sh", str(hook), str(msg)], env=GIT_ENV, check=False)
@@ -90,10 +81,10 @@ def test_hash_id_commit_end_to_end(cm):
 
 
 def test_commit_pattern_of_format():
-    for rx, fmt in angon.COMMIT_PATTERNS.values():
-        assert angon.commit_pattern(fmt) == rx
-    assert angon.commit_pattern(angon.DEFAULT_COMMIT_FORMAT) == r"^\[[0-9]+\] "
-    assert angon.commit_pattern("{whatever} custom") == ""
+    for rx, fmt in COMMIT_PATTERNS.values():
+        assert commit_pattern(fmt) == rx
+    assert commit_pattern(DEFAULT_COMMIT_FORMAT) == r"^\[[0-9]+\] "
+    assert commit_pattern("{whatever} custom") == ""
 
 
 def test_render_installs_commit_msg_with_pattern(cm):

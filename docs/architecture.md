@@ -6,8 +6,12 @@ a project map with a code index, and guards. It is rendered into a project direc
 
 ## Structure
 - `install.sh` — puts the tooling next to a project and prepares the first run.
-- `scripts/angon.py` — the CLI: config validation and migration (`apply-config`), `discover`, and `render`,
-  which generates `CLAUDE.md` and `.claude/` of a project from the enabled modules and records what it wrote
+- `scripts/angon.py` — the public CLI command, a launcher (repo root on `sys.path`, then `angon.cli.main`; ADR
+  0010 step 2, task #0135). The same CLI runs as `python3 -m angon`. The logic lives in `angon/config/` (`base`:
+  shared paths and constants; `load`: config validation and migration; `discover`; `export_setup` with its
+  `setup_template.sh`, which is not shipped to instances) and `angon/render/` (`overlay`: components over
+  `angon_local/`; `githooks`; `context`; `settings`; `plan`; `commands`: `render`, `apply-config`, `bootstrap`).
+  `render` generates `CLAUDE.md` and `.claude/` of a project from the enabled modules and records what it wrote
   in a manifest (with the tooling commit and the `VERSION`). With git-guard enabled it also installs the git
   `pre-push` hook (L2, ADR 0001 / 0003), the `commit-msg` hook (commit subject format, ADR 0006) and, with the
   `tasks` module, the `pre-commit` commit gate (green `tasks.py test` record at the committed tree, ADR 0019) into
@@ -22,7 +26,8 @@ a project map with a code index, and guards. It is rendered into a project direc
   guards; each imports only its own module, so a tool call pays for one small import), `status` (SessionStart),
   `context` (context monitor), `usage_guard`, `hud` (also the statusLine entry), `overlay` (the `angon_local/`
   digest), `env/envrun`, `db/` (`mcp`: dbmcp, `dbmap`), `maps/code_index`. The repo root must come first on
-  `sys.path`, because `scripts/angon.py` is also importable as `angon`.
+  `sys.path`, because `scripts/angon.py` (the launcher) is also importable as `angon`. Hooks never import
+  `angon.render` or `angon.config` (tested).
 - `angon/contracts/` — the contract registry (ADR 0013): `registry` (config key `contracts`, validation, graph,
   pairing rule of `next`), `openapi` (operation table, additive/breaking classification), `check` (binding check,
   state file, close checks, freeze), `cli`. `components/tasks/bin/contracts.py` is its thin CLI; the binding check

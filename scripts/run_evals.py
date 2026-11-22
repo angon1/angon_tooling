@@ -36,7 +36,7 @@ from pathlib import Path
 
 TOOLING = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(TOOLING / "scripts"))
-sys.path.insert(0, str(TOOLING))  # first: `angon` is the library package, not scripts/angon.py
+sys.path.insert(0, str(TOOLING))  # first: `angon` is the library package; scripts/angon.py is only its launcher
 import make_fixture as mf  # noqa: E402
 import make_playground as mp  # noqa: E402
 

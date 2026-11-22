@@ -47,6 +47,20 @@ EXPECTED = {  # task #0114: close gate fixes after the M4 review
     ".claude/angon/lib/angon/maps/__init__.py": "added",
     ".claude/angon/lib/angon/maps/code_index.py": "added",
     ".claude/angon/bin/code_index.py": "changed",
+    # task #0135: scripts/angon.py logic moved into angon/config and angon/render
+    ".claude/angon/lib/angon/config/__init__.py": "added",
+    ".claude/angon/lib/angon/config/base.py": "added",
+    ".claude/angon/lib/angon/config/load.py": "added",
+    ".claude/angon/lib/angon/render/__init__.py": "added",
+    ".claude/angon/lib/angon/render/overlay.py": "added",
+    ".claude/angon/lib/angon/render/githooks.py": "added",
+    ".claude/angon/lib/angon/render/context.py": "added",
+    ".claude/angon/lib/angon/render/settings.py": "added",
+    ".claude/angon/lib/angon/render/plan.py": "added",
+    ".claude/angon/lib/angon/render/commands.py": "added",
+    ".claude/angon/lib/angon/config/discover.py": "added",
+    ".claude/angon/lib/angon/config/export_setup.py": "added",
+    ".claude/angon/lib/angon/cli.py": "changed",
 }
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
 PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed",  # playground overrides tasks.py in angon_local/
