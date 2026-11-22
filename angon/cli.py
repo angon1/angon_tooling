@@ -11,7 +11,7 @@ Subcommands:
   --version   print the tooling version (the VERSION file)
 
 Stdlib only. The instance is fully owned by this script: every generated file is recorded in
-.claude/angon/manifest.json, and files that are no longer produced (e.g. a disabled module) are removed.
+.claude/angon/manifest.json, and files that are no longer produced (e.g. a disabled component) are removed.
 """
 import argparse
 import sys
@@ -39,7 +39,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("bootstrap", help="install the init-phase skills only")
     b.add_argument("--force", action="store_true")
-    dsc = sub.add_parser("discover", help="print repos/stacks/modules as JSON")
+    dsc = sub.add_parser("discover", help="print repos, stacks, components, packages and presets as JSON")
     dsc.add_argument("--deep", action="store_true",
                      help="also infer conventions per repo (commits, branches, commands, docs, DB, size) and propose a "
                      "contract registry from files copied across repos")

@@ -15,14 +15,14 @@ DATABASES = {
              "host_env": "PROD_DB_HOST", "port_env": "PROD_DB_PORT", "name_env": "PROD_DB_NAME",
              "user_env": "PROD_DB_USER", "password_env": "PROD_DB_PASSWORD", "owner_repo": "api"},
 }
-MODULES = ["core", "tasks", "env", "db", "permissions", "session-status"]
+COMPONENTS = ["core", "tasks", "env", "db", "permissions", "session-status"]
 
 
 @pytest.fixture
 def proj(project):
     git_repo(project.root / "svc-api", {"app/main.py": "x = 1\n"})
     git_repo(project.root / "svc-web")
-    project.config(components=MODULES, repos=TWO_REPOS, databases=DATABASES)
+    project.config(components=COMPONENTS, repos=TWO_REPOS, databases=DATABASES)
     project.angon("render")
     return project
 
@@ -117,13 +117,13 @@ def test_db_without_permissions_module_still_asks_for_writes(project):
     ({"x": {"url_env": "U", "map": "docs/db/local/schema.md"}}, "its own map path"),
 ])
 def test_databases_config_validation(project, change, error):
-    project.config(components=MODULES, repos=TWO_REPOS, databases={**DATABASES, **change})
+    project.config(components=COMPONENTS, repos=TWO_REPOS, databases={**DATABASES, **change})
     out = project.angon("render", check=False)
     assert out.returncode == 1 and error in out.stderr
 
 
 def test_db_module_requires_databases(project):
-    project.config(components=MODULES, repos=TWO_REPOS)
+    project.config(components=COMPONENTS, repos=TWO_REPOS)
     assert "needs a non-empty 'databases' map" in project.angon("render", check=False).stderr
 
 

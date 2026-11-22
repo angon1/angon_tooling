@@ -84,7 +84,7 @@ def plan_outputs(cfg, project_dir):
         if "__pycache__" not in src.parts:
             put(LIB_DEST / LIB_SRC / src.relative_to(TOOLING_ROOT / LIB_SRC), src.read_bytes(), file_mode(src))
 
-    header = GENERATED_NOTE.format(module=", ".join(enabled))
+    header = GENERATED_NOTE.format(component=", ".join(enabled))
     put("CLAUDE.md", (header + "\n\n" + "\n\n".join(p.strip() for p in claude_md_parts) + "\n").encode())
 
     if "db" in enabled:
@@ -108,7 +108,7 @@ def db_index(dbs):
         rows.append((f"`{name}`", spec["engine"], f"{source}: " + ", ".join(db_env_names(spec)),
                      spec["access"], "yes" if spec["local"] else "no", spec.get("owner_repo") or "-",
                      f"`{spec['map']}`"))
-    return (GENERATED_NOTE.format(module="db") + "\n\n# Databases\n\n"
+    return (GENERATED_NOTE.format(component="db") + "\n\n# Databases\n\n"
             "Connection data lives only in the env (names below): a local database in its repo's gitignored "
             "`.env`, a remote one in the user's system env. Never in config, code or chat.\n"
             "A local database runs on this machine — for a compose database, its container reached from the "

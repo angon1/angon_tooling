@@ -276,7 +276,7 @@ def databases(cfg):
     """Validated `databases` config with defaults filled in: [(name, spec)]. Holds env var NAMES only."""
     raw = cfg.get("databases")
     if not isinstance(raw, dict) or not raw:
-        die("the db module needs a non-empty 'databases' map in the config")
+        die("the db component needs a non-empty 'databases' map in the config")
     repo_names = {r["name"] for r in cfg["repos"]} | {repo_alias(r) for r in cfg["repos"]}
     out = []
     for name, spec in raw.items():

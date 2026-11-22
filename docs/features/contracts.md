@@ -417,7 +417,7 @@ Refs: ADR 0013, ADR 0014 · task #0085, task #0105
 - **THEN** none is found
 
 #### Scenario: Map refresh leaves a planned contract untouched
-- **GIVEN** the `maps` module
+- **GIVEN** the `maps` component
 - **WHEN** its files are searched for `tasks/`
 - **THEN** every mention forbids touching it
 

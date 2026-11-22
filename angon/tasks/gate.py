@@ -120,7 +120,7 @@ def newest_run(meta: dict, repo: str, check: str) -> dict | None:
 def gate_rows(project_dir: Path, cfg: dict, meta: dict, changed: dict, skip=()) -> list:
     """Rows {repo, check, ok, detail} for every repo with a diff: each required check (test, lint, close_checks whose
     paths match) needs its newest record green at the committed tree; then the companion paths (test-paths, spec)
-    when a code path changed (not a test path, not *.md, not docs/), and with the specialists module the specialist
+    when a code path changed (not a test path, not *.md, not docs/), and with the specialists component the specialist
     report (reports.close_row, ADR 0018). Checks in skip are ok with `skipped`."""
     rows = []
     for repo, paths in changed.items():

@@ -79,7 +79,7 @@ Refs: ADR 0001, ADR 0004, task #0014, task #0016, task #0045
 Render SHALL install a git pre-push hook in every configured repo that takes task branches, which rejects any
 `git push` that updates or deletes the base branch, whatever started the push; an existing pre-push hook SHALL be
 kept and run after the check; with `core.hooksPath` set render SHALL NOT install and SHALL warn; a trunk repo SHALL
-get no hook, and a repo that becomes trunk, leaves the config or loses the git-guard module SHALL get its original
+get no hook, and a repo that becomes trunk, leaves the config or loses the git-guard component SHALL get its original
 hook back.
 Refs: ADR 0001, ADR 0003, task #0017
 
@@ -103,7 +103,7 @@ Refs: ADR 0001, ADR 0003, task #0017
 
 #### Scenario: trunk repo and removal
 - **GIVEN** a repo with `workflow: trunk`, or one that had the hook and became trunk, left the config or lost the
-  git-guard module
+  git-guard component
 - **WHEN** render runs
 - **THEN** the repo has no angon hook, and a chained original is back in place; a hook without the angon marker is
   never touched
@@ -234,7 +234,7 @@ Refs: ADR 0001, ADR 0004, task #0016 (decided by: project owner, 2026-11-14, tas
 - **THEN** the guard lets the command through
 
 #### Scenario: deny rules rendered
-- **GIVEN** a project with the git-guard module, with or without its own `permissions.deny`
+- **GIVEN** a project with the git-guard component, with or without its own `permissions.deny`
 - **WHEN** the tooling is rendered
 - **THEN** `.claude/settings.json` denies `Bash(gh pr merge)` and `Bash(gh pr merge *)`, next to the project's own
   deny rules, each rule once
@@ -311,7 +311,7 @@ Refs: ADR 0006, ADR 0008, task #0024, task #0050
 - **THEN** no subject is checked: trunk repos get no git hooks
 
 ### Requirement: A commit on a task branch needs a green test record of its tree
-With the `tasks` module, render SHALL install a git pre-commit hook next to the pre-push hook (same repos, chaining,
+With the `tasks` component, render SHALL install a git pre-commit hook next to the pre-push hook (same repos, chaining,
 update, removal and `core.hooksPath` rules) unless `git_guard.commit_gate` is false. On a branch that is the `branch`
 of an open work task holding the repo, the hook SHALL reject the commit unless the newest `tasks.py test` record of
 `test` and of `lint` (when configured) is green with a `tree` equal to `git write-tree` of the index being committed;
@@ -337,8 +337,8 @@ Refs: ADR 0019, ADR 0017, task #0121
 - **WHEN** anyone commits
 - **THEN** the commit is made without a check
 
-#### Scenario: opt-out and missing tasks module
-- **GIVEN** `git_guard.commit_gate: false`, or a project without the `tasks` module
+#### Scenario: opt-out and missing tasks component
+- **GIVEN** `git_guard.commit_gate: false`, or a project without the `tasks` component
 - **WHEN** render runs
 - **THEN** no pre-commit hook is installed, and an installed one is removed (a chained original is restored)
 

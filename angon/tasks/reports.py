@@ -115,7 +115,7 @@ def next_path(folder: Path, prefix: str) -> Path:
 
 def required_headings(cfg: dict, repo: str, enabled: list) -> tuple[str, ...]:
     """The report headings the repo's specialist must use, in order: Feature impact only where the specialist
-    template renders it (the docs module on and no specs of the repo's own, scripts/angon.py `repo_feature_line`)."""
+    template renders it (the docs component on and no specs of the repo's own, scripts/angon.py `repo_feature_line`)."""
     entry = next((r for r in cfg.get("repos", []) if r["name"] == repo), {})
     feature = "docs" in enabled and entry.get("spec") in (None, "none")
     return tuple(h for h in REPORT_HEADINGS if feature or h not in OPTIONAL_HEADINGS)

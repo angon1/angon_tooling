@@ -20,8 +20,8 @@ links them from project_dir, so every path in the tooling stays the same.
 
 ## Installation
 Requires Python >= 3.12 (stdlib only, no PyPI packages), `git` and the `claude` CLI. POSIX only (Linux/macOS/WSL).
-Optional: `gh` (agents open PRs, PRs in the session HUD, `prchecks`), `uv` (module `db`: database map and MCP
-server), `make` (the project Makefile of module `ops`).
+Optional: `gh` (agents open PRs, PRs in the session HUD, `prchecks`), `uv` (component `db`: database map and MCP
+server), `make` (the project Makefile of component `ops`).
 ```bash
 mkdir my_project && cd my_project
 git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
@@ -81,7 +81,7 @@ runs it to clone angon_tooling + all repos, get the project config and names-onl
 | project data | `tasks/`, `notes/`, other `docs/` | dirs / symlinks only | `tasks.py cleanup` lists candidates by convention |
 
 Three render-time warnings concern project-owned files, and each one is printed once: a project file that still names
-a generated file this render removed (a module's `"renamed"` map gives the new name), an `angon_local/` file
+a generated file this render removed (a component's `"renamed"` map gives the new name), an `angon_local/` file
 whose upstream original changed after the override was made, and one whose upstream original was removed. The maps
 ADR 0014 dropped (`docs/repos/`, `docs/api-contracts.md`, `docs/change-recipes.md`) get a warning on every render
 while they exist; render never deletes them.
@@ -106,18 +106,18 @@ Project knobs (all optional):
   overrides the coordinator in `.claude/settings.local.json` or with `/model`; `repos[].model` puts one repo's
   specialist on another model.
 - `repos[].spec: "openspec" | "speckit"` — the repo is spec-driven (discover detects it; session-status flags drift).
-  The specialist reads the specs and reports the spec delta; the `openspec` module adds the full change flow.
+  The specialist reads the specs and reports the spec delta; the `openspec` component adds the full change flow.
 - `repos[].git: "ask" | "commit" | "push"` (default `commit`) — how much git the agents do without asking:
   nothing (`ask`: every commit and push is asked); commit green steps on the task branch, push and PR asked
   (`commit`); or also push the task branch and open the PR (`push`). Never merge, never force-push the base
-  branch (git-guard). With the `permissions` module the level is enforced by rendered `ask`/`allow` rules for
+  branch (git-guard). With the `permissions` component the level is enforced by rendered `ask`/`allow` rules for
   `git -C <repo> commit|add|push`, `gh pr create` (strictest level of all repos) and `ask` rules for the cwd forms
   `git commit|push` (never allowed: they run in any directory), so Claude Code prompts even in auto or bypass
   mode (ADR 0005, 0008). Not time-boxed: change it when the
   project phase changes.
 - `tasks: {"roadmap_html": true | false}` (default `true`) — whether `tasks.py build-map` writes `tasks/ROADMAP.html`; `false` stops writing it and leaves an existing file alone.
-- `hud: {"max_tasks": 2}` (default `2`) — with the `hud` module: how many in-progress tasks the status line lists (lowest id first), then `+N more`; a large value lists all. Not a schema key: read from the config when the status line runs.
-- `hud: {"usage_warn_at": 90, "usage_warn_at_high_context": 85, "usage_warn_at_weekly": 90}` (percent of the 5h usage window, the 5h window in a context above 200k tokens, and the weekly window) — with the `hud` module: the level at which the `usage_guard` hook tells the session to start no new subagents, save the memo and offer `/angon-handoff` (once per session, window and reset), and at which the HUD shows the window's value bold red. Not schema keys: read from the config when the hook and the status line run.
+- `hud: {"max_tasks": 2}` (default `2`) — with the `hud` component: how many in-progress tasks the status line lists (lowest id first), then `+N more`; a large value lists all. Not a schema key: read from the config when the status line runs.
+- `hud: {"usage_warn_at": 90, "usage_warn_at_high_context": 85, "usage_warn_at_weekly": 90}` (percent of the 5h usage window, the 5h window in a context above 200k tokens, and the weekly window) — with the `hud` component: the level at which the `usage_guard` hook tells the session to start no new subagents, save the memo and offer `/angon-handoff` (once per session, window and reset), and at which the HUD shows the window's value bold red. Not schema keys: read from the config when the hook and the status line run.
 - `contracts: {"<id>": {"type", "provider", "source", "generate", "consumers": [{"repo", "copy", "codegen"}]}}` (optional, ADR 0013) — the registry of contract files: which file a provider repo exports (`source`, made by `generate`) and which consumer repos keep a byte copy (`copy`, types made by `codegen`). `type` is `openapi` (JSON) or `file` (any single file, compared by hash); the removed `narrative` type stops render and `apply-config` with the steps to migrate (ADR 0014); repos by name or alias; paths relative to the repo, no `..`; id `[a-z][a-z0-9-]{0,40}`. Render and `apply-config` list every invalid entry at once. Library: `angon/contracts/registry.py`.
 - `env: {"access": "forbidden" | "local" | "allowed"}` (default `forbidden`) and `repos[].env_access` (per-repo
   override) — what the env guard opens (ADR 0007): nothing (`forbidden`); only the repo's top-level gitignored
@@ -133,7 +133,7 @@ hook blocks writes there). Project-specific changes live in `project_dir/angon_l
 ```
 angon_local/stacks/fastapi.md                           replaces the upstream stack (or adds a new one)
 angon_local/components/tasks/skills/angon-new-task/SKILL.md replaces one file of an upstream component
-angon_local/components/team/{component.json,skills/...}    a whole new component (enable it in `modules`)
+angon_local/components/team/{component.json,skills/...}    a whole new component (enable it in `components`)
 ```
 `render` overlays it (local file wins, new files are added; a local `component.json` replaces the upstream one
 whole) and validates the merged tree (ADR 0011); `session-status` flags a changed overlay;
@@ -146,13 +146,13 @@ The instance is regenerated, never patched. Edit `angon_tooling/` (or `.claude/a
 python3 angon_tooling/scripts/angon.py render   # or /angon-init --regenerate
 ```
 Every generated file is recorded in `.claude/angon/manifest.json`. Files no longer produced (e.g. from a
-disabled module) are removed. Pre-existing files are never overwritten silently: `render` refuses, and
+disabled component) are removed. Pre-existing files are never overwritten silently: `render` refuses, and
 `--adopt` backs them up to `notes/angon_backup/` first. Your own overrides go in `.claude/settings.local.json`
 and `CLAUDE.local.md`, which are never touched.
 
 ## Components
-Each component in `components/<name>/` is self-contained and optional (`core` is always on); the config key
-`modules` lists the enabled ones:
+Each component in `components/<name>/` is self-contained and optional (`core` is always on); the config keys
+`packages` and `components` select the enabled ones (Packages, below):
 
 | component | provides |
 |---|---|
@@ -162,7 +162,7 @@ Each component in `components/<name>/` is self-contained and optional (`core` is
 | `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported: product, request flow, local run) + `angon-update-project-map` skill; `bin/code_index.py` (deterministic code index: `build`, `query`, `explain`; ADR 0014) |
 | `specialists` | `angon-<alias>-specialist` agent per repo + path-scoped `.claude/rules/angon-repo-<alias>.md`, built from the repo's stacks (`repos[].stacks`) |
-| `git-guard` | Git hooks installed by render in every repo with task branches: `pre-push` (L2: rejects pushes that update or delete the base branch) `commit-msg` (rejects a subject that does not match `conventions.commit_format`; merge/revert/fixup subjects pass; a format with no known pattern is not checked) and, with the `tasks` module, `pre-commit` (ADR 0019: on a task branch the commit's tree needs a green `tasks.py test` record of test and lint; off with `git_guard.commit_gate: false`; a commit in a linked worktree (`isolation: "worktree"`) matches no configured repo path and passes, a known limit). All apply to human commits and pushes too, `--no-verify` is the human way out; an existing hook is chained, `core.hooksPath` skips them with a warning, trunk repos get none. Plus a PreToolUse hook: no PR merges (`gh pr merge`, `gh api` REST/GraphQL; plus `permissions.deny` rules for `gh pr merge`), no switching off the pre-push hook (`--no-verify` / `core.hooksPath` on a push that may reach the base, `core.hooksPath` writes, `send-pack`, `http-push`) or the commit hooks (`git commit --no-verify` / `-n`, `-c core.hooksPath` on a commit), no local moves of the base branch (merge, rebase, cherry-pick, commit, reset, `branch -f`; trunk repos exempt), no pushes that update or delete it (trunk repos: no force-push or deletion of it), no Claude co-author trailers and hides Claude Code attribution (both off with `git_guard.hide_attribution: false`); it also looks behind wrappers, `VAR=` prefixes, one level of `sh -c` / `eval` and xargs; plausible mistakes only, what it cannot read passes (ADR 0004) |
+| `git-guard` | Git hooks installed by render in every repo with task branches: `pre-push` (L2: rejects pushes that update or delete the base branch) `commit-msg` (rejects a subject that does not match `conventions.commit_format`; merge/revert/fixup subjects pass; a format with no known pattern is not checked) and, with the `tasks` component, `pre-commit` (ADR 0019: on a task branch the commit's tree needs a green `tasks.py test` record of test and lint; off with `git_guard.commit_gate: false`; a commit in a linked worktree (`isolation: "worktree"`) matches no configured repo path and passes, a known limit). All apply to human commits and pushes too, `--no-verify` is the human way out; an existing hook is chained, `core.hooksPath` skips them with a warning, trunk repos get none. Plus a PreToolUse hook: no PR merges (`gh pr merge`, `gh api` REST/GraphQL; plus `permissions.deny` rules for `gh pr merge`), no switching off the pre-push hook (`--no-verify` / `core.hooksPath` on a push that may reach the base, `core.hooksPath` writes, `send-pack`, `http-push`) or the commit hooks (`git commit --no-verify` / `-n`, `-c core.hooksPath` on a commit), no local moves of the base branch (merge, rebase, cherry-pick, commit, reset, `branch -f`; trunk repos exempt), no pushes that update or delete it (trunk repos: no force-push or deletion of it), no Claude co-author trailers and hides Claude Code attribution (both off with `git_guard.hide_attribution: false`); it also looks behind wrappers, `VAR=` prefixes, one level of `sh -c` / `eval` and xargs; plausible mistakes only, what it cannot read passes (ADR 0004) |
 | `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command; the git level as `ask`/`allow` rules for commit, push and `gh pr create` (ADR 0005); plus `permissions.allow/ask/deny` from the config |
 | `session-status` | SessionStart hook: in-progress tasks (+ newest handoff), the queue, standing orders of in-progress milestones, another coordinator session active in the last 10 min, repo branches (trunk repos may be dirty), stale database maps, stale instance |
 | `hud` | opt-in status line (`statusLine` entry + `bin/statusline.py`, ADR 0012): in-progress task(s) with the next unchecked step of the memo's Plan, model, context % (yellow 70, red 85), branch of the task's repos (`*` dirty, `≠` wrong branch), 5h / weekly usage when Claude Code sends it, plus a `UserPromptSubmit` hook that warns before the 5h limit; never fails, fits `COLUMNS`; `hud.max_tasks` sets how many tasks it lists. Needs `tasks` |
@@ -200,7 +200,7 @@ A `__repo__` in a file path renders that file once per repo, named by the repo a
 `repo_stacks`, `repo_stacks_rules`, `repo_stacks_knowledge`, `repo_extra_rules`, `repo_workflow`, `repo_spec`,
 `repo_spec_line`, `repo_feature_line` (and `specialist_model` with the repo's own `model`).
 Template variables: `project_name`, `project_description`, `language`, `base_branch`, `task_types`,
-`commit_format`, `modules`, `repos_table`, `layout_section`, `system_env_list`, `env_access_list`, `docs_hub`, `repos_layout`, `specialists_list`,
+`commit_format`, `components`, `repos_table`, `layout_section`, `system_env_list`, `env_access_list`, `docs_hub`, `repos_layout`, `specialists_list`,
 `specialist_model`, `helper_model`, `openspec_command`, `openspec_repos`, `handoff_warn_at`, `rendered_at`, `skills_routing`; with `db` enabled also `db_names`, `db_list`,
 `db_mcp_servers`.
 An unknown variable is an error.

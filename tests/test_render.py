@@ -7,13 +7,13 @@ from angon.config import export_setup
 from angon.config.discover import infer_commit_convention
 from angon.config.load import git_level
 from angon.render.context import git_level_rules
-from conftest import ALL_MODULES, TOOLING, TWO_REPOS, git_repo
+from conftest import ALL_COMPONENTS, TOOLING, TWO_REPOS, git_repo
 
 
 def full(project):
     git_repo(project.root / "svc-api", {"app/main.py": "x = 1\n"})
     git_repo(project.root / "svc-web")
-    return project.config(components=ALL_MODULES, repos=TWO_REPOS)
+    return project.config(components=ALL_COMPONENTS, repos=TWO_REPOS)
 
 
 def test_first_render_generates_instance_and_seeds(project):
@@ -318,7 +318,7 @@ def test_apply_config_validates_before_installing(project):
 def test_ops_module_seeds_makefile_and_allowlist(project):
     from conftest import run
     full(project)
-    project.config(components=ALL_MODULES + ["ops"], repos=TWO_REPOS)
+    project.config(components=ALL_COMPONENTS + ["ops"], repos=TWO_REPOS)
     project.angon("render")
     assert project.exists(".claude/skills/angon-ops/SKILL.md") and project.exists(".claude/agents/angon-log-reader.md")
     mk = project.read("Makefile")
@@ -657,7 +657,7 @@ def test_render_warns_about_dropped_maps_and_overrides_of_removed_files(project)
 
 def test_models_default_per_role_and_can_be_changed(project):
     cfg = full(project)
-    cfg["components"] = ALL_MODULES + ["ops", "db"]
+    cfg["components"] = ALL_COMPONENTS + ["ops", "db"]
     cfg["databases"] = {"local": {"engine": "postgres", "local": True, "access": "read_only",
                                   "url_env": "DATABASE_URL", "owner_repo": "api"}}
 

@@ -139,7 +139,7 @@ Refs: ADR 0010 · task #0064
 - **THEN** the project is found from the script's own path
 
 ### Requirement: make target
-The ops module's seeded Makefile SHALL have a `roadmap` target taking `milestone=` and `format=`. An existing
+The ops component's seeded Makefile SHALL have a `roadmap` target taking `milestone=` and `format=`. An existing
 Makefile is project-owned and is not changed by a render.
 Refs: task #0064
 

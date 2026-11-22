@@ -43,7 +43,7 @@ def build_context(cfg, enabled):
         "base_branch": conv.get("base_branch", "main"),
         "task_types": " | ".join(conv.get("task_types", ["feature", "bugfix", "hotfix", "analysis"])),
         "commit_format": conv.get("commit_format", DEFAULT_COMMIT_FORMAT),
-        "modules": ", ".join(enabled),
+        "components": ", ".join(enabled),
         "rendered_at": dt.date.today().isoformat(),
         "handoff_warn_at": " and ".join(f"{int(t) // 1000}k" for t in sorted(
             cfg.get("handoff", {}).get("warn_at_tokens", [200000, 400000]))),
@@ -221,7 +221,7 @@ SPEC_NAMES = {"openspec": "OpenSpec", "speckit": "Spec Kit"}
 
 
 def spec_section(spec, flow):
-    """The specialist's section for a spec-driven repo ("" for none). flow = the openspec module is enabled."""
+    """The specialist's section for a spec-driven repo ("" for none). flow = the openspec component is enabled."""
     if spec == "openspec":
         change = ("Your brief names the change (`openspec/changes/<id>/`): implement its `tasks.md` in order and "
                   "tick each item as you finish it. A spec delta the change lacks is a finding: report it." if flow
@@ -247,11 +247,12 @@ def spec_section(spec, flow):
 
 def commit_gated(cfg, ctx, repo):
     """True when render installs the pre-commit commit gate (ADR 0019) in this repo."""
-    enabled = ctx["modules"].split(", ")
+    enabled = ctx["components"].split(", ")
     return "git-guard" in enabled and repo.get("workflow") != "trunk" and "pre-commit" in wanted_git_hooks(cfg, enabled)
 
 
 def repo_context(ctx, cfg, repo, stacks):
+    enabled = ctx["components"].split(", ")
     names = repo.get("stacks", [])
     unknown = [n for n in names if n not in stacks]
     if unknown:
@@ -283,12 +284,12 @@ def repo_context(ctx, cfg, repo, stacks):
                              f"{'the commit and ' if commit_gated(cfg, ctx, repo) else ''}"
                              f"close need a green record of the committed tree. Run it with `run_in_background` "
                              f"when the suite may take longer than the 120 s Bash limit."
-                             if "tasks" in ctx["modules"].split(", ") and (repo.get("test_command")
+                             if "tasks" in enabled and (repo.get("test_command")
                                                                          or repo.get("lint_command")) else ""),
-        "repo_spec": spec_section(repo.get("spec"), "openspec" in ctx["modules"].split(", ")),
+        "repo_spec": spec_section(repo.get("spec"), "openspec" in enabled),
         "repo_feature_line": ("\n  - `## Feature impact` — none, or the requirements and scenarios of `docs/features/` "
                               "that you added or changed (in this task, from the brief's feature delta)"
-                              if "docs" in ctx["modules"].split(", ") and repo.get("spec") in (None, "none") else ""),
+                              if "docs" in enabled and repo.get("spec") in (None, "none") else ""),
         "repo_spec_line": {"openspec": "- Specs: OpenSpec. Current behavior is in `openspec/specs/`; behavior changes "
                                        "go through `openspec/changes/<id>/`, never by editing the specs directly.",
                            "speckit": "- Specs: Spec Kit. Read `.specify/memory/constitution.md` before changes; "
@@ -306,8 +307,8 @@ def render_text(text, ctx, where):
     return re.sub(r"\{\{\s*([a-z_]+)\s*\}\}", sub, text)
 
 
-def add_generated_note(text, module):
-    note = GENERATED_NOTE.format(module=module)
+def add_generated_note(text, component):
+    note = GENERATED_NOTE.format(component=component)
     if text.startswith("---\n"):
         end = text.find("\n---\n", 4)
         if end != -1:

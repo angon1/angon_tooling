@@ -10,7 +10,7 @@ from angon import hud, prs
 from angon.contracts import check
 from angon.tasks.current import in_progress, next_step
 from angon.tasks.store import load_config
-from conftest import ALL_MODULES, git_repo, run
+from conftest import ALL_COMPONENTS, git_repo, run
 from test_prs import fake_gh, gh_prints, wait_for, GH_JSON
 
 REAL_ENSURE_FRESH = prs.ensure_fresh
@@ -314,7 +314,7 @@ def test_render_with_failing_gh_has_no_rows(proj, tmp_path, monkeypatch):
 
 @pytest.fixture
 def rendered(project):
-    project.config(components=ALL_MODULES + ["hud"], repos=[])
+    project.config(components=ALL_COMPONENTS + ["hud"], repos=[])
     project.angon("render")
     return project
 
@@ -325,7 +325,7 @@ def statusline(project, stdin, env=None):
 
 
 def test_module_off_by_default(project):
-    project.config(components=ALL_MODULES, repos=[])
+    project.config(components=ALL_COMPONENTS, repos=[])
     project.angon("render")
     assert not project.exists(".claude/angon/bin/statusline.py")
     assert "statusLine" not in json.loads(project.read(".claude/settings.json"))

@@ -158,13 +158,13 @@ Refs: task #0111, task #0112
   file and the name
 
 ### Requirement: Always-loaded CLAUDE.md holds role, routing and hard rules
-Workflow rules of the tasks, docs and core modules SHALL render into path-scoped rules files
+Workflow rules of the tasks, docs and core components SHALL render into path-scoped rules files
 (`.claude/rules/angon-tasks.md`, `angon-docs.md`, `angon-tooling.md`), read by the skill step that needs them.
 Every rendered `.claude/rules/*.md` SHALL have a valid, non-empty `paths:` list.
 Refs: ADR 0015 ("Where the remaining prompt rules live"), task #0112
 
 #### Scenario: ADR rules on demand
-- **GIVEN** the docs module enabled
+- **GIVEN** the docs component enabled
 - **WHEN** render runs
 - **THEN** `CLAUDE.md` has the "Project docs" section without the ADR criteria, and `.claude/rules/angon-docs.md`
   has "When a decision needs an ADR" and "ADR flow inside a task"

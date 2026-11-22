@@ -11,10 +11,10 @@ a project map with a code index, and guards. It is rendered into a project direc
   shared paths and constants; `load`: config validation and migration; `discover`; `export_setup` with its
   `setup_template.sh`, which is not shipped to instances) and `angon/render/` (`overlay`: components over
   `angon_local/`; `githooks`; `context`; `settings`; `plan`; `commands`: `render`, `apply-config`, `bootstrap`).
-  `render` generates `CLAUDE.md` and `.claude/` of a project from the enabled modules and records what it wrote
+  `render` generates `CLAUDE.md` and `.claude/` of a project from the enabled components and records what it wrote
   in a manifest (with the tooling commit and the `VERSION`). With git-guard enabled it also installs the git
   `pre-push` hook (L2, ADR 0001 / 0003), the `commit-msg` hook (commit subject format, ADR 0006) and, with the
-  `tasks` module, the `pre-commit` commit gate (green `tasks.py test` record at the committed tree, ADR 0019) into
+  `tasks` component, the `pre-commit` commit gate (green `tasks.py test` record at the committed tree, ADR 0019) into
   `.git/hooks` of every repo that takes task branches; `.git/hooks` is local and untracked.
 - `scripts/test_matrix.py` — runs the tests on every supported Python and writes the result attached to a
   release (the release gate, ADR 0002).

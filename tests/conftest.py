@@ -73,7 +73,7 @@ def project(tmp_path):
     return Project(tmp_path)
 
 
-ALL_MODULES = ["core", "tasks", "tmp-guard", "handoff", "maps", "specialists",
+ALL_COMPONENTS = ["core", "tasks", "tmp-guard", "handoff", "maps", "specialists",
                "git-guard", "permissions", "session-status", "feedback", "env"]
 
 TWO_REPOS = [

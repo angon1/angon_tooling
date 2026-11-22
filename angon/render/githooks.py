@@ -25,7 +25,7 @@ def commit_pattern(fmt):
 
 def wanted_git_hooks(cfg, enabled):
     """The git hooks a branch repo gets: pre-push and commit-msg, plus the pre-commit commit gate (ADR 0019) with the
-    tasks module unless `git_guard.commit_gate` is false."""
+    tasks component unless `git_guard.commit_gate` is false."""
     gate = "tasks" in enabled and cfg.get("git_guard", {}).get("commit_gate", True)
     return tuple(n for n in GIT_HOOKS if n != "pre-commit" or gate)
 

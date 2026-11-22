@@ -1,5 +1,5 @@
 #!/bin/sh
-# angon-pre-commit: installed by angon_tooling render (git-guard module, ADR 0019).
+# angon-pre-commit: installed by angon_tooling render (git-guard component, ADR 0019).
 # Do not edit: render rewrites it. A hook that was here before is kept as pre-commit.angon-orig and runs after this check.
 tasks=@TASKS_PY@
 if [ -f "$tasks" ]; then

@@ -1,1 +1,1 @@
-{"description": "Local module: user journeys", "requires": ["core"]}
+{"description": "Local component: user journeys", "requires": ["core"]}

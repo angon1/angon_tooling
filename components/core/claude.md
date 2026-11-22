@@ -67,4 +67,4 @@ Tooling is regenerated, never patched in place:
 - `angon_tooling/` is upstream: **do not edit it** (a guard hook blocks it).
 How to change the project's tooling (config keys, `angon_local/` overrides, apply-config, render):
 `.claude/rules/angon-tooling.md`; read it first.
-Enabled modules: {{modules}}.
+Enabled components: {{components}}.

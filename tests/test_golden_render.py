@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 
@@ -72,7 +73,13 @@ EXPECTED = {  # task #0114: close gate fixes after the M4 review
     ".claude/angon/lib/angon/packages.py": "added",
     ".claude/angon/lib/angon/manifest.py": "added",  # instance readers take the enabled components from the manifest
     ".claude/settings.json": "changed",  # canonical component order (packages.json): hook order
+    ".claude/angon/lib/angon/contracts/check.py": "changed",  # task #0137: vocabulary in a docstring
 }
+# task #0137: vocabulary module -> component in the generated header and the prose; every rendered file of these
+# kinds changes (the before/after line diff is in tasks/0137_*/logs/render_diff_c3_*.txt)
+VOCAB = re.compile(r"^(\.claude/(skills|agents|rules)/.+\.md|CLAUDE\.md|angon-get-fresh-main\.sh|(.+/)?docs/db/README\.md"
+                   r"|[^/]+/\.git/hooks/(commit-msg|pre-commit|pre-push))$")
+VOCAB_COUNT = {"shop": 30, "playground": 34}
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
 PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed",  # playground overrides tasks.py in angon_local/
                      ".claude/agents/angon-worker-specialist.md": "changed",
@@ -101,7 +108,9 @@ INPUTS = {"playground": {  # task #0128: angon_local/modules/ -> angon_local/com
 def test_render_differs_from_baseline_only_as_expected(case, tmp_path):
     baseline = json.loads((golden.GOLDEN / f"render_{case}.json").read_text())
     now = golden.snapshot(golden.render_case(case, tmp_path / "p"))
-    assert golden.diff(baseline, now) == {**EXPECTED, **PER_CASE.get(case, {}), **INPUTS.get(case, {})}
+    vocab = {p: "changed" for p in baseline if VOCAB.match(p)}
+    assert len(vocab) == VOCAB_COUNT[case]
+    assert golden.diff(baseline, now) == {**EXPECTED, **PER_CASE.get(case, {}), **vocab, **INPUTS.get(case, {})}
 
 
 def test_snapshot_does_not_depend_on_the_render_date(tmp_path):

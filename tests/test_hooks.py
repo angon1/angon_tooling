@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from conftest import ALL_MODULES, TWO_REPOS, git_repo
+from conftest import ALL_COMPONENTS, TWO_REPOS, git_repo
 from guard_variants import TMP_GUARD_ROWS, TOOLING_GUARD_ROWS, check_row, guard_event
 
 
@@ -12,7 +12,7 @@ from guard_variants import TMP_GUARD_ROWS, TOOLING_GUARD_ROWS, check_row, guard_
 def proj(project):
     git_repo(project.root / "svc-api", {"app.py": "x\n"})
     git_repo(project.root / "svc-web", {"a.js": "x\n"})
-    project.config(components=ALL_MODULES, repos=TWO_REPOS, handoff={"warn_at_tokens": [400000, 200000]})
+    project.config(components=ALL_COMPONENTS, repos=TWO_REPOS, handoff={"warn_at_tokens": [400000, 200000]})
     project.angon("render")
     subprocess.run(["git", "-C", str(project.root / "svc-api"), "checkout", "-qb", "feature/x"], check=True)
     return project
@@ -340,7 +340,7 @@ def test_session_status_claude_code_version(proj, version, warned):
         assert lines == []
 
 
-# ---------------------------------------------------------------- report capture (tasks module, ADR 0018)
+# ---------------------------------------------------------------- report capture (tasks component, ADR 0018)
 
 def test_report_capture_is_registered_and_runs_in_the_instance(proj):
     hooks = json.loads(proj.read(".claude/settings.json"))["hooks"]["SubagentStop"]

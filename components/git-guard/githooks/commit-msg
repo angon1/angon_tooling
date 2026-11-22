@@ -1,5 +1,5 @@
 #!/bin/sh
-# angon-commit-msg: installed by angon_tooling render (git-guard module, ADR 0006).
+# angon-commit-msg: installed by angon_tooling render (git-guard component, ADR 0006).
 # Do not edit: render rewrites it. A hook that was here before is kept as commit-msg.angon-orig and runs after this check.
 pattern=@SUBJECT_RE@
 format=@COMMIT_FORMAT@
