@@ -241,7 +241,7 @@ def spec_section(spec, flow):
         return ("## Specs (Spec Kit)\n"
                 "This repo uses Spec Kit: `.specify/memory/constitution.md` holds its principles, `specs/NNN-<feature>/` "
                 "the spec, plan and tasks of each feature.\n"
-                "- Read the constitution before any change. It outranks the stack rules below.\n"
+                "- Read the constitution before any change. It outranks the stack rules.\n"
                 "- If your brief names a feature dir, follow its `spec.md` / `plan.md` / `tasks.md` and tick tasks as "
                 "done. Run no Spec Kit command and create no feature dir unless the brief says so.\n"
                 "- Add to your report: **Spec impact:** none, or the spec/plan statements the change affects.\n")
@@ -274,7 +274,7 @@ def repo_context(ctx, cfg, repo, stacks):
         "repo_description": repo.get("description", "").strip() or "(no description)",
         "repo_tech": ", ".join(repo.get("tech", [])) or "unknown",
         "repo_test_command": test_label(repo, "{}", "unknown — ask the coordinator"),
-        "repo_lint_command": repo.get("lint_command") or "none configured (use the lint/format checks of the rules below)",
+        "repo_lint_command": repo.get("lint_command") or "none configured (use the lint/format checks of the stack rules)",
         "repo_git": git_level(repo),
         "repo_workflow": ("trunk: work directly on the base branch, no task branch" if repo.get("workflow") == "trunk"
                           else "a task branch per task"),

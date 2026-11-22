@@ -19,6 +19,9 @@ version.
   handoff, tasks), and render deletes every file there that no enabled component declares or that is older than 7
   days (also `*.tmp` of an interrupted write); a removed script's `__pycache__/*.pyc` goes with it; the render that
   disables a component names its seeds as kept. `tests/test_disabled_component.py` checks every optional component.
+- Config key `core.claude_md_words_soft_limit` (default 3000, task #0132): render prints one warning when the
+  rendered `CLAUDE.md` has more words, with the count and its three largest sections. Warning only; an invalid value
+  stops render and apply-config. No schema change (optional key in schema 3).
 
 ### Fixed
 - The `permissions` component no longer allows `tasks.py` and `CLAUDE.md` no longer names the status page when
@@ -29,6 +32,10 @@ version.
   concurrent runs in one repo do not race on it (task #0127, M4 review F11).
 
 ### Changed
+- Stack rules and repo-specific rules (`repos[].rules`) render only in the path-scoped repo rule
+  (`.claude/rules/angon-repo-<alias>.md`); the specialist agent no longer repeats them and points to the file, which
+  loads when the specialist reads a file of its repo (task #0132). `tests/test_prompt_text.py` now treats an agent and
+  a repo rule as separate files, so a copy between them fails.
 - The specialist brief says to run `tasks.py test` with `run_in_background` when the suite may exceed the 120 s Bash
   limit (task #0127, M4 review F11).
 - README: a commit in a linked worktree matches no configured repo and passes the commit gate (documented limit,

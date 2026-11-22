@@ -21,6 +21,28 @@ RENDERED_SUFFIXES = {".md"}
 REPO_PLACEHOLDER = "__repo__"  # in a component file path: rendered once per repo, named by the repo alias
 
 
+def claude_md_words(text):
+    """Words of a rendered CLAUDE.md; `@` import lines do not count (their files load on their own)."""
+    return len(" ".join(line for line in text.splitlines() if not line.lstrip().startswith("@")).split())
+
+
+def claude_md_soft_limit_warning(text, limit):
+    """One warning line when CLAUDE.md is over the soft limit (core.claude_md_words_soft_limit), else None."""
+    count = claude_md_words(text)
+    if count <= limit:
+        return None
+    sections, name = {}, None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            name = line[3:].strip()
+        if name:
+            sections[name] = sections.get(name, 0) + claude_md_words(line)
+    largest = sorted(sections.items(), key=lambda s: -s[1])[:3]
+    return (f"CLAUDE.md has {count} words > core.claude_md_words_soft_limit {limit}: review what can move to "
+            f"path-scoped rules or skills (angon_local/); largest sections: "
+            + ", ".join(f"{n} {w}" for n, w in largest))
+
+
 def expand_repos(dest, cfg):
     """A destination path, once per repo alias if it holds __repo__."""
     if REPO_PLACEHOLDER not in dest:

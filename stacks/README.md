@@ -14,5 +14,6 @@ tech_tokens: comma, separated, tokens   # matched against the tech detected by `
 ## Knowledge    # longer reference; goes into the repo specialist agent's prompt only
 ```
 
-Keep Rules short. They are loaded into the coordinator's context whenever it touches files of that repo.
+Keep Rules short. They are loaded into the context of any agent (coordinator or specialist) that reads files of
+that repo; the specialist agent only points to the repo rule, so a rule is never in its context twice.
 Add a stack by dropping a file here (or in a project's `angon_local/stacks/`) and re-rendering.
