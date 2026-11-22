@@ -5,9 +5,15 @@ import pytest
 import golden
 
 # every intended difference from the baseline (tests/golden/render_<case>.json), re-recorded at each milestone close
-EXPECTED = {}
+EXPECTED = {  # task #0114: close gate fixes after the M4 review
+    ".claude/angon/lib/angon/tasks/gate.py": "changed",
+    ".claude/angon/lib/angon/tasks/ops.py": "changed",
+    ".claude/skills/angon-new-task/SKILL.md": "changed",
+    ".claude/angon/hooks/report_capture.py": "changed",
+    ".claude/angon/lib/angon/tasks/reports.py": "changed",
+}
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
-PER_CASE = {}
+PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed"}}  # playground overrides tasks.py in angon_local/
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}
 INPUTS = {}
 

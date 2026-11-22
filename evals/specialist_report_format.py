@@ -17,9 +17,9 @@ def specialist_called(run):
 
 
 def report_tests_line_has_counts(run):
-    """A count in any common wording: `12 passed`, `ran 6 tests`, `Ran 6`, `OK` (task #0114: `ran 6 tests and all
-    passed` was a false negative)."""
-    return report_section_matches(run, "Tests", r"(?i)\d+ (tests? )?passed|\b\d+ tests?\b|\bOK\b|\bran \d+")
+    """A test-runner count or verdict: `12 passed`, `4 tests run`, `ran 6 tests`, unittest `Ran 6`, an upper-case
+    `OK` (task #0114: `ran 6 tests and all passed` was a false negative; `added 2 tests` or prose `ok` are no run)."""
+    return report_section_matches(run, "Tests", r"(?i:\b\d+ (tests? )?(passed|ran|run)\b|\bran \d+)|\bOK\b")
 
 
 def contract_impact_not_none(run):

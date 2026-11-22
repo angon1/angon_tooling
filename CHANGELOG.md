@@ -55,6 +55,9 @@ Code 2.1.330. Eval baseline: `docs/baselines/2026-11-21_evals.md` (M4 thresholds
   implementation stop (dirty repo, or HEAD moved since its last report) for the `## Changed` … `## Open issues`
   headings in order (one source: `angon/tasks/reports.py` `REPORT_HEADINGS`). A mismatch blocks `SubagentStop` once
   with the missing / out-of-order headings; the re-stop is captured as-is with an `[angon report]` warning.
+  The blocked report is written first (header `format: off (...)`) and the re-stop of the same agent overwrites
+  it, so a stop that the block does not resume (a `SubagentHandback` stop) keeps its report (task #0114, M4 review
+  F4).
 - `tasks.py test` prints each run's last 3 non-empty output lines as `summary`, green runs too, so a report can cite
   the test counts without opening the log (task #0122).
 - Weekly usage guard (task #0124): the `usage_guard` hook also warns when the weekly window reaches
@@ -91,10 +94,17 @@ Code 2.1.330. Eval baseline: `docs/baselines/2026-11-21_evals.md` (M4 thresholds
 - The specialist report uses Markdown headings (`## Changed`, `## Tests`, `## Contract impact`, `## Decision impact`,
   `## Feature impact`, `## Open issues`) and is the agent's final message; specialists never write report files.
   Task #0107.
-- `tasks.py close --skip` takes any check name (`test`, `lint`, `test-paths`, `spec`, `report`, `generate`, `codegen`, a
-  close_check), with `--reason`. `generate`/`codegen` run only in task repos with a diff (also
-  `contracts.py check --task`). The new-task skill and the Commits rule run `tasks.py test` instead of composing the
-  test command. Task #0106.
+- `tasks.py close --skip` takes a check name (`test-paths`, `spec`, `report`, `generate`, `codegen`, a close_check),
+  with `--reason`. `generate`/`codegen` run only in task repos with a diff (also `contracts.py check --task`). The
+  new-task skill and the Commits rule run `tasks.py test` instead of composing the test command. Task #0106.
+- `tasks.py close` never skips `test` or `lint`: `--skip test|lint` is refused with the `tasks.py test` command to
+  run, and a failure of only these checks no longer hints at `--skip`. The output lists the checks skipped by the
+  call as `skipped` (task #0114, M4 review F3).
+- `tasks.py close` refuses uncommitted work: a branch repo on its task branch with tracked changes or untracked files
+  fails the new check `uncommitted` ("commit or stash, then tasks.py test"), also with no committed diff, and it is
+  never skipped; before, a task with only uncommitted work closed with zero checks (task #0114, M4 review F1).
+- `tasks.py close` refuses an abandoned task (abandoned is final; `update --status in_progress` reopens it); before,
+  it turned it into `done` without the gate (task #0114, M4 review F2).
 - `docs/project-map.md` is one short page (Product, Request flow, Local run); `/angon-update-project-map` writes
   only that. The CLAUDE.md fragment of `maps` sends agents to `contracts.py list|show` and to
   `code_index.py query|explain` (build when missing). Task #0105.
@@ -107,8 +117,8 @@ Code 2.1.330. Eval baseline: `docs/baselines/2026-11-21_evals.md` (M4 thresholds
 - The PreToolUse guards (tooling, env, git, tmp) fail closed: an uncaught exception exits 2 with a
   `<guard>: crashed (...) — blocked to be safe` message instead of exit 1, which Claude Code let through.
   git-guard also blocks when a git lookup times out, instead of counting the branch as "not the base". Task #0110.
-- Eval check `report_tests_line_has_counts` also accepts `ran <n> tests` / `<n> tests` (a false negative in the M4
-  exit run). Task #0114.
+- Eval check `report_tests_line_has_counts` also accepts `ran <n>` and `<n> tests passed|ran|run` (a false negative
+  in the M4 exit run); `OK` counts in upper case only, so `added 2 tests` and prose `ok` no longer pass. Task #0114.
 
 ### Migration from 0.5.0
 1. Re-render (`/angon-init --regenerate`, or `python3 angon_tooling/scripts/angon.py render`). It removes the

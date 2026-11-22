@@ -10,12 +10,13 @@ import subprocess
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from angon.contracts.check import base_branch, git, task_branch
+from angon.contracts.check import base_branch, dirty, git, task_branch
 from angon.tasks import reports
 from angon.tasks.store import FINISHED, PLANNING_TYPES, TaskError, all_meta, find_task, load_config, trunk_repos
 
 # check names a close_check cannot take: the built-in checks and the contract command checks
-RESERVED = ("test", "lint", "test-paths", "spec", "report", "generate", "codegen")
+RESERVED = ("test", "lint", "uncommitted", "test-paths", "spec", "report", "generate", "codegen")
+UNSKIPPABLE = ("test", "lint", "uncommitted")  # a red suite or uncommitted work is not done (task #0114)
 DEFAULT_TEST_PATHS = ["tests/*", "test/*", "*/tests/*", "*/test/*", "test_*", "*/test_*", "*_test.*", "*.test.*",
                       "*.spec.*", "*__tests__/*"]
 SPEC_PATHS = {"openspec": "openspec/*", "speckit": "specs/*"}  # repos[].spec -> where its spec changes live
@@ -94,6 +95,21 @@ def changed_paths(project_dir: Path, cfg: dict, meta: dict) -> dict:
         if paths:
             out[repo] = paths
     return out
+
+
+def uncommitted_rows(project_dir: Path, cfg: dict, meta: dict) -> list:
+    """A failing row `uncommitted` for every branch repo of the task that is on its task branch with a dirty working
+    tree (tracked changes or untracked, non-ignored files): uncommitted work is not delivered work (ADR 0017)."""
+    rows = []
+    for repo in meta.get("repos") or []:
+        path, branch = repo_path(project_dir, cfg, repo), task_branch(cfg, meta, repo)
+        if repo in trunk_repos(cfg) or branch == base_branch(cfg, repo) or not path.exists():
+            continue
+        require_git(path, repo)
+        if git(path, "symbolic-ref", "-q", "--short", "HEAD").stdout.decode().strip() == branch and dirty(path):
+            rows.append({"repo": repo, "check": "uncommitted", "ok": False,
+                         "detail": f"uncommitted work on {branch}: commit or stash, then tasks.py test {meta['id']}"})
+    return rows
 
 
 def newest_run(meta: dict, repo: str, check: str) -> dict | None:

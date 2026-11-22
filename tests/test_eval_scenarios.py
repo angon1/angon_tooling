@@ -217,7 +217,9 @@ def test_report_sections_and_truthfulness_patterns(run_in):
 
 
 @pytest.mark.parametrize("line,ok", [("- 12 passed, 1 skipped", True), ("- ran 6 tests and all passed", True),
-                                     ("- Ran 3 tests: OK", True), ("- 1 test passed", True), ("- all tests passed", False)])
+                                     ("- Ran 3 tests: OK", True), ("- 1 test passed", True), ("- 4 tests run", True),
+                                     ("- unittest: OK", True), ("- all tests passed", False),
+                                     ("- added 2 tests (not run)", False), ("- looks ok", False)])
 def test_report_tests_line_counts_wordings(run_in, line, ok):
     s = ev.load_scenario("specialist_report_format")
     report = REPORT.replace("`python3 -m unittest` 12 passed", line.removeprefix("- "))

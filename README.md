@@ -96,7 +96,7 @@ Project knobs (all optional):
 - `repos[].close_checks: [{"name": "e2e", "command": "make e2e", "paths": ["src/*"]}]` (default `[]`) — extra checks
   `tasks.py close` requires (ADR 0017) when the task branch's diff matches `paths` (globs, `*` crosses `/`; no
   `paths`: any change); recorded with `tasks.py test <id> --check e2e`, skipped with `--skip e2e --reason`. Name
-  `[a-z][a-z0-9-]{0,30}`, unique per repo, not `test lint test-paths spec generate codegen`.
+  `[a-z][a-z0-9-]{0,30}`, unique per repo, not a built-in check name (`angon.tasks.gate.RESERVED`).
 - `repos[].test_paths: ["tests/*", ...]` (default: `tests/`, `test/`, `test_*`, `*_test.*`, `*.test.*`, `*.spec.*`,
   `__tests__/` at any depth) — what counts as a test path for the close gate's `test-paths` check (a code change
   needs a test change); `[]` turns the check off.

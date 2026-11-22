@@ -1,6 +1,8 @@
 # 0020 — Report format gate: SubagentStop blocks a specialist report off the format once
 
-- **Status:** accepted; extends [0018](0018-specialist-report-capture.md) (same hook, now also checks the format)
+- **Status:** accepted; extends [0018](0018-specialist-report-capture.md) (same hook, now also checks the format).
+  Amended by task #0114: a mismatch writes the report first (`format: off (...)` header), then blocks; the re-stop
+  overwrites that file, so a handback stop that is not resumed keeps its report
 - **Date:** 2026-11-20
 - **Decided by:** project owner, 2026-11-20, task #0122
 

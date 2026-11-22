@@ -389,10 +389,10 @@ def test_task(tasks_root, project_dir, task, repo=None, check_name=None):
 
 
 def skippable(cfg, meta):
-    """The check names --skip accepts for this task: the built-in and contract command checks, plus every close_check
-    configured in its repos."""
-    return gate.RESERVED + tuple(c["name"] for r in meta.get("repos") or []
-                                 for c in gate.repo_entry(cfg, r).get("close_checks") or [])
+    """The check names --skip accepts for this task: the built-in and contract command checks but gate.UNSKIPPABLE,
+    plus every close_check configured in its repos."""
+    return tuple(n for n in gate.RESERVED if n not in gate.UNSKIPPABLE) + tuple(
+        c["name"] for r in meta.get("repos") or [] for c in gate.repo_entry(cfg, r).get("close_checks") or [])
 
 
 def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=None):
@@ -400,10 +400,11 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
     (gate.gate_rows: green recorded runs at the branch tree, close checks by path, companion paths) and, with a
     `contracts` registry, the contract checks of check.task_check (generate/codegen only for repos with a diff);
     red: TaskError naming every failing check, nothing written. additive: contracts whose additive source change is
-    accepted (recorded in the task's decisions.md); skip: checks by name not required or run (stored in
-    close_skipped); both need reason. Then a contract task freezes its contracts, the task becomes done (`closed`,
-    after_close) and, with contracts, the binding check rewrites the state file. Containers and abandoned tasks:
-    no checks. The checks run before task_lock is taken: their commands can be slow."""
+    accepted (recorded in the task's decisions.md); skip: checks by name not required or run (never test, lint or
+    uncommitted; stored in close_skipped and listed as `skipped`); both need reason. Then a contract task freezes its
+    contracts, the task becomes done (`closed`, after_close) and, with contracts, the binding check rewrites the
+    state file. Containers: no checks. An abandoned task is refused. The checks run before task_lock is taken: their
+    commands can be slow."""
     if (additive or skip) and not (reason or "").strip():
         raise TaskError("--additive and --skip need --reason")
     d = find_task(tasks_root, task)
@@ -412,13 +413,20 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
         raise TaskError(f"{d}/task.json missing")
     if meta.get("status") == "done":
         raise TaskError(f"task {meta['id']} is already done")
+    if meta.get("status") == "abandoned":
+        raise TaskError(f"task {meta['id']} is abandoned: abandoned is final; reopen it with "
+                        "`tasks.py update <id> --status in_progress` to deliver it")
     cfg = load_config(project_dir)
     for name in skip:
+        if name in gate.UNSKIPPABLE:
+            raise TaskError(f"--skip {name}: never skipped: make it green with `python3 .claude/angon/bin/tasks.py "
+                            f"test {meta['id']}`" if name != "uncommitted" else
+                            f"--skip {name}: never skipped: commit or stash the work first")
         if name not in skippable(cfg, meta):
             raise TaskError(f"--skip {name}: not a check name (one of {', '.join(skippable(cfg, meta))})")
     contracts = bool(cfg.get("contracts"))
     rows = []
-    if meta.get("type") not in PLANNING_TYPES and meta.get("status") != "abandoned":
+    if meta.get("type") not in PLANNING_TYPES:
         rows = _close_checks(project_dir, cfg, meta, additive, skip, contracts)
     elif additive or skip:
         raise TaskError(f"no checks apply to task {meta['id']}: drop --additive/--skip")
@@ -444,6 +452,8 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
         out = {**meta, "after_close": after_close(all_meta(tasks_root), cfg, meta)}
     if rows:
         out["checks"] = rows
+    if skip:
+        out["skipped"] = [{"check": name, "reason": reason} for name in skip]
     if contracts:
         check.write_state(project_dir, cfg, check.binding_check(project_dir, cfg))
     return out
@@ -453,7 +463,7 @@ def _close_checks(project_dir, cfg, meta, additive, skip, contracts):
     """The gate rows plus the contract rows (with --additive and --skip applied); TaskError when a flag does not fit
     or a check fails."""
     changed = gate.changed_paths(project_dir, cfg, meta)
-    rows = gate.gate_rows(project_dir, cfg, meta, changed, skip)
+    rows = gate.uncommitted_rows(project_dir, cfg, meta) + gate.gate_rows(project_dir, cfg, meta, changed, skip)
     try:
         if contracts:
             rows += check.task_check(project_dir, cfg, meta, skip=skip, changed=set(changed))
@@ -478,5 +488,5 @@ def _close_checks(project_dir, cfg, meta, additive, skip, contracts):
             + ("\n  (an additive source change passes with --additive <contract> --reason \"...\")"
                if any(r.get("change") == "additive" for r in failed) else "")
             + ("\n  (a check that cannot apply here: --skip <check> --reason \"...\")"
-               if any(r["check"] not in ("source", "copy") for r in failed) else ""))
+               if any(r["check"] not in ("source", "copy", *gate.UNSKIPPABLE) for r in failed) else ""))
     return rows

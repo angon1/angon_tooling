@@ -198,9 +198,15 @@ Refs: task #0031 · task #0084
 `tasks.py close <id>` SHALL be the only command that sets `done`: on green it writes `done` and `closed`, rebuilds
 the map and prints the task with `after_close`, the output `update --status done` had. `update --status done` SHALL
 be refused with a pointer to `close`; `abandoned` and every other status stay on `update`. A work task passes the
-close gate first (requirements below), also without a `contracts` registry; containers (roadmap, milestone) and
-abandoned tasks run no checks. A task that is already done is refused.
-Refs: ADR 0013 · ADR 0017 · task #0084 · task #0106
+close gate first (requirements below), also without a `contracts` registry; containers (roadmap, milestone) run no
+checks. A task that is already done, or abandoned, is refused (abandoned is final: `update --status in_progress`
+reopens it).
+Refs: ADR 0013 · ADR 0017 · task #0084 · task #0106 · task #0114
+
+#### Scenario: abandoned task refused
+- **GIVEN** task 0001 set to `abandoned` with `update`
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it exits 1 naming `abandoned`, and the task stays abandoned
 
 #### Scenario: update done refused
 - **GIVEN** an in-progress task 0001
@@ -257,10 +263,13 @@ For every task repo with a diff (`git diff <base>...<task branch>` of the commit
 refused), `tasks.py close` SHALL require for `test` (when `test_command` is set) and `lint` (when `lint_command` is
 set) a newest record that is green and whose `tree` equals the committed tree of the task branch (trunk: base). A
 missing, red or stale record fails as `<repo> <check>: no run | red at <sha> | stale (...)` with the exact
-`tasks.py test <id> --repo <alias> --check <check>` to run. `--skip <check> --reason "..."` SHALL accept the check
-in every repo of the task and append `{check, reason, at}` to `close_skipped`; a name that is no check, or that
-matches no row of the task, is refused. Close runs no test command.
-Refs: ADR 0017 · task #0106
+`tasks.py test <id> --repo <alias> --check <check>` to run. A branch repo that is on its task branch with a dirty
+working tree (tracked changes or untracked, non-ignored files) SHALL fail as `<repo> uncommitted: uncommitted work
+on <branch>: commit or stash, then tasks.py test <id>`, also when it has no diff. `--skip <check> --reason "..."`
+SHALL accept the check in every repo of the task, append `{check, reason, at}` to `close_skipped` and list the
+skipped checks of the call as `skipped` in the output; `test`, `lint` and `uncommitted` are never skipped, and a
+name that is no check, or that matches no row of the task, is refused. Close runs no test command.
+Refs: ADR 0017 · task #0106 · task #0114
 
 #### Scenario: test, then commit
 - **GIVEN** task 0001 whose changes are tested with `tasks.py test 1` before they are committed
@@ -273,14 +282,24 @@ Refs: ADR 0017 · task #0106
 - **THEN** it exits 1 with `web test: stale` and writes nothing
 
 #### Scenario: skip with a reason
+- **GIVEN** a diff that changes `src/app.py` only, with a green test record
+- **WHEN** `tasks.py close 1 --skip test-paths --reason "config only"` runs
+- **THEN** the task is done, `close_skipped` holds `test-paths` with the reason and the output lists it in `skipped`
+
+#### Scenario: test and lint are never skipped
 - **GIVEN** a diff and no run
 - **WHEN** `tasks.py close 1 --skip test --reason "suite needs the GPU box"` runs
-- **THEN** the task is done and `close_skipped` holds `test` with the reason
+- **THEN** it exits 1 with `--skip test: never skipped` and the `tasks.py test` command to run, and writes nothing
 
-#### Scenario: no diff needs nothing
-- **GIVEN** a task branch without commits
+#### Scenario: clean tree and no diff needs nothing
+- **GIVEN** a task branch without commits and a clean working tree
 - **WHEN** `tasks.py close 1` runs
 - **THEN** the task is done with no `checks`
+
+#### Scenario: uncommitted work refused
+- **GIVEN** a task branch without commits, checked out, with an uncommitted change or an untracked file
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it exits 1 with `web uncommitted` and the fix (commit or stash, then `tasks.py test`), and writes nothing
 
 #### Scenario: trunk repo
 - **GIVEN** a trunk repo `web` and a task with `touched: ["web/src/app.py"]`
@@ -328,7 +347,7 @@ Refs: ADR 0017 · task #0106
 ### Requirement: Specialist report capture
 With the `tasks` module, a `SubagentStop` event of `angon-<alias>-specialist` SHALL write the agent's final text
 verbatim to `tasks/NNNN_slug/reports/<alias>_<n>.md` of the single in-progress work task with that repo (n = 1 +
-the highest existing n; a file is never overwritten). The text is the last `SubagentHandback` message in the
+the highest existing n; a file is never overwritten, except a blocked report by its re-stop). The text is the last `SubagentHandback` message in the
 agent transcript, else `last_assistant_message`. A header written by the hook comes first: agent and agent_id,
 repo, `branch`, `head` and `dirty` read from git at capture, `captured` (UTC), `source` (`handback` |
 `last_message`), then a `---` line. With no single task, an unknown alias or no text it SHALL write nothing and
@@ -358,20 +377,24 @@ On an implementation stop of `angon-<alias>-specialist` (the repo is dirty, or H
 newest report; no report yet: from the base branch tip; trunk: dirty only), the capture hook SHALL check the text for
 the Markdown headings `## Changed`, `## Tests`, `## Contract impact`, `## Decision impact`, (`## Feature impact`
 where the template renders it), `## Open issues` in this order; other headings are allowed. On a mismatch it SHALL
-print `{"decision": "block", "reason": ...}` naming the missing and out-of-order headings and the required list, and
-write nothing. On the re-stop (`stop_hook_active`) it SHALL write the report as-is and print one `[angon report]`
-systemMessage. Other agents are never blocked.
-Refs: ADR 0020 · task #0122
+first write the report with a `format: off (...)` header line, then print `{"decision": "block", "reason": ...}`
+naming the missing and out-of-order headings and the required list (a block that does not resume the agent still
+leaves the report on disk). On the re-stop (`stop_hook_active`) of the same agent it SHALL overwrite that file: as-is
+with one `[angon report]` systemMessage when still off, without the `format` line when fixed. Other agents are never
+blocked.
+Refs: ADR 0020 · task #0122 · task #0114
 
 #### Scenario: missing heading after a commit
 - **GIVEN** task 0001 in progress with repo web (alias w) and a commit on its branch
 - **WHEN** `angon-w-specialist` stops with a report without `## Contract impact`
-- **THEN** the hook blocks with `missing ## Contract impact` in the reason and no report file is written
+- **THEN** `reports/w_1.md` holds the report with `format: off (missing ## Contract impact; ...)` and the hook
+  blocks with `missing ## Contract impact` in the reason
 
 #### Scenario: re-stop
-- **GIVEN** the same report and `stop_hook_active: true`
+- **GIVEN** the blocked `reports/w_1.md` and the same report with `stop_hook_active: true`
 - **WHEN** the agent stops again
-- **THEN** `reports/w_1.md` holds it as-is and one `[angon report] ... report format still off` warning is printed
+- **THEN** `reports/w_1.md` is overwritten with it as-is, no `w_2.md` is written, and one
+  `[angon report] ... report format still off` warning is printed
 
 #### Scenario: plan-only stop
 - **GIVEN** a clean repo at the base branch tip and no report yet
