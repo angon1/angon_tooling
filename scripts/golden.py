@@ -37,7 +37,7 @@ def render_case(case, target):
     """Render `case` into the empty dir `target`; return the project dir."""
     target = Path(target).resolve()
     if case == "shop":
-        sys.path.insert(0, str(ROOT / "scripts"))
+        sys.path.append(str(ROOT / "scripts"))  # last: `angon` is the library package, not scripts/angon.py (ADR 0010)
         from make_fixture import make_fixture
         return make_fixture(target, render=True)["project_dir"]
     src = GOLDEN / "playground"

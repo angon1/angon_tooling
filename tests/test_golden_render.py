@@ -19,11 +19,44 @@ EXPECTED = {  # task #0114: close gate fixes after the M4 review
     ".claude/angon/hooks/tooling_guard.py": "changed",  # task #0128: texts naming angon_local/components/...
     ".claude/rules/angon-tooling.md": "changed",
     ".claude/skills/angon-start/SKILL.md": "changed",
+    # task #0129: entry-script logic moved into the library; the rendered entry scripts are thin
+    ".claude/angon/lib/angon/guards/__init__.py": "added",
+    ".claude/angon/lib/angon/guards/tooling.py": "added",
+    ".claude/angon/lib/angon/guards/tmp.py": "added",
+    ".claude/angon/hooks/tmp_guard.py": "changed",
+    ".claude/angon/lib/angon/guards/env.py": "added",
+    ".claude/angon/lib/angon/guards/git.py": "added",
+    ".claude/angon/lib/angon/overlay.py": "added",
+    ".claude/angon/lib/angon/status.py": "added",
+    ".claude/angon/hooks/session_status.py": "changed",
+    ".claude/angon/lib/angon/context.py": "added",
+    ".claude/angon/lib/angon/usage_guard.py": "added",
+    ".claude/angon/lib/angon/hud.py": "changed",
+    ".claude/angon/hooks/context_monitor.py": "changed",
+    ".claude/angon/lib/angon/tasks/cli.py": "added",
+    ".claude/angon/bin/roadmap.py": "changed",
+    ".claude/angon/lib/angon/tasks/fresh_main.py": "added",
+    ".claude/angon/lib/angon/tasks/prchecks.py": "added",
+    ".claude/angon/bin/fresh_main.py": "changed",
+    ".claude/angon/bin/prchecks": "changed",
+    ".claude/angon/lib/angon/env/__init__.py": "added",
+    ".claude/angon/lib/angon/env/envrun.py": "added",
+    ".claude/angon/lib/angon/db/__init__.py": "added",
+    ".claude/angon/lib/angon/db/mcp.py": "added",
+    ".claude/angon/lib/angon/db/dbmap.py": "added",
+    ".claude/angon/lib/angon/maps/__init__.py": "added",
+    ".claude/angon/lib/angon/maps/code_index.py": "added",
+    ".claude/angon/bin/code_index.py": "changed",
 }
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
 PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed",  # playground overrides tasks.py in angon_local/
                      ".claude/agents/angon-worker-specialist.md": "changed"},
-            "playground": {".claude/agents/angon-docs-specialist.md": "changed"}}
+            "playground": {".claude/agents/angon-docs-specialist.md": "changed",
+                           # task #0129: thin entry scripts of the env and db modules (enabled here only)
+                           ".claude/angon/hooks/env_guard.py": "changed",
+                           ".claude/angon/bin/envrun": "changed",
+                           ".claude/angon/bin/dbmcp": "changed",
+                           ".claude/angon/bin/dbmap.py": "changed"}}
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}
 INPUTS = {"playground": {  # task #0128: angon_local/modules/ -> angon_local/components/, module.json -> component.json
     "angon_local/modules/journeys/claude.md": "removed",

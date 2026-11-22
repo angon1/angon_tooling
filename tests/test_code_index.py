@@ -1,5 +1,4 @@
-"""code_index.py (components/maps/bin): deterministic code index, query and explain (map variant (c), task #0090)."""
-import importlib.util
+"""code_index (angon/maps/code_index.py, entry components/maps/bin/code_index.py): deterministic code index, query and explain (map variant (c), task #0090)."""
 import json
 import re
 import shutil
@@ -7,14 +6,10 @@ import sys
 
 import pytest
 
+from angon.maps import code_index as ci
 from conftest import TOOLING, run
 
 SCRIPT = TOOLING / "components/maps/bin/code_index.py"
-spec = importlib.util.spec_from_file_location("code_index", SCRIPT)
-ci = importlib.util.module_from_spec(spec)
-_bytecode, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # no __pycache__ inside components/ (shipped tree)
-spec.loader.exec_module(ci)
-sys.dont_write_bytecode = _bytecode
 
 GIT_ENV = {"GIT_AUTHOR_DATE": "2026-01-01T00:00:00+0000", "GIT_COMMITTER_DATE": "2026-01-01T00:00:00+0000",
            "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
@@ -126,7 +121,8 @@ def make_project(root):
 
 
 def cli(root, *args):
-    return run([sys.executable, str(SCRIPT), "--project-dir", str(root), *args], check=False)
+    return run([sys.executable, str(SCRIPT), "--project-dir", str(root), *args], env={"PYTHONPATH": str(TOOLING)},
+               check=False)
 
 
 @pytest.fixture

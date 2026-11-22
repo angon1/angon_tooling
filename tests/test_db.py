@@ -1,4 +1,3 @@
-import importlib.util
 import json
 import os
 import re
@@ -17,14 +16,6 @@ DATABASES = {
              "user_env": "PROD_DB_USER", "password_env": "PROD_DB_PASSWORD", "owner_repo": "api"},
 }
 MODULES = ["core", "tasks", "env", "db", "permissions", "session-status"]
-
-
-def load(path, name):
-    from importlib.machinery import SourceFileLoader
-    loader = SourceFileLoader(name, str(path))
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
-    loader.exec_module(module)
-    return module
 
 
 @pytest.fixture
@@ -213,7 +204,7 @@ def test_compose_host_and_stopped_server_are_explained(proj, tmp_path, pg_port):
 
 
 def test_looks_local():
-    m = load(TOOLING / "components/db/bin/dbmcp", "dbmcp")
+    from angon.db import mcp as m
     assert all(m.looks_local(h) for h in ("localhost", "127.0.0.1", "::1", "[::1]", "db", "host.docker.internal"))
     assert not any(m.looks_local(h) for h in ("db.example.com", "10.0.0.5", "", None))
 
@@ -243,7 +234,8 @@ CATALOG = dict(
 
 
 def dbmap():
-    return load(TOOLING / "components/db/bin/dbmap.py", "dbmap")
+    from angon.db import dbmap as m
+    return m
 
 
 def test_dbmap_model_and_markdown():
@@ -286,7 +278,7 @@ def test_dbmap_diff_summary():
 
 def test_dbmap_requires_uri(tmp_path):
     out = run([sys.executable, str(TOOLING / "components/db/bin/dbmap.py"), "local", str(tmp_path / "s.md")],
-              env={"DATABASE_URI": ""}, check=False)
+              env={"DATABASE_URI": "", "PYTHONPATH": str(TOOLING)}, check=False)
     assert out.returncode == 2 and "dbmcp map" in out.stderr
 
 
@@ -315,7 +307,7 @@ def test_session_status_flags_db_maps(proj):
 
 
 def test_alembic_heads_branches(tmp_path):
-    m = load(TOOLING / "components/session-status/hooks/session_status.py", "session_status")
+    from angon import status as m
     assert m.alembic_heads(str(tmp_path)) is None
     migration(tmp_path, "a", None)
     migration(tmp_path, "b", "a")
@@ -351,7 +343,7 @@ CREATE TABLE alembic_version (version_num varchar(32) PRIMARY KEY); INSERT INTO 
     uv = ["uv", "run", "--no-project", "--quiet", "--with", "psycopg[binary]>=3.2", "python"]
     run(uv + ["-c", setup, uri, str(sql)])
     out = run(uv + [str(TOOLING / "components/db/bin/dbmap.py"), "local", str(tmp_path / "db/schema.md")],
-              env={"DATABASE_URI": uri}, cwd=tmp_path)
+              env={"DATABASE_URI": uri, "PYTHONPATH": str(TOOLING)}, cwd=tmp_path)
     assert "alembic revision rev42" in out.stdout and "first map" in out.stdout
     md = (tmp_path / "db/schema.md").read_text()
     assert "- id bigint ! =identity PK" in md and "CHECK ((char_length(text) <= 500))" in md
@@ -363,5 +355,5 @@ CREATE TABLE alembic_version (version_num varchar(32) PRIMARY KEY); INSERT INTO 
     assert model["alembic_revision"] == "rev42" and "alembic_version" not in model["tables"]
     assert "- id integer ! =serial PK" in md
     again = run(uv + [str(TOOLING / "components/db/bin/dbmap.py"), "local", str(tmp_path / "db/schema.md")],
-                env={"DATABASE_URI": uri}, cwd=tmp_path)
+                env={"DATABASE_URI": uri, "PYTHONPATH": str(TOOLING)}, cwd=tmp_path)
     assert "no schema changes" in again.stdout

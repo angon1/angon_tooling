@@ -26,6 +26,13 @@ version.
   `templates/`, a destination owned twice. `core`, `docs` and `tasks` declare their `templates/` files; the unused
   `dirs` key is gone. The instance output is unchanged except three texts that name the upstream path
   (`tooling_guard.py`, `angon-tooling.md`, `/angon-start`). Task #0128.
+- The logic of every instance script and hook lives in the `angon/` library (ADR 0010 step 1, task #0129):
+  `angon/guards/` (tooling, tmp, env, git), `status`, `context`, `usage_guard`, `overlay`, `env/envrun`, `db/`
+  (`mcp`, `dbmap`), `maps/code_index`, `tasks/cli` (`tasks.py`, `roadmap.py`), `tasks/fresh_main`, `tasks/prchecks`.
+  `components/*/bin|hooks/*` are thin entry scripts (path bootstrap plus one call, enforced by a test) at the same
+  instance paths; behaviour, messages and help texts are unchanged. A rendered instance differs only in
+  `.claude/angon/lib/` and these entry scripts. A copy of an entry script in `angon_local/` keeps working; rebase it
+  on the thin script when you next touch it. Hook latency stays within 2 ms (the bigger guards got faster).
 
 ### Migration from 0.6.0
 1. A project with `angon_local/modules/`: move it to `angon_local/components/` and rename each `module.json` there

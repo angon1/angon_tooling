@@ -365,10 +365,7 @@ def test_guard_crash_blocks(proj, hook, name):
 
 
 def test_git_guard_blocks_when_git_times_out(proj, monkeypatch):
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("git_guard_0110", proj.root / ".claude/angon/hooks/git_guard.py")
-    guard = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(guard)
+    from angon.guards import git as guard
 
     def hang(cmd, **kw):
         raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))

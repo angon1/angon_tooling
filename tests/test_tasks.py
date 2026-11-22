@@ -6,6 +6,8 @@ import sys
 
 import pytest
 
+PYTHONPATH = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the checkout: `angon` for checkout scripts
+
 
 @pytest.fixture
 def proj(project):
@@ -698,11 +700,11 @@ def test_prchecks_default_limit_below_subagent_bash_timeout(tmp_path):
     gh.write_text("#!/bin/sh\necho '{\"url\":\"u\",\"statusCheckRollup\":[{\"name\":\"ci\",\"status\":\"IN_PROGRESS\"}]}'\n")
     gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
     prchecks = os.path.join(os.path.dirname(__file__), "..", "components/tasks/bin/prchecks")
-    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "PYTHONPATH": PYTHONPATH}
     proc = subprocess.run([sys.executable, prchecks, str(tmp_path), "1", "--timeout", "1", "--interval", "1"],
                           capture_output=True, text=True, env=env)
     assert proc.returncode == 2 and "still pending, run again" in proc.stdout
-    helptext = subprocess.run([sys.executable, prchecks, "-h"], capture_output=True, text=True).stdout
+    helptext = subprocess.run([sys.executable, prchecks, "-h"], capture_output=True, text=True, env=env).stdout
     assert "110" in helptext
 
 
@@ -713,7 +715,7 @@ def test_prchecks_stops_at_timeout_not_after_next_interval(tmp_path):
     gh.write_text("#!/bin/sh\necho '{\"url\":\"u\",\"statusCheckRollup\":[{\"name\":\"ci\",\"status\":\"IN_PROGRESS\"}]}'\n")
     gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
     prchecks = os.path.join(os.path.dirname(__file__), "..", "components/tasks/bin/prchecks")
-    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
+    env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "PYTHONPATH": PYTHONPATH}
     start = time.monotonic()
     proc = subprocess.run([sys.executable, prchecks, str(tmp_path), "1", "--timeout", "3", "--interval", "2",
                            "--grace", "100"], capture_output=True, text=True, env=env)

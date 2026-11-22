@@ -9,8 +9,10 @@ is written, then blocked once (ADR 0020, task #0114).
 """
 import datetime as dt
 import json
+import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from angon.contracts.check import base_branch
@@ -223,3 +225,17 @@ def close_row(task_dir: Path, alias: str, repo: str, branch: str) -> dict:
                     else f"reports/{path.name} was captured on {got}, not {branch}{skip}"}
     return {"repo": repo, "check": "report", "ok": False,
             "detail": f"no specialist report with a ## Tests section (reports/{alias}_*.md){skip}"}
+
+
+def hook():
+    """SubagentStop hook entry (report_capture.py): capture the report, print the block or warning JSON; never fails."""
+    try:
+        event = json.load(sys.stdin)
+        project_dir = Path(os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd())
+        _, warning, block = capture(project_dir, event)
+        if block:
+            print(json.dumps({"decision": "block", "reason": block}))
+        elif warning:
+            print(json.dumps({"systemMessage": f"[angon report] {warning}"}))
+    except Exception:
+        pass
