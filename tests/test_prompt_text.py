@@ -33,7 +33,7 @@ def prompt_files(root):
 def group(root, path):
     """One group for the specialist agents and repo rules: they render the same repo context on purpose.
 
-    Known exception, kept for now: the profile rules sit in both the agent and the repo rule of a repo.
+    Known exception, kept for now: the stack rules sit in both the agent and the repo rule of a repo.
     """
     rel = path.relative_to(root).as_posix()
     return "per-repo" if re.fullmatch(r"\.claude/(agents/angon-\w+-specialist|rules/angon-repo-\w+)\.md", rel) else rel

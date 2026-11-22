@@ -1,6 +1,6 @@
 ---
 description: Infra repo holding the multi-service docker compose setup (no application code)
-stack_tokens: docker-compose
+tech_tokens: docker-compose
 ---
 ## Rules
 - `compose.yaml` builds services from sibling repo dirs (`build: { context: ../<repo> }`). Paths assume the project_dir layout — document that in the README.

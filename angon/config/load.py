@@ -8,7 +8,7 @@ from angon.contracts import registry
 from angon.tasks.gate import RESERVED
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MIGRATE_FROM_1 = """the config is schema_version 1; schema 2 changed the env model and added the layout. Edit a copy
 (notes/angon.config.draft.json), then `angon.py apply-config notes/angon.config.draft.json` and render:
   1. "schema_version": 2
@@ -19,6 +19,17 @@ MIGRATE_FROM_1 = """the config is schema_version 1; schema 2 changed the env mod
   4. optional: "system_env": {"<key>": "<ENV_VAR_NAME>"} for remote resources (QA/staging, external API keys);
      "layout": {...} when tasks/notes/docs live in a repo; "workflow": "trunk" on a repo without task branches;
      "commit_format": "[{task_id}] {short description}" (GitHub links "#0001" to PR/issue #1)."""
+
+
+MIGRATE_FROM_2 = """the config is schema_version 2; schema 3 renamed two repo keys (stack profiles are now stacks).
+Edit a copy (notes/angon.config.draft.json), then `angon.py apply-config notes/angon.config.draft.json` and render:
+  1. "schema_version": 3
+  2. in every repo: "profiles" -> "stacks" (the knowledge files, now stacks/<name>.md)
+  3. in every repo: "stack" -> "tech" (the detected technology tokens)
+  4. if the project has one: angon_local/profiles/ -> angon_local/stacks/, and in each file there
+     the frontmatter key stack_tokens -> tech_tokens.
+Details: CHANGELOG "Migration from 0.6.0"."""
+RENAMED_REPO_KEYS = {"profiles": "stacks", "stack": "tech"}  # schema 2 -> 3
 
 
 # role -> default model. Aliases make Claude Code use the newest model of that family, so no ID goes stale.
@@ -42,12 +53,17 @@ def load_config(project_dir, path=None):
         die(f"{path} is not valid JSON: {exc}")
     if cfg.get("schema_version") == 1:
         die(MIGRATE_FROM_1)
+    if cfg.get("schema_version") == 2:
+        die(MIGRATE_FROM_2)
     if cfg.get("schema_version") != SCHEMA_VERSION:
         die(f"unsupported schema_version {cfg.get('schema_version')!r} (expected {SCHEMA_VERSION})")
     for key in ("project_name", "modules", "repos"):
         if key not in cfg:
             die(f"config is missing '{key}'")
     for r in cfg["repos"]:
+        for old, new in RENAMED_REPO_KEYS.items():
+            if old in r:
+                die(f"repo '{r['name']}': '{old}' is now '{new}' (schema 3, CHANGELOG \"Migration from 0.6.0\")")
         if r.get("workflow", "branches") not in ("branches", "trunk"):
             die(f"repo '{r['name']}': workflow must be 'branches' (task branches, default) or 'trunk' (work on "
                 f"the base branch)")

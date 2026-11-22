@@ -54,7 +54,7 @@ dir, not tracked here).
 - Probe (Claude Code 2.1.302): a repo's `CLAUDE.md` and path rules load into the coordinator and the
   subagents only after a Read in that repo; its skills are not visible to subagents; its `settings.json`
   (hooks, env, permissions) never applies under the coordinator.
-- So: render reads `<repo>/.claude/angon-repo.json` (test/lint, profiles, rules, workflow, spec) and bakes
+- So: render reads `<repo>/.claude/angon-repo.json` (test/lint, stacks, rules, workflow, spec) and bakes
   it into the agent / rules / allowlist (precedence: project config > repo file > detection). The specialist
   gets an explicit "read these repo files" step; render warns about repo hooks that will not run; a
   `Config read:` line goes in the report. Optional `repos[].isolated` runs the specialist as `claude -p` in

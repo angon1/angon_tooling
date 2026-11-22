@@ -9,7 +9,7 @@ ALLOWED = (  # history, recorded data, the migration error and its tests
     "tests/golden/render_playground.json", "tests/golden/render_shop.json", "tests/evals_samples/",
     "tests/test_golden_render.py", "tests/test_render.py", "tests/test_layout_names.py", "angon/render/overlay.py",
 )
-SKIP_DIRS = {".git", "__pycache__", "dist"}
+SKIP_DIRS = {".git", "__pycache__", "dist", ".pytest_cache"}
 
 
 def old_layout_hits(root, names):
@@ -43,3 +43,32 @@ def test_old_layout_scan_flags_planted_names(tmp_path):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text)
     assert old_layout_hits(tmp_path, ["tasks"]) == ["a/module.json", "b.md:1", "d.md:1"]
+
+
+# ADR 0010 step 4 (task #0130): "profile" is retired; stacks live in stacks/ and repos[].stacks
+PROFILE_ALLOWED = ALLOWED + (
+    "docs/features/config.md", "angon/config/load.py",  # the schema-2 migration error and its scenario
+    "angon/guards/env.py", "docs/features/env-guard.md",  # docker compose --profiles
+    "components/ops/skills/angon-ops-setup/SKILL.md",  # docker compose profiles
+    "tests/test_overlay.py",  # recorded data: the pinned digest was taken over a tree with profiles/p.md
+)
+PROFILE_RE = re.compile(r"\bprofiles?\b", re.IGNORECASE)
+
+
+def profile_hits(root):
+    hits = []
+    for p in sorted(root.rglob("*")):
+        rel = p.relative_to(root).as_posix()
+        if not p.is_file() or SKIP_DIRS & set(p.relative_to(root).parts) or rel.startswith(PROFILE_ALLOWED):
+            continue
+        try:
+            text = p.read_text()
+        except UnicodeDecodeError:
+            continue
+        hits += [f"{rel}:{n}" for n, line in enumerate(text.splitlines(), 1) if PROFILE_RE.search(line)]
+    return hits
+
+
+def test_profile_is_not_used_outside_history():
+    assert not (TOOLING / "profiles").exists() and (TOOLING / "stacks").is_dir()
+    assert profile_hits(TOOLING) == []

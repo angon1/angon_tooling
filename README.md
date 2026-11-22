@@ -131,7 +131,7 @@ Project knobs (all optional):
 `angon_tooling/` is the upstream starting point; a project session never edits it (the core `tooling_guard`
 hook blocks writes there). Project-specific changes live in `project_dir/angon_local/`, with the same layout:
 ```
-angon_local/profiles/fastapi.md                         replaces the upstream profile (or adds a new one)
+angon_local/stacks/fastapi.md                           replaces the upstream stack (or adds a new one)
 angon_local/components/tasks/skills/angon-new-task/SKILL.md replaces one file of an upstream component
 angon_local/components/team/{component.json,skills/...}    a whole new component (enable it in `modules`)
 ```
@@ -161,7 +161,7 @@ Each component in `components/<name>/` is self-contained and optional (`core` is
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
 | `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported: product, request flow, local run) + `angon-update-project-map` skill; `bin/code_index.py` (deterministic code index: `build`, `query`, `explain`; ADR 0014) |
-| `specialists` | `angon-<alias>-specialist` agent per repo + path-scoped `.claude/rules/angon-repo-<alias>.md`, built from stack profiles |
+| `specialists` | `angon-<alias>-specialist` agent per repo + path-scoped `.claude/rules/angon-repo-<alias>.md`, built from the repo's stacks (`repos[].stacks`) |
 | `git-guard` | Git hooks installed by render in every repo with task branches: `pre-push` (L2: rejects pushes that update or delete the base branch) `commit-msg` (rejects a subject that does not match `conventions.commit_format`; merge/revert/fixup subjects pass; a format with no known pattern is not checked) and, with the `tasks` module, `pre-commit` (ADR 0019: on a task branch the commit's tree needs a green `tasks.py test` record of test and lint; off with `git_guard.commit_gate: false`; a commit in a linked worktree (`isolation: "worktree"`) matches no configured repo path and passes, a known limit). All apply to human commits and pushes too, `--no-verify` is the human way out; an existing hook is chained, `core.hooksPath` skips them with a warning, trunk repos get none. Plus a PreToolUse hook: no PR merges (`gh pr merge`, `gh api` REST/GraphQL; plus `permissions.deny` rules for `gh pr merge`), no switching off the pre-push hook (`--no-verify` / `core.hooksPath` on a push that may reach the base, `core.hooksPath` writes, `send-pack`, `http-push`) or the commit hooks (`git commit --no-verify` / `-n`, `-c core.hooksPath` on a commit), no local moves of the base branch (merge, rebase, cherry-pick, commit, reset, `branch -f`; trunk repos exempt), no pushes that update or delete it (trunk repos: no force-push or deletion of it), no Claude co-author trailers and hides Claude Code attribution (both off with `git_guard.hide_attribution: false`); it also looks behind wrappers, `VAR=` prefixes, one level of `sh -c` / `eval` and xargs; plausible mistakes only, what it cannot read passes (ADR 0004) |
 | `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command; the git level as `ask`/`allow` rules for commit, push and `gh pr create` (ADR 0005); plus `permissions.allow/ask/deny` from the config |
 | `session-status` | SessionStart hook: in-progress tasks (+ newest handoff), the queue, standing orders of in-progress milestones, another coordinator session active in the last 10 min, repo branches (trunk repos may be dirty), stale database maps, stale instance |
@@ -173,7 +173,7 @@ Each component in `components/<name>/` is self-contained and optional (`core` is
 | `openspec` | opt-in, for repos with `"spec": "openspec"`: a behavior-changing task is one OpenSpec change (`new change` → artifacts as the plan → `validate --strict` → `archive` on the task branch), `/angon-openspec`, read-only CLI calls allowlisted. Needs the user-installed `openspec` CLI (`openspec.command`). Without it, spec repos are still detected (discover, session-status drift + active changes) and respected (specialist reads the specs, reports the spec delta) |
 | `docs` | versioned docs convention: per-repo `docs/` (README, architecture, ADRs), project-wide hub (`layout.home`), ADR/docs templates, when a decision needs an ADR (written in the task, checked at close), features (`docs/features/<capability>.md`: requirements + GIVEN/WHEN/THEN scenarios in OpenSpec format; planning drafts the delta, the delivering task writes it, specialists report "Feature impact"), no user quotes in tracked docs; the full rules in path-scoped `.claude/rules/angon-docs.md` |
 
-Stack profiles live in `profiles/` (see its README). Maps are in `docs/`, not `.claude/`, because Claude Code
+Stacks live in `stacks/` (see its README). Maps are in `docs/`, not `.claude/`, because Claude Code
 asks for approval on every agent write under `.claude/`.
 
 Component layout (all parts optional except `component.json`):
@@ -193,8 +193,8 @@ seed/<path>      -> <project_dir>/<path>      (rendered once if missing, then pr
 settings.json    deep-merged into .claude/settings.json
 ```
 A `__repo__` in a file path renders that file once per repo, named by the repo alias, with extra variables:
-`repo_name`, `repo_alias`, `repo_path`, `repo_description`, `repo_stack`, `repo_test_command`,
-`repo_profiles`, `repo_profiles_rules`, `repo_profiles_knowledge`, `repo_extra_rules`, `repo_workflow`, `repo_spec`,
+`repo_name`, `repo_alias`, `repo_path`, `repo_description`, `repo_tech`, `repo_test_command`,
+`repo_stacks`, `repo_stacks_rules`, `repo_stacks_knowledge`, `repo_extra_rules`, `repo_workflow`, `repo_spec`,
 `repo_spec_line`, `repo_feature_line` (and `specialist_model` with the repo's own `model`).
 Template variables: `project_name`, `project_description`, `language`, `base_branch`, `task_types`,
 `commit_format`, `modules`, `repos_table`, `layout_section`, `system_env_list`, `env_access_list`, `docs_hub`, `repos_layout`, `specialists_list`,

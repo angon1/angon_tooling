@@ -1,5 +1,5 @@
 ## Specialists
-Each repo has a specialist subagent with its stack profiles and rules:
+Each repo has a specialist subagent with its stack rules and knowledge:
 {{specialists_list}}
 
 - Delegate implementation work inside a repo to its specialist with a complete brief (goal, task dir,

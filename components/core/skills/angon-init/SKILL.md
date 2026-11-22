@@ -35,10 +35,10 @@ If `$ARGUMENTS` contains `--regenerate` and `.claude/angon.config.json` exists:
 
 ### 1. Discover
 Run `python3 angon_tooling/scripts/angon.py discover`. It reports:
-- the git repos, each with `empty`, the detected `stack` and `suggested_profiles`;
+- the git repos, each with `empty`, the detected `tech` and `suggested_stacks`;
 - non-repo dirs;
 - whether a config already exists;
-- the available profiles and modules.
+- the available stacks and modules.
 
 If `$ARGUMENTS` names a file (a project description, blueprint, or `notes/project_scan.md` from angon-adopt),
 read it now. If none is given, use `description_candidates` from discover and ask the user to confirm before
@@ -50,10 +50,10 @@ If a config already exists, show the user its current contents. Ask whether to u
 
 ### 2. Repos
 - **Repos with code:** for each, read only the minimum needed: README, manifest files (pyproject/package.json/
-  Makefile/CI workflow). Fill in a one-line description, the stack, the test command and the profiles
-  (start from `suggested_profiles`).
-- **Empty repos:** stack detection has nothing to go on. Take the role, stack and profiles from the description
-  file, or ask the user. Set `test_command` to the command the chosen stack will use (e.g. `uv run pytest`,
+  Makefile/CI workflow). Fill in a one-line description, the tech, the test command and the stacks
+  (start from `suggested_stacks`).
+- **Empty repos:** tech detection has nothing to go on. Take the role, tech and stacks from the description
+  file, or ask the user. Set `test_command` to the command the chosen tech will use (e.g. `uv run pytest`,
   `npm test`). That command becomes true once the skeleton exists.
 - **No repos at all:** ask the user which of these they want:
   - **(a)** they name the repos → create each with `git init -b <base_branch> <name>`;
@@ -74,7 +74,7 @@ file already answers is not asked again; just list it as "taken from <file>".
    project has no database (`db` needs the `databases` config, question 11), and `openspec` unless a repo
    uses OpenSpec (question 4). `core` is always on.
    Some modules pull in others (e.g. `session-status` requires `tasks`).
-4. The repos table: name, alias, description, profiles, test command, lint command, branches, git level.
+4. The repos table: name, alias, description, stacks, test command, lint command, branches, git level.
    Show it as a table so the user can correct it in one reply.
    - `test_command: null` = the repo has no tests (e.g. a docs repo).
    - `lint_command`: the repo's lint/format check (e.g. `uv run ruff check && uv run ruff format --check`,
@@ -146,7 +146,7 @@ file already answers is not asked again; just list it as "taken from <file>".
     SQL/Azure read replica, or at least a SELECT-only role).
 
 ### 4. Write the config
-Re-run `discover` right before writing, so modules or profiles added to angon_tooling in the meantime are
+Re-run `discover` right before writing, so modules or stacks added to angon_tooling in the meantime are
 not missed. Then:
 1. Write the config as a draft: `notes/angon.config.draft.json` (shape below). Never write
    `.claude/angon.config.json` yourself — Claude Code guards `.claude/` and would prompt for the write.
@@ -156,7 +156,7 @@ not missed. Then:
    current config to it) and apply it again.
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "project_name": "...",
   "project_description": "...",
   "language": "English",
@@ -164,11 +164,11 @@ not missed. Then:
               "git-guard", "permissions", "session-status", "feedback", "env"],
   "repos": [
     {"name": "repo-a", "alias": "a", "path": "repo-a", "description": "one line",
-     "stack": ["python", "fastapi"], "profiles": ["python-uv", "fastapi", "docker", "github-actions"],
+     "tech": ["python", "fastapi"], "stacks": ["python-uv", "fastapi", "docker", "github-actions"],
      "test_command": "uv run pytest", "lint_command": "uv run ruff check", "git": "commit", "spec": "openspec",
      "env_access": "local", "rules": ["optional repo-specific rule"]},
     {"name": "repo-docs", "alias": "docs", "path": "repo-docs", "description": "project docs hub",
-     "stack": ["markdown"], "profiles": [], "test_command": null, "workflow": "trunk", "git": "push"}
+     "tech": ["markdown"], "stacks": [], "test_command": null, "workflow": "trunk", "git": "push"}
   ],
   "layout": {"home": "docs", "dirs": {"tasks": "tasks", "notes": "notes", "docs": "docs"},
              "tracked": ["docs"], "status_page": "docs/project/status.md"},

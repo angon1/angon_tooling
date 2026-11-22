@@ -5,7 +5,7 @@ from pathlib import Path
 from angon.components import CODE_DIRS
 from angon.config.base import GENERATED_NOTE, TOOLING_ROOT, die
 from angon.config.load import databases, repo_alias
-from angon.render.context import (add_generated_note, build_context, db_env_names, load_profiles, md_table,
+from angon.render.context import (add_generated_note, build_context, db_env_names, load_stacks, md_table,
     render_text, repo_context)
 from angon.render.overlay import check_components, component_file, component_tree, load_components
 from angon.render.settings import dynamic_settings, merge_settings
@@ -30,11 +30,11 @@ def plan_outputs(cfg, project_dir):
     components = load_components(cfg["modules"])
     enabled = [name for name, _, _ in components]
     ctx = build_context(cfg, enabled)
-    profiles = load_profiles()
+    stacks = load_stacks()
     aliases = [repo_alias(r) for r in cfg["repos"]]
     if len(set(aliases)) != len(aliases):
         die(f"repo aliases must be unique: {aliases}")
-    repo_ctxs = [repo_context(ctx, cfg, r, profiles) for r in cfg["repos"]]
+    repo_ctxs = [repo_context(ctx, cfg, r, stacks) for r in cfg["repos"]]
     outputs, seeds = {}, {}
 
     def expand(rel):

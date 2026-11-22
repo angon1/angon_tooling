@@ -1,6 +1,6 @@
 ---
 description: GitHub Actions CI workflows
-stack_tokens: github-actions
+tech_tokens: github-actions
 ---
 ## Rules
 - CI lives in `.github/workflows/ci.yml` and runs on `push` and `pull_request` to the base branch. Jobs: lint, test (and build where relevant).

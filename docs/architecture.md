@@ -39,7 +39,7 @@ a project map with a code index, and guards. It is rendered into a project direc
   `hooks/`, and files to copy. An entry script is only the path bootstrap (`../lib` from its own location) and one
   call into the library (`tests/test_entry_scripts.py` enforces the shape); render copies it to the stable instance
   path `.claude/angon/bin|hooks/<file>`.
-- `profiles/` — per-stack knowledge given to repo specialists.
+- `stacks/` — per-technology knowledge (`stacks/<name>.md`) given to repo specialists through `repos[].stacks`.
 - `fixtures/shop/` and `scripts/make_fixture.py` — a dev asset (not rendered into instances): a three-repo sample
   project and the one command that builds it into a dir, for demos and evals.
 - `scripts/run_evals.py` and `evals/` — dev only: runs eval scenarios with headless Claude Code on the fixture,

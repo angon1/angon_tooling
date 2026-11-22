@@ -272,10 +272,10 @@ def test_local_overlay_overrides_and_extends(project):
     git_repo(project.root / "svc-api")
     git_repo(project.root / "svc-web")
     local = project.root / "angon_local"
-    (local / "profiles").mkdir(parents=True)
-    (local / "profiles/fastapi.md").write_text("---\ndescription: local fastapi\nstack_tokens: fastapi\n---\n"
+    (local / "stacks").mkdir(parents=True)
+    (local / "stacks/fastapi.md").write_text("---\ndescription: local fastapi\ntech_tokens: fastapi\n---\n"
                                                "## Rules\n- LOCAL FASTAPI RULE\n## Knowledge\n- local\n")
-    (local / "profiles/team.md").write_text("---\ndescription: team conventions\n---\n## Rules\n- TEAM RULE\n")
+    (local / "stacks/team.md").write_text("---\ndescription: team conventions\n---\n## Rules\n- TEAM RULE\n")
     skill = local / "components/tasks/skills/angon-new-task/SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text("---\nname: angon-new-task\ndescription: local version\n---\n# local new-task {{base_branch}}\n")
@@ -286,7 +286,7 @@ def test_local_overlay_overrides_and_extends(project):
     (mod / "skills/angon-team-release/SKILL.md").write_text("---\nname: angon-team-release\ndescription: x\n---\nrelease\n")
     (mod / "claude.md").write_text("## Team\nTeam fragment.\n")
     repos = [dict(r) for r in TWO_REPOS]
-    repos[0]["profiles"] = ["python-uv", "fastapi", "team"]
+    repos[0]["stacks"] = ["python-uv", "fastapi", "team"]
     project.config(modules=["core", "tasks", "specialists", "team"], repos=repos)
     out = project.angon("render").stdout
     assert ".claude/skills/angon-team-release/SKILL.md" in out
@@ -297,7 +297,7 @@ def test_local_overlay_overrides_and_extends(project):
     claude = project.read("CLAUDE.md")
     assert "Team fragment." in claude and "| `/angon-team-release` | cut a release |" in claude
     m1 = json.loads(project.read(".claude/angon/manifest.json"))["local_overlay_sha256"]
-    (local / "profiles/team.md").write_text("---\ndescription: t\n---\n## Rules\n- TEAM RULE 2\n")
+    (local / "stacks/team.md").write_text("---\ndescription: t\n---\n## Rules\n- TEAM RULE 2\n")
     project.angon("render")
     assert json.loads(project.read(".claude/angon/manifest.json"))["local_overlay_sha256"] != m1
     d = json.loads(project.angon("discover").stdout)

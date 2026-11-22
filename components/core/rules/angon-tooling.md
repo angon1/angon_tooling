@@ -15,7 +15,7 @@ Who owns what is in "Changing the tooling" in CLAUDE.md. How to change it:
   key first (README of angon_tooling); if there is none, log it as feedback and only then override a file.
 - **Config changes:** copy `.claude/angon.config.json` to `notes/angon.config.draft.json`, edit it, then
   `python3 angon_tooling/scripts/angon.py apply-config notes/angon.config.draft.json` and render.
-- **Overrides in `angon_local/`**, same layout as angon_tooling (`angon_local/profiles/<name>.md`,
+- **Overrides in `angon_local/`**, same layout as angon_tooling (`angon_local/stacks/<name>.md`,
   `angon_local/components/<component>/<path>`, or a whole new component). A file there replaces the upstream file at the
   same path: copy the upstream file first, then edit the copy, then run
   `python3 angon_tooling/scripts/angon.py render`. `angon_local/` is shared by `/angon-get-setup-script`. When an
