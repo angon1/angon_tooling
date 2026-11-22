@@ -3,6 +3,7 @@ import re
 
 import pytest
 
+from angon.config.discover import infer_commit_convention
 from angon.config.load import git_level
 from angon.render.context import git_level_rules
 from conftest import ALL_MODULES, TOOLING, TWO_REPOS, git_repo
@@ -247,16 +248,11 @@ def test_discover_deep_infers_conventions(project):
 
 
 def test_commit_convention_without_a_dominant_pattern():
-    import importlib.util
-    from conftest import ANGON
-    spec = importlib.util.spec_from_file_location("angon", ANGON)
-    angon = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(angon)
-    out = angon.infer_commit_convention(["feat(api): x", "fix: y", "chore!: z", "random"])
+    out = infer_commit_convention(["feat(api): x", "fix: y", "chore!: z", "random"])
     assert out["dominant"] == "conventional" and out["matches"] == {"conventional": 3}
-    assert angon.infer_commit_convention(["a", "b", "#1: c"])["dominant"] is None
-    assert angon.infer_commit_convention([])["dominant"] is None
-    bracket = angon.infer_commit_convention(["[0001] skeleton", "[0002] api"])
+    assert infer_commit_convention(["a", "b", "#1: c"])["dominant"] is None
+    assert infer_commit_convention([])["dominant"] is None
+    bracket = infer_commit_convention(["[0001] skeleton", "[0002] api"])
     assert bracket["dominant"] == "bracket-id" and bracket["proposed_commit_format"] == "[{task_id}] {short description}"
 
 
