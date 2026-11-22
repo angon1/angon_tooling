@@ -9,7 +9,7 @@ from angon.render.context import git_level_rules
 READONLY_GIT = ("status", "diff", "log", "show", "branch --show-current", "rev-parse")
 
 
-OPENSPEC_READONLY = ("list", "show", "status", "validate", "instructions")  # allowlisted with the openspec module
+OPENSPEC_READONLY = ("list", "show", "status", "validate", "instructions")  # allowlisted with the openspec component
 
 
 def merge_settings(into, extra, where, path=""):

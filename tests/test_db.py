@@ -15,14 +15,14 @@ DATABASES = {
              "host_env": "PROD_DB_HOST", "port_env": "PROD_DB_PORT", "name_env": "PROD_DB_NAME",
              "user_env": "PROD_DB_USER", "password_env": "PROD_DB_PASSWORD", "owner_repo": "api"},
 }
-MODULES = ["core", "tasks", "env", "db", "permissions", "session-status"]
+COMPONENTS = ["core", "tasks", "env", "db", "permissions", "session-status"]
 
 
 @pytest.fixture
 def proj(project):
     git_repo(project.root / "svc-api", {"app/main.py": "x = 1\n"})
     git_repo(project.root / "svc-web")
-    project.config(modules=MODULES, repos=TWO_REPOS, databases=DATABASES)
+    project.config(components=COMPONENTS, repos=TWO_REPOS, databases=DATABASES)
     project.angon("render")
     return project
 
@@ -94,7 +94,7 @@ def test_render_specialist_servers_permissions_and_index(proj):
 
 
 def test_db_without_permissions_module_still_asks_for_writes(project):
-    project.config(modules=["core", "env", "db"], repos=TWO_REPOS, databases=DATABASES)
+    project.config(components=["core", "env", "db"], repos=TWO_REPOS, databases=DATABASES)
     project.angon("render")
     perms = json.loads(project.read(".claude/settings.json"))["permissions"]
     assert perms["ask"] == ["mcp__angon-local_rw__*"]
@@ -117,13 +117,13 @@ def test_db_without_permissions_module_still_asks_for_writes(project):
     ({"x": {"url_env": "U", "map": "docs/db/local/schema.md"}}, "its own map path"),
 ])
 def test_databases_config_validation(project, change, error):
-    project.config(modules=MODULES, repos=TWO_REPOS, databases={**DATABASES, **change})
+    project.config(components=COMPONENTS, repos=TWO_REPOS, databases={**DATABASES, **change})
     out = project.angon("render", check=False)
     assert out.returncode == 1 and error in out.stderr
 
 
 def test_db_module_requires_databases(project):
-    project.config(modules=MODULES, repos=TWO_REPOS)
+    project.config(components=COMPONENTS, repos=TWO_REPOS)
     assert "needs a non-empty 'databases' map" in project.angon("render", check=False).stderr
 
 

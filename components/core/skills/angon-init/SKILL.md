@@ -38,7 +38,7 @@ Run `python3 angon_tooling/scripts/angon.py discover`. It reports:
 - the git repos, each with `empty`, the detected `tech` and `suggested_stacks`;
 - non-repo dirs;
 - whether a config already exists;
-- the available stacks and modules.
+- the available stacks, components, packages (each with the components it `needs` from other packages) and presets.
 
 If `$ARGUMENTS` names a file (a project description, blueprint, or `notes/project_scan.md` from angon-adopt),
 read it now. If none is given, use `description_candidates` from discover and ask the user to confirm before
@@ -70,10 +70,11 @@ Ask everything in a SINGLE message, numbered, with your proposed default for eac
 file already answers is not asked again; just list it as "taken from <file>".
 1. Project name and a 1–2 sentence description.
 2. Language for talking to the user (default: English; files are always in English).
-3. Modules to enable. Show the list with descriptions from discover. Default: all, except `db` when the
-   project has no database (`db` needs the `databases` config, question 11), and `openspec` unless a repo
-   uses OpenSpec (question 4). `core` is always on.
-   Some modules pull in others (e.g. `session-status` requires `tasks`).
+3. Packages to enable. Show the packages with their descriptions from discover (`available_packages`).
+   Default: the preset `recommended`; add `databases` when the project has a database (it needs the
+   `databases` config, question 11), `openspec` when a repo uses OpenSpec (question 4), `statusline` for the
+   HUD. `core` is always on. Single components (e.g. a local one) go in `components`. Some components pull in
+   others (e.g. `session-status` requires `tasks`): a package's `needs` names them.
 4. The repos table: name, alias, description, stacks, test command, lint command, branches, git level.
    Show it as a table so the user can correct it in one reply.
    - `test_command: null` = the repo has no tests (e.g. a docs repo).
@@ -81,21 +82,21 @@ file already answers is not asked again; just list it as "taken from <file>".
      `npm run lint`); it runs before every commit. Take it from the repo's scripts/CI when present.
    - `git`: how much git the agents do without asking: `ask` (commit/push only on request), `commit`
      (default: commit green steps on the task branch, push and PR on request), `push` (commit, push the task
-     branch, open the PR). Never merge. With the `permissions` module the level is enforced: render writes
+     branch, open the PR). Never merge. With the `permissions` component the level is enforced: render writes
      `ask`/`allow` rules for commit, push and `gh pr create`, so Claude Code prompts in every mode.
    - `"workflow": "trunk"` = work directly on the base branch, no task branches (typical for a docs repo).
    - `spec`: from discover's `spec` per repo (`openspec` / `speckit`; omit for none). The specialist then
-     reads the specs and reports a spec delta. For an OpenSpec repo, also offer the `openspec` module: a
+     reads the specs and reports a spec delta. For an OpenSpec repo, also offer the `openspec` package: a
      behavior-changing task becomes one OpenSpec change (validated and archived at close). It needs the
      `openspec` CLI (Node >= 20.19, installed by the user); `"openspec": {"command": "openspec"}` sets how it
-     is called (e.g. `npx -y @fission-ai/openspec@<version>` to pin one). Without the module the repo is only
+     is called (e.g. `npx -y @fission-ai/openspec@<version>` to pin one). Without the package the repo is only
      detected and respected.
 5. Base branch (default `main`), task types (default feature | bugfix | hotfix | analysis), and commit
    message format (default `[{task_id}] {short description}`. Not `#{task_id}`: GitHub turns `#0001` into a
    link to PR/issue #1).
 6. **Will other people follow this project** (teammates, a reviewer, the owner on another machine)?
    - If yes, propose a **docs repo** (hub) holding project-wide docs, ADRs, the roadmap and the generated
-     status page; `how-we-work.md`; the `docs` module; optionally a GitHub Projects mirror via
+     status page; `how-we-work.md`; the `docs` package; optionally a GitHub Projects mirror via
      `external_ref`.
    - If no, everything can stay private in project_dir.
 7. **Working dirs** (`layout`): where do `tasks/`, `notes/`, `docs/` live, and which are versioned?
@@ -116,7 +117,7 @@ file already answers is not asked again; just list it as "taken from <file>".
    `models.specialists`.
 9. If `handoff` is enabled: the context sizes to warn at, in tokens (default 200000 and 400000). They are
    absolute on purpose: every request re-reads the whole context, so cost grows with size whatever the window.
-10. **Env** (with the `env` module). The default model, simple on purpose:
+10. **Env** (with the `env` component, package `environment`). The default model, simple on purpose:
     - local values only in each repo's gitignored `.env`, copied from `.env.example`;
     - remote resources (QA/staging databases, external API keys) only in the user's system env (`export` in
       `~/.bashrc`). The config maps a key to the variable NAME (`system_env`).
@@ -146,12 +147,12 @@ file already answers is not asked again; just list it as "taken from <file>".
     SQL/Azure read replica, or at least a SELECT-only role).
 
 ### 4. Write the config
-Re-run `discover` right before writing, so modules or stacks added to angon_tooling in the meantime are
+Re-run `discover` right before writing, so components, packages or stacks added to angon_tooling in the meantime are
 not missed. Then:
 1. Write the config as a draft: `notes/angon.config.draft.json` (shape below). Never write
    `.claude/angon.config.json` yourself — Claude Code guards `.claude/` and would prompt for the write.
 2. Run `python3 angon_tooling/scripts/angon.py apply-config notes/angon.config.draft.json`. It validates
-   everything (modules, repos, databases, templates) and only then installs `.claude/angon.config.json`.
+   everything (packages, components, repos, databases, templates) and only then installs `.claude/angon.config.json`.
    On an error, fix the draft and run it again. To change the config later, edit the draft (or copy the
    current config to it) and apply it again.
 ```json
@@ -160,8 +161,8 @@ not missed. Then:
   "project_name": "...",
   "project_description": "...",
   "language": "English",
-  "modules": ["core", "tasks", "tmp-guard", "handoff", "maps", "specialists",
-              "git-guard", "permissions", "session-status", "feedback", "env"],
+  "packages": ["recommended"],
+  "components": [],
   "repos": [
     {"name": "repo-a", "alias": "a", "path": "repo-a", "description": "one line",
      "tech": ["python", "fastapi"], "stacks": ["python-uv", "fastapi", "docker", "github-actions"],
@@ -200,7 +201,7 @@ dir in the way is reported, and the user moves it. It warns when a private dir i
 repo.
 `tooling.editable: true` only for someone working on their own fork of angon_tooling (lifts the guard that keeps
 project sessions out of `angon_tooling/`; project-specific tooling changes go to `angon_local/` instead).
-`databases` only with the `db` module; the map path defaults to `docs/db/<name>/schema.md`. `render` refuses
+`databases` only with the `databases` package (component `db`); the map path defaults to `docs/db/<name>/schema.md`. `render` refuses
 read_write on a non-local database.
 
 ### 5. Render
@@ -229,7 +230,7 @@ it costs some tokens, and the user decides. For empty repos, the seeded project 
 Skills from this render load only after a restart, so offer the project map for after the restart.
 
 ### 7. Report
-- The modules enabled, the repos table and the files generated.
+- The components enabled (render prints them), the repos table and the files generated.
 - Next steps:
   - **restart Claude in project_dir** so the new CLAUDE.md, rules, hooks, agents and skills load;
   - then plan work with `/angon-plan-tasks <feature or materials>` (e.g. the skeleton + MVP from the

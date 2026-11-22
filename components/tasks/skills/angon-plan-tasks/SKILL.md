@@ -133,7 +133,7 @@ on in parallel (different repos, or separate sessions).
    - If yes, propose what they need: a docs repo (hub) for project-wide docs, ADRs and the roadmap; the
      generated status page in it; `how-we-work.md`; where ADRs live; optionally a GitHub Projects mirror
      through `external_ref`.
-   - These are config changes (`layout`, the `docs` module). Note them as a first task, or as a config step
+   - These are config changes (`layout`, the `docs` component). Note them as a first task, or as a config step
      before M1.
 3. **Cut milestones.** A milestone is a **demoable increment** with exit criteria a person can check (e.g.
    "compose up serves the app; a thought can be saved and listed"), typically 3–10 tasks. Rules:

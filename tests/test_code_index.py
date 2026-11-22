@@ -111,7 +111,7 @@ def make_project(root):
     commit(root / "web", {"src/client.ts": TS_CLIENT, "src/api/schema.d.ts": TS_SCHEMA,
                           "openapi/api.openapi.json": OPENAPI, "README.md": "# web\n"})
     (root / "api/untracked.py").write_text("def nope():\n    pass\n")
-    cfg = {"schema_version": 3, "project_name": "demo", "modules": ["core"],
+    cfg = {"schema_version": 3, "project_name": "demo", "packages": [], "components": ["core"],
            "repos": [{"name": "api", "alias": "a", "path": "api"}, {"name": "web", "path": "web"}],
            "contracts": {"items": {"type": "openapi", "provider": "a", "source": "openapi.json",
                                    "consumers": [{"repo": "web", "copy": "openapi/api.openapi.json"}]}}}

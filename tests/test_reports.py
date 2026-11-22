@@ -39,9 +39,10 @@ def handback_transcript(path, message, stray=None):
 def project(tmp_path):
     """Repos web (alias w) and api; no task yet."""
     cfg = {"repos": [{"name": "web", "alias": "w", "path": "web"}, {"name": "api", "path": "api"}],
-           "conventions": {"base_branch": "main"}, "modules": ["tasks", "specialists"]}
-    (tmp_path / ".claude").mkdir()
+           "conventions": {"base_branch": "main"}}
+    (tmp_path / ".claude/angon").mkdir(parents=True)
     (tmp_path / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    (tmp_path / ".claude/angon/manifest.json").write_text(json.dumps({"components": ["core", "tasks", "specialists"]}))
     git_repo(tmp_path / "web", {"src/app.py": "x = 1\n"})
     git_repo(tmp_path / "api", {"app.py": "x = 1\n"})
     return tmp_path
@@ -213,11 +214,11 @@ def test_headings_single_source_matches_the_specialist_template():
 
 def test_required_headings_follow_the_rendered_feature_line(project):
     c = cfg(project)
-    assert reports.required_headings(c, "web") == REQUIRED
-    c["modules"].append("docs")
-    assert reports.required_headings(c, "web") == reports.REPORT_HEADINGS
+    enabled = ["core", "tasks", "specialists"]
+    assert reports.required_headings(c, "web", enabled) == REQUIRED
+    assert reports.required_headings(c, "web", enabled + ["docs"]) == reports.REPORT_HEADINGS
     c["repos"][0]["spec"] = "openspec"
-    assert reports.required_headings(c, "web") == REQUIRED
+    assert reports.required_headings(c, "web", enabled + ["docs"]) == REQUIRED
 
 
 @pytest.mark.parametrize("text, problems", [

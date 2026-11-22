@@ -7,13 +7,13 @@ from angon.config import export_setup
 from angon.config.discover import infer_commit_convention
 from angon.config.load import git_level
 from angon.render.context import git_level_rules
-from conftest import ALL_MODULES, TOOLING, TWO_REPOS, git_repo
+from conftest import ALL_COMPONENTS, TOOLING, TWO_REPOS, git_repo
 
 
 def full(project):
     git_repo(project.root / "svc-api", {"app/main.py": "x = 1\n"})
     git_repo(project.root / "svc-web")
-    return project.config(modules=ALL_MODULES, repos=TWO_REPOS)
+    return project.config(components=ALL_COMPONENTS, repos=TWO_REPOS)
 
 
 def test_first_render_generates_instance_and_seeds(project):
@@ -70,10 +70,10 @@ def test_foreign_file_conflict_and_adopt(project):
     assert len(backups) == 1 and backups[0].read_text() == "hand written\n"
 
 
-def test_disabling_modules_removes_their_files(project):
+def test_disabling_components_removes_their_files(project):
     cfg = full(project)
     project.angon("render")
-    project.config(**{**cfg, "modules": ["core", "tasks"]})
+    project.config(**{**cfg, "components": ["core", "tasks"]})
     out = project.angon("render").stdout
     assert "- .claude/agents/angon-api-specialist.md" in out
     for rel in [".claude/agents/angon-api-specialist.md", ".claude/rules/angon-repo-api.md", ".claude/angon/hooks/tmp_guard.py",
@@ -91,17 +91,17 @@ def test_disabling_modules_removes_their_files(project):
 
 
 def test_requires_pulls_dependencies(project):
-    project.config(modules=["session-status"])
+    project.config(components=["session-status"])
     out = project.angon("render").stdout
-    assert "modules: core, tasks, session-status" in out
+    assert "components: core, tasks, session-status" in out
 
 
 def test_errors(project):
-    project.config(modules=["core", "nope"])
+    project.config(components=["core", "nope"])
     assert "unknown component 'nope'" in project.angon("render", check=False).stderr
-    project.config(modules=["core", "specialists"], repos=[{**TWO_REPOS[0], "stacks": ["cobol"]}])
+    project.config(components=["core", "specialists"], repos=[{**TWO_REPOS[0], "stacks": ["cobol"]}])
     assert "unknown stack" in project.angon("render", check=False).stderr
-    project.config(modules=["core"], repos=[TWO_REPOS[0], {**TWO_REPOS[1], "alias": "api"}])
+    project.config(components=["core"], repos=[TWO_REPOS[0], {**TWO_REPOS[1], "alias": "api"}])
     assert "aliases must be unique" in project.angon("render", check=False).stderr
 
 
@@ -111,7 +111,7 @@ GH_MERGE_DENY = ["Bash(gh pr merge)", "Bash(gh pr merge *)"]
 def test_git_guard_renders_pr_merge_deny_rules(project):
     git_repo(project.root / "svc-api")
     git_repo(project.root / "svc-web")
-    project.config(modules=["core", "git-guard"], repos=TWO_REPOS)
+    project.config(components=["core", "git-guard"], repos=TWO_REPOS)
     project.angon("render")
     assert json.loads(project.read(".claude/settings.json"))["permissions"]["deny"] == GH_MERGE_DENY
 
@@ -148,7 +148,7 @@ def test_bootstrap_then_render_has_no_conflict(project):
         assert project.exists(f".claude/skills/{name}/SKILL.md"), name
     assert project.angon("bootstrap", check=False).returncode == 1
     project.angon("bootstrap", "--force")
-    project.config(modules=["core"])
+    project.config(components=["core"])
     out = project.angon("render").stdout
     assert ".claude/skills/angon-start/SKILL.md" in out and ".claude/skills/angon-adopt/SKILL.md" in out
     assert project.exists(".claude/angon/templates/project_description.md")
@@ -158,7 +158,10 @@ def test_manifest_records_state(project):
     full(project)
     project.angon("render")
     m = json.loads(project.read(".claude/angon/manifest.json"))
-    assert m["modules"][0] == "core" and len(m["config_sha256"]) == 64 and "CLAUDE.md" in m["files"]
+    assert m["components"][0] == "core" and len(m["config_sha256"]) == 64 and "CLAUDE.md" in m["files"]
+    from angon.manifest import enabled_components  # the instance readers (status, close gate, report format)
+    assert enabled_components(project.root) == m["components"]
+    assert enabled_components(project.root / "nowhere") == []
     assert m["tooling_version"] == (TOOLING / "VERSION").read_text().strip()
 
 
@@ -259,11 +262,11 @@ def test_commit_convention_without_a_dominant_pattern():
 
 def test_schema_2_config_stops_with_the_migration_steps(project):
     """Task #0130 (ADR 0010 step 4): no shim, a clear error with the exact edits."""
-    cfg = project.config(modules=["core"], repos=[{"name": "svc-api", "stack": ["python"], "profiles": ["python-uv"]}])
+    cfg = project.config(components=["core"], repos=[{"name": "svc-api", "stack": ["python"], "profiles": ["python-uv"]}])
     project.config(**{**cfg, "schema_version": 2})
     out = project.angon("render", check=False)
     assert out.returncode == 1 and "schema_version 2" in out.stderr
-    for step in ('"schema_version": 3', '"profiles" -> "stacks"', '"stack" -> "tech"', "angon_local/profiles/ -> angon_local/stacks/",
+    for step in ('"schema_version": 3', '"modules" -> "packages": [] and "components"', '"profiles" -> "stacks"', '"stack" -> "tech"', "angon_local/profiles/ -> angon_local/stacks/",
                  "apply-config notes/angon.config.draft.json"):
         assert step in out.stderr, step
     assert not project.exists("CLAUDE.md")
@@ -271,13 +274,13 @@ def test_schema_2_config_stops_with_the_migration_steps(project):
 
 @pytest.mark.parametrize("old, new", [("profiles", "stacks"), ("stack", "tech")])
 def test_schema_3_rejects_the_old_repo_keys(project, old, new):
-    project.config(modules=["core"], repos=[{"name": "svc-api", old: []}])
+    project.config(components=["core"], repos=[{"name": "svc-api", old: []}])
     out = project.angon("render", check=False)
     assert out.returncode == 1 and f"repo 'svc-api': '{old}' is now '{new}' (schema 3" in out.stderr
 
 
 def test_old_angon_local_profiles_dir_stops_render(project):
-    project.config(modules=["core"])
+    project.config(components=["core"])
     (project.root / "angon_local/profiles").mkdir(parents=True)
     (project.root / "angon_local/profiles/team.md").write_text("---\ndescription: t\n---\n## Rules\n- R\n")
     out = project.angon("render", check=False)
@@ -289,7 +292,7 @@ def test_apply_config_validates_before_installing(project):
     git_repo(project.root / "svc-api")
     (project.root / "notes").mkdir()
     draft = project.root / "notes/angon.config.draft.json"
-    cfg = {"schema_version": 3, "project_name": "demo", "project_description": "d", "modules": ["core", "nope"],
+    cfg = {"schema_version": 3, "project_name": "demo", "project_description": "d", "packages": [], "components": ["core", "nope"],
            "repos": []}
     draft.write_text(json.dumps({**cfg, "schema_version": 1}))
     out = project.angon("apply-config", str(draft), check=False)
@@ -298,16 +301,16 @@ def test_apply_config_validates_before_installing(project):
     out = project.angon("apply-config", str(draft), check=False)
     assert out.returncode == 1 and "unknown component 'nope'" in out.stderr
     narrative = {"proxy": {"type": "narrative", "provider": "svc-api"}}
-    draft.write_text(json.dumps({**cfg, "modules": ["core"], "contracts": narrative}))
+    draft.write_text(json.dumps({**cfg, "packages": [], "components": ["core"], "contracts": narrative}))
     out = project.angon("apply-config", str(draft), check=False)
     assert out.returncode == 1 and "proxy: type 'narrative' was removed (ADR 0014)" in out.stderr
     assert not project.exists(".claude/angon.config.json")
     draft.write_text("{broken")
     assert "not valid JSON" in project.angon("apply-config", str(draft), check=False).stderr
-    draft.write_text(json.dumps({**cfg, "modules": ["core", "tasks"]}))
+    draft.write_text(json.dumps({**cfg, "packages": [], "components": ["core", "tasks"]}))
     out = project.angon("apply-config", str(draft)).stdout
     assert "created from notes/angon.config.draft.json" in out
-    assert json.loads(project.read(".claude/angon.config.json"))["modules"] == ["core", "tasks"]
+    assert json.loads(project.read(".claude/angon.config.json"))["components"] == ["core", "tasks"]
     assert "unchanged" in project.angon("apply-config", str(draft)).stdout
     assert not project.exists("CLAUDE.md")  # apply-config does not render
 
@@ -315,7 +318,7 @@ def test_apply_config_validates_before_installing(project):
 def test_ops_module_seeds_makefile_and_allowlist(project):
     from conftest import run
     full(project)
-    project.config(modules=ALL_MODULES + ["ops"], repos=TWO_REPOS)
+    project.config(components=ALL_COMPONENTS + ["ops"], repos=TWO_REPOS)
     project.angon("render")
     assert project.exists(".claude/skills/angon-ops/SKILL.md") and project.exists(".claude/agents/angon-log-reader.md")
     mk = project.read("Makefile")
@@ -337,7 +340,7 @@ def test_export_setup_script_recreates_the_project(project, tmp_path):
     for name in ("svc-api", "svc-web"):
         origin = git_repo(remotes / name, {"README.md": name})
         run(["git", "clone", "-q", str(origin), str(project.root / name)])
-    project.config(modules=["core", "tasks", "env", "permissions"], repos=TWO_REPOS,
+    project.config(components=["core", "tasks", "env", "permissions"], repos=TWO_REPOS,
                    conventions={"base_branch": "main"}, system_env={"qa_db_url": "QA_DB_URL"})
     project.angon("render")
     (project.root / "svc-api/.env.example").write_text("API_KEY=\nexport DB_URL='postgres://localhost/dev'\n")
@@ -387,7 +390,7 @@ def test_export_setup_script_recreates_the_project(project, tmp_path):
 
 def test_export_setup_requires_remotes(project):
     git_repo(project.root / "svc-api", {"a": "1"})
-    project.config(modules=["core"], repos=[{"name": "svc-api", "alias": "api"}])
+    project.config(components=["core"], repos=[{"name": "svc-api", "alias": "api"}])
     out = project.angon("export-setup", "--tooling-url", "git@example.com:x/angon_tooling.git", check=False)
     assert out.returncode == 1 and "without an 'origin' remote: svc-api" in out.stderr
     out = project.angon("export-setup", "--tooling-url", "git@example.com:x/t.git", "--allow-missing").stdout
@@ -410,7 +413,7 @@ def test_every_skill_has_a_routing_entry_and_claude_md_lists_enabled_ones(projec
 def test_layout_links_work_dirs_into_the_home_repo(project):
     hub = git_repo(project.root / "svc-docs", {"README.md": "d\n", ".gitignore": "tasks/\n"})
     git_repo(project.root / "svc-api")
-    cfg = project.config(modules=["core", "tasks", "maps"], repos=[
+    cfg = project.config(components=["core", "tasks", "maps"], repos=[
         {"name": "svc-api", "alias": "api", "path": "svc-api", "test_command": "uv run pytest"},
         {"name": "svc-docs", "alias": "docs", "path": "svc-docs", "test_command": None, "workflow": "trunk"}],
         layout={"home": "docs", "dirs": {"notes": "private/notes"}, "tracked": ["docs"],
@@ -449,17 +452,17 @@ def test_layout_validation(project):
                           ({"home": "api", "dirs": {"tasks": "../t"}}, "relative path inside"),
                           ({"status_page": "STATUS.md"}, "status_page must be a .md path under"),
                           ({"bogus": 1}, "allowed keys")):
-        project.config(modules=["core"], repos=[{"name": "svc-api", "alias": "api"}], layout=layout)
+        project.config(components=["core"], repos=[{"name": "svc-api", "alias": "api"}], layout=layout)
         out = project.angon("render", check=False)
         assert out.returncode == 1 and error in out.stderr, (layout, out.stderr)
-    project.config(modules=["core"], repos=[{"name": "svc-api", "workflow": "gitflow"}])
+    project.config(components=["core"], repos=[{"name": "svc-api", "workflow": "gitflow"}])
     assert "workflow must be" in project.angon("render", check=False).stderr
-    project.config(modules=["core"], repos=[], system_env={"qa": "postgresql://x"})
+    project.config(components=["core"], repos=[], system_env={"qa": "postgresql://x"})
     assert "is not an env var NAME" in project.angon("render", check=False).stderr
 
 
 def test_default_layout_and_commit_format(project):
-    project.config(modules=["core", "tasks"], repos=[])
+    project.config(components=["core", "tasks"], repos=[])
     project.angon("render")
     assert (project.root / "tasks").is_dir() and not (project.root / "tasks").is_symlink()
     claude = project.read("CLAUDE.md")
@@ -471,7 +474,7 @@ def test_default_layout_and_commit_format(project):
 
 def test_docs_module(project):
     git_repo(project.root / "svc-docs", {"README.md": "d\n", ".gitignore": "tasks/\nnotes/\n"})
-    project.config(modules=["core", "docs", "specialists"], repos=[
+    project.config(components=["core", "docs", "specialists"], repos=[
         {"name": "svc-docs", "alias": "docs", "path": "svc-docs", "test_command": None, "workflow": "trunk"}],
         layout={"home": "docs", "tracked": ["docs"]})
     project.angon("render")
@@ -490,11 +493,11 @@ def test_docs_module(project):
     assert "trunk: work directly on the base branch" in agent and "test-first" in agent
     assert "`## Feature impact`" in agent  # docs on, no specs of its own
     assert "Test: `none (no tests in this repo)`" in project.read(".claude/rules/angon-repo-docs.md")
-    project.config(modules=["core", "docs", "specialists"], repos=[
+    project.config(components=["core", "docs", "specialists"], repos=[
         {"name": "svc-docs", "alias": "docs", "path": "svc-docs", "test_command": None, "spec": "openspec"}])
     project.angon("render")
     assert "`## Feature impact`" not in project.read(".claude/agents/angon-docs-specialist.md")  # its specs instead
-    project.config(modules=["core", "docs"], repos=[])
+    project.config(components=["core", "docs"], repos=[])
     project.angon("render")
     assert "no hub repo is configured" in project.read("CLAUDE.md")
 
@@ -540,7 +543,7 @@ def test_discover_finds_the_stack_of_monorepo_subprojects(project):
 
 
 def test_render_warns_once_about_renamed_and_drifted_files(project):
-    project.config(modules=["core", "tasks"])
+    project.config(components=["core", "tasks"])
     project.angon("render")
     manifest = project.root / ".claude/angon/manifest.json"
     m = json.loads(manifest.read_text())
@@ -565,7 +568,7 @@ def test_setup_script_records_its_source_for_reference(project, tmp_path):
     from conftest import git_repo, run
     remote = git_repo(tmp_path / "remote_api", {"README.md": "x"})
     run(["git", "clone", "-q", str(remote), str(project.root / "svc-api")])
-    project.config(modules=["core"], repos=[{"name": "svc-api", "path": "svc-api"}])
+    project.config(components=["core"], repos=[{"name": "svc-api", "path": "svc-api"}])
     project.angon("render")
     project.angon("export-setup", "--tooling-url", "https://example.invalid/t.git")
     head = project.read("setup_demo.sh").splitlines()[4]
@@ -575,7 +578,7 @@ def test_setup_script_records_its_source_for_reference(project, tmp_path):
 def test_git_level_and_lint_command_reach_coordinator_and_specialists(project):
     repos = [dict(r) for r in TWO_REPOS]
     repos[0].update(git="push", lint_command="uv run ruff check")
-    project.config(modules=["core", "tasks", "specialists", "permissions"], repos=repos)
+    project.config(components=["core", "tasks", "specialists", "permissions"], repos=repos)
     project.angon("render")
     claude = project.read("CLAUDE.md")
     assert "| `uv run pytest` | `uv run ruff check` | task branches | push |" in claude
@@ -587,7 +590,7 @@ def test_git_level_and_lint_command_reach_coordinator_and_specialists(project):
     assert "Bash(uv run ruff check *)" in allow and "Bash(.claude/angon/bin/prchecks *)" in allow
     assert project.exists(".claude/angon/bin/prchecks")
     repos[1]["git"] = "always"
-    project.config(modules=["core"], repos=repos)
+    project.config(components=["core"], repos=repos)
     assert "git must be one of ask, commit, push" in project.angon("render", check=False).stderr
 
 
@@ -618,7 +621,7 @@ print(json.dumps({{"url": "https://x/pr/1", "statusCheckRollup": [
 
 
 def test_code_index_lookups_are_allowed_and_build_asks(project):
-    project.config(modules=["core", "maps", "permissions"], repos=[TWO_REPOS[0]])
+    project.config(components=["core", "maps", "permissions"], repos=[TWO_REPOS[0]])
     project.angon("render")
     settings = project.read(".claude/settings.json")
     assert "Bash(python3 .claude/angon/bin/code_index.py query *)" in settings
@@ -630,7 +633,7 @@ def test_code_index_lookups_are_allowed_and_build_asks(project):
 
 
 def test_render_warns_about_dropped_maps_and_overrides_of_removed_files(project):
-    project.config(modules=["core", "maps"], repos=[TWO_REPOS[0]])
+    project.config(components=["core", "maps"], repos=[TWO_REPOS[0]])
     project.angon("render")
     old = {"docs/repos/api.md": "# api map\n", "docs/api-contracts.md": "rules\n", "docs/change-recipes.md": "r\n"}
     for rel, text in old.items():
@@ -654,7 +657,7 @@ def test_render_warns_about_dropped_maps_and_overrides_of_removed_files(project)
 
 def test_models_default_per_role_and_can_be_changed(project):
     cfg = full(project)
-    cfg["modules"] = ALL_MODULES + ["ops", "db"]
+    cfg["components"] = ALL_COMPONENTS + ["ops", "db"]
     cfg["databases"] = {"local": {"engine": "postgres", "local": True, "access": "read_only",
                                   "url_env": "DATABASE_URL", "owner_repo": "api"}}
 
@@ -703,7 +706,7 @@ def test_spec_repos_are_detected_respected_and_the_openspec_flow_is_opt_in(proje
     assert repos["svc-web"]["spec"] == {"framework": "speckit", "features": ["001-cart"], "constitution": True}
 
     spec_repos = [{**TWO_REPOS[0], "spec": "openspec"}, {**TWO_REPOS[1], "spec": "speckit"}]
-    project.config(modules=["core", "specialists", "permissions"], repos=spec_repos)
+    project.config(components=["core", "specialists", "permissions"], repos=spec_repos)
     project.angon("render")
     api = project.read(".claude/agents/angon-api-specialist.md")
     assert "## Specs (OpenSpec)" in api and "report the spec delta instead" in api and "**Spec impact:**" in api
@@ -713,10 +716,10 @@ def test_spec_repos_are_detected_respected_and_the_openspec_flow_is_opt_in(proje
     assert "· specs: OpenSpec" in project.read("CLAUDE.md") and "## OpenSpec" not in project.read("CLAUDE.md")
     assert not project.exists(".claude/skills/angon-openspec/SKILL.md")
 
-    project.config(modules=["core", "specialists", "permissions", "openspec"], repos=spec_repos,
+    project.config(components=["core", "specialists", "permissions", "openspec"], repos=spec_repos,
                    openspec={"command": "npx -y @fission-ai/openspec@1.14.1"})
     out = project.angon("render").stdout
-    assert "modules: core, specialists, permissions, tasks, openspec" in out
+    assert "components: core, tasks, permissions, specialists, openspec" in out
     claude = project.read("CLAUDE.md")
     assert "## OpenSpec (task = change)" in claude and "`svc-api/` (api)" in claude
     assert "npx -y @fission-ai/openspec@1.14.1 new change <slug>" in project.read(".claude/skills/angon-openspec/SKILL.md")
@@ -725,7 +728,7 @@ def test_spec_repos_are_detected_respected_and_the_openspec_flow_is_opt_in(proje
     assert "Bash(npx -y @fission-ai/openspec@1.14.1 validate *)" in allow
     assert not any("archive" in a for a in allow)
 
-    project.config(modules=["core"], repos=[{**TWO_REPOS[0], "spec": "rfc"}])
+    project.config(components=["core"], repos=[{**TWO_REPOS[0], "spec": "rfc"}])
     assert "spec must be one of openspec, speckit" in project.angon("render", check=False).stderr
 
 
@@ -791,7 +794,7 @@ def test_git_level_trunk_repo_same_rules():
 def test_git_level_no_rules_without_permissions_module(project):
     git_repo(project.root / "svc-api")
     git_repo(project.root / "svc-web")
-    project.config(modules=["core", "git-guard"], repos=TWO_REPOS)
+    project.config(components=["core", "git-guard"], repos=TWO_REPOS)
     project.angon("render")
     perms = json.loads(project.read(".claude/settings.json"))["permissions"]
     assert "ask" not in perms and not any("commit" in r or "push" in r for r in perms.get("allow", []))
@@ -800,7 +803,7 @@ def test_git_level_no_rules_without_permissions_module(project):
 def test_git_level_rules_render_into_settings(project):
     repos = [dict(r) for r in TWO_REPOS]
     repos[0]["git"] = "push"
-    project.config(modules=["core", "permissions"], repos=repos)
+    project.config(components=["core", "permissions"], repos=repos)
     project.angon("render")
     perms = json.loads(project.read(".claude/settings.json"))["permissions"]
     assert both("git -C svc-api push") <= set(perms["allow"]) and both("git -C svc-web push") <= set(perms["ask"])
@@ -809,14 +812,14 @@ def test_git_level_rules_render_into_settings(project):
 
 def test_git_level_ask_merges_with_db_rw_ask(project):
     from test_db import DATABASES
-    project.config(modules=["core", "env", "db", "permissions"], repos=TWO_REPOS, databases=DATABASES)
+    project.config(components=["core", "env", "db", "permissions"], repos=TWO_REPOS, databases=DATABASES)
     project.angon("render")
     ask = json.loads(project.read(".claude/settings.json"))["permissions"]["ask"]
     assert "mcp__angon-local_rw__*" in ask and both("git -C svc-api push") <= set(ask)
 
 
 def test_config_permissions_ask_passthrough(project):
-    project.config(modules=["core", "permissions"], repos=TWO_REPOS,
+    project.config(components=["core", "permissions"], repos=TWO_REPOS,
                    permissions={"ask": ["Bash(docker compose down *)"]})
     project.angon("render")
     ask = json.loads(project.read(".claude/settings.json"))["permissions"]["ask"]
@@ -824,7 +827,7 @@ def test_config_permissions_ask_passthrough(project):
 
 
 def test_render_ignores_manifest_entries_outside_project_dir(project, tmp_path):
-    project.config(modules=["core", "tasks"])
+    project.config(components=["core", "tasks"])
     project.angon("render")
     outside = tmp_path.parent / f"{tmp_path.name}_outside"
     outside.mkdir()
@@ -883,12 +886,12 @@ def test_angon_local_does_not_overlay_the_library(project):
 def test_close_checks_and_test_paths_are_validated(project):
     good = {**TWO_REPOS[0], "close_checks": [{"name": "e2e", "command": "make e2e", "paths": ["src/*"]}],
             "test_paths": ["spec/*"]}
-    project.config(modules=["core"], repos=[good])
+    project.config(components=["core"], repos=[good])
     project.angon("render")
     bad = {**TWO_REPOS[0], "test_paths": "tests/*",
            "close_checks": [{"name": "test", "command": "x"}, {"name": "E2E", "command": ""},
                             {"name": "e2e", "command": "x", "paths": "src"}, {"name": "e2e", "command": "y"}]}
-    project.config(modules=["core"], repos=[bad])
+    project.config(components=["core"], repos=[bad])
     err = project.angon("render", check=False).stderr
     assert "close checks are invalid" in err
     for text in ("close_checks[0]: name 'test' is reserved", "close_checks[1]: name must match",
@@ -898,20 +901,20 @@ def test_close_checks_and_test_paths_are_validated(project):
 
 
 def test_specialist_records_its_test_run_with_tasks_module(project):
-    project.config(modules=["core", "tasks", "specialists"],
+    project.config(components=["core", "tasks", "specialists"],
                    repos=[TWO_REPOS[0], {**TWO_REPOS[1], "test_command": None}])
     project.angon("render")
     api = project.read(".claude/agents/angon-api-specialist.md")
     assert "tasks.py test <task id> --repo svc-api`" in api and "`run_in_background`" in api
     assert "tasks.py test" not in project.read(".claude/agents/angon-web-specialist.md")
-    project.config(modules=["core", "specialists"], repos=[TWO_REPOS[0]])
+    project.config(components=["core", "specialists"], repos=[TWO_REPOS[0]])
     project.angon("render")
     assert "tasks.py test" not in project.read(".claude/agents/angon-api-specialist.md")
 
 
 def test_old_angon_local_modules_dir_stops_every_overlay_command(project):
     """ADR 0010 step 3: no fallback for the pre-0.7.0 overlay layout, a clear message instead (task #0128)."""
-    project.config(modules=["core", "tasks"])
+    project.config(components=["core", "tasks"])
     skill = project.root / "angon_local/modules/tasks/skills/angon-next/SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text("---\nname: angon-next\ndescription: local\n---\nlocal\n")
@@ -925,7 +928,7 @@ def test_old_angon_local_modules_dir_stops_every_overlay_command(project):
 @pytest.mark.parametrize("old", ["seed", "root"])
 def test_local_seed_or_root_dir_stops_render(project, old):
     """Task #0130: every copied file is a declared template; the old convention dirs stop with a message."""
-    project.config(modules=["core", "ops"])
+    project.config(components=["core", "ops"])
     f = project.root / f"angon_local/components/ops/{old}/Makefile"
     f.parent.mkdir(parents=True)
     f.write_text("local\n")
@@ -935,7 +938,7 @@ def test_local_seed_or_root_dir_stops_render(project, old):
 
 
 def test_local_module_json_must_be_renamed(project):
-    project.config(modules=["core"])
+    project.config(components=["core"])
     team = project.root / "angon_local/components/team"
     team.mkdir(parents=True)
     (team / "module.json").write_text(json.dumps({"description": "x", "requires": []}))
@@ -946,7 +949,7 @@ def test_local_module_json_must_be_renamed(project):
 
 def test_render_validates_component_json_of_every_component(project):
     """ADR 0011, wired in task #0128: the merged upstream + angon_local tree is checked before render writes."""
-    project.config(modules=["core"])
+    project.config(components=["core"])
     team = project.root / "angon_local/components/team"
     team.mkdir(parents=True)
     (team / "component.json").write_text(json.dumps({"description": "x", "requires": [], "dirs": {}}))
@@ -964,3 +967,90 @@ def test_render_validates_component_json_of_every_component(project):
     override.write_text("local rule\n")
     project.angon("render")  # a local file at an upstream path is an override, not a second owner
     assert "local rule" in project.read(".claude/rules/angon-tooling.md")
+
+
+# --- task #0137: config packages + components (ADR 0021) ---------------------------------------------------------
+
+def test_packages_is_required_and_typed(project):
+    cfg = project.config()
+    del cfg["packages"]
+    (project.root / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and "config is missing 'packages'" in out.stderr
+    for key, value in (("packages", "recommended"), ("components", [1])):
+        project.config(**{key: value})
+        out = project.angon("render", check=False)
+        assert out.returncode == 1 and f"{key} must be a list of" in out.stderr, out.stderr
+
+
+def test_modules_key_stops_with_the_rename(project):
+    project.config(modules=["core", "tasks"])
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and not project.exists("CLAUDE.md")
+    assert "'modules' is now 'packages' and 'components' (schema 3" in out.stderr
+    assert '"components" with the same list renders the same' in out.stderr
+
+
+def test_unknown_package_or_preset_lists_the_available_ones(project):
+    project.config(packages=["recommended", "workflow"])
+    out = project.angon("render", check=False)
+    assert out.returncode == 1
+    assert "unknown package or preset 'workflow' in packages" in out.stderr and "presets: recommended" in out.stderr
+
+
+def rendered(project):
+    return {rel: project.read(rel) for rel in ("CLAUDE.md", ".claude/settings.json")}
+
+
+@pytest.mark.parametrize("a, b", [
+    ({"packages": ["recommended"]},
+     {"components": ["ops", "env", "docs", "maps", "specialists", "permissions", "tmp-guard", "git-guard", "feedback",
+                     "session-status", "handoff", "tasks"]}),  # the same set, reversed
+    ({"packages": ["guards", "tasks"]}, {"packages": ["tasks"], "components": ["permissions", "git-guard", "tmp-guard"]}),
+    ({"components": ["hud", "tmp-guard"]}, {"components": ["tmp-guard", "handoff", "hud", "tasks", "core"]}),
+])
+def test_any_spelling_of_the_same_set_renders_the_same(project, a, b):
+    """ADR 0021: the config is a set; the order comes from packages.json (requires closure included)."""
+    project.config(repos=TWO_REPOS, **a)
+    project.angon("render")
+    first = rendered(project)
+    project.config(repos=TWO_REPOS, **b)
+    project.angon("render")
+    assert rendered(project) == first
+
+
+def test_recommended_is_core_plus_its_packages_in_packages_json_order(project):
+    project.config(packages=["recommended"], repos=TWO_REPOS)
+    out = project.angon("render").stdout
+    assert ("components: core, tasks, handoff, session-status, feedback, git-guard, tmp-guard, permissions, "
+            "specialists, maps, docs, env, ops\n") in out
+    assert json.loads(project.read(".claude/angon/manifest.json"))["components"][:2] == ["core", "tasks"]
+
+
+def test_render_prints_the_component_changes_since_the_last_render(project):
+    project.config(packages=["tasks"])
+    assert "components changed" not in project.angon("render").stdout  # no previous manifest
+    assert "components changed" not in project.angon("render").stdout  # same set
+    project.config(packages=["tasks"], components=["hud"])
+    assert "components changed: +hud\n" in project.angon("render").stdout
+    project.config(packages=[], components=["maps"])
+    out = project.angon("render", "--dry-run").stdout
+    assert "[dry-run] components changed: +maps, -feedback, -handoff, -hud, -session-status, -tasks" in out
+
+
+def test_discover_lists_components_packages_and_presets(project):
+    d = json.loads(project.angon("discover").stdout)
+    assert "tasks" in d["available_components"] and "available_modules" not in d
+    assert d["available_packages"]["guards"] == {
+        "description": d["available_packages"]["guards"]["description"],
+        "components": ["git-guard", "tmp-guard", "permissions"], "needs": ["tasks"]}
+    assert list(d["presets"]) == ["recommended"] and "tasks" in d["presets"]["recommended"]["packages"]
+
+
+def test_apply_config_names_the_packages(project):
+    (project.root / "notes").mkdir()
+    draft = project.root / "notes/angon.config.draft.json"
+    draft.write_text(json.dumps({"schema_version": 3, "project_name": "demo", "packages": ["tasks"],
+                                 "components": ["maps"], "repos": []}))
+    out = project.angon("apply-config", str(draft)).stdout
+    assert "(valid: 6 components (packages: tasks), 0 repos," in out

@@ -1,5 +1,5 @@
 #!/bin/sh
-# angon-pre-push: installed by angon_tooling render (git-guard module, layer L2 of ADR 0001 / 0003).
+# angon-pre-push: installed by angon_tooling render (git-guard component, layer L2 of ADR 0001 / 0003).
 # Do not edit: render rewrites it. A hook that was here before is kept as pre-push.angon-orig and runs after this check.
 base=@BASE_REF@
 refs=$(cat)

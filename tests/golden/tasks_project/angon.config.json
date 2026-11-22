@@ -3,8 +3,8 @@
   "project_name": "tasksgolden",
   "project_description": "Golden test project for the tasks.py behavior.",
   "language": "English",
-  "modules": [
-    "core",
+  "packages": [],
+  "components": [
     "tasks"
   ],
   "repos": [

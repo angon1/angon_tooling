@@ -186,7 +186,7 @@ def dirty(path: Path) -> bool:
 
 def run_command(project_dir: Path, repo: str, path: Path, command: str):
     """Run a project command in the repo through the instance's envrun (the repo's .env and .env.local over the
-    process env) when the env module ships it, else with the process env only."""
+    process env) when the env component ships it, else with the process env only."""
     envrun = Path(project_dir) / ENVRUN_REL
     argv = ["sh", "-c", command]
     if envrun.is_file():

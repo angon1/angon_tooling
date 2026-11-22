@@ -21,14 +21,20 @@ MIGRATE_FROM_1 = """the config is schema_version 1; schema 2 changed the env mod
      "commit_format": "[{task_id}] {short description}" (GitHub links "#0001" to PR/issue #1)."""
 
 
-MIGRATE_FROM_2 = """the config is schema_version 2; schema 3 renamed two repo keys (stack profiles are now stacks).
+MIGRATE_FROM_2 = """the config is schema_version 2; schema 3 replaced "modules" by packages and components and
+renamed two repo keys (stack profiles are now stacks).
 Edit a copy (notes/angon.config.draft.json), then `angon.py apply-config notes/angon.config.draft.json` and render:
   1. "schema_version": 3
-  2. in every repo: "profiles" -> "stacks" (the knowledge files, now stacks/<name>.md)
-  3. in every repo: "stack" -> "tech" (the detected technology tokens)
-  4. if the project has one: angon_local/profiles/ -> angon_local/stacks/, and in each file there
+  2. "modules" -> "packages": [] and "components": <the same list> (renders the same set), or name packages
+     and presets from angon_tooling/packages.json instead (e.g. "packages": ["recommended"])
+  3. in every repo: "profiles" -> "stacks" (the knowledge files, now stacks/<name>.md)
+  4. in every repo: "stack" -> "tech" (the detected technology tokens)
+  5. if the project has one: angon_local/profiles/ -> angon_local/stacks/, and in each file there
      the frontmatter key stack_tokens -> tech_tokens.
 Details: CHANGELOG "Migration from 0.6.0"."""
+MODULES_RENAMED = ("'modules' is now 'packages' and 'components' (schema 3, ADR 0021): \"packages\": [] plus "
+                   "\"components\" with the same list renders the same; or name packages and presets from "
+                   "angon_tooling/packages.json (CHANGELOG \"Migration from 0.6.0\")")
 RENAMED_REPO_KEYS = {"profiles": "stacks", "stack": "tech"}  # schema 2 -> 3
 
 
@@ -57,9 +63,16 @@ def load_config(project_dir, path=None):
         die(MIGRATE_FROM_2)
     if cfg.get("schema_version") != SCHEMA_VERSION:
         die(f"unsupported schema_version {cfg.get('schema_version')!r} (expected {SCHEMA_VERSION})")
-    for key in ("project_name", "modules", "repos"):
+    if "modules" in cfg:
+        die(MODULES_RENAMED)
+    for key in ("project_name", "packages", "repos"):
         if key not in cfg:
             die(f"config is missing '{key}'")
+    for key, what in (("packages", "package or preset names (packages.json; [] for none)"),
+                      ("components", "component names")):
+        value = cfg.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            die(f"{key} must be a list of {what}")
     for r in cfg["repos"]:
         for old, new in RENAMED_REPO_KEYS.items():
             if old in r:
@@ -263,7 +276,7 @@ def databases(cfg):
     """Validated `databases` config with defaults filled in: [(name, spec)]. Holds env var NAMES only."""
     raw = cfg.get("databases")
     if not isinstance(raw, dict) or not raw:
-        die("the db module needs a non-empty 'databases' map in the config")
+        die("the db component needs a non-empty 'databases' map in the config")
     repo_names = {r["name"] for r in cfg["repos"]} | {repo_alias(r) for r in cfg["repos"]}
     out = []
     for name, spec in raw.items():

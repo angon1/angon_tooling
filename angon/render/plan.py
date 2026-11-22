@@ -7,7 +7,8 @@ from angon.config.base import GENERATED_NOTE, TOOLING_ROOT, die
 from angon.config.load import databases, repo_alias
 from angon.render.context import (add_generated_note, build_context, db_env_names, load_stacks, md_table,
     render_text, repo_context)
-from angon.render.overlay import check_components, component_file, component_tree, load_components
+from angon.render.overlay import (check_components, component_file, component_tree, load_components, load_packages,
+    selected_components)
 from angon.render.settings import dynamic_settings, merge_settings
 
 
@@ -21,13 +22,14 @@ REPO_PLACEHOLDER = "__repo__"  # in a component file path: rendered once per rep
 
 
 def plan_outputs(cfg, project_dir):
-    """Return ({relative_path: (content_bytes, mode)}, {seed_path: bytes}, enabled_modules).
+    """Return ({relative_path: (content_bytes, mode)}, {seed_path: bytes}, enabled components).
 
     outputs are owned by angon (manifest-tracked, overwritten on every render).
     seeds are created only when missing and then belong to the project (e.g. LLM-maintained maps).
     """
     check_components()
-    components = load_components(cfg["modules"])
+    data = load_packages()
+    components = load_components(selected_components(cfg, data), data)
     enabled = [name for name, _, _ in components]
     ctx = build_context(cfg, enabled)
     stacks = load_stacks()
@@ -82,7 +84,7 @@ def plan_outputs(cfg, project_dir):
         if "__pycache__" not in src.parts:
             put(LIB_DEST / LIB_SRC / src.relative_to(TOOLING_ROOT / LIB_SRC), src.read_bytes(), file_mode(src))
 
-    header = GENERATED_NOTE.format(module=", ".join(enabled))
+    header = GENERATED_NOTE.format(component=", ".join(enabled))
     put("CLAUDE.md", (header + "\n\n" + "\n\n".join(p.strip() for p in claude_md_parts) + "\n").encode())
 
     if "db" in enabled:
@@ -106,7 +108,7 @@ def db_index(dbs):
         rows.append((f"`{name}`", spec["engine"], f"{source}: " + ", ".join(db_env_names(spec)),
                      spec["access"], "yes" if spec["local"] else "no", spec.get("owner_repo") or "-",
                      f"`{spec['map']}`"))
-    return (GENERATED_NOTE.format(module="db") + "\n\n# Databases\n\n"
+    return (GENERATED_NOTE.format(component="db") + "\n\n# Databases\n\n"
             "Connection data lives only in the env (names below): a local database in its repo's gitignored "
             "`.env`, a remote one in the user's system env. Never in config, code or chat.\n"
             "A local database runs on this machine — for a compose database, its container reached from the "

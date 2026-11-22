@@ -44,7 +44,7 @@ def l2_project(root, render=True):
         git(root, "clone", "-q", str(remote), name)
     git(root / "svc-api", "checkout", "-qb", "feature/x")
     commit(root / "svc-api", "c.txt")
-    project.config(modules=["core", "git-guard"], repos=TWO_REPOS + [TRUNK_REPO])
+    project.config(components=["core", "git-guard"], repos=TWO_REPOS + [TRUNK_REPO])
     return project, (project.angon("render") if render else None)
 
 
@@ -252,7 +252,7 @@ def test_uninstall_restores_original(tmp_path, change, name):
     elif change == "removed":
         cfg["repos"] = [TWO_REPOS[1], TRUNK_REPO]
     else:
-        cfg["modules"] = ["core"]
+        cfg["components"] = ["core"]
     project.config(**cfg)
     out = project.angon("render").stdout
     assert f"  - svc-api/{HOOK} (git {name} hook; original restored)" in out
@@ -267,7 +267,7 @@ def test_uninstall_never_touches_a_foreign_hook(l2):
     hook = l2.root / "svc-web" / HOOK
     hook.write_text("#!/bin/sh\nexit 0\n")  # the user replaced ours
     cfg = json.loads(l2.read(".claude/angon.config.json"))
-    l2.config(**{**cfg, "modules": ["core"]})
+    l2.config(**{**cfg, "components": ["core"]})
     out = l2.angon("render").stdout
     assert "svc-web/.git/hooks/pre-push" not in out and hook.read_text() == "#!/bin/sh\nexit 0\n"
 
@@ -281,7 +281,7 @@ def test_dry_run_writes_no_hook(tmp_path):
 
 
 def test_missing_repo_dirs_are_quiet(project):
-    project.config(modules=["core", "git-guard"], repos=TWO_REPOS)
+    project.config(components=["core", "git-guard"], repos=TWO_REPOS)
     out = project.angon("render").stdout
     assert "warning" not in out and not any(n in out for n in GIT_HOOKS)
     assert manifest(project)["git_hooks"] == []

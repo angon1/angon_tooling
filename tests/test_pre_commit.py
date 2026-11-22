@@ -19,7 +19,7 @@ def gate_project(root, **cfg):
     """svc-api (test_command `true`) rendered with tasks + git-guard; task 0001 with its branch checked out."""
     project = Project(root)
     git_repo(root / "svc-api", {"a.txt": "a\n"})
-    project.config(modules=["core", "tasks", "git-guard"], repos=[REPO], **cfg)
+    project.config(components=["core", "tasks", "git-guard"], repos=[REPO], **cfg)
     project.angon("render")
     project.tasks("new", "--slug", "x", "--title", "X", "--type", "feature", "--repos", "api")
     git(root / "svc-api", "checkout", "-qb", BRANCH)
@@ -102,7 +102,7 @@ def test_foreign_pre_commit_is_chained(tmp_path):
     (hooks / "pre-commit").write_text(f"#!/bin/sh\necho ran >> {tmp_path / 'log'}\n")
     (hooks / "pre-commit").chmod(0o755)
     project = Project(tmp_path)
-    project.config(modules=["core", "tasks", "git-guard"], repos=[REPO])
+    project.config(components=["core", "tasks", "git-guard"], repos=[REPO])
     out = project.angon("render").stdout
     assert f"  + svc-api/{HOOK} (git pre-commit hook; chained: pre-commit.angon-orig)" in out
     assert try_commit(project).returncode == 0  # main: no task

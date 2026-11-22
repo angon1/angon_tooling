@@ -7,7 +7,7 @@ reading a hand-written map: map variant (c) of the map eval (prototype; the form
 ## Requirements
 
 ### Requirement: Deterministic build from code
-`code_index.py build [--project-dir D] [--out FILE]` (shipped by the `maps` module as `.claude/angon/bin/code_index.py`)
+`code_index.py build [--project-dir D] [--out FILE]` (shipped by the `maps` component as `.claude/angon/bin/code_index.py`)
 SHALL write one JSON index of every configured repo's tracked files: Python modules, classes, functions and
 methods (signature, full docstring, line), UPPER_CASE constants and imports via `ast`; TS/JS exports (doc: the
 `/** ... */` or consecutive `//` comment block right above, markers stripped), imports and `fetch(` calls with a
@@ -103,13 +103,13 @@ Refs: task #0090, task #0099
 - **THEN** it exits 3 listing both, and `explain web:handle` exits 0
 
 ### Requirement: Agents are sent to the index
-With the `maps` module, the rendered CLAUDE.md SHALL tell agents to run `code_index.py query "<words>"` or
+With the `maps` component, the rendered CLAUDE.md SHALL tell agents to run `code_index.py query "<words>"` or
 `explain <symbol>` before a broad grep, and `code_index.py build` when the index is missing or outdated; `query` and
 `explain` are in the permission allowlist, `build` asks. Nothing builds the index on its own.
 Refs: ADR 0014 · task #0105
 
 #### Scenario: rendered instance
-- **GIVEN** a project with the `maps` and `permissions` modules
+- **GIVEN** a project with the `maps` and `permissions` components
 - **WHEN** `angon.py render` runs
 - **THEN** CLAUDE.md names `code_index.py query`, `explain` and `build`, and settings allow `query` and `explain`
   but not `build`

@@ -14,11 +14,11 @@ Status: planned, not started; deferred (user, 2026-10-17: not now). When picked 
    - `angon-init` / `angon-start` / `angon-adopt` ask: "where do tasks come from?" with the options none /
      GitHub / Jira / Azure DevOps.
    - Config: `"tracker": {"kind": "github" | "jira" | "ado", ...}`, with ids and URLs only. Credentials are
-     system env var NAMES (the `env` module model), never values.
+     system env var NAMES (the `env` component model), never values.
 2. **One module per tracker** (`tracker-github`, `tracker-jira`, `tracker-ado`), each optional and small.
    - Instructions + a thin stdlib adapter, or the tracker's own CLI/MCP when one exists (`gh` for GitHub;
      the official Atlassian / Azure DevOps MCP servers where available). No SDK dependencies.
-   - A shared contract in the `tasks` module, so `tasks.py` never learns tracker specifics:
+   - A shared contract in the `tasks` component, so `tasks.py` never learns tracker specifics:
      `tracker list|show|link|comment|set-status`. Every adapter maps its states to ours
      (planned / in_progress / blocked / done).
 3. **Flows:**
@@ -37,9 +37,9 @@ Open: does GitHub Projects (v2, GraphQL via `gh api`) count as a separate kind f
 `github` kind with an optional project number? Do sequential `NNNN` ids need to change once several people
 import tasks (see "Several people writing tasks" in the README)?
 
-## Spec-driven repos: what is left after detection + the openspec module (idea, 2026-10-17)
+## Spec-driven repos: what is left after detection + the openspec component (idea, 2026-10-17)
 Done 2026-10-17: `discover` reports `spec`, `repos[].spec`, the specialist's spec section and report line,
-session-status drift + active changes, and the opt-in `openspec` module (task = change, validate + archive at
+session-status drift + active changes, and the opt-in `openspec` component (task = change, validate + archive at
 close). Scope (user, 2026-10-17): support repos that already use it; the tooling never introduces it.
 Left, only when a real project needs it:
 - OpenSpec Stores (beta) for a multi-repo project: one store in the docs hub, code repos point at it.

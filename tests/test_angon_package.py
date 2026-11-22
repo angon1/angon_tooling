@@ -56,7 +56,7 @@ def test_module_run_has_every_command_of_the_launcher(tmp_path):
         (root / ".claude").mkdir(parents=True)
         (root / ".claude/angon.config.json").write_text(json.dumps({
             "schema_version": 3, "project_name": "demo", "project_description": "Test project.",
-            "language": "English", "modules": ["core", "tasks"], "repos": []}))
+            "language": "English", "packages": [], "components": ["core", "tasks"], "repos": []}))
         out = run(cmd + ["--project-dir", str(root), "render"], cwd=TOOLING).stdout
         files = {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*"))
                  if p.is_file() and p.name != "manifest.json" and "__pycache__" not in p.parts}

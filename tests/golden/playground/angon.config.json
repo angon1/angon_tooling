@@ -3,7 +3,8 @@
   "project_name": "playground",
   "project_description": "Golden test project shaped like a real multi-repo project with a local module and an overridden file.",
   "language": "Polish",
-  "modules": ["core", "tasks", "tmp-guard", "handoff", "maps", "specialists", "git-guard", "permissions", "session-status", "feedback", "env", "db", "ops", "docs", "journeys"],
+  "packages": ["recommended", "databases"],
+  "components": ["journeys"],
   "repos": [
     {"name": "pg-api", "alias": "api", "path": "pg-api", "description": "API", "tech": ["python"], "stacks": [],
      "test_command": "uv run pytest", "git": "push", "rules": ["Routes under /api/v1."]},

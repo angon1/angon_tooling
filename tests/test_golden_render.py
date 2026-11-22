@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 
@@ -68,7 +69,17 @@ EXPECTED = {  # task #0114: close gate fixes after the M4 review
     ".claude/skills/angon-adopt/SKILL.md": "changed",
     ".claude/skills/angon-init/SKILL.md": "changed",
     "CLAUDE.md": "changed",  # Repos table column "tech", specialists fragment
+    # task #0137: packages.json resolver
+    ".claude/angon/lib/angon/packages.py": "added",
+    ".claude/angon/lib/angon/manifest.py": "added",  # instance readers take the enabled components from the manifest
+    ".claude/settings.json": "changed",  # canonical component order (packages.json): hook order
+    ".claude/angon/lib/angon/contracts/check.py": "changed",  # task #0137: vocabulary in a docstring
 }
+# task #0137: vocabulary module -> component in the generated header and the prose; every rendered file of these
+# kinds changes (the before/after line diff is in tasks/0137_*/logs/render_diff_c3_*.txt)
+VOCAB = re.compile(r"^(\.claude/(skills|agents|rules)/.+\.md|CLAUDE\.md|angon-get-fresh-main\.sh|(.+/)?docs/db/README\.md"
+                   r"|[^/]+/\.git/hooks/(commit-msg|pre-commit|pre-push))$")
+VOCAB_COUNT = {"shop": 30, "playground": 34}
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
 PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed",  # playground overrides tasks.py in angon_local/
                      ".claude/agents/angon-worker-specialist.md": "changed",
@@ -97,7 +108,9 @@ INPUTS = {"playground": {  # task #0128: angon_local/modules/ -> angon_local/com
 def test_render_differs_from_baseline_only_as_expected(case, tmp_path):
     baseline = json.loads((golden.GOLDEN / f"render_{case}.json").read_text())
     now = golden.snapshot(golden.render_case(case, tmp_path / "p"))
-    assert golden.diff(baseline, now) == {**EXPECTED, **PER_CASE.get(case, {}), **INPUTS.get(case, {})}
+    vocab = {p: "changed" for p in baseline if VOCAB.match(p)}
+    assert len(vocab) == VOCAB_COUNT[case]
+    assert golden.diff(baseline, now) == {**EXPECTED, **PER_CASE.get(case, {}), **vocab, **INPUTS.get(case, {})}
 
 
 def test_snapshot_does_not_depend_on_the_render_date(tmp_path):
@@ -106,3 +119,22 @@ def test_snapshot_does_not_depend_on_the_render_date(tmp_path):
         d.mkdir()
         (d / "map.md").write_text(f"Updated: {day}\n")
     assert golden.snapshot(a, today="2030-01-02") == golden.snapshot(b, today="2031-05-06")
+
+
+def test_shop_renders_the_same_from_packages_or_its_components_reversed(tmp_path):
+    """ADR 0021 (task #0137): the config is a set; packages are sugar for the components they hold."""
+    import subprocess
+    import sys
+    from make_fixture import make_fixture
+    a = golden.render_case("shop", tmp_path / "a")
+    b = make_fixture(tmp_path / "b")["project_dir"]
+    path = b / ".claude/angon.config.json"
+    cfg = json.loads(path.read_text())
+    assert cfg["packages"] == ["tasks", "guards", "specialists", "maps", "docs"] and "components" not in cfg
+    enabled = json.loads((a / ".claude/angon/manifest.json").read_text())["components"]
+    path.write_text(json.dumps({**cfg, "packages": [], "components": enabled[::-1]}))
+    subprocess.run([sys.executable, str(golden.ROOT / "scripts/angon.py"), "--project-dir", str(b), "render"],
+                   check=True, capture_output=True)
+    snap_a, snap_b = golden.snapshot(a), golden.snapshot(b)
+    assert snap_a.pop(".claude/angon.config.json") != snap_b.pop(".claude/angon.config.json")
+    assert snap_a == snap_b

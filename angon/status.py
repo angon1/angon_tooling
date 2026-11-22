@@ -12,6 +12,7 @@ from pathlib import Path
 
 from angon import prs, sessions
 from angon.contracts import check as contracts_check
+from angon.manifest import enabled_components
 from angon.overlay import overlay_digest
 from angon.tasks.current import standing_orders
 from angon.tasks.graph import queue
@@ -286,7 +287,7 @@ def status(project_dir, session_id=None, source=None):
     if spec_lines:
         lines.append("Specs:")
         lines += spec_lines
-    map_lines = db_map_lines(project_dir, cfg) if "db" in cfg.get("modules", []) else []
+    map_lines = db_map_lines(project_dir, cfg) if "db" in enabled_components(project_dir) else []
     if map_lines:
         lines.append("Stale maps:")
         lines += map_lines

@@ -72,10 +72,10 @@ For a single small repo (`tracked_files` < 200) you may read it yourself instead
   - `.env` not ignored → flag it (values could get committed).
 - **Remote resources** found in docs or config (QA/staging databases, external APIs): propose `system_env`
   keys and remote `databases` entries, with variable NAMES only.
-- **Proposed tooling:** modules (default all; `db` if a database was found — remind that it needs the `env`
-  module and connection data as env var names only), repo aliases, stacks per repo, specialists, extra
-  per-repo rules derived from the findings, the models, `spec` per repo (and the `openspec` module for an
-  OpenSpec repo, if the team wants tasks to run as OpenSpec changes).
+- **Proposed tooling:** packages (default the preset `recommended`; `databases` if a database was found —
+  remind that it needs the `env` component and connection data as env var names only), repo aliases, stacks
+  per repo, specialists, extra per-repo rules derived from the findings, the models, `spec` per repo (and the
+  `openspec` package for an OpenSpec repo, if the team wants tasks to run as OpenSpec changes).
 - **Proposed contract registry** (only when `contracts` was reported): one table, one row per contract
   (id, type, provider + source, consumers + copy, generate, codegen). Show `contracts_skipped` in one line
   per group. Ids are suggestions: rename them to something short (`api`, `corpus`). Mark the rows the scan
