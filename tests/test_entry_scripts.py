@@ -1,5 +1,6 @@
 """ADR 0010 step 1 (task #0129): every entry script in components/*/bin and components/*/hooks is the path bootstrap
-plus one call into the angon/ library, and a guard imports only its own library module (hook latency)."""
+plus one call into the angon/ library, and a guard imports only its own library module (hook latency). Step 2
+(task #0135): scripts/angon.py is the same shape over angon.cli, with the repo root as its bootstrap."""
 import ast
 import importlib
 import json
@@ -13,6 +14,7 @@ from conftest import TOOLING
 
 HEADER = "import os\nimport sys\nfrom pathlib import Path\n"
 BOOTSTRAP = 'sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] / "lib"))'
+ROOT_BOOTSTRAP = "sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1]))"  # scripts/angon.py: the repo root
 CALLS = ("sys.exit({name}())",  # F1: argv, stdin and CLAUDE_PROJECT_DIR are read by the library
          "sys.exit({name}(project_dir=Path(os.path.abspath(__file__)).parents[3]))")  # F2: project_dir from the path
 GUARDS = ("tooling", "tmp", "env", "git")
@@ -27,7 +29,7 @@ def dump(source):
     return [ast.dump(node) for node in ast.parse(source).body]
 
 
-def violations(path):
+def violations(path, bootstrap=BOOTSTRAP):
     """[`<file>:<line>: <what>`] for one entry script; [] when it has the thin shape."""
     rel = path.name
     text = path.read_text()
@@ -37,11 +39,11 @@ def violations(path):
     if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
             and isinstance(body[0].value.value, str):
         body = body[1:]
-    want = dump(HEADER) + dump(BOOTSTRAP)
+    want = dump(HEADER) + dump(bootstrap)
     got = [ast.dump(n) for n in body[:len(want)]]
     for i, (w, g) in enumerate(zip(want, got)):
         if w != g:
-            return [f"{rel}:{body[i].lineno}: expected `{ast.unparse(ast.parse(HEADER + BOOTSTRAP).body[i])}`"]
+            return [f"{rel}:{body[i].lineno}: expected `{ast.unparse(ast.parse(HEADER + bootstrap).body[i])}`"]
     if len(got) < len(want):
         return [f"{rel}: missing the imports or the bootstrap"]
     rest = body[len(want):]
@@ -70,6 +72,15 @@ def test_entry_scripts_are_bootstrap_plus_one_call():
     assert len(scripts) >= 18
     found = [v for p in scripts for v in violations(p)]
     assert found == []
+
+
+def test_angon_py_is_a_launcher_over_angon_cli():
+    """ADR 0010 step 2 (task #0135): the public command keeps its path; the logic lives in the library."""
+    launcher = TOOLING / "scripts" / "angon.py"
+    assert violations(launcher, ROOT_BOOTSTRAP) == []
+    assert target(launcher) == ("angon.cli", "main")
+    assert dump(launcher.read_text())[-1] == dump('if __name__ == "__main__":\n    sys.exit(main())\n')[0]  # F1
+    assert os.access(launcher, os.X_OK)
 
 
 def test_entry_targets_exist_and_bin_keeps_the_exec_bit():

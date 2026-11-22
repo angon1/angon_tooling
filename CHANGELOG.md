@@ -33,6 +33,11 @@ version.
   instance paths; behaviour, messages and help texts are unchanged. A rendered instance differs only in
   `.claude/angon/lib/` and these entry scripts. A copy of an entry script in `angon_local/` keeps working; rebase it
   on the thin script when you next touch it. Hook latency stays within 2 ms (the bigger guards got faster).
+- `scripts/angon.py` is a launcher over `angon.cli` (ADR 0010 step 2, task #0135): its logic moved to
+  `angon/config/` (`base`, `load`, `discover`, `export_setup`) and `angon/render/` (`overlay`, `githooks`, `context`,
+  `settings`, `plan`, `commands`); `scripts/setup_template.sh` is now `angon/config/setup_template.sh`. The command,
+  its help and its output are unchanged. `python3 -m angon` now runs every command (`render`, `discover`, ...), and
+  `scripts/angon.py contracts ...` works too. A rendered instance differs only in `.claude/angon/lib/angon/`.
 
 ### Migration from 0.6.0
 1. A project with `angon_local/modules/`: move it to `angon_local/components/` and rename each `module.json` there
