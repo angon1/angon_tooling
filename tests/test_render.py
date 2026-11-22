@@ -589,7 +589,7 @@ print(json.dumps({{"url": "https://x/pr/1", "statusCheckRollup": [
     (fake / "gh").chmod(0o755)
     proc = subprocess.run([sys.executable, str(TOOLING / "components/tasks/bin/prchecks"), str(tmp_path), "1",
                            "--interval", "0"], capture_output=True, text=True,
-                          env={**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"})
+                          env={**os.environ, "PATH": f"{fake}:{os.environ['PATH']}", "PYTHONPATH": str(TOOLING)})
     assert proc.returncode == 1 and "https://x/pr/1: 1/2 checks passed; failed: test (failure)" in proc.stdout
     assert state.read_text() == "2"
 

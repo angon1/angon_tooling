@@ -35,6 +35,10 @@ EXPECTED = {  # task #0114: close gate fixes after the M4 review
     ".claude/angon/hooks/context_monitor.py": "changed",
     ".claude/angon/lib/angon/tasks/cli.py": "added",
     ".claude/angon/bin/roadmap.py": "changed",
+    ".claude/angon/lib/angon/tasks/fresh_main.py": "added",
+    ".claude/angon/lib/angon/tasks/prchecks.py": "added",
+    ".claude/angon/bin/fresh_main.py": "changed",
+    ".claude/angon/bin/prchecks": "changed",
 }
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
 PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed",  # playground overrides tasks.py in angon_local/
