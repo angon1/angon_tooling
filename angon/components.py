@@ -59,25 +59,30 @@ def parse_component(name: str, data: dict) -> Component:
                      dict(data.get("renamed", {})), files)
 
 
-def owned_files(root: Path, comp: Component) -> tuple[dict, list]:
-    """(comp.files + files of the convention dirs under root, findings: declared templates missing on disk,
-    files under templates/ not declared, a dest owned twice inside the component)."""
+def owned_files(roots: list, comp: Component) -> tuple[dict, list]:
+    """(comp.files + files of the convention dirs, findings: declared templates missing on disk, files under
+    templates/ not declared, a dest owned twice inside the component). roots: the component's dirs, lowest priority
+    first (upstream, then angon_local/); a file at the same relative path in a later root overrides, it is no
+    second owner."""
+    def tree(entry):
+        rels = {}
+        for root in roots:
+            base = Path(root) / entry
+            for path in base.rglob("*") if base.is_dir() else []:
+                if path.is_file() and "__pycache__" not in path.parts:
+                    rels[path.relative_to(base).as_posix()] = path
+        return sorted(rels)
+
     files = dict(comp.files)
     declared = {src for _, src in comp.files.values()}
-    findings = [f"{comp.name}: template '{src}' not found" for src in sorted(declared) if not (root / src).is_file()]
-    tdir = root / "templates"
-    for path in sorted(tdir.rglob("*")) if tdir.is_dir() else []:
-        src = path.relative_to(root).as_posix()
-        if path.is_file() and "__pycache__" not in path.parts and src not in declared:
-            findings.append(f"{comp.name}: template file not declared: {src}")
+    templates = {f"templates/{rel}" for rel in tree("templates")}
+    findings = [f"{comp.name}: template '{src}' not found" for src in sorted(declared) if src not in templates]
+    findings += [f"{comp.name}: template file not declared: {src}" for src in sorted(templates - declared)]
     for entry, dest in CODE_DIRS.items():
-        base = root / entry
-        for path in sorted(base.rglob("*")) if base.is_dir() else []:
-            if path.is_file() and "__pycache__" not in path.parts:
-                rel = path.relative_to(base).as_posix()
-                if f"{dest}/{rel}" in files:
-                    findings.append(f"{comp.name}: file owned twice: {dest}/{rel}")
-                files[f"{dest}/{rel}"] = ("managed", f"{entry}/{rel}")
+        for rel in tree(entry):
+            if f"{dest}/{rel}" in files:
+                findings.append(f"{comp.name}: file owned twice: {dest}/{rel}")
+            files[f"{dest}/{rel}"] = ("managed", f"{entry}/{rel}")
     return files, findings
 
 
@@ -109,20 +114,28 @@ def validate(components: dict) -> list:
     return out
 
 
-def load_dir(root: Path, filename: str = "component.json") -> dict:
-    """Load <root>/<name>/<filename> for every component, add owned files, validate; ComponentError on any finding."""
+def load_merged(dirs: dict, filename: str = "component.json") -> dict:
+    """Load components from {name: [dirs, lowest priority first]}: the last <filename> found replaces the others
+    whole, files merge over all dirs; validate; ComponentError on any finding. A name without <filename> is skipped."""
     comps, findings = {}, []
-    for path in sorted(Path(root).glob(f"*/{filename}")):
-        name = path.parent.name
+    for name in sorted(dirs):
+        metas = [Path(d) / filename for d in dirs[name] if (Path(d) / filename).is_file()]
+        if not metas:
+            continue
         try:
-            c = parse_component(name, json.loads(path.read_text()))
+            c = parse_component(name, json.loads(metas[-1].read_text()))
         except ComponentError as e:
             findings.append(str(e))
             continue
-        files, missing = owned_files(path.parent, c)
+        files, missing = owned_files(dirs[name], c)
         findings += missing
         comps[name] = Component(name, c.description, c.requires, c.skills, c.renamed, files)
     findings += validate(comps)
     if findings:
         raise ComponentError("\n".join(findings))
     return comps
+
+
+def load_dir(root: Path, filename: str = "component.json") -> dict:
+    """Load <root>/<name>/<filename> for every component, add owned files, validate; ComponentError on any finding."""
+    return load_merged({p.parent.name: [p.parent] for p in Path(root).glob(f"*/{filename}")}, filename)

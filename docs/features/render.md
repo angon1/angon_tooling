@@ -76,6 +76,28 @@ Refs: ADR 0010 · task #0128
 - **WHEN** `angon.py render` runs
 - **THEN** it exits 1 with `angon_local/components/team/module.json: rename it to component.json ...`
 
+### Requirement: Render validates component.json of every component
+Before it writes anything, render SHALL check every component found, enabled or not, upstream merged with
+`angon_local/components/` (a local `component.json` replaces the upstream one whole; a local file at an upstream path
+overrides it), against the ADR 0011 schema: unknown keys, `requires` cycles or unknown names, files under
+`templates/` not declared, a destination owned twice. It SHALL stop with every finding in one error.
+Refs: ADR 0011 · task #0128
+
+#### Scenario: unknown key in a local component
+- **GIVEN** `angon_local/components/team/component.json` with a `dirs` key, `team` not enabled
+- **WHEN** `angon.py render` runs
+- **THEN** it exits 1 naming `team: unknown key 'dirs'`, and nothing is rendered
+
+#### Scenario: undeclared template
+- **GIVEN** `angon_local/components/docs/templates/docs/extra.md`, not declared in `templates`
+- **WHEN** `angon.py render` runs
+- **THEN** it exits 1 naming `docs: template file not declared: templates/docs/extra.md`
+
+#### Scenario: local override of a component file
+- **GIVEN** `angon_local/components/core/rules/angon-tooling.md`
+- **WHEN** `angon.py render` runs
+- **THEN** it succeeds and `.claude/rules/angon-tooling.md` is rendered from the local file
+
 ### Requirement: Rendered prompt text has one source per rule
 A rule block SHALL appear in only one rendered prompt file (`CLAUDE.md`, skills, agents, rules); other files point
 to it by section name. The specialist agent and repo rule of a repo count as one file. The rendered `CLAUDE.md` of

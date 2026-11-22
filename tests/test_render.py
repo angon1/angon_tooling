@@ -918,3 +918,25 @@ def test_local_module_json_must_be_renamed(project):
     out = project.angon("render", check=False)
     assert out.returncode == 1
     assert "angon_local/components/team/module.json: rename it to component.json" in out.stderr
+
+
+def test_render_validates_component_json_of_every_component(project):
+    """ADR 0011, wired in task #0128: the merged upstream + angon_local tree is checked before render writes."""
+    project.config(modules=["core"])
+    team = project.root / "angon_local/components/team"
+    team.mkdir(parents=True)
+    (team / "component.json").write_text(json.dumps({"description": "x", "requires": [], "dirs": {}}))
+    out = project.angon("render", check=False)  # not enabled: every component found is checked
+    assert out.returncode == 1 and "team: unknown key 'dirs'" in out.stderr and not project.exists("CLAUDE.md")
+    (team / "component.json").write_text(json.dumps({"description": "x", "requires": []}))
+    extra = project.root / "angon_local/components/docs/templates/docs/extra.md"
+    extra.parent.mkdir(parents=True)
+    extra.write_text("x\n")
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and "docs: template file not declared: templates/docs/extra.md" in out.stderr
+    extra.unlink()
+    override = project.root / "angon_local/components/core/rules/angon-tooling.md"
+    override.parent.mkdir(parents=True)
+    override.write_text("local rule\n")
+    project.angon("render")  # a local file at an upstream path is an override, not a second owner
+    assert "local rule" in project.read(".claude/rules/angon-tooling.md")

@@ -6,5 +6,11 @@
     "angon-start": "a brand-new project with nothing written down yet: interview → description → repos",
     "angon-adopt": "bring angon into existing repos that have code but no config",
     "angon-get-setup-script": "share the project / onboard a teammate / set it up on another machine (\"give me a setup script\")"
+  },
+  "templates": {
+    "project_description.md": {
+      "dest": ".claude/angon/templates/project_description.md",
+      "kind": "managed"
+    }
   }
 }

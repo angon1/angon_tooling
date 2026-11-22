@@ -500,6 +500,17 @@ def rename_warnings(project_dir, removed, outputs, renames):
     return out
 
 
+def check_components():
+    """ADR 0011: validate every component found (upstream + angon_local merged, not only the enabled ones)."""
+    if str(TOOLING_ROOT) not in sys.path:
+        sys.path.insert(0, str(TOOLING_ROOT))  # `angon` must be the package, not this file (ADR 0010 name clash)
+    from angon.components import ComponentError, load_merged
+    try:
+        load_merged({name: component_dirs(name) for name in available_components()})
+    except ComponentError as e:
+        die(f"invalid component.json or component files:\n{e}")
+
+
 def load_components(names):
     available = {n: component_dirs(n)[-1] for n in available_components()}
     order, seen = [], set()
@@ -926,6 +937,7 @@ def plan_outputs(cfg, project_dir):
     outputs are owned by angon (manifest-tracked, overwritten on every render).
     seeds are created only when missing and then belong to the project (e.g. LLM-maintained maps).
     """
+    check_components()
     components = load_components(cfg["modules"])
     enabled = [name for name, _, _ in components]
     ctx = build_context(cfg, enabled)

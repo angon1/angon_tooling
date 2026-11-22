@@ -8,5 +8,11 @@
   },
   "renamed": {
     "get_fresh_main.sh": "angon-get-fresh-main.sh"
+  },
+  "templates": {
+    "memo.md": {
+      "dest": ".claude/angon/templates/memo.md",
+      "kind": "managed"
+    }
   }
 }
