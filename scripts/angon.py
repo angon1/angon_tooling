@@ -20,21 +20,18 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1]))  # `angon` is the library, not this file
-from angon.config.base import (COMMIT_PATTERNS, COMPONENTS_DIR, CONFIG_REL, ENV_EXAMPLES, LOCAL_DIR, MANIFEST_REL,
-    TOOLING_ROOT, WORK_DIRS, default_project_dir, die, tooling_state, tooling_version)
+from angon.config.base import (COMMIT_PATTERNS, CONFIG_REL, ENV_EXAMPLES, LOCAL_DIR, TOOLING_ROOT,
+    default_project_dir, die, tooling_state, tooling_version)
 from angon.config.load import ENV_NAME_RE, databases, layout, load_config, system_env
-from angon.overlay import overlay_digest
 from angon.render import overlay
+from angon.render.commands import cmd_apply_config, cmd_bootstrap, cmd_render
 from angon.render.context import db_env_names, load_profiles, suggest_profiles
-from angon.render.githooks import git_hooks, inside_project
-from angon.render.overlay import (available_components, component_meta, local_overrides, rename_warnings,
-    use_local_overlay)
+from angon.render.overlay import available_components, component_meta, use_local_overlay
 from angon.render.plan import plan_outputs
 
 
@@ -47,216 +44,8 @@ STACK_MARKERS = {
     "uv.lock": "uv", "poetry.lock": "poetry", "Pipfile": "pipenv",
 }
 NON_REPO_DIRS = {"tasks", "notes", "docs", ".claude", "infra", "envs", LOCAL_DIR}
-# needed before the first render, so bootstrap installs them (all live in components/core/skills/)
-INIT_SKILLS = ("angon-init", "angon-start", "angon-adopt")
 DESCRIPTION_HINTS = ("description", "blueprint", "brief", "spec", "readme")
 DB_MARKERS = ("alembic.ini", "migrations", "alembic", "prisma/schema.prisma", "db/migrate", "flyway.conf")
-
-
-def layout_links(cfg, project_dir, dry_run):
-    """Make project_dir/<dir> a symlink into layout.home for tasks/notes/docs (or a plain dir without a home).
-    Never moves content: a non-empty real dir in the way is an error. Returns (actions, warnings)."""
-    lay = layout(cfg)
-    actions, warnings = [], []
-    if not lay["home"]:
-        if not dry_run:
-            for d in ("tasks", "notes"):
-                (project_dir / d).mkdir(exist_ok=True)
-        return actions, warnings
-    repo_path = lay["home"].get("path", lay["home"]["name"])
-    if not (project_dir / repo_path).is_dir():
-        die(f"layout.home: the repo {repo_path}/ is missing — clone it first")
-    for d in WORK_DIRS:
-        rel_target = Path(repo_path) / lay["dirs"][d]
-        link = project_dir / d
-        if link.is_symlink():
-            if (project_dir / os.readlink(link)).resolve() == (project_dir / rel_target).resolve():
-                continue
-            die(f"{d} is a symlink to {os.readlink(link)}, but layout says {rel_target}; remove the link (it holds "
-                f"no data) and re-render")
-        if link.exists():
-            if link.is_dir() and not any(link.iterdir()):
-                if not dry_run:
-                    link.rmdir()
-            else:
-                die(f"{d}/ is a real dir with content, but layout puts it in {rel_target}/. Move its content there "
-                    f"yourself (nothing is moved automatically), remove {d}/, then re-render")
-        actions.append(f"{d} -> {rel_target}")
-        if not dry_run:
-            (project_dir / rel_target).mkdir(parents=True, exist_ok=True)
-            link.symlink_to(rel_target)
-    for d in WORK_DIRS:
-        ignored = subprocess.run(["git", "-C", str(project_dir / repo_path), "check-ignore", "-q", lay["dirs"][d]],
-                                 capture_output=True).returncode == 0
-        if d in lay["tracked"] and ignored:
-            warnings.append(f"{d}/ is configured as tracked, but {repo_path}/.gitignore ignores {lay['dirs'][d]}")
-        if d not in lay["tracked"] and not ignored:
-            warnings.append(f"{d}/ is private, but {repo_path} does not ignore {lay['dirs'][d]}/: add it to "
-                            f"{repo_path}/.gitignore")
-    return actions, warnings
-
-
-MAP_LEFTOVERS = ("docs/repos", "docs/api-contracts.md", "docs/change-recipes.md")  # dropped by ADR 0014
-
-
-def cmd_render(args):
-    project_dir = Path(args.project_dir).resolve()
-    use_local_overlay(project_dir)
-    cfg = load_config(project_dir)
-    outputs, seeds, enabled = plan_outputs(cfg, project_dir)
-    links, link_warnings = layout_links(cfg, project_dir, args.dry_run)
-
-    manifest_path = project_dir / MANIFEST_REL
-    old, old_hooks, outside = set(), [], []
-    if manifest_path.exists():
-        old_manifest = json.loads(manifest_path.read_text())
-        entries = old_manifest.get("files", []) + old_manifest.get("git_hooks", [])
-        outside = [p for p in entries if not inside_project(p)]
-        old = {Path(p) for p in old_manifest.get("files", []) if inside_project(p)}
-        old_hooks = [p for p in old_manifest.get("git_hooks", []) if inside_project(p)]
-
-    conflicts = [rel for rel in outputs if (project_dir / rel).exists() and rel not in old]
-    if conflicts and not args.adopt:
-        die("these files exist but were not generated by angon_tooling:\n  " +
-            "\n  ".join(str(c) for c in conflicts) +
-            "\nre-run with --adopt to back them up to notes/angon_backup/ and take them over")
-    if conflicts:
-        stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
-        for rel in conflicts:
-            backup = project_dir / "notes/angon_backup" / stamp / rel
-            backup.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(project_dir / rel, backup)
-            print(f"backed up {rel} -> {backup.relative_to(project_dir)}")
-
-    changed = []
-    for rel, (data, mode) in sorted(outputs.items()):
-        target = project_dir / rel
-        if not target.exists() or target.read_bytes() != data:
-            changed.append(rel)
-            if not args.dry_run:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(data)
-        if not args.dry_run:
-            target.chmod(mode)
-
-    removed = sorted(old - set(outputs))
-    for rel in removed:
-        target = project_dir / rel
-        if target.exists() and not args.dry_run:
-            target.unlink()
-            parent = target.parent
-            while parent != project_dir and parent.exists() and not any(parent.iterdir()):
-                parent.rmdir()
-                parent = parent.parent
-
-    hook_repos, hook_actions, hook_warnings = git_hooks(cfg, enabled, project_dir, old_hooks, args.dry_run)
-
-    seeded = [rel for rel in sorted(seeds) if not (project_dir / rel).exists()]
-    renames = {}
-    for name in enabled:
-        renames.update(component_meta(name).get("renamed", {}))
-    warnings = rename_warnings(project_dir, [Path(r) for r in removed], outputs, renames)
-    warnings += [f"manifest entry {p} is outside project_dir: ignored" for p in outside]
-    if (cfg.get("specialists") or {}).get("model"):
-        warnings.append("specialists.model is the old key: move it to models.specialists (models also sets the "
-                        "coordinator and helper models)")
-    overrides = local_overrides()
-    old_overrides = (json.loads(manifest_path.read_text()).get("local_overrides") or {}
-                     if manifest_path.exists() else {})
-    warnings += [f"{LOCAL_DIR}/{rel} overrides an upstream file that changed since the override was made: compare "
-                 f"and merge (or delete the override if upstream now covers it)"
-                 for rel, sha in overrides.items() if rel in old_overrides and old_overrides[rel] != sha]
-    warnings += [f"{LOCAL_DIR}/{rel}: upstream removed this file, so it now renders as a project file: delete it "
-                 f"unless you keep it on purpose" for rel in old_overrides
-                 if overlay.LOCAL_ROOT and (overlay.LOCAL_ROOT / rel).is_file() and not (TOOLING_ROOT / rel).is_file()]
-    if not args.dry_run:
-        for rel in seeded:
-            (project_dir / rel).parent.mkdir(parents=True, exist_ok=True)
-            (project_dir / rel).write_bytes(seeds[rel])
-        manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        commit, dirty = tooling_state()
-        manifest_path.write_text(json.dumps({
-            "rendered_at": dt.datetime.now().isoformat(timespec="seconds"),
-            "tooling_root": str(TOOLING_ROOT),
-            "modules": enabled,
-            "tooling_version": tooling_version(),
-            "tooling_commit": commit,
-            "tooling_dirty": dirty,
-            "config_sha256": hashlib.sha256((project_dir / CONFIG_REL).read_bytes()).hexdigest(),
-            "local_overlay_sha256": overlay_digest(overlay.LOCAL_ROOT) if overlay.LOCAL_ROOT else None,
-            "local_overrides": overrides,  # overlay path -> upstream sha it replaces (drift warning, once)
-            "files": sorted(str(p) for p in outputs),
-            # top-level names the instance owns in project_dir (generated or seeded); `tasks.py cleanup` keeps them
-            "root_entries": sorted({Path(p).parts[0] for p in list(outputs) + list(seeds)}),
-            "git_hooks": hook_repos,  # repo paths holding our git hooks (removed when the repo leaves the config)
-        }, indent=2) + "\n")
-        tasks_bin = project_dir / ".claude/angon/bin/tasks.py"
-        if tasks_bin.exists():
-            subprocess.run([sys.executable, str(tasks_bin), "--project-dir", str(project_dir), "build-map"],
-                           check=True, stdout=subprocess.DEVNULL)
-
-    prefix = "[dry-run] " if args.dry_run else ""
-    print(f"{prefix}modules: {', '.join(enabled)}")
-    print(f"{prefix}{len(changed)} written/updated, {len(removed)} removed, {len(outputs) - len(changed)} unchanged")
-    for rel in changed:
-        print(f"  + {rel}")
-    for rel in removed:
-        print(f"  - {rel}")
-    for rel in seeded:
-        print(f"  * {rel} (seeded — project-owned from now on)")
-    for link in links:
-        print(f"  @ {link} (layout symlink)")
-    for action in hook_actions:
-        print(f"  {action}")
-    for w in link_warnings + hook_warnings + warnings:
-        print(f"warning: {w}")
-    if (project_dir / "envs").is_dir():
-        print("warning: envs/ is left over from the old env model: move its values into each repo's gitignored "
-              ".env yourself, then delete envs/")
-    leftovers = [rel for rel in MAP_LEFTOVERS if (project_dir / rel).exists()]
-    if leftovers:
-        print(f"warning: {', '.join(leftovers)}: no longer used (ADR 0014): move what is still true (rules, proxies, "
-              "mismatches) into docs/project-map.md, then delete them (hub repo: commit it there)")
-
-
-def cmd_apply_config(args):
-    project_dir = Path(args.project_dir).resolve()
-    use_local_overlay(project_dir)
-    draft = Path(args.draft)
-    draft = draft if draft.is_absolute() else Path.cwd() / draft
-    cfg = load_config(project_dir, draft)
-    outputs, _, enabled = plan_outputs(cfg, project_dir)  # full validation: modules, repos, databases, templates
-    target = project_dir / CONFIG_REL
-    target.parent.mkdir(parents=True, exist_ok=True)
-    old = target.read_text() if target.exists() else None
-    new = json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
-    target.write_text(new)
-    state = "unchanged" if old == new else ("updated" if old else "created")
-    print(f"{CONFIG_REL} {state} from {os.path.relpath(draft, project_dir)} "
-          f"(valid: {len(enabled)} modules, {len(cfg['repos'])} repos, {len(outputs)} files to render)")
-    print("next: python3 angon_tooling/scripts/angon.py render")
-
-
-def cmd_bootstrap(args):
-    project_dir = Path(args.project_dir).resolve()
-    dests = [project_dir / ".claude/skills" / name for name in INIT_SKILLS]
-    existing = [d for d in dests if d.exists()]
-    if existing and not args.force:
-        die(f"{existing[0]} already exists (use --force to overwrite)")
-    for name, dest in zip(INIT_SKILLS, dests):
-        shutil.copytree(COMPONENTS_DIR / "core/skills" / name, dest, dirs_exist_ok=True)
-    # record the files so the first render owns them instead of reporting a conflict
-    manifest_path = project_dir / MANIFEST_REL
-    manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"bootstrap": True}
-    if manifest.get("bootstrap"):
-        manifest_path.parent.mkdir(parents=True, exist_ok=True)
-        files = sorted(str(p.relative_to(project_dir)) for d in dests for p in d.rglob("*") if p.is_file())
-        manifest.update(modules=[], files=files)
-        manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
-    rel_tooling = os.path.relpath(TOOLING_ROOT, project_dir)
-    for dest in dests:
-        print(f"installed {dest.relative_to(project_dir)}")
-    print(f"now start `claude` in {project_dir} and run: /angon-init   (tooling at ./{rel_tooling})")
 
 
 PROJECT_MANIFESTS = ("pyproject.toml", "requirements.txt", "setup.py", "package.json", "go.mod", "Cargo.toml",
