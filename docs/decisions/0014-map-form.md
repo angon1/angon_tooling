@@ -1,6 +1,6 @@
 # 0014 — Map form: deterministic code index plus one short narrative page
 
-- **Status:** accepted
+- **Status:** accepted, narrowed by 0015
 - **Date:** 2026-11-19
 - **Decided by:** project owner, 2026-11-19, task #0097
 

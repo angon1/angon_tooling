@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,40}$")
-TYPES = ("openapi", "file", "narrative")
+TYPES = ("openapi", "file")
 KEYS = ("type", "provider", "source", "generate", "consumers")
 CONSUMER_KEYS = ("repo", "copy", "codegen")
 
@@ -68,16 +68,18 @@ def validate(cfg: dict) -> list:
             continue
         out += [f"{cid}: unknown key '{k}'" for k in entry if k not in KEYS]
         kind = entry.get("type")
+        if kind == "narrative":
+            out.append(f"{cid}: type 'narrative' was removed (ADR 0014): delete the entry (draft -> apply-config -> "
+                       "render) and describe the boundary in docs/project-map.md")
+            continue
         if kind not in TYPES:
             out.append(f"{cid}: type must be one of {', '.join(TYPES)}")
         provider = names.get(entry.get("provider"))
         if provider is None:
             out.append(f"{cid}: unknown repo {entry.get('provider')!r}")
-        files = kind != "narrative"
-        if files:
-            out += _path_findings(cid, "source", entry.get("source"))
-            if kind == "openapi" and isinstance(entry.get("source"), str) and not entry["source"].endswith(".json"):
-                out.append(f"{cid}: an openapi source must be a .json file")
+        out += _path_findings(cid, "source", entry.get("source"))
+        if kind == "openapi" and isinstance(entry.get("source"), str) and not entry["source"].endswith(".json"):
+            out.append(f"{cid}: an openapi source must be a .json file")
         out += _command_findings(cid, "generate", entry.get("generate"))
         consumers = entry.get("consumers", [])
         if not isinstance(consumers, list) or not all(isinstance(c, dict) for c in consumers):
@@ -95,10 +97,9 @@ def validate(cfg: dict) -> list:
             elif repo in seen:
                 out.append(f"{cid}: consumer '{repo}' is listed twice")
             seen.add(repo)
-            if files:
-                out += _path_findings(where, "copy", c.get("copy"))
-                if kind == "openapi" and isinstance(c.get("copy"), str) and not c["copy"].endswith(".json"):
-                    out.append(f"{where}: an openapi copy must be a .json file")
+            out += _path_findings(where, "copy", c.get("copy"))
+            if kind == "openapi" and isinstance(c.get("copy"), str) and not c["copy"].endswith(".json"):
+                out.append(f"{where}: an openapi copy must be a .json file")
             out += _command_findings(where, "codegen", c.get("codegen"))
     return out
 
@@ -127,21 +128,23 @@ def graph(contracts: dict) -> dict:
 
 
 def conflicts(cfg: dict, meta_a: dict, meta_b: dict, metas: dict) -> list:
-    """Sorted ids of the non-narrative contracts on which tasks A and B may not run together: one touches the
+    """Sorted ids of the contracts on which tasks A and B may not run together: one touches the
     provider, the other a consumer, and they do not share a `contract_ref` that is "base" or a done task whose
-    `contract.<id>` holds a hash (metas: {task id: meta})."""
+    `contract.<id>` holds a hash (metas: {task id: meta}). A missing ref counts as "base" (close verifies it),
+    except for the contract task of that contract (ADR 0016)."""
+    def ref(meta, cid):
+        return (meta.get("contract_ref") or {}).get(cid, None if cid in (meta.get("contract") or {}) else "base")
+
     a, b = set(meta_a.get("repos", [])), set(meta_b.get("repos", []))
     out = []
     for cid, c in sorted(load(cfg).items()):
-        if c.type == "narrative":
-            continue
         consumers = {con.repo for con in c.consumers}
         if not ((c.provider in a and consumers & b) or (c.provider in b and consumers & a)):
             continue
-        ref = (meta_a.get("contract_ref") or {}).get(cid)
-        if ref is not None and ref == (meta_b.get("contract_ref") or {}).get(cid):
-            frozen = metas.get(ref, {})
-            if ref == "base" or (frozen.get("status") == "done" and (frozen.get("contract") or {}).get(cid)):
+        ref_a = ref(meta_a, cid)
+        if ref_a is not None and ref_a == ref(meta_b, cid):
+            frozen = metas.get(ref_a, {})
+            if ref_a == "base" or (frozen.get("status") == "done" and (frozen.get("contract") or {}).get(cid)):
                 continue
         out.append(cid)
     return out

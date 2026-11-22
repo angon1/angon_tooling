@@ -206,8 +206,7 @@ def test_write_ops_take_the_lock_parallel_touch_loses_nothing(project):
 
 
 CONTRACTS = {"items": {"type": "openapi", "provider": "api", "source": "openapi.json",
-                       "consumers": [{"repo": "web", "copy": "openapi/items.json"}]},
-             "notes": {"type": "narrative", "provider": "api", "consumers": [{"repo": "web"}]}}
+                       "consumers": [{"repo": "web", "copy": "openapi/items.json"}]}}
 
 
 @pytest.fixture
@@ -236,7 +235,6 @@ def test_contract_keys_stored_and_ref_adds_depends_on(cproject):
 
 @pytest.mark.parametrize("kwargs, error", [
     ({"contract": ["nope"]}, "unknown contract 'nope'"),
-    ({"contract": ["notes"]}, "narrative"),
     ({"contract_ref": {"nope": "base"}}, "unknown contract 'nope'"),
     ({"contract_ref": {"items": "1"}}, "task 0001 has no contract.items"),
     ({"contract_ref": {"items": "0099"}}, "task 0099 not found"),
@@ -347,8 +345,15 @@ def test_gate_api_and_worker_pair_two_consumers_pair_and_one_task_spans_both():
     assert q["parallel"] == ["0001", "0002"] and q["held"] == {}
 
 
+def test_gate_ordinary_api_and_web_tasks_pair():
+    m = metas(meta("0001", repos=["api"]), meta("0002", repos=["web"]))  # no contract_ref: both on base
+    q = graph.queue(m, cfg=SHOP)
+    assert q["parallel"] == ["0001", "0002"] and q["held"] == {}
+
+
 def test_gate_contract_conflict_with_an_in_progress_task():
-    m = metas(meta("0001", "in_progress", repos=["web"]), meta("0002", repos=["api"]), meta("0003", repos=["worker"]))
+    m = metas(meta("0001", "in_progress", repos=["api"]) | {"contract": {"items": None}}, meta("0002", repos=["web"]),
+              meta("0003", repos=["worker"]))
     q = graph.queue(m, cfg=SHOP)
     assert q["first"] == "0003" and q["parallel"] == ["0003"]
     assert q["held"] == {"0002": "contract items with 0001 (no shared frozen ref)"}

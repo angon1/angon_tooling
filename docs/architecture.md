@@ -2,23 +2,30 @@
 
 ## Purpose
 A layer over a project's repositories for Claude Code: a coordinator, one specialist agent per repo, tasks,
-maps and guards. It is rendered into a project directory from a config and never writes tracked files into the repos.
+a project map with a code index, and guards. It is rendered into a project directory from a config and never writes tracked files into the repos.
 
 ## Structure
 - `install.sh` — puts the tooling next to a project and prepares the first run.
 - `scripts/angon.py` — the CLI: config validation and migration (`apply-config`), `discover`, and `render`,
   which generates `CLAUDE.md` and `.claude/` of a project from the enabled modules and records what it wrote
   in a manifest (with the tooling commit and the `VERSION`). With git-guard enabled it also installs the git
-  `pre-push` hook (L2, ADR 0001 / 0003) and the `commit-msg` hook (commit subject format, ADR 0006) into
+  `pre-push` hook (L2, ADR 0001 / 0003), the `commit-msg` hook (commit subject format, ADR 0006) and, with the
+  `tasks` module, the `pre-commit` commit gate (green `tasks.py test` record at the committed tree, ADR 0019) into
   `.git/hooks` of every repo that takes task branches; `.git/hooks` is local and untracked.
 - `scripts/test_matrix.py` — runs the tests on every supported Python and writes the result attached to a
   release (the release gate, ADR 0002).
 - `angon/` — the library (ADR 0010): importable stdlib-only Python, new code goes here; `python3 -m angon`
   (`cli.py`). Render copies it whole to `.claude/angon/lib/angon/` in every instance. `angon/tasks/` is the task
-  logic (`store`, `graph`, `mapfile`, `ops`, `stats`, `cleanup`, `roadmap` + `roadmap_render`); `modules/tasks/bin/tasks.py` and
+  logic (`store`, `graph`, `mapfile`, `ops`, `gate` (the close gate, ADR 0017), `reports` (subagent report capture and its format gate, ADR 0018, 0020), `stats`, `cleanup`, `roadmap` + `roadmap_render`); `modules/tasks/bin/tasks.py` and
   `roadmap.py` are thin CLIs over
   it that finds `lib/` from its own path (ADR 0010). Other code moves in M5; the repo root must come first on
   `sys.path`, because `scripts/angon.py` is also importable as `angon`.
+- `angon/contracts/` — the contract registry (ADR 0013): `registry` (config key `contracts`, validation, graph,
+  pairing rule of `next`), `openapi` (operation table, additive/breaking classification), `check` (binding check,
+  state file, close checks, freeze), `cli`. `modules/tasks/bin/contracts.py` is its thin CLI; the binding check
+  writes `.claude/angon/state/contracts.json` in the instance.
+- `modules/maps/bin/code_index.py` — the deterministic code index (ADR 0014): `build` writes
+  `docs/index/code-index.json` from the repos' tracked files and the contract registry, `query` / `explain` read it.
 - `modules/<module>/` — one directory per module: its `CLAUDE.md` fragment, skills, agents, rules, hooks,
   helper scripts and files to copy.
 - `profiles/` — per-stack knowledge given to repo specialists.
@@ -38,7 +45,7 @@ maps and guards. It is rendered into a project directory from a config and never
 
 ## Data flow
 `.claude/angon.config.json` of a project → `render` → generated instance files in that project. At run time
-Claude Code calls the instance's hooks (guards, session status, context monitor) and skills, and the skills
+Claude Code calls the instance's hooks (guards, session status, context monitor, report capture) and skills, and the skills
 call the instance's scripts (`tasks.py` and others). Project-specific changes live in `angon_local/` and
 replace upstream files at render.
 
@@ -55,5 +62,11 @@ replace upstream files at render.
 - [0010 Target structure and naming: `angon/` library, components, stacks, packages; M5 move order](decisions/0010-target-structure-and-naming.md)
 - [0011 The component.json schema: requires, templates](decisions/0011-component-json-schema.md)
 - [0012 Session HUD: statusLine module and state files](decisions/0012-session-hud-statusline-module-and-state-files.md)
-- [0013 Contract model: registry, frozen copy, `next` gate, `tasks.py close`](decisions/0013-contract-model.md)
+- [0013 Contract model: registry, frozen copy, `next` gate, `tasks.py close`](decisions/0013-contract-model.md) (partly superseded by 0016, amended by 0017)
 - [0014 Map form: deterministic code index plus one short narrative page](decisions/0014-map-form.md)
+- [0015 Hard checks over prompt rules: the M4 coverage table](decisions/0015-hard-checks-over-prompt-rules.md)
+- [0016 Contract model amendments: spanning tasks and a missing `contract_ref`](decisions/0016-contract-model-amendments.md)
+- [0017 Close gate: recorded check runs at the branch tree](decisions/0017-close-gate-recorded-check-runs-at-the-branch-tree.md) (amended by 0018, extended by 0019)
+- [0018 Specialist report capture: SubagentStop hook, close check `report`](decisions/0018-specialist-report-capture.md) (extended by 0020)
+- [0019 Commit gate: the pre-commit hook requires the green record of ADR 0017](decisions/0019-commit-gate-pre-commit-hook-requires-the-green-record.md)
+- [0020 Report format gate: SubagentStop blocks a specialist report off the format once](decisions/0020-report-format-gate.md)

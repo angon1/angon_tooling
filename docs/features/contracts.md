@@ -9,7 +9,14 @@ gate parallel work and check copies against their source (ADR 0013).
 ### Requirement: Contract registry
 The system SHALL read the optional config key `contracts` through `angon.contracts.registry`, reject an invalid
 registry at render and `apply-config` with every finding listed at once, and store repo aliases as repo names.
-Refs: ADR 0013 · task #0078
+The contract types are `openapi` and `file`; an entry of the removed type `narrative` SHALL stop render and
+`apply-config` with the steps to migrate (delete the entry, describe the boundary in `docs/project-map.md`).
+Refs: ADR 0013, ADR 0014 · task #0078, task #0105
+
+#### Scenario: Narrative contract stops apply-config
+- **GIVEN** a config draft with a contract `proxy` of type `narrative`
+- **WHEN** `angon.py apply-config` runs
+- **THEN** it exits 1 with `proxy: type 'narrative' was removed (ADR 0014)` and the steps, and installs nothing
 
 #### Scenario: Valid registry loads
 - **GIVEN** a config whose `contracts` has `items` (openapi, provider `api`, consumer `web` by alias)
@@ -94,8 +101,9 @@ Refs: ADR 0013 · task #0079
 committed on the contract task's branch (trunk repos: the base branch; never the working tree) to
 `tasks/NNNN_slug/contract/<id><source suffix>`, store its SHA-256 in `contract.<id>` and return the path and hash.
 It SHALL refuse a task without `contract.<id>`, an already frozen contract (immutable: a change is a new contract
-task) and a source missing on the branch. `tasks.py close` calls it (task #0084); there is no freeze command.
-Refs: ADR 0013 · task #0082 · task #0080
+task), a task without a `branch` on a non-trunk provider, and a source missing on the branch. `tasks.py close`
+calls it (task #0084); there is no freeze command.
+Refs: ADR 0013 · task #0082 · task #0080 · task #0103
 
 #### Scenario: freeze reads the committed branch
 - **GIVEN** contract task 0001 with `contract.items`, `openapi.json` changed and committed on its branch and edited
@@ -108,13 +116,19 @@ Refs: ADR 0013 · task #0082 · task #0080
 - **WHEN** `freeze` runs for `items` again
 - **THEN** it raises an error saying the contract is already frozen, and nothing is written
 
+#### Scenario: Contract task without a branch
+- **GIVEN** contract task 0001 on the non-trunk `api` whose `task.json` has no `branch`
+- **WHEN** `freeze` runs for `items`
+- **THEN** it raises an error saying the task has no branch, and nothing is written (never the base source)
+
 ### Requirement: Binding check
-`contracts.py check` SHALL compare, for every non-narrative contract and consumer, the SHA-256 of the consumer's
+`contracts.py check` SHALL compare, for every contract and consumer, the SHA-256 of the consumer's
 `copy` on its local base branch with that of the provider's `source` on its local base branch (committed files
 only, no fetch, no commands), print one line `<id>  <consumer>  <status>` with status `ok`, `drift`, `missing`
 (either file absent on its ref) or `pending <task>` (the differing side equals the frozen copy of contract task
-`<task>`), and exit 1 when any status is `drift` or `missing`. It is in the rendered permission allowlist.
-Refs: ADR 0013 · task #0080
+`<task>` while a task that is not done or abandoned has `contract_ref.<id> = <task>`; otherwise the status is
+`drift`), and exit 1 when any status is `drift` or `missing`. It is in the rendered permission allowlist.
+Refs: ADR 0013 · task #0080 · task #0103
 
 #### Scenario: Fixture in sync
 - **GIVEN** the shop fixture, where `web`'s `openapi/api.openapi.json` equals `api`'s `openapi.json` on `main`
@@ -132,13 +146,20 @@ Refs: ADR 0013 · task #0080
 - **THEN** the consumer's status is `missing` and the exit code 1
 
 #### Scenario: Planned change half merged
-- **GIVEN** contract task 0001 froze a new `items` and only one side (copy or source) on its base equals it
+- **GIVEN** contract task 0001 froze a new `items`, task 0002 with `contract_ref.items = "0001"` is not done, and
+  only one side (copy or source) on its base equals the frozen copy
 - **WHEN** `contracts.py check` runs
 - **THEN** the status is `pending 0001` and the exit code 0
 
+#### Scenario: Merged contract change nothing will finish
+- **GIVEN** the same frozen `items`, the source on base equals it, the copy does not, and no task with
+  `contract_ref.items = "0001"` is open (none, or all done or abandoned)
+- **WHEN** `contracts.py check` runs
+- **THEN** the status is `drift` and the exit code 1
+
 ### Requirement: Contract state file
 The binding check SHALL be written to `.claude/angon/state/contracts.json` as `{written_at, base_shas: {repo: sha},
-contracts: {id: {consumers: {repo: status}}}}` (`base_shas`: the local base sha of every repo of a non-narrative
+contracts: {id: {consumers: {repo: status}}}}` (`base_shas`: the local base sha of every repo of a
 contract, `null` when unresolvable), atomically (temp file + rename), by the one function
 `angon.contracts.check.write_state`. `contracts.py check`, every `tasks.py close` and the session-status hook in a
 project with a `contracts` registry write it; `check --task` does not. A reader (`angon.contracts.check.read_state`)
@@ -171,7 +192,7 @@ Refs: ADR 0013 · task #0086
   and the state file says `drift`
 
 #### Scenario: Pending is informative
-- **GIVEN** the copy equals the frozen copy of contract task 0001
+- **GIVEN** the copy equals the frozen copy of contract task 0001 and an open task builds on 0001
 - **WHEN** a session starts
 - **THEN** the line is `  - items → web: pending 0001 (a planned contract change, half merged; informative)`
 
@@ -181,22 +202,32 @@ Refs: ADR 0013 · task #0086
 - **THEN** no `Contracts` line is printed and no state file is written
 
 ### Requirement: Task contract check
-`contracts.py check --task NNNN` SHALL run the close checks of ADR 0013 section 4 for every non-narrative contract
+`contracts.py check --task NNNN` SHALL run the close checks of ADR 0013 section 4 for every contract
 whose provider or consumer is in the task's repos, without closing, reading hashes on the task's branch (trunk
 repos: the base branch), and print one row `ok|FAIL  <id>  <repo>  <check>: <detail>` per check; it exits 1 when
-a row fails. Checks: `generate` (provider) and `codegen` (consumer) leave no diff in `git status --porcelain` +
-`git diff`, run in the repo through `envrun` when the instance ships it; `source` (provider, not for its contract
+a row fails. Checks: `generate` (provider) and `codegen` (consumer) run in the repo through `envrun` when the
+instance ships it, only on a clean tree (`git status --porcelain` empty, untracked files included; else the row
+fails with "commit or stash first" and nothing runs), and leave it clean; `source` (provider, not for its contract
 task) equals the frozen copy of the `contract_ref` task or, with `base` or no ref, the source on the provider's base
 (a difference fails and the detail names its classification, `additive change vs ...` or `breaking change vs
 ...`; accepting an additive change is `close --additive`); `copy` (consumer) has the same hash as that
-expected source. It SHALL refuse, running nothing, when a repo that runs a command does not have the task branch
-checked out. It runs project commands, so it stays on ask.
-Refs: ADR 0013 · task #0080 · task #0081
+expected source. A task that holds the provider of a contract and has no `contract_ref` for it (a spanning task,
+or a contract task listing consumers) compares its `copy` rows with the provider's source on the task branch, and
+its `source` row passes a change when every consumer of the contract is in the task's repos. It SHALL refuse,
+running nothing, when a repo that runs a command does not have the task branch checked out. It runs project
+commands, so it stays on ask.
+Refs: ADR 0013 · ADR 0016 · task #0080 · task #0081 · task #0103
 
 #### Scenario: Contract task with a regenerated source
 - **GIVEN** contract task 0001 on `api` whose branch commits `openapi.json` regenerated by `generate`
 - **WHEN** `contracts.py check --task 0001` runs with that branch checked out
 - **THEN** it prints `ok    items  api  generate: no diff` and exits 0; with a stale `openapi.json` the row fails
+
+#### Scenario: Dirty tree refused
+- **GIVEN** contract task 0001 whose branch commits a stale `openapi.json`, regenerated in the working tree but not
+  committed
+- **WHEN** `contracts.py check --task 0001` runs
+- **THEN** the `generate` row fails with "working tree not clean: commit or stash first" and `generate` does not run
 
 #### Scenario: Consumer against a frozen copy
 - **GIVEN** task 0002 on `web` with `contract_ref.items = "0001"` and a copy on its branch that still equals base
@@ -209,6 +240,14 @@ Refs: ADR 0013 · task #0080 · task #0081
 - **WHEN** `contracts.py check --task 0003` runs
 - **THEN** the `source` row fails with "additive change vs api main" or "breaking change vs api main"
 
+#### Scenario: One task spans provider and every consumer
+- **GIVEN** task 0004 on `api` and `web` with no `contract_ref.items` whose branches change `openapi.json` and refresh
+  `web`'s copy to match
+- **WHEN** `contracts.py check --task 0004` runs
+- **THEN** every row passes; the `source` row says "... change vs api main; every consumer is in the task"; with a
+  stale copy the `copy` row fails "differs from api <task branch>"; with a consumer outside the task the `source`
+  row fails as for a provider-only task
+
 #### Scenario: Wrong branch checked out
 - **GIVEN** a task whose repo has HEAD on `main`, not the task branch
 - **WHEN** `contracts.py check --task NNNN` runs
@@ -216,7 +255,9 @@ Refs: ADR 0013 · task #0080 · task #0081
 
 ### Requirement: Close runs the contract checks
 In a project with a `contracts` registry, `tasks.py close <id>` of a work task SHALL first run the task contract
-check; when a row fails it SHALL exit 1 naming every failing check as `<contract> <repo> <check>: <detail>` and write
+check (after the close gate of ADR 0017, whose rows it reports together); `generate`/`codegen` SHALL run only in
+the task repos with a diff (`git diff <base>...<task branch>`; trunk: `touched`), also in
+`contracts.py check --task`, while the hash rows run as before. When a row fails it SHALL exit 1 naming every failing check as `<contract> <repo> <check>: <detail>` and write
 nothing (no status, no freeze, no state file). The checks run before the tasks lock is taken. On green a contract
 task's contracts are frozen (`freeze`), the task becomes done and the binding check rewrites the state file.
 - `--additive <contract> --reason "..."` SHALL accept a failing `source` row only when its classification is
@@ -226,7 +267,7 @@ task's contracts are frozen (`freeze`), the task becomes done and the binding ch
 - `--skip generate|codegen --reason "..."` SHALL not run that command check (its repo then needs no HEAD check)
   and append `{check, reason, at}` to `task.json` `close_skipped`, shown by `tasks.py show`. Hash checks (`source`,
   `copy`) cannot be skipped; a skip that matches no check of the task is refused.
-Refs: ADR 0013 · task #0084
+Refs: ADR 0013 · ADR 0017 · task #0084 · task #0106
 
 #### Scenario: Broken consumer copy blocks done
 - **GIVEN** task 0001 on `web` whose branch commits a broken `api.json`
@@ -234,11 +275,23 @@ Refs: ADR 0013 · task #0084
 - **THEN** it exits 1 with `items web copy: api.json differs from svc-api main` on stderr, and `task.json`, the
   map and the state file are unchanged
 
+#### Scenario: Commands only where the task changed something
+- **GIVEN** task 0001 on `web` whose branch has no commit yet
+- **WHEN** `tasks.py close 1` runs
+- **THEN** only the `copy` row runs (no `codegen`, no HEAD check) and the task is done
+
 #### Scenario: Green consumer task
-- **GIVEN** task 0001 on `web` whose copy equals the provider's base source and whose `codegen` leaves no diff
+- **GIVEN** task 0001 on `web` with a commit on its branch, whose copy equals the provider's base source and whose
+  `codegen` leaves no diff
 - **WHEN** `tasks.py close 1` runs
 - **THEN** 0001 is done with `closed`, `after_close` and the `checks` rows, and the state file says `items` →
   `web: ok`
+
+#### Scenario: Spanning task closes
+- **GIVEN** a task on `api` and `web` (every consumer of `items`) with no `contract_ref.items`, whose branches change
+  the source and refresh the copy
+- **WHEN** `tasks.py close` runs
+- **THEN** the task is done without a separate contract task
 
 #### Scenario: Contract task freezes on close
 - **GIVEN** contract task 0001 with `contract.items` whose branch commits a regenerated `openapi.json`
@@ -266,13 +319,16 @@ Refs: ADR 0013 · task #0084
 ### Requirement: OpenAPI change classification
 The system SHALL classify a change of a contract source as `additive` or `breaking` (`angon.contracts.openapi.classify`
 on the OpenAPI JSON; a `file` contract: any change is breaking). Breaking: an operation (method + path) removed; a
-required parameter added (also an optional one made required), removed or its schema changed; a schema in
-`components.schemas` removed; a property removed from `required`; a `type`/`$ref`/`format` change of a components
-schema, its array `items` or a property; a new required property in a schema reachable via `$ref` (transitively)
-from a request body or a parameter. Everything else is additive: new operations, optional parameters and fields,
-new required fields in response-only schemas, descriptions, formatting. Documented limits: inline schemas are not
-compared, no enum narrowing, no `oneOf`/`allOf`/`anyOf` semantics.
-Refs: ADR 0013 · task #0081
+required parameter added (also an optional one made required), removed or its schema changed (a `$ref` parameter is
+resolved from `components` first); a request body made required; a `type`/`$ref`/`format` change of a request body
+or 2xx response schema (e.g. switched to another schema); a schema in `components.schemas` removed; a property
+removed from `required`; a `type`/`$ref`/`format` change of a components schema, its array `items` or a property; a
+new required property in a schema reachable via `$ref` (transitively) from a request body or a parameter; an
+optional property removed from a schema reachable via `$ref` (transitively) from a response. Everything else is
+additive: new operations, optional parameters and fields, new required fields in response-only schemas, optional
+fields removed from request-only schemas, descriptions, formatting. Documented limits: inline schemas are compared
+only by their `type`/`$ref`/`format`, no enum narrowing, no `oneOf`/`allOf`/`anyOf` semantics, a removed 2xx response code is not classified.
+Refs: ADR 0013 · task #0081 · task #0104
 
 #### Scenario: Added operation
 - **GIVEN** the source on base and a version that adds `GET /tags`
@@ -288,6 +344,29 @@ Refs: ADR 0013 · task #0081
 - **GIVEN** `Tags` is reachable from the `NewItem` request body through a nested `$ref`
 - **WHEN** the new version adds `main` to the `required` of `Tags`
 - **THEN** it is `breaking` with `Tags.main: new required property (request)`
+
+#### Scenario: Request or response switched to another schema
+- **GIVEN** the 2xx response of `GET /items/{id}` refers to `Item`
+- **WHEN** the new version adds a schema `Item2` and points the response to it
+- **THEN** it is `breaking` with `GET /items/{id}: response 200 application/json: $ref ...Item -> ...Item2` (the
+  added schema stays an `additive` row)
+
+#### Scenario: Request body made required
+- **GIVEN** `POST /items` has an optional request body
+- **WHEN** the new version sets `requestBody.required: true`
+- **THEN** it is `breaking` with `POST /items: request body made required`
+
+#### Scenario: Required component parameter added
+- **GIVEN** `GET /items` uses parameters by `$ref` to `components.parameters`
+- **WHEN** the new version adds a `$ref` to a required component parameter `sort`
+- **THEN** it is `breaking` with `GET /items: required parameter query sort added`, and each `$ref` parameter is
+  keyed by its resolved `in` and `name`
+
+#### Scenario: Optional field removed from a response schema
+- **GIVEN** `Item` is reachable from a response
+- **WHEN** the new version removes its optional property `note`
+- **THEN** it is `breaking` with `Item.note: optional property removed (response)`; the same removal from the
+  request-only `NewItem` is `additive`
 
 #### Scenario: Removed operation or changed required field
 - **GIVEN** a new version that removes `GET /items/{id}`, removes a schema, adds/removes a required parameter or
@@ -306,7 +385,7 @@ the provider's `source` on its local base branch against the source committed on
 (HEAD, never the working tree) or, with `--task`, the task's frozen copy. It prints a header
 `<id> (<type>) <provider>:<source> <base> -> <branch or frozen path>`, the classification (`no change`, `additive`,
 `breaking`) and one indented row `<kind>  <change>` per change. It is informational and exits 0 whatever the
-classification; a narrative contract, a missing source or a missing frozen copy is an error (stderr, exit 1).
+classification; a missing source or a missing frozen copy is an error (stderr, exit 1).
 Refs: ADR 0013 · task #0081
 
 #### Scenario: Diff against the provider's branch
@@ -327,11 +406,10 @@ Refs: ADR 0013 · task #0081
 - **THEN** it prints `no change`
 
 ### Requirement: Where agents read contracts
-The rendered prose SHALL send agents to `contracts.py show <id>` for the shape of a registered contract and keep
-`docs/api-contracts.md` for what no spec file holds (common rules, enforcers, proxies, mismatches, narrative
-contracts); no skill, CLAUDE.md fragment, seed or stack profile tells a plan or a task to write shapes into
-`docs/api-contracts.md`, and `/angon-update-project-map` never reads or writes `tasks/` (F10).
-Refs: ADR 0013 · task #0085
+The rendered prose SHALL send agents to `contracts.py show <id>` for the shape of a registered contract; no skill,
+CLAUDE.md fragment, seed or stack profile tells a plan or a task to write shapes into prose, and
+`/angon-update-project-map` never reads or writes `tasks/` (F10).
+Refs: ADR 0013, ADR 0014 · task #0085, task #0105
 
 #### Scenario: No contradicting sentence
 - **GIVEN** the prose under `modules/` and `profiles/`
@@ -339,9 +417,9 @@ Refs: ADR 0013 · task #0085
 - **THEN** none is found
 
 #### Scenario: Map refresh leaves a planned contract untouched
-- **GIVEN** a rendered project with a task dir holding a frozen contract copy and `contract` in its `task.json`
-- **WHEN** the map lint `check_maps.py` runs, and the map module's prose is searched for `tasks/`
-- **THEN** the task dir is byte-identical, and every mention of `tasks/` in the map module forbids touching it
+- **GIVEN** the `maps` module
+- **WHEN** its files are searched for `tasks/`
+- **THEN** every mention forbids touching it
 
 ### Requirement: Briefs carry the contract
 `/angon-new-task` SHALL give every brief of a task with `contract_ref.<id> = <T>` the frozen path and the output of

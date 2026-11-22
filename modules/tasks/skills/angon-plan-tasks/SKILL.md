@@ -31,9 +31,9 @@ Steps 1–6 below are story mode; the roadmap and milestone modes reuse them as 
 - Where the tasks will come from: `chat` (described in conversation), `materials` (files/specs/URLs).
   `tracker` is reserved for a future Jira/ADO source; if the user gives tracker keys, keep them for
   `--external-ref`.
-- Project context: `docs/project-map.md` and `docs/api-contracts.md` (rules, narrative) if they exist, the
-  registered contracts (`python3 .claude/angon/bin/contracts.py list`, shapes with `show <id>`), plus the repo map
-  (`docs/repos/<alias>.md`) and rules (`.claude/rules/angon-repo-<alias>.md`) of every repo the feature may touch.
+- Project context: `docs/project-map.md`, the registered contracts (`python3 .claude/angon/bin/contracts.py list`,
+  shapes with `show <id>`), and the rules (`.claude/rules/angon-repo-<alias>.md`) of every repo the feature may
+  touch; locate code with `code_index.py query|explain`.
   Use **angon-code-searcher** when you need to know where something lives. Do not read whole repos.
 - What the touched repos do now: `<repo>/docs/features/README.md` and the capability files it points to (the
   hub's `docs/project/features/` for cross-repo ones); for a repo with its own specs (`· specs:` in the
@@ -42,7 +42,8 @@ Steps 1–6 below are story mode; the roadmap and milestone modes reuse them as 
 - Open problems: `docs/project/open-problems.md` (`docs/open-problems.md` without a hub), if it exists. Each
   problem without a task that fits the feature or milestone is a candidate task: propose it in the plan, or
   say why it waits. When a task is created for it, put the task id in the problem's `task` column.
-- Session name: once you know what the feature is, propose one (rule in CLAUDE.md): `/name plan_<feature_slug>`
+- Session name: once you know what the feature is, propose one ("Session name" in .claude/rules/angon-tasks.md):
+  `/name plan_<feature_slug>`
   (`plan_<project>_roadmap`, or the milestone's task dir name for `--milestone`). Do not wait for it.
 
 ## 2. Clarify
@@ -62,9 +63,10 @@ Sizing rules (each task must satisfy all of them):
 - Prefer a **vertical slice** (thin end-to-end) over a horizontal layer when it stays small.
 - **Testable acceptance criteria** for each task: observable behavior, tests that must exist and pass,
   commands to run. "Works" is not a criterion.
-- **Architectural decisions made while planning** (clarifying answers that meet the ADR criteria in CLAUDE.md,
-  if it has a "Project docs" section) are not written here: planning creates no repo files. Give each one to
-  the first task that depends on it, with the acceptance criterion `ADR "<title>" accepted in <repo> | hub`.
+- **Architectural decisions made while planning** (clarifying answers that meet "When a decision needs an ADR" in
+  .claude/rules/angon-docs.md, if CLAUDE.md has a "Project docs" section: read it now) are not written here:
+  planning creates no repo files. Give each one to the first task that depends on it, with the acceptance
+  criterion `ADR "<title>" accepted in <repo> | hub`.
 - **Feature delta** (with a "Project docs" section in CLAUDE.md, or a repo with its own specs): the behavior
   the plan adds or changes, per capability: ADDED / MODIFIED / REMOVED requirements, each with its scenarios
   (GIVEN / WHEN / THEN). The acceptance criteria of each task name the scenarios it delivers ("Scenario
@@ -99,6 +101,8 @@ approves it. Do not create anything before that.
      (strings like `"0007"`). List the tasks in dependency order.
    - Optional contract keys: `"contract": ["<contract id>"]` marks a contract task; `"contract_ref":
      {"<contract id>": <earlier ref> | "<id>" | "base"}` says what a task builds against (a ref joins `depends_on`).
+   - Optional `"model": "opus" | "sonnet" | "haiku"`: the specialist's model for this task (hard design work →
+     opus, mechanical work → sonnet); leave it out for the default.
    - To add tasks under an existing feature task, use `"parent_id": "<id>"` instead of `"parent"`.
 2. Run `python3 .claude/angon/bin/tasks.py new-batch notes/scratch/plan_<feature-slug>.json`. It validates the
    whole plan before creating anything, then creates the parent (status `planned`, no branch) and the planned
@@ -159,7 +163,7 @@ Also started by itself: when `/angon-new-task` closes a milestone's last task, i
 done, planning the next one" and invokes this mode. Nothing is created before the user approves the plan.
 1. Read `<roadmap dir>/roadmap.md`, the milestone's `memo.md` (goal, exit criteria, scope), and what the
    finished milestones taught: their `plan.md`, the memos of their done tasks (Progress log, decisions) and the
-   current maps. The roadmap may need an update — say so before planning.
+   project map. The roadmap may need an update — say so before planning.
 2. Continue with story mode steps 2–6 for this milestone: `"parent_id": "<milestone id>"`, its `plan.md` in
    the milestone dir. If the milestone's scope changed, update its memo and `roadmap.md` too.
 

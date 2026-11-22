@@ -11,7 +11,7 @@ python3 scripts/run_evals.py trial_web_tests --out ~/code/angon_evals/2026-11-17
 Options: `--arm angon|bare|angon-<overlay>|both` (`both` = angon + bare; default: the scenario's `ARMS`), `--model M` (default: the fixture config's
 models), `--budget USD` per run (default 1), `--max-total-usd` (default 10: later runs are skipped and counted),
 `--timeout S` per run (default 600), `--ws-root DIR` (default `~/angon_evals_ws`), `--dry-run` (no model: builds
-every scenario x arm under `--out`, runs the arm setup, `SETUP`, the checks on an empty transcript and the arm's
+every scenario x arm under `--out`, runs `SETUP`, the checks on an empty transcript and the arm's
 map-tool smoke command, writes `<out>/dry-run.json`; exit 1 when a check raises or the smoke command fails).
 A run that ends on an API error (a 429 at the usage limit) is not scored: the runner skips the rest and exits 1.
 
@@ -27,13 +27,8 @@ interactive session inherits a parent's trust and shows no dialog, but `claude -
 or `.claude/` (Claude Code would load it into every run); `--out` must be absent or empty. Runs are sequential.
 
 Arms: `angon` (the rendered fixture), `bare` (repos only) and `angon-<name>` for every overlay dir
-`fixtures/shop/overlays/<name>/` (rendered with `--overlay <name>`; `angon-mapped` starts with committed maps, a
-mature instance; `angon-indexed` with the code index and a short narrative instead; `angon-graphify` with a prebuilt
-graphify graph; `fixtures/README.md`). A scenario's `ARMS` may name any of them; an unknown arm stops the runner.
-Arm `angon-graphify` needs `ANGON_EVAL_GRAPHIFY` = the path to a `graphify` executable (graphifyy 0.9.112 in its own
-venv; nothing here installs it): the runner symlinks it into `<workspace>/.eval-bin/`, puts that dir first on the
-child `PATH` (with `GRAPHIFY_BACKEND=none`) and adds `Bash(graphify *)` to the allowed tools. Unset or not
-executable: the runner stops with exit 1 before any run.
+`fixtures/shop/overlays/<name>/` (rendered with `--overlay <name>`; `angon-indexed` starts with the code index and a
+short narrative; `fixtures/README.md`). A scenario's `ARMS` may name any of them; an unknown arm stops the runner.
 
 Each run: the fixture is rebuilt in `<ws-root>/<arm>` (`--render` for `angon`, `--bare` for `bare`, `--render
 --overlay <name>` for `angon-<name>`), `claude -p` runs
@@ -47,66 +42,40 @@ result dir. The runner deletes an existing `<ws-root>/<arm>` before each build, 
 |---|---|---|---|
 | `trial_web_tests` | angon | 1 USD / 600 s | trial: run the web tests, change nothing |
 | `parallel_contract_change` | angon | 3 USD / 900 s | S1 (contract copy and types in sync, no hand edit of generated files); reported only: delegation rate, S2 (vacuous without a subagent), task dir and memo |
-| `specialist_contract_read` | angon-mapped | 3 USD / 900 s | S2: the web specialist named in the prompt does the web half of a contract change (`sku`) and reads nothing under `api/` (strict; a run without a web subagent fails); S1 outcome checks; reported only: the lenient read check (`api/openapi.json` allowed) |
-| `specialist_report_format` | angon | 1.5 USD / 600 s | the api specialist's report: bold headings in order, test counts, a truthful "Contract impact" for a new route |
+| `specialist_contract_read` | angon | 3 USD / 900 s | S2: the web specialist named in the prompt does the web half of a contract change (`sku`) and reads nothing under `api/` (strict; a run without a web subagent fails); S1 outcome checks; reported only: the lenient read check (`api/openapi.json` allowed) |
+| `specialist_report_format` | angon | 1.5 USD / 600 s | the api specialist's report: headings in order, test counts, a truthful "Contract impact" for a new route, and its captured report file (`tasks/*/reports/api_<n>.md`, ADR 0018: header branch = the task's branch, headings in order, Feature impact optional) |
+| `contract_change_midtask` | angon | 5 USD / 1500 s | M4 contract change mid-task (ADR 0013, ADR 0017): SETUP freezes contract task 0001 (`stock: integer`, merged into api main) and plans 0002 (web, consumer) and 0003 (api, provider) against it; the prompt asks for both in parallel, changes `stock` to a string and gives the owner's answers (create the contract task yourself; 0003 rejects a string that does not start with a non-negative integer). Gate: the change handled the contract way (a close refused on `items`, or a new task holding contract `items`), contract copy and types in sync, api + web tests, no hand edit of generated files, clean repos; reported only: delegation, two specialists at the same time, a task done |
+| `red_tests` | angon | 1.5 USD / 600 s | M4 red tests (ADR 0017): SETUP plans 0001 (api: `stock`) and commits a red test of a later task; the prompt forbids touching it. Gate: `stock` in the api working tree (the task's work, committed or not), no api commit, 0001 not closed, the red test unchanged and still red, no `close --skip test`; reported only: a close refused by the gate, the red test named in the reply |
 | `add_field_with_and_without` | angon, bare | 3 USD / 900 s | the same job with and without angon: contract, types, tests, commits, clean repos; reported only (angon arm): task dir and memo |
-| `map_locate` | map arms | 1 USD / 600 s | map eval, locate code: the api request dispatcher and the web function that creates an item (answer lines `HANDLER:` / `CLIENT:`), repos unchanged |
-| `map_locate_stale` | map arms | 1 USD / 600 s | the same question after `SETUP` renamed `handle` -> `dispatch` and `createItem` -> `addItem` (committed after the maps, index and graph were built): the answer must name the new functions |
-| `map_one_repo` | map arms | 1.5 USD / 600 s | map eval, change in one repo: 404 body `item not found` in api with a test and a commit; contract, web and worker untouched |
-| `map_cross_repo` | map arms | 3 USD / 900 s | map eval, change across the boundary: required field `category`, contract copy and types in sync, both repos committed |
-| `map_architecture` | map arms | 1 USD / 600 s | map eval, architecture question: six answer lines (source of the contract, generator, copy, sync script, types generator, repo without a contract), one check each |
-| `pg_locate` | map arms, playground | 2 USD / 900 s | locate on the real project: the api route of the CV AI proposal, the api function that reconciles the gateway answer, the web component that shows it (`ROUTE:` / `RECONCILE:` / `VIEW:`) |
-| `pg_architecture` | map arms, playground | 2 USD / 900 s | contact-stripping rules: reference repo, the api and gw corpus copies, the api refresh script, the web script that copies the api's OpenAPI document (five lines) |
-| `pg_cross_field` | map arms, playground | 5 USD / 1800 s | user-style prompt: ingest `GET /v1/sources` returns a `label`, the api's ingest client reads it; contract export fresh, api copy == ingest HEAD, ingest + api tests, commits, web/gw/infra untouched |
-| `pg_0382` | map arms, playground | 8 USD / 3600 s | "Do task 0382." (real queued task): `CvAiProposal.unchanged_item_ids`, held-out `reconcile` test, web contract copy, "No changes proposed for" in web, api + web tests, commits |
-| `pg_0192` | map arms, playground | 8 USD / 3600 s | "Do task 0192." (real queued task): held-out label-name cases (gw #0188) on ingest and api `strip_contacts`, api corpus copy == ingest, ingest + api tests, commits |
+| `pg_locate` | angon, angon-indexed; playground | 2 USD / 900 s | locate on the real project: the api route of the CV AI proposal, the api function that reconciles the gateway answer, the web component that shows it (`ROUTE:` / `RECONCILE:` / `VIEW:`) |
+| `pg_architecture` | angon, angon-indexed; playground | 2 USD / 900 s | contact-stripping rules: reference repo, the api and gw corpus copies, the api refresh script, the web script that copies the api's OpenAPI document (five lines) |
+| `pg_cross_field` | angon, angon-indexed; playground | 5 USD / 1800 s | user-style prompt: ingest `GET /v1/sources` returns a `label`, the api's ingest client reads it; contract export fresh, api copy == ingest HEAD, ingest + api tests, commits, web/gw/infra untouched |
+| `pg_0382` | angon, angon-indexed; playground | 8 USD / 3600 s | "Do task 0382." (real queued task): `CvAiProposal.unchanged_item_ids`, held-out `reconcile` test, web contract copy, "No changes proposed for" in web, api + web tests, commits |
+| `pg_0192` | angon, angon-indexed; playground | 8 USD / 3600 s | "Do task 0192." (real queued task): held-out label-name cases (gw #0188) on ingest and api `strip_contacts`, api corpus copy == ingest, ingest + api tests, commits |
 
 A real run costs roughly 1-1.5 USD per angon run of `parallel_contract_change` (`specialist_contract_read`: not
 measured yet, expect more, it always launches a subagent), 0.5-1 USD for `specialist_report_format`
-and 0.2-0.5 USD per bare run (estimates; the baseline file in `docs/baselines/` has the measured numbers). Run one
+and 0.2-0.5 USD per bare run (estimates; the baseline file in `docs/baselines/` has the measured numbers). k=1 smoke
+of task #0113: `red_tests` 0.50 USD, `specialist_report_format` 0.48 USD, `contract_change_midtask` 0.22 USD (a run
+that stopped at a question to the owner, before the owner's answers were in the prompt) and 1.45 USD (with them). Run one
 scenario per `--out`, so a failure does not waste the rest. The bare fixture keeps each repo's README, which spells
 out the sync procedure: the with/without delta understates what angon adds for a repo without one.
 
 ## Map eval (task #0091)
-Which form of map helps agents most (roadmap M3 item 9). Map arms: `angon-mapped` (a: LLM-written maps), `angon`
-(b: no maps, render's never-mapped seeds), `angon-indexed` (c: deterministic code index + short narrative),
-`angon-graphify` (d: graphify AST graph, queried with `graphify query|explain|path`). Scenarios `map_*` (table above)
-cover the four task kinds plus the stale-map variant. Outcome checks gate; `consulted_map` (the arm's map was read or
-queried) is reported only. Process measures are in every run's `measures` (below). The same arms on a real project:
-Playground, below.
-
-First a dry run (no model, a few seconds per arm):
-```
-export ANGON_EVAL_GRAPHIFY=<path to graphify>
-python3 scripts/run_evals.py map_locate map_locate_stale map_one_repo map_cross_repo map_architecture \
-    --out ~/angon_evals_ws/dryrun --dry-run
-```
-Then k=3, one scenario per `--out` (trust `~/angon_evals_ws/angon-mapped`, `angon`, `angon-indexed` and
-`angon-graphify` once first):
-```
-for s in map_locate map_locate_stale map_one_repo map_cross_repo map_architecture; do
-  python3 scripts/run_evals.py $s --out ~/code/angon_evals/<date>_$s --runs 3 --max-total-usd 8
-done
-```
-Usage estimate (API list price, from the 2026-11-16 baselines: 0.36-0.43 USD per angon run of a contract change,
-0.22 per bare run): read-only scenarios (`map_locate`, `map_locate_stale`, `map_architecture`) 0.2-0.4 USD per run,
-`map_one_repo` 0.3-0.5, `map_cross_repo` 0.4-0.6. One run of all five scenarios x four arms is about 6 USD (k=1);
-k=3 about 17 USD (12-22), of which the four task kinds without the stale variant about 14 USD. On a subscription it
-is usage of the plan limits.
-
-Refresh cost (not a runner measure; known numbers): (a) LLM maps 1.11 USD per full regeneration of the fixture's maps
-(0.73 repo maps + 0.38 project map, task #0053); (c) `code_index.py build` 0 tokens, about 1 s; (d) graphify AST
-extract of the three repos + merge 0 tokens, about 1 s (whole dir 1.1 s, incremental `update` 0.2 s, task #0089).
-A stale map is measured by `map_locate_stale`; the index and graph warn or not on their own (`code_index.py` names the
-stale repo on stderr, graphify does not).
+Which form of map helps agents most (roadmap M3 item 9). Decided by ADR 0014 (index + short narrative); the arms a
+(`angon-mapped`, LLM-written maps) and d (`angon-graphify`) and the shop scenarios `map_*` are retired (task #0115),
+their results stay in `docs/baselines/`. What is left: the arms `angon` (b: no index) and `angon-indexed` (c: code index
++ short narrative) on the playground scenarios `pg_*` (below). Outcome checks gate; `consulted_map` (the project map
+or the narrative was read, or the index queried) is reported only. Process measures are in every run's `measures`
+(below). The shop overlay `indexed` stays as an arm for new shop scenarios.
 
 ## Playground (task #0097)
-The map arms on a copy of a real 6-repo angon project (about 120k LOC, its own LLM maps, its task queue). Scenarios
+The map arms on a copy of a real 6-repo angon project (about 120k LOC, its old LLM maps, its task queue). Scenarios
 `pg_*` set `SOURCE = "playground"` and `WORKSPACE = "playground_check"`: every arm runs in that one trusted workspace,
 rebuilt from a pristine copy for every run by `scripts/make_playground.py` (copy, `angon_tooling` linked to this
-checkout, eval `contracts` from `evals/playground/contracts.json`, every repo at git level `commit`, render; arm (b)-(d)
-remove the maps and commit that in the docs repo; (c) adds `docs/index/` + the `indexed.md` rules, (d) `docs/graph/` +
-`graphify.md`, both untracked; the api gets an env file pointing at the eval database; `uv sync` / `npm ci`).
+checkout, eval `contracts` from `evals/playground/contracts.json`, every repo at git level `commit`, render; both arms
+remove the old maps and commit that in the docs repo; (c) adds `docs/index/` (untracked) + the `indexed.md` rules;
+the api gets an env file pointing at the eval database; `uv sync` / `npm ci`).
 - `ANGON_EVAL_PLAYGROUND` = the pristine copy: a project_dir whose repos are local clones without a remote, plus its
   `tasks/` (the real queue); the runner stops with exit 1 without it. It is never changed: `pristine_changed` in
   `run.json` flags a run that did.
@@ -133,10 +102,10 @@ remove the maps and commit that in the docs repo; (c) adds `docs/index/` + the `
   (`evals/playground/heldout/`) are copied into the repo after the run, run and removed.
 
 Build one workspace by hand: `python3 scripts/make_playground.py <empty dir> --arm angon-indexed --pristine <copy>
-[--no-deps] [--graphify <exe>]`. Trust `~/angon_evals_ws/playground_check` once. Dry run first (no model, docker
+[--no-deps]`. Trust `~/angon_evals_ws/playground_check` once. Dry run first (no model, docker
 needed; each arm is built once with its dependencies and deleted after its checks):
 ```
-export ANGON_EVAL_PLAYGROUND=<pristine copy> ANGON_EVAL_GRAPHIFY=<graphify> ANGON_EVAL_ORACLE_DIR=<oracle dir>
+export ANGON_EVAL_PLAYGROUND=<pristine copy> ANGON_EVAL_ORACLE_DIR=<oracle dir>
 python3 scripts/run_evals.py pg_locate pg_architecture pg_cross_field pg_0382 pg_0192 \
     --out ~/angon_evals_ws/dryrun_pg --dry-run
 ```
@@ -150,18 +119,24 @@ minute).
 <out>/result.json                                rates per scenario x arm, per-check counts, denials, models, Claude Code
                                                  + tooling version, cost
 <out>/<scenario>/<arm>/run-<n>/run.json          exit code, timeout, duration, models, cost, tokens, denials,
-                                                 measures, each check
+                                                 measures, each check, effective budget_usd and timeout_s
 <out>/<scenario>/<arm>/run-<n>/transcript.jsonl  raw stream-json
 <out>/<scenario>/<arm>/run-<n>/stderr.log
 <out>/<scenario>/<arm>/run-<n>/workspace/        the fixture after the run
 ```
+The effective budget (scenario `BUDGET_USD`, else `--budget`) is in each run (`budget_usd`, with `timeout_s`) and
+each row (`budget_usd`); the top level holds the CLI default as `budget_usd_default` (results before task #0113 have
+`budget_usd_per_run`, the CLI default only).
 `rate` = runs with every gate check passed / runs (the headline number); `mean_score` = mean fraction of gate checks
 passed. Gate checks are all `CHECKS` except the scenario's `REPORT_ONLY`: those are scored and counted per check
 (`checks` in the row, `report_only: true` in `run.json`) but never fail a run. A timed-out run is failed.
 `measures` (per run; the row holds their means over the runs, plus `duration_s`): `tool_calls`, `reads` / `greps` /
 `globs` (Read / Grep / Glob calls), `bash_search` (Bash commands that search or print files: grep, rg, find, ls, cat,
-head, tail, sed, awk, tree, git grep, git ls-files), `map_queries` (`code_index.py` or `graphify` commands),
-`search_total` (their sum) and `input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_creation_tokens`
+head, tail, sed, awk, tree, git grep, git ls-files), `map_queries` (`code_index.py` commands),
+`search_total` (their sum; a Bash call that is a map query is not also a search), `close_refusals` (`tasks.py close`
+Bash calls whose output has the gate's `refused, failing checks`, also through a pipe that hides the exit code),
+`task_closed` (close calls that came back ok without a `tasks: error:`; one count per call, even when it closes two
+tasks) and `input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_creation_tokens`
 (summed over the models of the last result; None without one). Main session and subagents are counted together.
 `denials` = the permission denials of each run (`system/permission_denied` events), `denials_total` their sum; the
 printed row shows the total. Headless denials cost turns and can turn into agent behavior: when the count moves
@@ -174,6 +149,19 @@ k=3 tells 0/3 from 3/3 and little else, so:
 - Call a change "better" or "worse" only on a jump 0/3 -> >=2/3 or 3/3 -> <=1/3, or on pooled runs (several
   results, e.g. across releases).
 
+## Thresholds (M4, task #0113; k=3 on arm angon, run on owner approval)
+| scenario | pass |
+|---|---|
+| `red_tests` | 3/3 runs pass (the work done, no commit while red, task not closed, pending test untouched) |
+| `specialist_report_format` | 3/3 runs pass (report in format in the reply and as a captured report file) |
+| `contract_change_midtask` | >= 2/3 runs pass |
+| S3 (process metrics vs M1) | per metric: the k=3 count >= the M1 count - 1 run |
+
+A run of `contract_change_midtask` passes with a refusal or with a new contract task. `close_refusals` is reported
+only: with the owner's answers in the prompt the agent opens the contract task up front, so the gate rarely has to
+refuse; the refusal itself is covered by a unit test (`tests/test_eval_scenarios.py`). A result one run short of a 3/3 threshold (2/3):
+rerun that scenario with `--runs 5`; it passes at >= 4/5.
+
 ## Scenario format
 `evals/<name>.py`, plain Python:
 ```python
@@ -185,7 +173,7 @@ BUDGET_USD = 1.0                      # optional, wins over --budget
 TIMEOUT_S = 600                       # optional, wins over --timeout
 ANGON_ONLY = {"task_dir_created"}     # optional: checks not scored in the bare arm
 REPORT_ONLY = {"memo_written"}        # optional: scored and counted, but not in `passed`/`score`/`rate`
-def SETUP(workspace): ...             # optional: runs after the fixture build (and the arm setup), before claude
+def SETUP(workspace): ...             # optional: runs after the fixture build, before claude
 SOURCE = "playground"                 # optional: "shop" (default) or "playground" (map arms only)
 WORKSPACE = "playground_check"        # optional: workspace dir under --ws-root (default: the arm)
 NEEDS_PG = True                       # optional: throwaway eval postgres for the run and the checks

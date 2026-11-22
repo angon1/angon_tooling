@@ -6,6 +6,136 @@ version.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-21
+M4 Consistency: what depended on model obedience is enforced by scripts (ADR 0015, accepted: every synthesis §7.3,
+Y12 and M4 roadmap entry has a mechanism or a recorded rejection), the always-loaded `CLAUDE.md` is lean (shop
+fixture 4380 → 1903 words, workflow rules in path-scoped rules files), and the evals measure it. Tested with Claude
+Code 2.1.330. Eval baseline: `docs/baselines/2026-11-21_evals.md` (M4 thresholds met, S3 no regression vs M1).
+
+### Added
+- `tasks.py test <id> [--repo R] [--check NAME]` runs the configured test, lint or close-check command verbatim and
+  records the run (`task.json` `test_runs`, a memo Tests line, `logs/test_<alias>_<check>.log`). Task #0106,
+  ADR 0017.
+- Close gate (ADR 0017): `tasks.py close` requires, for every repo with a diff, a green recorded run at the committed
+  branch tree for `test`, `lint` and each matching `repos[].close_checks` entry, plus the companion paths
+  `test-paths` (code without a test change) and `spec` (OpenSpec / Spec Kit repo without a spec change). It runs
+  without a `contracts` registry too. New config keys `repos[].close_checks` and `repos[].test_paths`.
+- Specialists record their final test run with `tasks.py test <id> --repo <repo>` (with the `tasks` module).
+- Report capture (ADR 0018, task #0107): a `SubagentStop` hook (`tasks` module) saves a subagent's final report
+  (the `SubagentHandback` message, else the last message) verbatim with a git header (branch, head, dirty) to
+  `tasks/NNNN_slug/reports/<alias>_<n>.md` for `angon-<alias>-specialist`, or `<agent_type>_<n>.md` while one task is
+  in progress. With `specialists`, close check `report`: a code change needs a report with `## Tests` captured on
+  the task branch (`--skip report --reason`).
+- `tasks.py pr-state <id>` (task #0108): per task repo the current vs task branch, clean/dirty, ahead/behind its
+  upstream, and the task branch's PR from gh (state, base, URL, CI pass/fail/pending); exit 0 without gh. The
+  handoff skill pastes it instead of recalling PR, CI or branch state.
+- Stacked PRs (task #0108): the PR cache stores each PR's base; an open PR whose base is neither the base branch nor
+  an open PR's head gets status `retarget`, shown in the HUD (bold magenta) and listed at session start.
+- `model` per task (task #0109): `tasks.py new|update --model sonnet|opus|haiku` and the `new-batch` key `model`;
+  `angon-new-task` passes it as the Agent `model` parameter of the specialist.
+- Concurrent coordinator warning (task #0109): the statusLine and session status touch
+  `.claude/angon/state/sessions/<session_id>`; session status warns when another session was active within 2 min.
+- Standing orders (task #0109): session status prints the `## Standing orders` section of in-progress milestone
+  memos (max 10 lines); `angon-next` and `angon-new-task` start the next task without asking when an order covers it.
+- `angon-next` and the `angon-new-task` report read branch, PR and CI state from `tasks.py pr-state <id>` (task #0109).
+- Prompt text tests (task #0111): `tests/test_prompt_text.py` fails when a 15-word run appears in two rendered
+  prompt files of the `shop` fixture, and when its `CLAUDE.md` exceeds the word budget (`LIMIT`, a ratchet towards
+  1908 words).
+- Eval close measures (task #0113): every run records `close_refusals` (`tasks.py close` calls refused by the gate,
+  also behind a pipe) and `task_closed`; `ToolCall` carries the tool_result text (`output`).
+- Eval scenarios `contract_change_midtask` (SETUP freezes a contract task; a breaking change mid-task must end in a
+  close refusal or a new contract task) and `red_tests` (no commit or close while a later task's test is red);
+  `specialist_report_format` also gates the captured report file (`report_file_valid`, ADR 0018). M4 pass
+  thresholds in `evals/README.md` (task #0113).
+- Commit gate (ADR 0019, task #0121): with git-guard and tasks, render installs a git `pre-commit` hook in every repo
+  with task branches. On the branch of an open task it rejects a commit unless the newest `tasks.py test` records of
+  `test` and `lint` are green at the tree being committed (`git write-tree`); new subcommand
+  `tasks.py commit-gate <repo dir>`. New config key `git_guard.commit_gate` (default true; false: no hook).
+- Report format gate (ADR 0020, task #0122): the report capture hook checks a specialist's report on an
+  implementation stop (dirty repo, or HEAD moved since its last report) for the `## Changed` … `## Open issues`
+  headings in order (one source: `angon/tasks/reports.py` `REPORT_HEADINGS`). A mismatch blocks `SubagentStop` once
+  with the missing / out-of-order headings; the re-stop is captured as-is with an `[angon report]` warning.
+  The blocked report is written first (header `format: off (...)`) and the re-stop of the same agent overwrites
+  it, so a stop that the block does not resume (a `SubagentHandback` stop) keeps its report (task #0114, M4 review
+  F4).
+- `tasks.py test` prints each run's last 3 non-empty output lines as `summary`, green runs too, so a report can cite
+  the test counts without opening the log (task #0122).
+- Weekly usage guard (task #0124): the `usage_guard` hook also warns when the weekly window reaches
+  `hud.usage_warn_at_weekly` (new config key, default 90; no high-context variant), once per session and weekly reset;
+  the HUD shows the 7d value bold red from that level.
+
+### Removed
+- The maps ADR 0014 dropped (task #0105): LLM repo maps `docs/repos/<alias>.md` and `/angon-update-repo-map`,
+  `docs/api-contracts.md` with the `narrative` contract type, `docs/change-recipes.md`, the `check_maps.py` lint,
+  the map refresh at task close, the repo-map staleness check of session status (database maps keep theirs) and the
+  specialists' "Map impact" report line. `specialists` no longer requires `maps`.
+- Retired map-eval arms and scenarios (task #0115, ADR 0014): arms `angon-mapped` (a) and `angon-graphify` (d) with
+  their fixture overlays, `scripts/make_graphify_overlay.py`, `ANGON_EVAL_GRAPHIFY`, `make_playground.py --graphify`
+  and the runner's arm setup; the shop scenarios `map_locate`, `map_locate_stale`, `map_one_repo`, `map_cross_repo`,
+  `map_architecture`. Their results stay in `docs/baselines/`. The `pg_*` scenarios run on `angon` and
+  `angon-indexed`; `specialist_contract_read` (S2) runs on `angon`; `make_indexed_overlay.py` regenerates the index
+  only (the narrative is committed by hand); the eval report headings drop "Map impact".
+
+### Changed
+- Lean `CLAUDE.md` (task #0112, ADR 0015 "Where the remaining prompt rules live"): the rendered `CLAUDE.md` of the
+  `shop` fixture goes from 4380 to 1903 words. It keeps role, routing and the hard rules; enforced rules are one
+  sentence plus a pointer. Workflow rules move to path-scoped rules files: `.claude/rules/angon-tasks.md` (new,
+  `tasks/**`: session name, task files, recording decisions, naming and commits, fresh base, cleanup),
+  `.claude/rules/angon-docs.md` (the full ADR, features and docs rules; paths narrowed to `docs/decisions`,
+  `docs/features`, `architecture.md`, `docs/project/`) and `.claude/rules/angon-tooling.md` (new: config keys,
+  `angon_local/` overrides, apply-config). The skills read them at the step that needs them. The `tasks.py` and
+  `contracts.py` command reference is their `--help`. New tests: every rules file is path-scoped; pointers to
+  sections and `.claude/...md` paths resolve.
+- One source per rule (task #0111): the git levels are explained only in "Git rules" of `CLAUDE.md` (the specialist
+  agent and repo rule name the level and point there); the test-first order lives in the specialist agent; ADR
+  steps, the close cleanup and the replan of dependents point to their sources ("ADR flow inside a task", "Keep
+  project_dir clean", `/angon-next` Replan); the docs rule points to "Project docs"; `angon-new-task` commits task
+  dirs, notes and docs only where the Layout tracks them.
+- The specialist report uses Markdown headings (`## Changed`, `## Tests`, `## Contract impact`, `## Decision impact`,
+  `## Feature impact`, `## Open issues`) and is the agent's final message; specialists never write report files.
+  Task #0107.
+- `tasks.py close --skip` takes a check name (`test-paths`, `spec`, `report`, `generate`, `codegen`, a close_check),
+  with `--reason`. `generate`/`codegen` run only in task repos with a diff (also `contracts.py check --task`). The
+  new-task skill and the Commits rule run `tasks.py test` instead of composing the test command. Task #0106.
+- `tasks.py close` never skips `test` or `lint`: `--skip test|lint` is refused with the `tasks.py test` command to
+  run, and a failure of only these checks no longer hints at `--skip`. The output lists the checks skipped by the
+  call as `skipped` (task #0114, M4 review F3).
+- `tasks.py close` refuses uncommitted work: a branch repo on its task branch with tracked changes or untracked files
+  fails the new check `uncommitted` ("commit or stash, then tasks.py test"), also with no committed diff, and it is
+  never skipped; before, a task with only uncommitted work closed with zero checks (task #0114, M4 review F1).
+- `tasks.py close` refuses an abandoned task (abandoned is final; `update --status in_progress` reopens it); before,
+  it turned it into `done` without the gate (task #0114, M4 review F2).
+- `docs/project-map.md` is one short page (Product, Request flow, Local run); `/angon-update-project-map` writes
+  only that. The CLAUDE.md fragment of `maps` sends agents to `contracts.py list|show` and to
+  `code_index.py query|explain` (build when missing). Task #0105.
+
+### Fixed
+- Eval runner (task #0113): a Bash map query piped through a search command (`code_index.py query x | head`) counts
+  once (map query, not also a Bash search); the effective budget and timeout are recorded per run (`budget_usd`,
+  `timeout_s`) and per row (`budget_usd`); the summary key `budget_usd_per_run`, which held only the CLI default,
+  is now `budget_usd_default`.
+- The PreToolUse guards (tooling, env, git, tmp) fail closed: an uncaught exception exits 2 with a
+  `<guard>: crashed (...) — blocked to be safe` message instead of exit 1, which Claude Code let through.
+  git-guard also blocks when a git lookup times out, instead of counting the branch as "not the base". Task #0110.
+- Eval check `report_tests_line_has_counts` also accepts `ran <n>` and `<n> tests passed|ran|run` (a false negative
+  in the M4 exit run); `OK` counts in upper case only, so `added 2 tests` and prose `ok` no longer pass. Task #0114.
+
+### Migration from 0.5.0
+1. Re-render (`/angon-init --regenerate`, or `python3 angon_tooling/scripts/angon.py render`). It removes the
+   generated `/angon-update-repo-map` skill and `check_maps.py`.
+2. Render warns on every run while `docs/repos/`, `docs/api-contracts.md` or `docs/change-recipes.md` exists: move
+   what is still true (cross-service rules, proxies, mismatches) into `docs/project-map.md`, then delete them (in a
+   hub repo: commit the deletion there). Render never deletes them.
+3. A contract of type `narrative` stops `apply-config` and render: remove it in a config draft
+   (`notes/angon.config.draft.json`), `apply-config`, render; describe the boundary in `docs/project-map.md`. A task
+   whose `task.json` names it in `contract` or `contract_ref`: remove that key by hand.
+4. Delete `angon_local/` overrides of removed files (`modules/maps/skills/angon-update-repo-map/...`,
+   `modules/maps/bin/check_maps.py`): render warns once about each, and otherwise renders it as a project file.
+5. Build the code index: `python3 .claude/angon/bin/code_index.py build`.
+6. Render installs the `pre-commit` commit gate (ADR 0019): on a task branch, run `tasks.py test <id> --repo <repo>`
+   before each commit. A project with an `angon_local/` override of `tasks.py` merges the new `commit-gate`
+   subcommand into it (or sets `git_guard.commit_gate: false`).
+
 ## [0.5.0] - 2026-11-19
 M2 Skeleton (`angon/` library package, one task API), M2.5 Quality of life (roadmap view, session HUD) and M3
 Contracts as a first-class artifact (contract registry, `next` gated on contracts, `tasks.py close` checks, code
@@ -282,7 +412,8 @@ pre-push hook installed by render, L3 server branch protection (ADR 0001, 0003, 
 ## [0.1.0] - 2026-10-17
 Initial release (early beta), commit `9fb3982`.
 
-[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/angon1/angon_tooling/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/angon1/angon_tooling/compare/v0.3.0...v0.5.0
 [0.3.0]: https://github.com/angon1/angon_tooling/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/angon1/angon_tooling/compare/v0.1.1...v0.2.0

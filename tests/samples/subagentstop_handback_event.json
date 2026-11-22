@@ -1,0 +1,22 @@
+{
+ "session_id": "S",
+ "transcript_path": "TRANSCRIPT",
+ "cwd": "PROJECT",
+ "prompt_id": "P",
+ "permission_mode": "auto",
+ "agent_id": "a9e79eddbacb9699b",
+ "agent_type": "general-purpose",
+ "hook_event_name": "SubagentStop",
+ "stop_hook_active": false,
+ "background_tasks": [
+  {
+   "id": "a9e79eddbacb9699b",
+   "type": "subagent",
+   "status": "running",
+   "description": "review",
+   "agent_type": "general-purpose"
+  }
+ ],
+ "session_crons": [],
+ "agent_transcript_path": "AGENT_TRANSCRIPT"
+}

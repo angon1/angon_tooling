@@ -133,11 +133,11 @@ def test_bare_with_render_is_rejected(tmp_path, capsys):
 
 @pytest.fixture
 def overlay(tmp_path, monkeypatch, isolated_git):
-    """A temporary overlay `demo` (two maps) in a monkeypatched overlays dir, independent of the shipped ones."""
+    """A temporary overlay `demo` (two docs files) in a monkeypatched overlays dir, independent of the shipped ones."""
     root = tmp_path / "overlays"
     demo = root / "demo"
-    (demo / "docs/repos").mkdir(parents=True)
-    (demo / "docs/repos/api.md").write_text("# api — repo map\n\nMapped at commit: `abc1234` (main)\n")
+    (demo / "docs/index").mkdir(parents=True)
+    (demo / "docs/index/notes.md").write_text("# api notes\n")
     (demo / "docs/project-map.md").write_text("# demo project map\n")
     monkeypatch.setattr(mf, "OVERLAYS", root)
     return demo
@@ -160,7 +160,7 @@ def test_overlay_files_land_and_survive_render(built, overlay, tmp_path):
     root = p["project_dir"]
     for rel in overlay_files(overlay):
         assert (root / rel).read_bytes() == (overlay / rel).read_bytes(), rel
-    assert (root / "docs/repos/web.md").exists()  # the rest is seeded by render as usual
+    assert (root / "CLAUDE.md").exists()  # the rest is rendered as usual
     out = run([sys.executable, str(TOOLING / "scripts/angon.py"), "--project-dir", str(root), "render"]).stdout
     assert "0 written/updated, 0 removed" in out
     for rel in overlay_files(overlay):

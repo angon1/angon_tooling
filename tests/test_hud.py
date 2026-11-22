@@ -251,6 +251,11 @@ def test_render_pr_rows_task_branch_first_and_overflow(proj):
                           "#2 - https://h/pr/2 - title - open", "+3 PRs"]
 
 
+def test_render_pr_row_retarget(proj):
+    cache(proj, {"angon_src": [pr(5, status="retarget")]})
+    assert hud.render(STDIN, proj, 100, color=False)[-1] == "#5 - https://h/pr/5 - title - retarget"
+
+
 def test_render_pr_rows_of_all_repos(proj):
     make_task(proj, "0001", repos=["angon_src"], branch="feature/0001-t")
     cache(proj, {"angon_src": [pr(1)], "other": [pr(9)]})
@@ -378,7 +383,7 @@ def test_git_lines_clean_right_branch_only_green(proj):
 DASH = "\033[2m - \033[0m"
 
 
-@pytest.mark.parametrize("status,code", [("mergeable", "32"), ("conflicts", "31"), ("draft", "2")])
+@pytest.mark.parametrize("status,code", [("mergeable", "32"), ("conflicts", "31"), ("draft", "2"), ("retarget", "1;35")])
 def test_pr_text_status_colors(status, code):
     text = hud.pr_text(pr(7, status, title="t", url="https://h/7"), 100)
     assert text == f"\033[36m#7\033[0m{DASH}\033[94mhttps://h/7\033[0m{DASH}t{DASH}\033[{code}m{status}\033[0m"
@@ -485,3 +490,11 @@ def test_no_contracts_no_line_and_no_state_file(proj):
     state_file = proj / ".claude/angon/state/contracts.json"
     assert hud.contract_line(proj, load_config(proj)) is None
     assert not state_file.exists()
+
+
+def test_render_touches_the_session_heartbeat(proj):
+    """Task #0109: every statusLine call marks its session as active (angon.sessions)."""
+    hud.render({**STDIN, "session_id": "sess-1"}, proj, 100, color=False)
+    assert (proj / ".claude/angon/state/sessions/sess-1").exists()
+    hud.render(STDIN, proj, 100, color=False)  # no session id: nothing written
+    assert [p.name for p in (proj / ".claude/angon/state/sessions").iterdir()] == ["sess-1"]

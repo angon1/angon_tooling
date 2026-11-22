@@ -61,13 +61,16 @@ def classify(old: dict, new: dict) -> tuple:
     """(kind, rows) of the change from spec old to spec new: kind is None (equal), "additive" or "breaking" (any
     breaking row); rows are (kind, text), operations first (by path, method), then schemas (by name).
     Breaking: an operation removed; a required parameter added (also optional -> required), removed or its schema
-    changed; a components schema removed; a property removed from `required`; a `type`/`$ref`/`format` change of
-    a schema, its array `items` or a property; a new required property in a schema reachable via `$ref` from a
-    request body or parameter. Everything else is additive. Limits: inline schemas are not compared, enums,
-    oneOf/allOf/anyOf have no semantics."""
+    changed (`$ref` parameters resolved); a request body made required; a `type`/`$ref`/`format` change of a
+    request body or 2xx response schema; a components schema removed; a property removed from `required`; a
+    `type`/`$ref`/`format` change of a schema, its array `items` or a property; a new required property in a schema
+    reachable via `$ref` from a request body or parameter; an optional property removed from a schema reachable
+    from a response. Everything else is additive. Limits: inline schemas are not compared beyond their
+    `type`/`$ref`/`format`, enums, oneOf/allOf/anyOf have no semantics."""
     if old == new:
         return None, []
-    rows = _operation_rows(old, new) + _schema_rows(old, new, _request_schemas(new))
+    rows = _operation_rows(old, new) + _schema_rows(old, new, _reachable(new, _request_refs(new)),
+                                                     _reachable(new, _response_refs(new)))
     if not rows:
         rows = [("additive", "no operation or schema change (descriptions, metadata)")]
     return ("breaking" if any(k == "breaking" for k, _ in rows) else "additive"), rows
@@ -78,8 +81,9 @@ def _ops(spec: dict) -> dict:
     out = {}
     for path, item in (spec.get("paths") or {}).items():
         for method in (m for m in item if m in METHODS):
-            params = {(p.get("in"), p.get("name")): p for p in item.get("parameters", []) + item[method].get(
-                "parameters", [])}
+            params = [_resolve(spec, p["$ref"]) if "$ref" in p else p
+                      for p in item.get("parameters", []) + item[method].get("parameters", [])]
+            params = {(p.get("in"), p.get("name")): p for p in params if p}
             out[(path, method)] = (item[method], params)
     return out
 
@@ -94,8 +98,24 @@ def _operation_rows(old: dict, new: dict) -> list:
         elif key not in old_ops:
             rows.append(("additive", f"operation {name} added"))
         else:
-            rows += _parameter_rows(name, old_ops[key][1], new_ops[key][1])
+            (op_was, params_was), (op_now, params_now) = old_ops[key], new_ops[key]
+            rows += _parameter_rows(name, params_was, params_now)
+            body_was, body_now = op_was.get("requestBody") or {}, op_now.get("requestBody") or {}
+            if body_now.get("required") and not body_was.get("required"):
+                rows.append(("breaking", f"{name}: request body made required"))
+            rows += _content_rows(f"{name}: request body", body_was, body_now)
+            resp_was, resp_now = op_was.get("responses") or {}, op_now.get("responses") or {}
+            for code in sorted(c for c in resp_was.keys() & resp_now.keys() if str(c).startswith("2")):
+                rows += _content_rows(f"{name}: response {code}", resp_was[code] or {}, resp_now[code] or {})
     return rows
+
+
+def _content_rows(where: str, old: dict, new: dict) -> list:
+    """Shape rows of the schemas of the media types in both old and new `content`."""
+    old_c, new_c = old.get("content") or {}, new.get("content") or {}
+    return [row for media in sorted(old_c.keys() & new_c.keys())
+            for row in _shape_rows(f"{where} {media}", (old_c[media] or {}).get("schema") or {},
+                                   (new_c[media] or {}).get("schema") or {})]
 
 
 def _parameter_rows(op: str, old: dict, new: dict) -> list:
@@ -136,13 +156,24 @@ def _resolve(spec: dict, ref: str):
     return node
 
 
-def _request_schemas(spec: dict) -> set:
-    """Names of the components schemas reachable via `$ref` (transitively) from a request body or a parameter."""
+def _request_refs(spec: dict) -> set:
+    """The `$ref`s of every request body and parameter."""
     todo = set()
     for item in (spec.get("paths") or {}).values():
         todo |= _refs(item.get("parameters", []))
         for method in (m for m in item if m in METHODS):
             todo |= _refs([item[method].get("requestBody"), item[method].get("parameters", [])])
+    return todo
+
+
+def _response_refs(spec: dict) -> set:
+    """The `$ref`s of every response."""
+    return _refs([item[m].get("responses") for item in (spec.get("paths") or {}).values() for m in item
+                  if m in METHODS])
+
+
+def _reachable(spec: dict, todo: set) -> set:
+    """Names of the components schemas reachable via `$ref` (transitively) from the refs in todo."""
     seen = set()
     while todo:
         ref = todo.pop()
@@ -161,7 +192,7 @@ def _shape_rows(where: str, old: dict, new: dict) -> list:
     return rows
 
 
-def _schema_rows(old: dict, new: dict, request: set) -> list:
+def _schema_rows(old: dict, new: dict, request: set, response: set) -> list:
     old_s = (old.get("components") or {}).get("schemas") or {}
     new_s = (new.get("components") or {}).get("schemas") or {}
     rows = []
@@ -186,7 +217,8 @@ def _schema_rows(old: dict, new: dict, request: set) -> list:
             elif prop not in props_was:
                 rows.append(("additive", f"{where}: optional property added"))
             elif prop not in props_now:
-                rows.append(("additive", f"{where}: optional property removed"))
+                rows.append(("breaking", f"{where}: optional property removed (response)") if name in response
+                            else ("additive", f"{where}: optional property removed"))
             if prop in props_was and prop in props_now:
                 rows += _shape_rows(where, props_was[prop], props_now[prop])
     return rows

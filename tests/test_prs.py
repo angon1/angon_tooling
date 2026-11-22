@@ -59,10 +59,11 @@ def test_fetch_repo_maps_fields_and_calls_gh_in_repo(tmp_path, monkeypatch):
     log = fake_gh(tmp_path, monkeypatch, gh_prints(GH_JSON))
     root = project(tmp_path)
     got = prs.fetch_repo(root / "r1")
-    assert got[0] == {"number": 1, "title": "a draft", "url": "https://x/1", "status": "draft", "branch": "b1"}
+    assert got[0] == {"number": 1, "title": "a draft", "url": "https://x/1", "status": "draft", "branch": "b1",
+                      "base": ""}
     assert [p["status"] for p in got] == ["draft", "conflicts", "mergeable", "open"]
     call = log.read_text()
-    assert str(root / "r1") in call and "pr list --state open" in call
+    assert str(root / "r1") in call and "pr list --state open" in call and "baseRefName" in call
 
 
 def test_fetch_repo_gh_missing(tmp_path, monkeypatch):
@@ -157,3 +158,155 @@ def test_module_entry_refreshes(tmp_path, monkeypatch):
     assert prs.main([str(root)]) == 0
     assert prs.read(root)["r1"][0]["status"] == "draft"
     assert prs.main([]) == 2
+
+
+# ---------------------------------------------------------------- stacked PRs (task #0108)
+
+@pytest.mark.parametrize("base, heads, expected", [
+    ("main", set(), False), ("", set(), False), ("feature/a", {"feature/a"}, False), ("feature/a", set(), True),
+    ("develop", {"feature/a"}, True),
+])
+def test_needs_retarget(base, heads, expected):
+    assert prs.needs_retarget(base, "main", heads) is expected
+
+
+STACK = [
+    {"number": 1, "title": "parent", "url": "u1", "mergeable": "CONFLICTING", "headRefName": "f1", "baseRefName": "dev"},
+    {"number": 2, "title": "child", "url": "u2", "mergeable": "MERGEABLE", "headRefName": "f2", "baseRefName": "f1"},
+    {"number": 3, "title": "orphan", "url": "u3", "isDraft": True, "headRefName": "f3", "baseRefName": "f0"},
+    {"number": 4, "title": "main", "url": "u4", "mergeable": "MERGEABLE", "headRefName": "f4", "baseRefName": "main"},
+]
+
+
+def test_fetch_repo_flags_retarget(tmp_path, monkeypatch):
+    fake_gh(tmp_path, monkeypatch, gh_prints(STACK))
+    got = prs.fetch_repo(tmp_path, "dev")
+    assert [(p["status"], p["base"]) for p in got] == [("conflicts", "dev"), ("mergeable", "f1"), ("retarget", "f0"),
+                                                      ("retarget", "main")]
+
+
+def test_refresh_uses_configured_base_branch(tmp_path, monkeypatch):
+    fake_gh(tmp_path, monkeypatch, gh_prints(STACK))
+    root = project(tmp_path, ["r1", "r2"])
+    cfg = {"conventions": {"base_branch": "dev"}, "repos": [{"name": "r1"}, {"name": "r2", "base_branch": "main"}]}
+    (root / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    prs.refresh(root, now=1)
+    repos = prs.load(root)["repos"]
+    assert [p["status"] for p in repos["r1"]] == ["conflicts", "mergeable", "retarget", "retarget"]
+    assert [p["status"] for p in repos["r2"]] == ["retarget", "mergeable", "retarget", "mergeable"]
+
+
+# ---------------------------------------------------------------- pr-state (task #0108)
+
+def check(name, status="COMPLETED", conclusion="SUCCESS"):
+    return {"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion}
+
+
+@pytest.mark.parametrize("rollup, expected", [
+    ([], "CI none"),
+    (None, "CI none"),
+    ([check("a"), check("b", conclusion="SKIPPED")], "CI pass 2/2"),
+    ([check("a"), check("lint", conclusion="FAILURE"), check("c", status="IN_PROGRESS", conclusion="")],
+     "CI fail 1/3 (lint)"),
+    ([check("a"), check("c", status="QUEUED", conclusion="")], "CI pending 1/2"),
+    ([{"__typename": "StatusContext", "context": "ci/x", "state": "PENDING"}], "CI pending 0/1"),
+    ([{"__typename": "StatusContext", "context": "ci/x", "state": "ERROR"}], "CI fail 0/1 (ci/x)"),
+])
+def test_ci_summary(rollup, expected):
+    assert prs.ci_summary(rollup) == expected
+
+
+def gh_router(view=None, view_err=None, listing=()):
+    """A gh body: `pr view` prints `view` (or fails with view_err), `pr list` prints `listing`."""
+    if view is not None:
+        view_part = gh_prints(view)
+    else:
+        view_part = f"echo '{view_err}' >&2; exit 1"
+    return f'case "$2" in\nview)\n{view_part}\n;;\nlist)\n{gh_prints(list(listing))}\n;;\nesac'
+
+
+def task_project(tmp_path, repos=None, trunk=False):
+    """project_dir with repo r1 (git, main + feature/0001-x checked out, upstream main) and task 0001 on it."""
+    from conftest import git_repo, run
+    root = tmp_path / "proj"
+    cfg = {"repos": [{"name": "r1", "alias": "a1", **({"workflow": "trunk"} if trunk else {})}]}
+    (root / ".claude").mkdir(parents=True)
+    (root / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    repo = git_repo(root / "r1", {"a.txt": "a\n"})
+    if not trunk:
+        run(["git", "-C", str(repo), "checkout", "-qb", "feature/0001-x"])
+        run(["git", "-C", str(repo), "branch", "-q", "--set-upstream-to=main"])
+        (repo / "b.txt").write_text("b\n")
+        run(["git", "-C", str(repo), "add", "-A"])
+        run(["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "b"])
+    d = root / "tasks/0001_x"
+    d.mkdir(parents=True)
+    meta = {"id": "0001", "repos": repos if repos is not None else ["r1"], "branch": None if trunk else "feature/0001-x"}
+    (d / "task.json").write_text(json.dumps(meta))
+    return root
+
+
+VIEW = {"number": 83, "url": "https://x/83", "state": "OPEN", "baseRefName": "main",
+        "statusCheckRollup": [check("test"), check("lint")]}
+
+
+def test_pr_state_open_pr(tmp_path, monkeypatch):
+    log = fake_gh(tmp_path, monkeypatch, gh_router(VIEW))
+    root = task_project(tmp_path)
+    lines = prs.pr_state(root / "tasks", root, "1")
+    assert lines[0].startswith("pr-state 0001 at ")
+    assert lines[1:] == ["r1: feature/0001-x (task branch), clean, upstream main ahead 1 behind 0",
+                         "  PR #83 OPEN base main https://x/83 — CI pass 2/2"]
+    assert "pr view feature/0001-x" in log.read_text() and "pr list" not in log.read_text()
+
+
+def test_pr_state_wrong_branch_dirty_merged(tmp_path, monkeypatch):
+    fake_gh(tmp_path, monkeypatch, gh_router({**VIEW, "state": "MERGED", "statusCheckRollup": []}))
+    root = task_project(tmp_path)
+    from conftest import run
+    run(["git", "-C", str(root / "r1"), "checkout", "-q", "main"])
+    (root / "r1/a.txt").write_text("changed\n")
+    (root / "r1/new.txt").write_text("n\n")
+    assert prs.pr_state(root / "tasks", root, "0001")[1:] == [
+        "r1: main ≠ task branch feature/0001-x, 2 uncommitted change(s), no upstream",
+        "  PR #83 MERGED base main https://x/83 — CI none"]
+
+
+def test_pr_state_retarget(tmp_path, monkeypatch):
+    fake_gh(tmp_path, monkeypatch, gh_router({**VIEW, "baseRefName": "feature/0099-y"}, listing=[STACK[3]]))
+    root = task_project(tmp_path)
+    assert prs.pr_state(root / "tasks", root, "1")[2] == (
+        "  PR #83 OPEN base feature/0099-y https://x/83 — CI pass 2/2 — retarget: base is neither main "
+        "nor an open PR's head")
+
+
+def test_pr_state_stacked_on_open_pr_is_fine(tmp_path, monkeypatch):
+    fake_gh(tmp_path, monkeypatch, gh_router({**VIEW, "baseRefName": "f4"}, listing=[STACK[3]]))
+    root = task_project(tmp_path)
+    assert "retarget" not in prs.pr_state(root / "tasks", root, "1")[2]
+
+
+@pytest.mark.parametrize("err, expected", [
+    ("no pull requests found for branch \"feature/0001-x\"", "  PR: none for feature/0001-x"),
+    ("error connecting to api.github.com", "  PR: gh failed: error connecting to api.github.com"),
+])
+def test_pr_state_no_pr_or_offline(tmp_path, monkeypatch, err, expected):
+    fake_gh(tmp_path, monkeypatch, gh_router(view_err=err))
+    root = task_project(tmp_path)
+    assert prs.pr_state(root / "tasks", root, "1")[2] == expected
+
+
+def test_pr_state_gh_missing_trunk_and_no_repos(tmp_path, monkeypatch):
+    import shutil
+    root = task_project(tmp_path)
+    only_git = tmp_path / "only_git"
+    only_git.mkdir()
+    (only_git / "git").symlink_to(shutil.which("git"))
+    monkeypatch.setenv("PATH", str(only_git))
+    assert prs.pr_state(root / "tasks", root, "1")[2] == "  PR: gh not available"
+    monkeypatch.undo()
+    trunk = task_project(tmp_path / "t", trunk=True)
+    assert prs.pr_state(trunk / "tasks", trunk, "1")[1:] == ["r1: main (task branch), clean, no upstream",
+                                                             "  PR: trunk repo (no task branch)"]
+    none = task_project(tmp_path / "n", repos=[])
+    assert prs.pr_state(none / "tasks", none, "1")[1:] == ["no repos in task 0001"]

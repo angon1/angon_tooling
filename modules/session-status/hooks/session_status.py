@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """SessionStart hook: print a compact project status, which Claude Code adds to the session context.
 
-Deterministic and cheap: reads config/manifest/the task store/maps and asks git. Never fails the session.
+Deterministic and cheap: reads config/manifest/the task store/db maps and asks git. Never fails the session.
 """
 import hashlib
 import json
@@ -12,7 +12,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] / "lib"))
+from angon import prs, sessions  # noqa: E402
 from angon.contracts import check as contracts_check  # noqa: E402
+from angon.tasks.current import standing_orders  # noqa: E402
 from angon.tasks.graph import queue  # noqa: E402
 from angon.tasks.store import all_meta, load_config, read_meta, task_dirs  # noqa: E402
 
@@ -127,61 +129,6 @@ def newest_handoff(project_dir, name):
     return f"tasks/{name}/{found[-1]}" if found else None
 
 
-MAP_PATHS = ("docs/repos", "docs/project-map.md", "docs/api-contracts.md", "docs/change-recipes.md", "docs/db")
-
-
-def map_excludes(project_dir, repo_dir, cfg):
-    """Pathspec excludes for a repo that holds the maps themselves (a docs/hub repo): committing a map or the
-    status page must not make that repo's own map stale. [] for every other repo."""
-    real_repo = os.path.realpath(repo_dir)
-    status_page = ((cfg.get("layout") or {}).get("status_page")) or "tasks/STATUS.md"
-    out = []
-    for rel in MAP_PATHS + (status_page,):
-        real = os.path.realpath(os.path.join(project_dir, rel))
-        if real.startswith(real_repo + os.sep):
-            out.append(f":(exclude){os.path.relpath(real, real_repo)}")
-    return out
-
-
-MAPPED_RE = re.compile(r"Mapped at commit:\s*`?([0-9a-f]{7,40}|-)`?")
-RELEASE_ONLY_FILES = re.compile(r"(^|/)(uv\.lock|poetry\.lock|Pipfile\.lock|package-lock\.json|pnpm-lock\.yaml|"
-                                r"yarn\.lock|CHANGELOG(\.md)?)$")
-VERSION_FILES = re.compile(r"(^|/)(pyproject\.toml|package\.json)$")
-VERSION_LINE = re.compile(r'^[+-]\s*"?version"?\s*[:=]\s*"[^"]*",?\s*$')
-
-
-def map_lag(repo_dir, mapped, excludes):
-    """Why a repo map lags HEAD, or None when the code it describes is unchanged. Compares trees, not commit
-    counts: a merge of the very branch the map was made on, release-only commits (version bumps, lock files,
-    changelog) and map/status commits in a hub repo (excludes) do not make a map stale. In a hub repo only
-    structure counts: an edit of an existing Markdown page (roadmap, open problems) is content, not structure."""
-    if git(repo_dir, "cat-file", "-e", f"{mapped}^{{commit}}") is None:
-        return "map commit unknown in this clone: fetch, or refresh the map"
-    try:
-        on_head = subprocess.run(["git", "-C", repo_dir, "merge-base", "--is-ancestor", mapped, "HEAD"],
-                                 capture_output=True, timeout=5).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        on_head = True
-    spec = ["--", "."] + excludes
-    changed = []
-    for ln in (git(repo_dir, "diff", "--name-status", "--no-renames", mapped, "HEAD", *spec) or "").splitlines():
-        st, _, f = ln.partition("\t")
-        if f and not (excludes and st == "M" and f.endswith(".md")):
-            changed.append(f)
-    changed = [f for f in changed if not RELEASE_ONLY_FILES.search(f)]
-    version_files = [f for f in changed if VERSION_FILES.search(f)]
-    if version_files:
-        diff = git(repo_dir, "diff", "-U0", mapped, "HEAD", "--", *version_files) or ""
-        body = [ln for ln in diff.splitlines() if ln[:1] in "+-" and not ln.startswith(("+++", "---"))]
-        if all(VERSION_LINE.match(ln) for ln in body):
-            changed = [f for f in changed if f not in version_files]
-    if not changed:
-        return None
-    if not on_head:
-        return f"map made on a commit not in HEAD history (unmerged branch?); {len(changed)} file(s) differ"
-    return f"{len(changed)} file(s) changed since: " + ", ".join(changed[:3]) + (", …" if len(changed) > 3 else "")
-
-
 REVISION_RE = re.compile(r"^revision\s*(?::\s*[\w\[\], |]+)?=\s*['\"]([^'\"]+)['\"]", re.M)
 DOWN_RE = re.compile(r"^down_revision\s*(?::[^=]+)?=\s*(.+)$", re.M)
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
@@ -266,7 +213,31 @@ def spec_line(repo, repo_dir):
     return None
 
 
-def status(project_dir):
+def retarget_lines(project_dir):
+    """Open PRs the HUD's PR cache flags `retarget` (task #0108); reads the cache only (no gh), nothing when stale."""
+    rows = [f"  - {repo} #{pr.get('number')} {pr.get('url')} (base {pr.get('base')})"
+            for repo, repo_prs in prs.read(project_dir).items() if isinstance(repo_prs, list)
+            for pr in repo_prs if isinstance(pr, dict) and pr.get("status") == "retarget"]
+    head = "PRs to retarget (base branch merged or closed; `gh pr edit <n> --base <base branch>`):"
+    return [head] + rows if rows else []
+
+
+MAX_ORDER_LINES = 10
+
+
+def standing_order_lines(project_dir):
+    """`## Standing orders` of each in-progress milestone memo, verbatim, at most MAX_ORDER_LINES lines each (Y9)."""
+    out = []
+    for meta, name, lines in standing_orders(Path(project_dir) / "tasks"):
+        memo = f"tasks/{name}/memo.md"
+        out.append(f"Standing orders (milestone {meta.get('id')} {meta.get('title', '')}, {memo}):")
+        out += [f"  {line}" for line in lines[:MAX_ORDER_LINES]]
+        if len(lines) > MAX_ORDER_LINES:
+            out.append(f"  … ({len(lines) - MAX_ORDER_LINES} more lines in {memo})")
+    return out
+
+
+def status(project_dir, session_id=None, source=None):
     cfg = load_json(os.path.join(project_dir, ".claude/angon.config.json")) or {}
     lines = []
 
@@ -290,12 +261,17 @@ def status(project_dir):
         planned = f"Queue unavailable: {exc}"
     if planned:
         lines.append(planned)
+    lines += standing_order_lines(project_dir)
+    sessions.touch(project_dir, session_id)
+    other = sessions.warning(project_dir, session_id) if source != "clear" else None  # after /clear: our old id
+    if other:
+        lines.append(other)
     try:
         lines += contract_lines(project_dir, cfg)
     except Exception as exc:  # a broken registry or git must not hide the rest of the status
         lines.append(f"Contracts unavailable: {exc}")
 
-    repo_lines, map_lines, spec_lines = [], [], []
+    repo_lines, spec_lines = [], []
     for repo in cfg.get("repos", []):
         path = repo.get("path", repo["name"])
         repo_dir = os.path.join(project_dir, path)
@@ -319,26 +295,14 @@ def status(project_dir):
         spec = spec_line(repo, repo_dir)
         if spec:
             spec_lines.append(spec)
-
-        map_path = os.path.join(project_dir, "docs/repos", f"{alias}.md")
-        if head and os.path.exists(map_path):
-            with open(map_path) as f:
-                m = MAPPED_RE.search(f.read())
-            mapped = m.group(1) if m else "-"
-            if mapped == "-":
-                map_lines.append(f"  - {alias}: never mapped from code (run /angon-update-repo-map {alias})")
-            elif not head.startswith(mapped) and not mapped.startswith(head):
-                why = map_lag(repo_dir, mapped, map_excludes(project_dir, repo_dir, cfg))
-                if why:
-                    map_lines.append(f"  - {alias}: map at {mapped}, HEAD {head} ({why})")
     if repo_lines:
         lines.append("Repos:")
         lines += repo_lines
+    lines += retarget_lines(project_dir)
     if spec_lines:
         lines.append("Specs:")
         lines += spec_lines
-    if "db" in cfg.get("modules", []):
-        map_lines += db_map_lines(project_dir, cfg)
+    map_lines = db_map_lines(project_dir, cfg) if "db" in cfg.get("modules", []) else []
     if map_lines:
         lines.append("Stale maps:")
         lines += map_lines
@@ -380,7 +344,7 @@ def main():
         event = {}
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
     try:
-        print(status(project_dir))
+        print(status(project_dir, event.get("session_id"), event.get("source")))
     except Exception as exc:  # a status hook must never break session start
         print(f"[angon status] unavailable: {exc}")
 

@@ -7,13 +7,15 @@ Labels, separators (` · `, ` - `) and the 5h reset time are dim; the content is
                                        default 2), then "+N more"
     Opus · ctx 34%                     model bold green; context value green, yellow from 70, bold red from 85
     Opus · ctx 34% · 5h 72% ↻14:30 · 7d 31%   usage from angon.usage (only when Claude Code sent rate_limits): 5h value
-                                       green, 7d value dim, both yellow from 70, bold red from hud.usage_warn_at (default 90)
+                                       green, 7d value dim, both yellow from 70, bold red from hud.usage_warn_at / _weekly (default 90)
     contract drift: items → web drift  only when the contracts state file (angon.contracts.check, not stale) has drift
                                        or missing; label dim, each row bold red
     src feature/0066-x*                branch green (* yellow = uncommitted changes) of the task's repos, max 2;
     src main ≠ task branch feature/..  a wrong branch bold red, the expected one plain
     #43 - https://... - title - draft  open PRs of all configured repos from the cache angon.prs (never waits for gh), max 3,
-                                       then "+N PRs"; #N cyan, URL bright blue, status mergeable green / conflicts red / draft dim
+                                       then "+N PRs"; #N cyan, URL bright blue, status mergeable green / conflicts red / draft dim /
+                                       retarget bold magenta (base gone: the parent of a stacked PR merged or closed)
+Each call also touches the session heartbeat (angon.sessions) that session status reads.
 Nothing here raises for bad input: main() prints one short line and returns 0.
 """
 import json
@@ -22,7 +24,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from angon import prs, usage
+from angon import prs, sessions, usage
 from angon.contracts import check
 from angon.tasks.current import in_progress
 from angon.tasks.store import load_config
@@ -36,7 +38,7 @@ YELLOW_AT, RED_AT = 70, 85
 ANSI_RE = re.compile(r"\033\[[0-9;]*m")
 SEP = " · "
 RESET = "\033[0m"
-PR_STATUS_COLOR = {"mergeable": "32", "conflicts": "31", "draft": "2"}
+PR_STATUS_COLOR = {"mergeable": "32", "conflicts": "31", "draft": "2", "retarget": "1;35"}
 
 
 def paint(text, code, color=True):
@@ -85,7 +87,8 @@ def context_text(pct, color=True):
 
 def usage_text(state, warn_at, color=True):
     """`5h 72% ↻14:30 · 7d 31%` (local time of the 5h reset) from angon.usage.read; "" without windows. Values yellow from
-    70, bold red from `warn_at`; below 70 the 5h value is green, the 7d value dim."""
+    70, bold red from the window's level in `warn_at` ({window: percent}); below 70 the 5h value is green, the 7d value
+    dim."""
     windows = (state or {}).get("rate_limits") or {}
     parts = []
     for key, label in (("five_hour", "5h"), ("seven_day", "7d")):
@@ -94,7 +97,7 @@ def usage_text(state, warn_at, color=True):
             continue
         pct = w["used_percentage"]
         calm = "32" if key == "five_hour" else "2"
-        text = dim(f"{label} ", color) + paint(f"{round(pct)}%", level(pct, warn_at, calm), color)
+        text = dim(f"{label} ", color) + paint(f"{round(pct)}%", level(pct, warn_at[key], calm), color)
         if key == "five_hour":
             text += dim(f" ↻{time.strftime('%H:%M', time.localtime(w['resets_at']))}", color)
         parts.append(text)
@@ -164,7 +167,8 @@ def git_lines(project_dir, tasks, cwd, color=True):
 
 def pr_text(pr, columns, color=True):
     """`#43 - url - title - status`; the title is shortened (or left out) first so that the status stays visible.
-    `#N` cyan, URL bright blue, ` - ` dim; status mergeable green, conflicts red, draft dim, open plain."""
+    `#N` cyan, URL bright blue, ` - ` dim; status mergeable green, conflicts red, draft dim, retarget bold magenta,
+    open plain."""
     number, url, status, dash = f"#{pr['number']}", str(pr["url"]), str(pr["status"]), dim(" - ", color)
     room = columns - len(f"{number} - {url} - {status} - ")
     head = paint(number, "36", color) + dash + paint(url, "94", color)
@@ -234,9 +238,10 @@ def render(data, project_dir, columns=DEFAULT_COLUMNS, color=True):
     if len(tasks) > limit:
         lines.append(f"+{len(tasks) - limit} more")
     usage.update(project_dir, data)
+    sessions.touch(project_dir, data.get("session_id"))  # heartbeat for the concurrent-session warning (task #0109)
     state = usage.read(project_dir)
     cfg = load_config(project_dir)
-    warn_at = usage.warn_at(cfg, False)
+    warn_at = {"five_hour": usage.warn_at(cfg, False), "seven_day": usage.warn_at_weekly(cfg)}
     lines.append(model_ctx_line(data, color, usage_text(state, warn_at, color)))
     drift = contract_line(project_dir, cfg, color)
     if drift:

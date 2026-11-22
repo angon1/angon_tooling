@@ -40,3 +40,67 @@ Refs: ADR 0010, task #0058
 - **GIVEN** `angon_local/angon/cli.py` exists
 - **WHEN** `angon.py render` runs
 - **THEN** the instance's `cli.py` is the tooling's file
+
+### Requirement: Render warns about dropped maps and removed upstream files
+Render SHALL warn on every run while `docs/repos/`, `docs/api-contracts.md` or `docs/change-recipes.md` exists
+(dropped by ADR 0014: move what is still true into `docs/project-map.md`, then delete them) and SHALL never delete
+them. It SHALL warn once about an `angon_local/` file that overrode an upstream file the tooling no longer has (it
+now renders as a project file).
+Refs: ADR 0014 · task #0105
+
+#### Scenario: old map files
+- **GIVEN** a project with `docs/repos/api.md`, `docs/api-contracts.md` and `docs/change-recipes.md`
+- **WHEN** `angon.py render` runs twice
+- **THEN** both renders print the warning naming the three paths, and the files are byte-identical
+
+#### Scenario: override of a removed skill
+- **GIVEN** `angon_local/modules/maps/skills/angon-update-repo-map/SKILL.md`, recorded as an override by the last
+  render, and an upstream without that file
+- **WHEN** `angon.py render` runs twice
+- **THEN** the first render warns that upstream removed the file, the second does not
+
+### Requirement: Rendered prompt text has one source per rule
+A rule block SHALL appear in only one rendered prompt file (`CLAUDE.md`, skills, agents, rules); other files point
+to it by section name. The specialist agent and repo rule of a repo count as one file. The rendered `CLAUDE.md` of
+the `shop` fixture SHALL stay within a word budget (lines starting with `@` excluded) that is only ever lowered. A
+quoted section name a prompt file points to SHALL exist in the target file, and every `.claude/...md` path it names
+SHALL exist in the render.
+Refs: task #0111, task #0112
+
+#### Scenario: copied rule block
+- **GIVEN** the `shop` fixture rendered
+- **WHEN** a run of 15 words appears in two prompt files
+- **THEN** `tests/test_prompt_text.py` fails and names both files and the copied words
+
+#### Scenario: git level in specialist files
+- **GIVEN** a repo with `git: push`
+- **WHEN** render writes its specialist agent and repo rule
+- **THEN** both name the level `push` and point to "Git rules" in CLAUDE.md instead of restating it
+
+#### Scenario: word budget
+- **GIVEN** the `shop` fixture rendered
+- **WHEN** its `CLAUDE.md` has more words than `LIMIT` in `tests/test_prompt_text.py`
+- **THEN** the test fails with the measured count
+
+#### Scenario: pointer resolves
+- **GIVEN** the `shop` and `playground` fixtures rendered
+- **WHEN** a prompt file names `"<Section>" in <file>` or a `.claude/...md` path
+- **THEN** `<file>` has a heading or bold label `<Section>` and the path exists; otherwise the test fails with the
+  file and the name
+
+### Requirement: Always-loaded CLAUDE.md holds role, routing and hard rules
+Workflow rules of the tasks, docs and core modules SHALL render into path-scoped rules files
+(`.claude/rules/angon-tasks.md`, `angon-docs.md`, `angon-tooling.md`), read by the skill step that needs them.
+Every rendered `.claude/rules/*.md` SHALL have a valid, non-empty `paths:` list.
+Refs: ADR 0015 ("Where the remaining prompt rules live"), task #0112
+
+#### Scenario: ADR rules on demand
+- **GIVEN** the docs module enabled
+- **WHEN** render runs
+- **THEN** `CLAUDE.md` has the "Project docs" section without the ADR criteria, and `.claude/rules/angon-docs.md`
+  has "When a decision needs an ADR" and "ADR flow inside a task"
+
+#### Scenario: unscoped rules file
+- **GIVEN** a rendered `.claude/rules/*.md` whose frontmatter has no `paths:` list, or an empty one
+- **WHEN** `tests/test_prompt_text.py` runs
+- **THEN** it fails and names the file

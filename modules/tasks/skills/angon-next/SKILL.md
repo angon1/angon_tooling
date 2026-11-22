@@ -25,6 +25,8 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
 3. Work in progress: for each `in_progress` or `blocked` task, read its `memo.md` (Goal, Progress log) and its
    newest `handoff_*.md`, if there is one. Also the newest `handoff_*.md` in the dir of each milestone in
    `needs_planning` (planning work handed off before the milestone had tasks). Read nothing else of those dirs.
+   For each of those tasks with a branch, run `python3 .claude/angon/bin/tasks.py pr-state <id>` and show its
+   output: branch, PR and CI state come from it, never from memory.
 4. The roadmap, only if one exists: the status page (see Layout in CLAUDE.md) and the active milestone's
    `plan.md`. Skim them, don't summarize them back.
 5. Open problems: `docs/project/open-problems.md` (`docs/open-problems.md` without a hub), if it exists. Note
@@ -51,8 +53,10 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
 - **Open problems** (if any has no task): one line, "N open problems without a task: OP-x, OP-y", and offer
   to plan them (as tasks in the active milestone, or at the next milestone planning). Don't solve them here.
 - Anything from the status block that needs attention: a dirty repo, a branch that doesn't match its task, a
-  stale instance or map, the `envs/` leftover.
-- End with one question: "Start <id> (or the parallel set)?"
+  stale instance or db map, the `envs/` leftover.
+- End with one question: "Start <id> (or the parallel set)?" — unless a line under `Standing orders` in the
+  status block (the in-progress milestone memo's `## Standing orders`) covers starting the next task: then name
+  that order in one line and go on with step 3 without asking.
 
 ## 3. On "ok" / "do it"
 Invoke `/angon-new-task` with exactly what you proposed:
@@ -61,7 +65,9 @@ Invoke `/angon-new-task` with exactly what you proposed:
 - continuing in-progress work → resume that task: read its memo and handoff, and continue from the
   handoff's next step.
 
-When resuming in-progress work, propose the session name first (rule in CLAUDE.md): `/name <task dir name>`.
+When resuming in-progress work, propose the session name first ("Session name" in .claude/rules/angon-tasks.md):
+`/name <task dir name>`.
 For a new task, `/angon-new-task` proposes it.
 
-If the user picks a different task, start that one. Never start anything before the user's go.
+If the user picks a different task, start that one. Never start anything before the user's go (a standing order
+that covers it counts as the go).

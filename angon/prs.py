@@ -3,22 +3,30 @@
 The statusLine only reads it (`read`, `ensure_fresh`); the one writer is the detached refresher
 `python3 -m angon.prs <project_dir>` (`refresh`), which asks `gh` per repo and replaces the file atomically.
 Nothing here raises for a missing or failing gh: such a repo simply has no PRs.
+An open PR whose base is neither the repo's base branch nor the head of another open PR (its parent was merged or
+closed) gets status `retarget` (task #0108). `pr_state` is the text of `tasks.py pr-state <id>`: branch, PR and CI
+state of a task's repos from git and gh, for handoffs and memos.
 """
 import json
 import os
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
-from angon.tasks.store import load_config
+from angon.contracts.check import base_branch, git, task_branch
+from angon.tasks.store import find_task, load_config, read_meta
 
 TTL = 60            # seconds after which the cache is refreshed
 GUARD = 30          # seconds between two refresher spawns (storm guard, marker file)
 SHOW_MAX_AGE = 300  # older data is not shown
 GH_TIMEOUT = 20
 PR_LIMIT = 10
-FIELDS = "number,title,url,isDraft,mergeable,headRefName"
+FIELDS = "number,title,url,isDraft,mergeable,headRefName,baseRefName"
+VIEW_FIELDS = "number,url,state,baseRefName,statusCheckRollup"
+CI_PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED", ""}  # as modules/tasks/bin/prchecks
+CI_OK = {"SUCCESS", "SKIPPED", "NEUTRAL"}
 
 
 def state_path(project_dir):
@@ -36,26 +44,38 @@ def pr_status(pr):
     return {"CONFLICTING": "conflicts", "MERGEABLE": "mergeable"}.get(pr.get("mergeable"), "open")
 
 
-def fetch_repo(repo_dir):
-    """Open PRs of one repo as [{number, title, url, status, branch}]; [] when gh is missing, fails or prints bad JSON."""
+def needs_retarget(base, base_branch_name, open_heads):
+    """True for a PR base that is neither the base branch nor the head of an open PR (a stacked PR's parent is gone)."""
+    return bool(base) and base != base_branch_name and base not in open_heads
+
+
+def fetch_repo(repo_dir, base="main"):
+    """Open PRs of one repo as [{number, title, url, status, branch, base}] (status `retarget` per needs_retarget);
+    [] when gh is missing, fails or prints bad JSON."""
     try:
         out = subprocess.run(["gh", "pr", "list", "--state", "open", "--limit", str(PR_LIMIT), "--json", FIELDS],
                              cwd=str(repo_dir), capture_output=True, text=True, timeout=GH_TIMEOUT)
         items = json.loads(out.stdout) if out.returncode == 0 else []
-        return [{"number": p["number"], "title": p.get("title") or "", "url": p["url"], "status": pr_status(p),
-                 "branch": p.get("headRefName") or ""} for p in items]
+        rows = [{"number": p["number"], "title": p.get("title") or "", "url": p["url"], "status": pr_status(p),
+                 "branch": p.get("headRefName") or "", "base": p.get("baseRefName") or ""} for p in items]
     except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError):
         return []
+    heads = {r["branch"] for r in rows}
+    for r in rows:
+        if needs_retarget(r["base"], base, heads):
+            r["status"] = "retarget"
+    return rows
 
 
 def refresh(project_dir, now=None):
     """Fetch every configured repo that exists and write prs.json atomically (tmp file + os.replace)."""
     project_dir = Path(project_dir)
     repos = {}
-    for repo in load_config(project_dir).get("repos", []):
+    cfg = load_config(project_dir)
+    for repo in cfg.get("repos", []):
         name = repo.get("name")
         if name and (project_dir / name).is_dir():
-            repos[name] = fetch_repo(project_dir / name)
+            repos[name] = fetch_repo(project_dir / name, base_branch(cfg, name))
     path = state_path(project_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"prs.json.{os.getpid()}.tmp")
@@ -103,6 +123,91 @@ def ensure_fresh(project_dir, now=None):
     subprocess.Popen([sys.executable, "-m", "angon.prs", str(project_dir)], stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=env)
     return True
+
+
+def ci_summary(rollup):
+    """`CI pass 3/3`, `CI fail 1/3 (lint)`, `CI pending 2/3` or `CI none` from a statusCheckRollup (fail wins)."""
+    checks = []
+    for c in rollup or []:
+        if c.get("__typename") == "StatusContext":  # commit statuses: state only
+            state = c.get("state") or ""
+            result = "" if state in ("PENDING", "EXPECTED") else state
+        else:
+            result = (c.get("conclusion") or "") if (c.get("status") or "") == "COMPLETED" else ""
+        checks.append((c.get("name") or c.get("context") or "?", result))
+    if not checks:
+        return "CI none"
+    passed = sum(r in CI_OK for _, r in checks)
+    failed = [n for n, r in checks if r not in CI_OK and r not in CI_PENDING]
+    if failed:
+        return f"CI fail {passed}/{len(checks)} ({', '.join(failed)})"
+    return f"CI {'pass' if passed == len(checks) else 'pending'} {passed}/{len(checks)}"
+
+
+def pr_view(repo_dir, branch):
+    """(PR dict, None) for the PR of `branch` (`gh pr view`: open first, else the latest merged/closed one), or
+    (None, reason): `none for <branch>`, `gh not available`, `gh failed: <first stderr line>`."""
+    try:
+        out = subprocess.run(["gh", "pr", "view", branch, "--json", VIEW_FIELDS], cwd=str(repo_dir),
+                             capture_output=True, text=True, timeout=GH_TIMEOUT)
+    except OSError:
+        return None, "gh not available"
+    except subprocess.SubprocessError:
+        return None, "gh failed: timeout"
+    if out.returncode != 0:
+        err = (out.stderr.strip().splitlines() or ["exit " + str(out.returncode)])[0]
+        return None, f"none for {branch}" if "no pull requests found" in err else f"gh failed: {err}"
+    try:
+        return json.loads(out.stdout), None
+    except ValueError:
+        return None, "gh failed: bad JSON"
+
+
+def branch_line(repo, repo_dir, expected):
+    """`<repo>: <branch> (task branch) | <branch> ≠ task branch <x>, clean | N uncommitted change(s), upstream ...`."""
+    out = lambda *args: git(repo_dir, *args).stdout.decode().strip()  # noqa: E731
+    branch = out("branch", "--show-current") or "(detached)"
+    where = f"{branch} (task branch)" if branch == expected else f"{branch} ≠ task branch {expected}"
+    dirty = out("status", "--porcelain")
+    state = f"{len(dirty.splitlines())} uncommitted change(s)" if dirty else "clean"
+    upstream = out("rev-parse", "--abbrev-ref", "@{upstream}")
+    if upstream:
+        behind, _, ahead = out("rev-list", "--left-right", "--count", "@{upstream}...HEAD").partition("\t")
+        tracking = f"upstream {upstream} ahead {ahead} behind {behind}"
+    else:
+        tracking = "no upstream"
+    return f"{repo}: {where}, {state}, {tracking}"
+
+
+def pr_line(repo_dir, branch, base):
+    """`  PR #N STATE base B url — CI ...` (+ ` — retarget: ...` for an open PR on a vanished base) or `  PR: <reason>`."""
+    pr, reason = pr_view(repo_dir, branch)
+    if pr is None:
+        return f"  PR: {reason}"
+    line = (f"  PR #{pr.get('number')} {pr.get('state')} base {pr.get('baseRefName')} {pr.get('url')} — "
+            + ci_summary(pr.get("statusCheckRollup")))
+    pr_base = pr.get("baseRefName") or ""
+    if pr.get("state") == "OPEN" and pr_base != base:
+        heads = {p["branch"] for p in fetch_repo(repo_dir, base)}
+        if needs_retarget(pr_base, base, heads):
+            line += f" — retarget: base is neither {base} nor an open PR's head"
+    return line
+
+
+def pr_state(tasks_root, project_dir, task):
+    """Lines of `tasks.py pr-state <id>`: a header with the time, then per task repo its branch line and PR line."""
+    meta = read_meta(find_task(tasks_root, task)) or {}
+    cfg = load_config(project_dir)
+    lines = [f"pr-state {meta.get('id')} at {datetime.now().strftime('%Y-%m-%d %H:%M')}"]
+    if not meta.get("repos"):
+        return lines + [f"no repos in task {meta.get('id')}"]
+    for repo in meta["repos"]:
+        entry = next((r for r in cfg.get("repos", []) if r["name"] == repo), {"name": repo})
+        repo_dir = Path(project_dir) / entry.get("path", repo)
+        base, branch = base_branch(cfg, repo), task_branch(cfg, meta, repo)
+        lines.append(branch_line(repo, repo_dir, branch))
+        lines.append("  PR: trunk repo (no task branch)" if branch == base else pr_line(repo_dir, branch, base))
+    return lines
 
 
 def main(argv):

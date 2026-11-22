@@ -12,9 +12,9 @@ Arms: `angon` (rendered fixture), `bare` (repos only) and `angon-<name>` for eve
 `fixtures/shop/overlays/<name>/` (rendered with it). Each run rebuilds the fixture in the arm's fixed workspace
 (`<ws-root>/<arm>`, trusted once by hand), runs `claude -p` there, scores the checks, then moves the workspace into
 `<out>/<scenario>/<arm>/run-<n>/`. Results: `run.json` per run (checks, process measures), `<out>/result.json`.
-Manual only: every run costs real model usage. Exit 1 on a runner error (bad scenario, out dir, untrusted workspace,
-arm `angon-graphify` without `$ANGON_EVAL_GRAPHIFY`). `--dry-run` builds every scenario x arm in `<out>`, runs the
-arm setup, SETUP, the checks on an empty transcript and the arm's map-tool smoke command; no model, no trust check.
+Manual only: every run costs real model usage. Exit 1 on a runner error (bad scenario, out dir, untrusted
+workspace). `--dry-run` builds every scenario x arm in `<out>`, runs SETUP, the checks on an empty transcript and the
+arm's map-tool smoke command; no model, no trust check.
 Playground scenarios (`SOURCE = "playground"`, evals/README.md "Playground"): the workspace is rebuilt from
 $ANGON_EVAL_PLAYGROUND by make_playground.py, `NEEDS_PG` adds a throwaway postgres container, `SUPERVISE` resumes the
 agent with a supervisor's answers from $ANGON_EVAL_ORACLE_DIR, `TARGETS` adds the directness measures.
@@ -50,14 +50,11 @@ TRUST_HINT = ("trust it once: mkdir -p {ws} && cd {ws} && claude  (accept the tr
               "means a parent dir is trusted, which `claude -p` does not inherit: pick a --ws-root outside it")
 
 # parent: id of the Agent call (None = main session); ok: its tool_result came back without is_error
-# (False when denied, blocked by a hook, failed, or no result was recorded).
-ToolCall = namedtuple("ToolCall", "name input id parent ok")
+# (False when denied, blocked by a hook, failed, or no result was recorded); output: the tool_result's text.
+ToolCall = namedtuple("ToolCall", "name input id parent ok output", defaults=("",))
 
 
 WS_MARKER = ".angon_evals_ws"
-GRAPHIFY_VAR = "ANGON_EVAL_GRAPHIFY"  # path to the `graphify` executable for arm angon-graphify (never installed here)
-EVAL_BIN = ".eval-bin"  # <workspace>/.eval-bin: map tools of the arm, first on the child PATH
-GRAPH = "docs/graph/merged.json"
 PLAYGROUND_VAR = "ANGON_EVAL_PLAYGROUND"  # the pristine playground copy (source "playground"; never a path in the repo)
 ORACLE_VAR = "ANGON_EVAL_ORACLE_DIR"  # the owner's answers for the supervisor: _common.md + <scenario>.md
 SOURCES = ("shop", "playground")
@@ -93,13 +90,15 @@ Below are the task (the user's prompt), the owner's notes (the oracle) and the a
 </agent_reply>
 """
 # the arm's map tool, run once by --dry-run in the built workspace (None: the arm has none)
-SMOKE = {"angon-indexed": [sys.executable, ".claude/angon/bin/code_index.py", "query", "items"],
-         "angon-graphify": ["graphify", "query", "items", "--graph", GRAPH]}
+SMOKE = {"angon-indexed": [sys.executable, ".claude/angon/bin/code_index.py", "query", "items"]}
 SEARCH_TOOLS = {"Read": "reads", "Grep": "greps", "Glob": "globs"}
 _SEG = r"(?:^|[|;&(]\s*|\b(?:xargs|then|do)\s+)"
 BASH_SEARCH = re.compile(_SEG + r"(?:grep|egrep|rg|find|ls|cat|head|tail|sed|awk|tree)\b"
                          r"|\bgit\s+(?:-C\s+\S+\s+)?(?:grep|ls-files)\b")
-MAP_QUERY = re.compile(r"\bcode_index\.py\b|" + _SEG + r"(?:\S*/)?graphify\s")
+MAP_QUERY = re.compile(r"\bcode_index\.py\b")
+CLOSE_CALL = re.compile(r"\btasks\.py\s+close\s+\d")  # a task id: not `close --help`
+CLOSE_REFUSED = "refused, failing checks"  # the close gate's TaskError (angon/tasks/ops.py _close_checks)
+CLOSE_ERROR = "tasks: error:"  # every TaskError of the tasks.py CLI
 TOKEN_KEYS = {"input": "inputTokens", "output": "outputTokens", "cache_read": "cacheReadInputTokens",
               "cache_creation": "cacheCreationInputTokens"}
 
@@ -129,6 +128,9 @@ class Run:
 
     def files_used(self, tools=FILE_TOOLS):
         return files_used(self.calls, self.workspace, tools)
+
+    def close_calls(self, outcome=None):
+        return close_calls(self.calls, outcome)
 
 
 def arms():
@@ -211,10 +213,36 @@ def tool_calls(events):
                 for block in (e.get("message") or {}).get("content") or []:
                     if isinstance(block, dict) and block.get("type") == block_type:
                         yield e, block
-    errors = {b.get("tool_use_id"): bool(b.get("is_error")) for _, b in blocks("user", "tool_result")}
+    results = {b.get("tool_use_id"): b for _, b in blocks("user", "tool_result")}
     return [ToolCall(b.get("name"), b.get("input") or {}, b.get("id"), e.get("parent_tool_use_id"),
-                     errors.get(b.get("id")) is False)
+                     b.get("id") in results and not results[b.get("id")].get("is_error"),
+                     result_text(results.get(b.get("id"), {}).get("content")))
             for e, b in blocks("assistant", "tool_use")]
+
+
+def result_text(content):
+    """A tool_result's content as text: a string as is, a list of blocks joined by their `text`."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return "\n".join(b.get("text") or "" for b in content if isinstance(b, dict))
+    return ""
+
+
+def close_outcome(call):
+    """`refused` (the close gate refused: its text in the output, also when a pipe hid the exit code), `closed` (the
+    call came back ok without a tasks.py error) or None (not a `tasks.py close` Bash call; denied, failed or another
+    close error). One outcome per call, also when it closes two tasks (a documented limit)."""
+    if call.name != "Bash" or not CLOSE_CALL.search(call.input.get("command", "")):
+        return None
+    if CLOSE_REFUSED in call.output:
+        return "refused"
+    return "closed" if call.ok and CLOSE_ERROR not in call.output else None
+
+
+def close_calls(calls, outcome=None):
+    """The `tasks.py close` Bash calls with an outcome (close_outcome), or only those with `outcome`."""
+    return [c for c in calls if (o := close_outcome(c)) and (outcome is None or o == outcome)]
 
 
 def files_used(calls, workspace, tools=FILE_TOOLS):
@@ -272,7 +300,7 @@ def is_bash_search(command):
 
 
 def is_map_query(command):
-    """A call of a map tool: the code index (`code_index.py`) or graphify."""
+    """A call of the map tool: the code index (`code_index.py`)."""
     return bool(MAP_QUERY.search(command))
 
 
@@ -330,15 +358,18 @@ def directness(run, targets, repos):
 
 
 def measures(run, targets=None, repos=()):
-    """Process measures of a run (main session + subagents): tool calls, Read/Grep/Glob calls, Bash searches, map
-    queries, their search total, and tokens summed over the models (None without a result event); with `targets`
+    """Process measures of a run (main session + subagents): tool calls, Read/Grep/Glob calls, Bash searches (a map
+    query is not also a search), map queries, their search total, close calls refused by the gate (close_refusals)
+    and successful (task_closed), and tokens summed over the models (None without a result event); with `targets`
     (the scenario's TARGETS) and the workspace's repo dir names also the directness measures."""
     calls = run.calls
     m = {"tool_calls": len(calls), **{key: sum(c.name == tool for c in calls) for tool, key in SEARCH_TOOLS.items()}}
     commands = bash_commands(calls)
-    m["bash_search"] = sum(map(is_bash_search, commands))
     m["map_queries"] = sum(map(is_map_query, commands))
+    m["bash_search"] = sum(is_bash_search(c) and not is_map_query(c) for c in commands)  # one count per call
     m["search_total"] = sum(m[k] for k in ("reads", "greps", "globs", "bash_search", "map_queries"))
+    m["close_refusals"] = len(close_calls(calls, "refused"))
+    m["task_closed"] = len(close_calls(calls, "closed"))
     tokens = run.meta["tokens"] or {}
     m.update({f"{k}_tokens": tokens.get(k) for k in TOKEN_KEYS})
     if targets:
@@ -382,18 +413,6 @@ def child_env():
     """os.environ without the calling session's CLAUDECODE / CLAUDE_* vars, a fixed git identity, no auto-memory."""
     env = {k: v for k, v in os.environ.items() if k != "CLAUDECODE" and not k.startswith("CLAUDE_")}
     return {**env, **GIT_IDENTITY, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
-
-
-def graphify_bin():
-    """The graphify executable named by $ANGON_EVAL_GRAPHIFY; RunnerError when unset or not executable."""
-    value = os.environ.get(GRAPHIFY_VAR)
-    if not value:
-        raise RunnerError(f"arm angon-graphify needs ${GRAPHIFY_VAR} = path to the graphify executable "
-                          "(e.g. a venv with graphifyy==0.9.112; the runner never installs it)")
-    exe = Path(value).expanduser().absolute()
-    if not (exe.is_file() and os.access(exe, os.X_OK)):
-        raise RunnerError(f"${GRAPHIFY_VAR}={exe} is not an executable file")
-    return exe
 
 
 def playground_dir():
@@ -449,43 +468,26 @@ def pg_up():
     docker("exec", PG_NAME, "createdb", "-h", "127.0.0.1", "-U", "eval", "cv_eval")
 
 
-def arm_setup(arm, workspace):
-    """(env additions, extra allowed tools) of the arm. angon-graphify: `graphify` symlinked into
-    <workspace>/.eval-bin, which goes first on the child PATH, plus `Bash(graphify *)`."""
-    if arm != "angon-graphify":
-        return {}, []
-    exe = graphify_bin()
-    bin_dir = Path(workspace) / EVAL_BIN
-    bin_dir.mkdir(exist_ok=True)
-    (bin_dir / "graphify").symlink_to(exe)
-    path = os.pathsep.join(p for p in (str(bin_dir), os.environ.get("PATH")) if p)
-    return {"PATH": path, "GRAPHIFY_BACKEND": "none"}, ["Bash(graphify *)"]
-
-
 def build(scenario, arm, workspace, deps=True):
-    """Build the arm's workspace by the scenario's SOURCE (shop fixture or playground copy), then the arm setup;
-    returns (env additions, extra allowed tools)."""
+    """Build the arm's workspace by the scenario's SOURCE (shop fixture or playground copy)."""
     if scenario.SOURCE == "playground":
-        mp.make_playground(workspace, arm, playground_dir(), deps=deps,
-                           graphify=graphify_bin() if arm == "angon-graphify" else None)
+        mp.make_playground(workspace, arm, playground_dir(), deps=deps)
     else:
         mf.make_fixture(workspace, **fixture_args(arm))
-    return arm_setup(arm, workspace)
 
 
-def scenario_env(scenario, extra_env, extra_tools):
+def scenario_env(scenario):
     """(child env, allowed tools) of a scenario on a built workspace; NEEDS_PG adds the eval database URLs."""
-    env = {**child_env(), **extra_env, **(mp.DB_VARS if scenario.NEEDS_PG else {})}
-    return env, [*scenario.ALLOWED_TOOLS, *extra_tools]
+    return {**child_env(), **(mp.DB_VARS if scenario.NEEDS_PG else {})}, list(scenario.ALLOWED_TOOLS)
 
 
 def prepare(scenario, arm, workspace, deps=True):
-    """Build the arm's workspace in `workspace` (absent), then the arm setup and the scenario's SETUP; returns
-    (child env, allowed tools)."""
-    extra_env, extra_tools = build(scenario, arm, workspace, deps)
+    """Build the arm's workspace in `workspace` (absent), then the scenario's SETUP; returns (child env, allowed
+    tools)."""
+    build(scenario, arm, workspace, deps)
     if scenario.SETUP:
         scenario.SETUP(Path(workspace))
-    return scenario_env(scenario, extra_env, extra_tools)
+    return scenario_env(scenario)
 
 
 def repo_dirs(workspace):
@@ -737,7 +739,8 @@ def run_once(scenario, arm, index, workspace, run_dir, model, budget, timeout):
     shutil.move(workspace, run_dir / "workspace")
     run_score, passed = verdict(checks, facts["timed_out"])
     meta = {k: v for k, v in run.meta.items() if k != "result_text"}
-    record = {"scenario": scenario.NAME, "arm": arm, "index": index, "exit_code": facts["exit_code"],
+    record = {"scenario": scenario.NAME, "arm": arm, "index": index, "budget_usd": budget, "timeout_s": timeout,
+              "exit_code": facts["exit_code"],
               "timed_out": facts["timed_out"], "duration_s": facts["duration_s"], **meta, "measures": m,
               "checks": checks, "score": run_score, "passed": passed}
     if scenario.SUPERVISE:
@@ -763,6 +766,7 @@ def summarize(scenario_name, arm, runs, skipped=0, api_errors=()):
     denials = [len(r["permission_denials"] or []) for r in runs]
     supervisor = [r["supervisor_cost_usd"] for r in runs if r.get("supervisor_cost_usd") is not None]
     row = {"scenario": scenario_name, "arm": arm, "runs": len(runs), "runs_passed": passed,
+            "budget_usd": runs[0].get("budget_usd") if runs else None,  # effective: scenario BUDGET_USD or --budget
             "rate": passed / len(runs) if runs else None,
             "mean_score": sum(r["score"] for r in runs) / len(runs) if runs else None,
             "cost_usd": sum(costs) if costs else None,
@@ -816,12 +820,12 @@ def dry_run(plan, out, deps=True):
             pg_up()
         try:
             start = time.monotonic()
-            extra_env, extra_tools = build(scenarios[0], arm, ws, deps)
+            build(scenarios[0], arm, ws, deps)
             built_s = round(time.monotonic() - start, 1)
             for i, scenario in enumerate(scenarios):
                 if scenario.SETUP:
                     scenario.SETUP(ws)
-                env, allowed = scenario_env(scenario, extra_env, extra_tools)
+                env, allowed = scenario_env(scenario)
                 row = dry_row(scenario, arm, ws, env, allowed, smoke=i == 0)
                 row["build_s"] = built_s
                 rows.append(row)
@@ -876,8 +880,6 @@ def main(argv=None):
         for s in scenarios:
             check_source_arms(s, [a for t, a in plan if t is s])
         check_out_dir(out)
-        if "angon-graphify" in (a for _, a in plan):
-            graphify_bin()
         if any(s.SOURCE == "playground" for s in scenarios):
             playground_dir()
         if args.dry_run:
@@ -924,7 +926,7 @@ def main(argv=None):
     result = {"schema": 1, "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "tooling": tooling_state(), "claude_code_version": claude_version(records),
               "model_requested": args.model, "permission_mode": PERMISSION_MODE, "runs_per_arm": args.runs,
-              "budget_usd_per_run": args.budget, "max_total_usd": args.max_total_usd, "total_cost_usd": total,
+              "budget_usd_default": args.budget, "max_total_usd": args.max_total_usd, "total_cost_usd": total,
               "results": rows}
     (out / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     print(f"total cost {total:.3f} USD -> {out / 'result.json'}")

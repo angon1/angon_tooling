@@ -4,7 +4,8 @@ Data shapes (plain dicts, no classes):
 - meta (tasks/NNNN_slug/task.json): id, slug, title, type, status, repos, branch, description, touched, parent,
   depends_on, source, external_ref, created, updated, closed (only while done); optional (ADR 0013, absent unless
   set, no migration): contract {contract id: sha256 | null} (a contract task; the hash once frozen),
-  contract_ref {contract id: contract task id | "base"}, close_skipped [{check, reason, at}].
+  contract_ref {contract id: contract task id | "base"}, close_skipped [{check, reason, at}];
+  (ADR 0017) test_runs [{repo, check, cmd, head_sha, tree, ok, at}] appended by `tasks.py test`.
 - metas: {id: meta} (all_meta).
 A refused operation raises TaskError; the CLI prints it as `tasks: error: <message>` and exits 1.
 """
@@ -25,6 +26,7 @@ TASK_DIR_RE = re.compile(r"^(\d{4})_([a-z0-9][a-z0-9_]*)$")
 SUBDIRS = ("scripts", "logs", "tmp")
 FINISHED = ("done", "abandoned")
 DEFAULT_TASK_TYPES = ("feature", "bugfix", "hotfix", "analysis")  # conventions.task_types overrides it
+MODELS = ("sonnet", "opus", "haiku")  # task.json `model`: the Agent tool's model aliases (task #0109)
 CONFIG_REL = Path(".claude/angon.config.json")
 MEMO_HEADER_RE = re.compile(r"^\*\*Type:\*\* .*\| \*\*Started:\*\* (\S*)$", re.M)
 ACCEPTANCE_HINT = "<!-- testable: behavior, tests that must pass, commands to run -->"
@@ -75,6 +77,12 @@ def task_types(cfg):
 def check_type(cfg, typ, where=""):
     if typ is not None and typ not in task_types(cfg):
         raise TaskError(f"{where}unknown type {typ!r} (types: {', '.join(task_types(cfg))})")
+
+
+def check_model(model, where=""):
+    """None is "no model" (the specialist's default); anything else must be one of MODELS."""
+    if model is not None and model not in MODELS:
+        raise TaskError(f"{where}model must be one of {MODELS}, not {model!r}")
 
 
 def trunk_repos(cfg):
@@ -176,6 +184,21 @@ def refresh_memo_header(d, meta):
         memo.write_text(new)
 
 
+def append_to_section(d, heading, lines):
+    """Append lines at the end of the memo's `## <heading>` section (a new section at the end when it has none)."""
+    memo = d / "memo.md"
+    text = memo.read_text() if memo.exists() else ""
+    m = re.search(rf"^## {re.escape(heading)}[ \t]*$", text, re.M)
+    if not m:
+        head = text.rstrip("\n") + "\n\n" if text.strip() else ""
+        memo.write_text(head + f"## {heading}\n" + "".join(x + "\n" for x in lines))
+        return
+    nxt = re.compile(r"^## ", re.M).search(text, m.end())
+    end = nxt.start() if nxt else len(text)
+    body = text[:end].rstrip("\n") + "\n" + "".join(x + "\n" for x in lines)
+    memo.write_text(body + ("\n" + text[end:] if nxt else ""))
+
+
 def allocate_dir(tasks_root, slug):
     """Reserve the next task number and create its dir with SUBDIRS; returns (dir, id)."""
     # Atomic allocation: the NUMBER is reserved via mkdir of tasks/.ids/NNNN (fails if another session took it),
@@ -203,8 +226,8 @@ def allocate_dir(tasks_root, slug):
 def create_task(tasks_root, project_dir, spec):
     """Create one task dir with task.json and memo; returns (dir, meta). The caller holds task_lock.
     spec: slug, title, type, status, repos (list), branch, description, parent, depends_on (normalized ids),
-    source, external_ref, and optionally contract ({id: None}) / contract_ref ({id: id | "base"}, validated) and
-    goal / acceptance / context for the memo."""
+    source, external_ref, and optionally contract ({id: None}) / contract_ref ({id: id | "base"}, validated), model
+    (validated) and goal / acceptance / context for the memo."""
     slug = slugify(spec["slug"])
     cfg = load_config(project_dir)
     repos = normalize_repos(cfg, spec.get("repos") or [])
@@ -229,6 +252,8 @@ def create_task(tasks_root, project_dir, spec):
     for key in ("contract", "contract_ref"):  # optional: written only when set
         if spec.get(key):
             meta[key] = dict(spec[key])
+    if spec.get("model"):
+        meta["model"] = spec["model"]
     meta["created"] = now()
     write_meta(d, meta)
 

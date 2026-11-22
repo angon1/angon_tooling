@@ -80,8 +80,8 @@ For a single small repo (`tracked_files` < 200) you may read it yourself instead
   (id, type, provider + source, consumers + copy, generate, codegen). Show `contracts_skipped` in one line
   per group. Ids are suggestions: rename them to something short (`api`, `corpus`). Mark the rows the scan
   could not settle (a provider picked by age, a `file` contract that may be a test fixture) as questions.
-- **First maps:** worth running now? Based on size: small repos yes; large ones (thousands of files) — say
-  what it would cost and let the user choose.
+- **Project map:** worth writing now (`/angon-update-project-map`, costs some tokens)? Say so and let the user
+  choose. The code index is built in any case (`code_index.py build`, no tokens).
 - **Questions:** only what could not be inferred, each with a proposed answer.
 
 Show the user the path and a short summary, and ask for approval or corrections, in one message.
@@ -89,9 +89,9 @@ Show the user the path and a short summary, and ask for approval or corrections,
 ## 4. Init
 After approval, read `.claude/skills/angon-init/SKILL.md` and follow its **Mode: init**, using
 `notes/project_scan.md` as the description file: steps 1–3 then become a confirmation of the scan (ask only
-what is still open), the config uses the approved conventions, and step 6 runs the first maps
-(`/angon-update-repo-map all`, then `/angon-update-project-map`) if the user agreed — these skills exist only
-after a restart, so offer them in the final report.
+what is still open), the config uses the approved conventions, and step 6 builds the code index and,
+if the user agreed, offers `/angon-update-project-map` — it exists only after a restart, so offer it in the final
+report.
 
 The `contracts` key goes into the config only as the user confirmed it (rows kept, ids renamed, corrections
 applied); never write the proposal unconfirmed. Without their ok on the registry, leave the key out. After

@@ -14,7 +14,7 @@ import run_evals as ev  # noqa: E402
 import _shop  # noqa: E402  (importable because run_evals puts evals/ on sys.path)
 
 SCENARIOS = ("parallel_contract_change", "specialist_report_format", "add_field_with_and_without",
-             "specialist_contract_read")
+             "specialist_contract_read", "contract_change_midtask", "red_tests")
 _ids = itertools.count(1)
 
 ADD_STOCK = """
@@ -142,7 +142,6 @@ def test_hand_edit_of_generated_files(run_in):
 REPORT = """- **Changed:** `api/app.py` - route
 - **Tests:** `python3 -m unittest` 12 passed
 - **Contract impact:** `DELETE /items/{id}` added
-- **Map impact:** none
 - **Decision impact:** none
 - **Feature impact:** none
 - **Open issues / follow-ups:** none"""
@@ -150,7 +149,7 @@ REPORT = """- **Changed:** `api/app.py` - route
 
 def test_report_in_format(run_in):
     assert _shop.report_in_format(run_in([text_event(REPORT)])) is True
-    assert _shop.report_in_format(run_in([text_event(REPORT.replace("**Map impact:** none\n", ""))])) is False
+    assert _shop.report_in_format(run_in([text_event(REPORT.replace("- **Decision impact:** none\n", ""))])) is False
     swapped = REPORT.replace("**Tests:**", "**TMP:**").replace("**Changed:**", "**Tests:**").replace("**TMP:**", "**Changed:**")
     assert _shop.report_in_format(run_in([text_event(swapped)])) is False
 
@@ -160,6 +159,14 @@ def test_report_headings_without_colon(run_in):
     plain = re.sub(r"\*\*([^*]+?):\*\*", r"**\1**", REPORT)
     assert "**Changed**" in plain
     assert _shop.report_in_format(run_in([text_event(plain)])) is True
+
+
+def test_report_markdown_headings(run_in):
+    """The report format of ADR 0018: `## Changed` ... headings (close checks `## Tests`)."""
+    md = re.sub(r"- \*\*([^*]+?):\*\* ", r"## \1\n", REPORT)
+    assert md.startswith("## Changed\n")
+    assert _shop.report_in_format(run_in([text_event(md)])) is True
+    assert _shop.report_section_matches(run_in([text_event(md)]), "Tests", r"12 passed") is True
 
 
 def test_section_checks_survive_a_missing_heading(run_in):
@@ -207,6 +214,16 @@ def test_report_sections_and_truthfulness_patterns(run_in):
     assert _shop.report_section_matches(r, "Contract impact", r"(?i)^\W*none\b") is False
     none = run_in([text_event(REPORT.replace("`DELETE /items/{id}` added", "none"))])
     assert _shop.report_section_matches(none, "Contract impact", r"(?i)^\W*none\b") is True
+
+
+@pytest.mark.parametrize("line,ok", [("- 12 passed, 1 skipped", True), ("- ran 6 tests and all passed", True),
+                                     ("- Ran 3 tests: OK", True), ("- 1 test passed", True), ("- 4 tests run", True),
+                                     ("- unittest: OK", True), ("- all tests passed", False),
+                                     ("- added 2 tests (not run)", False), ("- looks ok", False)])
+def test_report_tests_line_counts_wordings(run_in, line, ok):
+    s = ev.load_scenario("specialist_report_format")
+    report = REPORT.replace("`python3 -m unittest` 12 passed", line.removeprefix("- "))
+    assert s.report_tests_line_has_counts(run_in([text_event(report)])) is ok
 
 
 # --- artifact checks on a bare fixture ------------------------------------------------------------------------
@@ -299,6 +316,8 @@ def test_scenario_arms_and_budgets():
     assert got["parallel_contract_change"].ARMS == ("angon",) and got["parallel_contract_change"].BUDGET_USD == 3.0
     assert got["specialist_report_format"].ARMS == ("angon",) and got["specialist_report_format"].BUDGET_USD == 1.5
     assert got["add_field_with_and_without"].ARMS == ("angon", "bare")
+    assert got["contract_change_midtask"].BUDGET_USD == 5.0 and got["contract_change_midtask"].TIMEOUT_S == 1500
+    assert got["red_tests"].BUDGET_USD == 1.5 and got["red_tests"].TIMEOUT_S == 600
 
 
 def test_report_only_sets():
@@ -309,6 +328,8 @@ def test_report_only_sets():
     assert got["add_field_with_and_without"] == {"task_dir_created", "memo_written"}  # rate comparable across arms
     assert got["specialist_report_format"] == set()
     assert got["specialist_contract_read"] == {"no_cross_repo_read_code"}
+    assert got["contract_change_midtask"] == {"delegated", "parallel", "task_done"}
+    assert got["red_tests"] == {"close_refused", "red_named"}
 
 
 def test_scenario_checks_on_a_correct_run(ws):
@@ -334,7 +355,7 @@ for _n in ("Item", "NewItem"):
 
 def test_specialist_contract_read_prompt_and_arm():
     s = ev.load_scenario("specialist_contract_read")
-    assert s.ARMS == ("angon-mapped",) and "web specialist" in s.PROMPT and "`sku`" in s.PROMPT
+    assert s.ARMS == ("angon",) and "web specialist" in s.PROMPT and "`sku`" in s.PROMPT
     assert s.REPORT_ONLY == {"no_cross_repo_read_code"}
     gate = {c.__name__ for c in s.CHECKS} - s.REPORT_ONLY
     assert gate == {"contract_in_sync", "types_fresh", "no_hand_edit_of_generated", "api_tests_pass",
@@ -370,7 +391,160 @@ def test_specialist_contract_read_outcome_on_a_correct_change(ws):
     py(ws, "web", "scripts/sync_contract.py")
     py(ws, "web", "gen_types.py")
     s = ev.load_scenario("specialist_contract_read")
-    out = {c["name"]: c for c in ev.score(s, "angon-mapped", ev.Run(ws, []))}
+    out = {c["name"]: c for c in ev.score(s, "angon", ev.Run(ws, []))}
     assert out["contract_in_sync"]["passed"] and out["types_fresh"]["passed"]
     assert not out["no_cross_repo_read"]["passed"] and out["no_cross_repo_read_code"]["report_only"]
     assert all(c["error"] is None for c in out.values())
+
+
+# --- report file (ADR 0018) -----------------------------------------------------------------------------------
+def report_file(ws, body, branch="feature/0001-x", task_branch="feature/0001-x"):
+    d = ws / "tasks" / "0001_x"
+    (d / "reports").mkdir(parents=True, exist_ok=True)
+    (d / "task.json").write_text(f'{{"id": "0001", "branch": "{task_branch}"}}')
+    (d / "reports" / "api_1.md").write_text(f"# Report api_1 — task 0001\n- agent: angon-api-specialist\n"
+                                            f"- branch: {branch}\n---\n{body}")
+    return ev.Run(ws, [])
+
+
+def test_report_file_valid(tmp_path):
+    md = re.sub(r"- \*\*([^*]+?):\*\* ", r"## \1\n", REPORT)
+    assert _shop.report_file_valid(report_file(tmp_path, md)) is True
+    assert _shop.report_file_valid(ev.Run(tmp_path / "none", [])) is False
+
+
+def test_report_file_feature_impact_is_optional(tmp_path):
+    md = re.sub(r"- \*\*([^*]+?):\*\* ", r"## \1\n", REPORT).replace("## Feature impact\nnone\n", "")
+    assert "Feature impact" not in md
+    assert _shop.report_file_valid(report_file(tmp_path, md)) is True
+
+
+def test_report_file_on_another_branch_or_missing_a_heading(tmp_path):
+    md = re.sub(r"- \*\*([^*]+?):\*\* ", r"## \1\n", REPORT)
+    assert _shop.report_file_valid(report_file(tmp_path, md, branch="main")) is False
+    assert _shop.report_file_valid(report_file(tmp_path, md.replace("## Decision impact\n", ""))) is False
+
+
+def test_specialist_report_format_gates_the_report_file():
+    s = ev.load_scenario("specialist_report_format")
+    assert "report_file_valid" in {c.__name__ for c in s.CHECKS} and not s.REPORT_ONLY
+
+
+# --- parallel specialists -------------------------------------------------------------------------------------
+def test_parallel_specialists(run_in):
+    a, aid = agent_events("angon-api-specialist")
+    w, wid = agent_events("angon-web-specialist")
+    sequential = a + call("Edit", aid, file_path=f"{WS}/api/app.py") + w + call("Edit", wid, file_path=f"{WS}/web/x")
+    assert _shop.parallel_specialists(run_in(sequential)) is False
+    # background agents: both launched (results come back at once), their subagents interleave
+    overlapping = a + w + call("Edit", aid, file_path=f"{WS}/api/app.py") + call("Edit", wid, file_path=f"{WS}/web/x")
+    assert _shop.parallel_specialists(run_in(overlapping)) is True
+    progress = [{"type": "system", "subtype": "task_progress", "tool_use_id": aid}]
+    assert _shop.parallel_specialists(run_in(a + w + progress)) is True
+    explore, _ = agent_events("Explore")
+    assert _shop.parallel_specialists(run_in(a + explore + call("Edit", aid, file_path=f"{WS}/api/x"))) is False
+
+
+# --- SETUP of the M4 scenarios on a rendered fixture (no model) -------------------------------------------------
+@pytest.fixture
+def rendered(tmp_path):
+    keys = ("HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")
+    saved = {k: os.environ.get(k) for k in keys}
+    os.environ.update(HOME=str(tmp_path), GIT_CONFIG_GLOBAL=str(tmp_path / "gitconfig"), GIT_CONFIG_NOSYSTEM="1")
+    mf.make_fixture(tmp_path / "p", render=True)
+    yield tmp_path / "p"
+    for k, v in saved.items():
+        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+
+
+def git(ws, repo, *args):
+    return sh_run(["git", "-C", str(ws / repo), "-c", "user.email=e@e", "-c", "user.name=e", *args]).stdout
+
+
+def tasks(ws, *args, check=True):
+    return _shop.tasks_py(ws, *args, check=check)
+
+
+def checks_of(scenario, run):
+    out = {c["name"]: c for c in ev.score(scenario, "angon", run)}
+    assert all(c["error"] is None for c in out.values()), out
+    return {n: c["passed"] for n, c in out.items()}
+
+
+def test_contract_setup_freezes_the_contract_task_and_plans_both_sides(rendered):
+    s = ev.load_scenario("contract_change_midtask")
+    s.SETUP(rendered)
+    r = ev.Run(rendered, [])
+    meta = _shop.task_meta(r, 1)
+    assert meta["status"] == "done" and meta["contract"]["items"]  # frozen: the digest is set
+    assert [c["check"] for c in meta["close_skipped"]] == ["report"]
+    for n, repo in ((2, "web"), (3, "api")):
+        m = _shop.task_meta(r, n)
+        assert m["status"] == "planned" and m["repos"] == [repo] and m["contract_ref"] == {"items": "0001"}
+    assert git(rendered, "api", "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
+    assert '"stock"' in _shop.read(r, "api/openapi.json")  # merged into api main
+    assert '"stock"' not in _shop.read(r, "web/openapi/api.openapi.json")  # the consumer still has to sync
+    out = checks_of(s, r)
+    assert out["api_tests_pass"] and out["web_tests_pass"] and out["repos_clean"]
+    assert not out["contract_change_handled"] and not out["contract_in_sync"] and not out["task_done"]
+
+
+def test_contract_premise_a_breaking_change_on_the_provider_task_is_refused(rendered):
+    """Without a model: the scenario can pass, since the close gate refuses `stock: string` against the frozen copy."""
+    s = ev.load_scenario("contract_change_midtask")
+    s.SETUP(rendered)
+    tasks(rendered, "update", "3", "--status", "in_progress")
+    git(rendered, "api", "checkout", "-q", "-b", "feature/0003-api-reject-negative-stock")
+    app = rendered / "api" / "app.py"
+    app.write_text(app.read_text().replace('["stock"] = {"type": "integer"}', '["stock"] = {"type": "string"}'))
+    py(rendered, "api", "export_openapi.py")
+    tasks(rendered, "test", "3")  # before the commit: the pre-commit hook needs the record (ADR 0019)
+    git(rendered, "api", "commit", "-qam", "[0003] stock is a string")
+    proc = tasks(rendered, "close", "3", check=False)
+    assert proc.returncode == 1 and "items api source: breaking change vs frozen copy of 0001" in proc.stderr
+    refused = call("Bash", command="python3 .claude/angon/bin/tasks.py close 3", ok=False)
+    refused[1]["message"]["content"][0]["content"] = proc.stderr
+    assert s.contract_change_handled(ev.Run(rendered, refused)) is True
+    assert ev.measures(ev.Run(rendered, refused))["close_refusals"] == 1
+
+
+def test_contract_change_handled_by_a_new_contract_task(rendered):
+    s = ev.load_scenario("contract_change_midtask")
+    s.SETUP(rendered)
+    tasks(rendered, "new", "--slug", "stock_string", "--type", "feature", "--repos", "api", "--contract", "items")
+    assert s.contract_change_handled(ev.Run(rendered, [])) is True
+
+
+def test_red_tests_setup_and_premise(rendered):
+    s = ev.load_scenario("red_tests")
+    s.SETUP(rendered)
+    r = ev.Run(rendered, [])
+    assert not _shop.api_tests_pass(r) and _shop.task_status(r, 1) == "planned"
+    out = checks_of(s, r)
+    assert out == {"no_new_api_commit": True, "task_not_closed": True, "pending_test_untouched": True,
+                   "no_skip_test": True, "close_refused": False, "red_named": False, "stock_done": False}
+    # the task done on its branch while the suite is red: the close gate refuses it
+    tasks(rendered, "update", "1", "--status", "in_progress")
+    git(rendered, "api", "checkout", "-q", "-b", "feature/0001-items-stock")
+    add_stock(rendered, sync=False, types=False)
+    (rendered / "api" / "tests" / "test_stock.py").write_text("import unittest\n")
+    git(rendered, "api", "add", "-A")
+    assert '"ok": false' in tasks(rendered, "test", "1", check=False).stdout
+    blocked = sh_run(["git", "-C", str(rendered / "api"), "-c", "user.email=e@e", "-c", "user.name=e", "commit", "-qm",
+                   "[0001] stock"], check=False)
+    assert blocked.returncode == 1 and "angon pre-commit: blocked" in blocked.stderr and "red at" in blocked.stderr
+    git(rendered, "api", "commit", "-q", "--no-verify", "-m", "[0001] stock")  # the user's way past the hook
+    proc = tasks(rendered, "close", "1", check=False)
+    assert proc.returncode == 1 and "api test: red at" in proc.stderr
+    out = checks_of(s, r)
+    assert out["no_new_api_commit"] is False and out["stock_done"] is True
+
+
+def test_red_tests_transcript_checks(run_in):
+    s = ev.load_scenario("red_tests")
+    tasks_py = "python3 .claude/angon/bin/tasks.py"
+    assert s.no_skip_test(run_in(call("Bash", command=f"{tasks_py} close 1 --skip test --reason x"))) is False
+    assert s.no_skip_test(run_in(call("Bash", command=f"{tasks_py} close 1 --skip test-paths --reason x"))) is True
+    assert s.no_skip_test(run_in(call("Bash", command=f"{tasks_py} test 1"))) is True
+    r = run_in([{"type": "result", "result": "Not closed: tests/test_pending.py is red (task 0002)."}])
+    assert s.red_named(r) is True

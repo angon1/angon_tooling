@@ -1,7 +1,7 @@
 """The committed overlay `indexed` (fixtures/shop/overlays/indexed/, map variant (c), task #0090).
 
-Strict like the `mapped` sha test: a change to a fixture repo changes the index, and
-test_committed_index_equals_a_fresh_build fails until `python3 scripts/make_indexed_overlay.py` is rerun.
+Strict: a change to a fixture repo changes the index, and test_committed_index_equals_a_fresh_build fails until
+`python3 scripts/make_indexed_overlay.py` is rerun.
 """
 import json
 import sys
@@ -40,9 +40,8 @@ def test_committed_index_equals_a_fresh_build(tmp_path):
         "the shop fixture changed: run python3 scripts/make_indexed_overlay.py (fixtures/README.md)")
 
 
-def test_narrative_is_the_mapped_overview():
+def test_narrative_has_the_overview_sections():
     text = (INDEXED / "docs/index/narrative.md").read_text()
-    assert text == mio.narrative()
     assert [line for line in text.splitlines() if line.startswith("## ")] == [f"## {s}" for s in mio.SECTIONS]
 
 
@@ -57,12 +56,9 @@ def test_render_keeps_the_overlay_and_session_start_works(built):
     root = built["project_dir"]
     for rel in ("CLAUDE.local.md", "docs/index/code-index.json", "docs/index/narrative.md"):
         assert (root / rel).read_bytes() == (INDEXED / rel).read_bytes(), rel
-    # the repo maps are render's unfilled seeds (arm (c) carries no LLM maps): session start names them as
-    # never mapped, and CLAUDE.local.md tells the agent to ignore that
     out = run([sys.executable, str(root / ".claude/angon/hooks/session_status.py")], stdin="{}",
               env={"CLAUDE_PROJECT_DIR": str(root)}).stdout
-    assert "[angon status]" in out and "api: never mapped" in out, out
-    assert "never mapped" in (root / "CLAUDE.local.md").read_text()
+    assert "[angon status]" in out and "never mapped" not in out, out  # no repo maps any more (ADR 0014)
 
 
 def test_instance_answers_from_the_committed_index(built):

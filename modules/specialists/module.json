@@ -1,4 +1,3 @@
 {
-  "description": "One specialist subagent per repo, plus path-scoped rules (.claude/rules/angon-repo-<alias>.md) built from stack profiles.",
-  "requires": ["maps"]
+  "description": "One specialist subagent per repo, plus path-scoped rules (.claude/rules/angon-repo-<alias>.md) built from stack profiles."
 }

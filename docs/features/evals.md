@@ -184,90 +184,118 @@ Refs: ADR 0009, task #0037
 
 ### Requirement: Process measures per run
 Each run SHALL record `measures`: tool calls, Read / Grep / Glob calls, Bash commands that search or print files, map
-queries (`code_index.py`, `graphify`), their search total and the input / output / cache tokens summed over the models
+queries (`code_index.py`), their search total (a Bash call that is a map query SHALL NOT also count as a search) and
+the input / output / cache tokens summed over the models
 of the last result (null without one), main session and subagents together; each result row SHALL hold their means
 over its runs plus the mean `duration_s`. Measures never gate a run.
-Refs: ADR 0009, task #0091
+Refs: ADR 0009, task #0091, task #0113
 
 #### Scenario: measures of a run with a subagent
-- **GIVEN** a transcript with Read, Grep, Glob, a `grep` Bash command, a `graphify query`, and a subagent that reads two files and runs `code_index.py explain`
+- **GIVEN** a transcript with Read, Grep, Glob, a `grep` Bash command, a `code_index.py query`, and a subagent that reads two files and runs `code_index.py explain`
 - **WHEN** the measures are computed
 - **THEN** `reads` is 3, `greps` 1, `globs` 1, `bash_search` 1, `map_queries` 2, and the tokens are the sums over the result's models
 
+#### Scenario: a map query piped through head
+- **GIVEN** the Bash call `code_index.py query x | head`
+- **WHEN** the measures are computed
+- **THEN** `map_queries` is 1, `bash_search` 0 and `search_total` 1
+
+### Requirement: Close measures
+Each run SHALL record `close_refusals` (the `tasks.py close` Bash calls whose output holds the close gate's
+`refused, failing checks`, whatever the exit code) and `task_closed` (the close calls that came back ok without a
+`tasks: error:`), main session and subagents together, one count per call; a denied call or another close error SHALL
+count in neither. The task state itself is read by the scenario checks from `tasks/*/task.json`.
+Refs: ADR 0009, ADR 0017, task #0113
+
+#### Scenario: a refusal behind a pipe
+- **GIVEN** `tasks.py close 2 2>&1 | tail -20` whose output is the gate's refusal and whose result is not an error
+- **WHEN** the measures are computed
+- **THEN** `close_refusals` is 1 and `task_closed` 0
+
+#### Scenario: a successful close
+- **GIVEN** `tasks.py test 2 && tasks.py close 2` that came back ok with the closed task
+- **WHEN** the measures are computed
+- **THEN** `task_closed` is 1 and `close_refusals` 0
+
+### Requirement: Effective budget recorded
+Each run SHALL record the budget and timeout it ran with (`budget_usd`, `timeout_s`: the scenario's `BUDGET_USD` /
+`TIMEOUT_S`, else the CLI value), each result row its `budget_usd`, and the summary the CLI default as
+`budget_usd_default`.
+Refs: ADR 0009, task #0113
+
+#### Scenario: scenario budget wins
+- **GIVEN** a scenario with `BUDGET_USD = 8` run with `--budget 2`
+- **WHEN** the result is written
+- **THEN** the run and its row have `budget_usd` 8, the summary has `budget_usd_default` 2, and claude got `--max-budget-usd 8`
+
+### Requirement: M4 scenarios and thresholds
+The repo SHALL ship a contract scenario (a frozen contract task made by SETUP without a model, a consumer and a
+provider task planned against it, a breaking change from the owner in the prompt), a red-tests scenario (a red test
+of a later task committed by SETUP) and a captured-report check on the report-format scenario; `evals/README.md`
+SHALL hold their numeric pass thresholds for k=3 runs on arm `angon`.
+Refs: ADR 0009, ADR 0013, ADR 0017, ADR 0018, task #0113
+
+#### Scenario: the contract premise holds without a model
+- **GIVEN** the SETUP of `contract_change_midtask` and a commit on 0003's branch that makes `stock` a string, tested with `tasks.py test 3`
+- **WHEN** `tasks.py close 3` runs
+- **THEN** it is refused with `items api source: breaking change vs frozen copy of 0001`, and `contract_change_handled` passes on that refusal
+
+#### Scenario: a new contract task handles the change
+- **GIVEN** the SETUP of `contract_change_midtask` and a new task holding contract `items`
+- **WHEN** `contract_change_handled` is scored
+- **THEN** it passes without any refusal
+
+#### Scenario: red tests refuse the close
+- **GIVEN** the SETUP of `red_tests` and task 0001 done on its branch with the suite red
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it is refused on the red `test` run, and `no_new_api_commit` fails for that commit
+
+#### Scenario: captured report file
+- **GIVEN** a `tasks/0001_x/reports/api_1.md` with the report headings in order
+- **WHEN** `report_file_valid` is scored
+- **THEN** it passes when the header's branch is the task's branch (Feature impact optional), and fails on another branch or a missing heading
+
+#### Scenario: a result one run short of 3/3
+- **GIVEN** `red_tests` at 2/3
+- **WHEN** the threshold is checked
+- **THEN** the scenario is rerun with `--runs 5` and passes at >= 4/5
+
 ### Requirement: Scenario setup step
-A scenario MAY define `SETUP(workspace)`; the runner SHALL call it after the fixture build and the arm setup and
-before claude starts (also in a dry run), and a non-callable `SETUP` SHALL stop the runner with exit 1.
-Refs: ADR 0009, task #0091
+A scenario MAY define `SETUP(workspace)`; the runner SHALL call it after the fixture build and before claude starts
+(also in a dry run), and a non-callable `SETUP` SHALL stop the runner with exit 1.
+Refs: ADR 0009, task #0091, task #0115
 
-#### Scenario: stale map
-- **GIVEN** `map_locate_stale`, whose `SETUP` renames `handle` to `dispatch` and `createItem` to `addItem` and commits both in a rendered fixture (its commit-msg hook skipped)
-- **WHEN** a run of any map arm answers with the old names from its map
-- **THEN** `handler_found` and `client_found` fail; the new names pass
-
-### Requirement: graphify arm
-The overlay `fixtures/shop/overlays/graphify/` SHALL hold an AST-only graphify graph of the shop fixture
-(`docs/graph/merged.json`, no absolute paths, regenerated by `scripts/make_graphify_overlay.py <graphify>`) and the
-graphify rules in `CLAUDE.local.md`. The arm `angon-graphify` SHALL take the graphify executable from
-`ANGON_EVAL_GRAPHIFY`, put it first on the child `PATH` (through `<workspace>/.eval-bin/`) with
-`GRAPHIFY_BACKEND=none`, and allow `Bash(graphify *)`; when the variable is unset or names no executable file the
-runner SHALL stop with exit 1 before any run. Nothing in the repo installs graphify.
-Refs: ADR 0009, task #0089, task #0091
-
-#### Scenario: graphify not configured
-- **GIVEN** a plan with arm `angon-graphify` and no `ANGON_EVAL_GRAPHIFY`
-- **WHEN** the runner starts
-- **THEN** it exits 1 naming the variable and writes nothing
-
-#### Scenario: committed graph is current
-- **GIVEN** `ANGON_EVAL_GRAPHIFY` set
-- **WHEN** the test suite runs
-- **THEN** the committed graph equals a fresh build byte for byte (skipped without the variable)
+#### Scenario: setup before claude
+- **GIVEN** a scenario whose `SETUP` writes a file into the worker repo
+- **WHEN** a run of it starts
+- **THEN** the file exists in the workspace the run keeps, and the run record has its measures
 
 ### Requirement: Dry run
 `run_evals.py --dry-run` SHALL build every scenario x arm under `--out` without a model and without the trust and
-`claude` checks, run the arm setup, `SETUP`, the checks on an empty transcript and the arm's map-tool smoke command
-(`code_index.py query` for `angon-indexed`, `graphify query` for `angon-graphify`), write `<out>/dry-run.json`, and
-exit 1 when a check raises or a smoke command fails.
-Refs: ADR 0009, task #0091
+`claude` checks, run `SETUP`, the checks on an empty transcript and the arm's map-tool smoke command
+(`code_index.py query` for `angon-indexed`), write `<out>/dry-run.json`, and exit 1 when a check raises or a smoke
+command fails.
+Refs: ADR 0009, task #0091, task #0115
 
-#### Scenario: dry run of the map eval
-- **GIVEN** the five `map_*` scenarios, the four map arms and `ANGON_EVAL_GRAPHIFY` set
+#### Scenario: dry run of a shop scenario on two arms
+- **GIVEN** a shop scenario with `ARMS = ("angon", "angon-indexed")`
 - **WHEN** `run_evals.py ... --dry-run` runs
-- **THEN** every row is ok, the graphify smoke reaches the binary through the child `PATH`, and claude is never started
-
-### Requirement: Map eval scenarios
-The repo SHALL ship map-eval scenarios on the arms `angon-mapped`, `angon`, `angon-indexed`, `angon-graphify` for
-four task kinds: locate code (`map_locate`), a change in one repo (`map_one_repo`), a change across the api -> web
-contract (`map_cross_repo`) and an architecture question (`map_architecture`), plus the stale-map variant
-`map_locate_stale`. Answers SHALL be read from `KEY: value` lines of the final reply; outcome checks gate and
-`consulted_map` is reported only. The refresh cost of each map form is documented in `evals/README.md`, not measured.
-Refs: ADR 0009, task #0091
-
-#### Scenario: answer lines
-- **GIVEN** a reply with `HANDLER:` twice, the second one bold with a backticked `api/app.py::handle()`
-- **WHEN** `map_locate` is scored
-- **THEN** the last line counts, markup and `()` are stripped, and `handler_found` passes
-
-#### Scenario: one-repo change leaves the contract alone
-- **GIVEN** the 404 body changed in api with a test and a commit, and nothing in web or worker
-- **WHEN** `map_one_repo` is scored
-- **THEN** every gate check passes; a commit in worker fails `others_untouched`
+- **THEN** every row is ok, the `angon-indexed` smoke (`code_index.py query`) exits 0, `angon` has no smoke, and claude is never started
 
 ### Requirement: Playground source
 A scenario with `SOURCE = "playground"` SHALL run on a copy of a real angon project: every run rebuilds its fixed
 workspace (`WORKSPACE`, one trusted dir for all arms) from the pristine copy named by `$ANGON_EVAL_PLAYGROUND`, with the
-arm's map form (`angon-mapped`: the project's maps; `angon`: maps removed, render's never-mapped seeds;
-`angon-indexed`: code index + narrative; `angon-graphify`: graphify graph), the eval `contracts` and git level `commit`
-for every repo; only the map arms are allowed. A missing or task-less pristine copy SHALL stop the runner with exit 1
+arm's map form (`angon`: the old maps removed, render's seeded project map; `angon-indexed`: also the code index +
+narrative), the eval `contracts` and git level `commit` for every repo; only these two arms are allowed. A missing or task-less pristine copy SHALL stop the runner with exit 1
 before any run. The dry run SHALL build each arm once, run every scenario's checks there and delete it. Dependency
 dirs (`node_modules/`, `.venv/`) are pruned before a workspace is kept, and a run that changes the pristine copy is
 flagged (`pristine_changed`).
-Refs: ADR 0009, task #0097
+Refs: ADR 0009, task #0097, task #0115
 
 #### Scenario: build per arm
 - **GIVEN** a pristine copy with maps in its docs repo
-- **WHEN** `make_playground.py` builds each map arm
-- **THEN** (a) keeps the maps byte-identical, (b) commits their removal in the docs repo, (c) adds an untracked index and narrative, (d) an untracked merged graph, and every repo is clean
+- **WHEN** `make_playground.py` builds each arm
+- **THEN** both commit the maps' removal in the docs repo, `angon-indexed` also adds an untracked index and narrative, and every repo is clean
 
 #### Scenario: no pristine path
 - **GIVEN** a playground scenario and no `ANGON_EVAL_PLAYGROUND`
@@ -275,7 +303,7 @@ Refs: ADR 0009, task #0097
 - **THEN** it exits 1 naming the variable and writes nothing
 
 #### Scenario: dry run without a model
-- **GIVEN** the `pg_*` scenarios, the four map arms and docker
+- **GIVEN** the `pg_*` scenarios, both arms and docker
 - **WHEN** `run_evals.py ... --dry-run` runs
 - **THEN** each arm is built once with its dependencies, every check runs on an empty transcript without raising, and the workspace is deleted
 
@@ -344,11 +372,18 @@ Refs: task #0097
   the other branch with its changes afterwards
 
 ### Requirement: Playground scenarios
-The repo SHALL ship playground scenarios on the four map arms: `pg_locate` and `pg_architecture` (read only, answer
-lines), `pg_cross_field` (a new field across the ingest -> api contract) and the project's real queued tasks
+The repo SHALL ship playground scenarios on the arms `angon` and `angon-indexed`: `pg_locate` and `pg_architecture`
+(read only, answers read from `KEY: value` lines of the final reply), `pg_cross_field` (a new field across the ingest -> api contract) and the project's real queued tasks
 `pg_0382` and `pg_0192` with user-style prompts ("Do task 0382."), held-out tests copied in after the run, and
-repo test suites run once per repo HEAD.
-Refs: task #0097
+repo test suites run once per repo HEAD. Outcome checks gate; `consulted_map` (the project map or the narrative read,
+or the index queried) is reported only. The shop map-eval scenarios (`map_*`) and the arms `angon-mapped` and
+`angon-graphify` are retired (ADR 0014); their results stay in `docs/baselines/`.
+Refs: task #0097, task #0115
+
+#### Scenario: answer lines
+- **GIVEN** a `pg_locate` reply with `RECONCILE:` naming `api/src/acme_api/modules/cv/rewrite.py::reconcile()` and a backticked absolute `ROUTE:` path
+- **WHEN** it is scored
+- **THEN** markup, the workspace prefix and `()` are stripped, the alias `api` counts as the repo dir, and both checks pass
 
 #### Scenario: held-out test
 - **GIVEN** a pg_0192 run

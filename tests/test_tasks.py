@@ -1,5 +1,6 @@
 import os
 import json
+import shutil
 import subprocess
 import sys
 
@@ -149,10 +150,10 @@ PLAN = {"source": "materials",
         "parent": {"slug": "mvp", "title": "MVP", "description": "Skeleton + MVP"},
         "tasks": [
             {"ref": 1, "slug": "contract", "title": "Contract", "type": "feature", "description": "API contract",
-             "acceptance": ["docs/api-contracts.md lists 4 endpoints"]},
+             "acceptance": ["openapi.json lists 4 endpoints"]},
             {"ref": 2, "slug": "api-skeleton", "title": "API skeleton", "type": "feature", "repos": ["api"],
              "depends_on": [1], "description": "FastAPI app", "goal": "Health endpoint and tooling.",
-             "acceptance": ["GET /api/v1/health -> ok", "uv run pytest green"], "context": ["docs/repos/api.md"]},
+             "acceptance": ["GET /api/v1/health -> ok", "uv run pytest green"], "context": ["docs/project-map.md"]},
             {"ref": 3, "slug": "web", "type": "feature", "repos": ["web"], "depends_on": [1, 2]}]}
 
 
@@ -167,7 +168,7 @@ def test_new_batch_creates_parent_children_and_memos(proj):
     memo = proj.read("tasks/0003_api_skeleton/memo.md")
     assert "## Goal\nFastAPI app\n\nHealth endpoint and tooling." in memo
     assert "## Acceptance criteria\n- GET /api/v1/health -> ok\n- uv run pytest green" in memo
-    assert "- docs/repos/api.md" in memo and "<!-- testable" not in memo
+    assert "- docs/project-map.md" in memo and "<!-- testable" not in memo
     assert "<!-- testable" in proj.read("tasks/0004_web/memo.md")
     assert json.loads(proj.read("tasks/0001_mvp/plan.json"))["created"]["tasks"][0]["id"] == "0002"
     assert json.loads(proj.tasks("next", "--parent", "1").stdout)["next"]["id"] == "0002"
@@ -202,6 +203,36 @@ def test_new_batch_rejects_ambiguous_string_ref(proj, dep):
                      check=False)
     assert out.returncode == 1 and 'use 1 for a batch ref or "0001" for an existing task' in out.stderr
     assert [p.name for p in (proj.root / "tasks").glob("0*")] == ["0001_existing"]
+
+
+def test_model_per_task_new_update_show_batch(proj):
+    """Y13 (task #0109): optional `model` (an Agent model alias), absent unless set."""
+    assert "model" not in new(proj, "plain")
+    assert new(proj, "hard", "--model", "opus")["model"] == "opus"
+    assert json.loads(proj.tasks("show", "2").stdout)["model"] == "opus"
+    assert json.loads(proj.tasks("update", "1", "--model", "haiku").stdout)["model"] == "haiku"
+    assert "model" not in json.loads(proj.tasks("update", "1", "--model", "").stdout)
+    assert "model" not in json.loads(proj.read("tasks/0001_plain/task.json"))
+    out = json.loads(proj.tasks("new-batch", plan_file(proj, {"tasks": [
+        {"ref": 1, "slug": "mech", "model": "sonnet"}, {"ref": 2, "slug": "dflt"}]})).stdout)
+    assert json.loads(proj.tasks("show", out["tasks"][0]["id"]).stdout)["model"] == "sonnet"
+    assert "model" not in json.loads(proj.tasks("show", out["tasks"][1]["id"]).stdout)
+
+
+@pytest.mark.parametrize("args", [("new", "--slug", "x", "--model", "gpt"), ("update", "1", "--model", "Opus")])
+def test_model_must_be_an_agent_alias(proj, args):
+    new(proj, "base")
+    out = proj.tasks(*args, check=False)
+    assert out.returncode == 1 and "model must be one of ('sonnet', 'opus', 'haiku')" in out.stderr
+    assert [p.name for p in (proj.root / "tasks").glob("0*")] == ["0001_base"]
+    assert "model" not in json.loads(proj.read("tasks/0001_base/task.json"))
+
+
+def test_new_batch_validates_model(proj):
+    out = proj.tasks("new-batch", plan_file(proj, {"tasks": [{"ref": 1, "slug": "a"},
+                                                              {"ref": 2, "slug": "b", "model": "fable"}]}), check=False)
+    assert out.returncode == 1 and "tasks[1]: model must be one of" in out.stderr
+    assert not list((proj.root / "tasks").glob("0*"))
 
 
 def test_new_rejects_unknown_type(project):
@@ -644,6 +675,21 @@ def test_starting_a_task_reports_idea_and_blocked_containers(proj):
     assert new(proj, "adhoc", "--parent", "1")["containers_not_started"] == {"0001": "idea"}
     new(proj, "plain", "--status", "planned")
     assert "containers_not_started" not in json.loads(proj.tasks("update", "5", "--status", "in_progress").stdout)
+
+
+def test_pr_state_cli_is_informational_without_gh(cfg_proj, tmp_path):
+    from conftest import git_repo, run
+    git_repo(cfg_proj.root / "svc-api", {"a.txt": "a\n"})
+    cfg_proj.tasks("new", "--slug", "x", "--type", "feature", "--repos", "api")
+    only_git = tmp_path / "only_git"
+    only_git.mkdir()
+    (only_git / "git").symlink_to(shutil.which("git"))
+    proc = run([sys.executable, str(cfg_proj.root / ".claude/angon/bin/tasks.py"), "pr-state", "1"],
+               env={"PATH": str(only_git)})
+    assert proc.stdout.splitlines()[1:] == ["svc-api: main ≠ task branch feature/0001-x, clean, no upstream",
+                                            "  PR: gh not available"]
+    assert proc.stdout.startswith("pr-state 0001 at ")
+    assert cfg_proj.tasks("pr-state", "9", check=False).returncode == 1
 
 
 def test_prchecks_default_limit_below_subagent_bash_timeout(tmp_path):

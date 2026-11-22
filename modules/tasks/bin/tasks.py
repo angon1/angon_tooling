@@ -7,15 +7,18 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
   tasks.py new --slug add-login --title "Add login" --type feature --repos api,web [--description ...]
                [--status planned|idea] [--parent 0001] [--depends-on 0002,0003] [--source materials]
                [--external-ref PROJ-12] [--insert-before 0012] [--contract items] [--contract-ref items=0007|base]
+               [--model sonnet|opus|haiku]
            (--insert-before: the new task takes 0012's place in the chain — it inherits 0012's depends_on
             unless given, and 0012 then depends on the new task instead of the dependencies it carries;
             e.g. a milestone inserted into a roadmap;
             --contract: ids of registered contracts this contract task freezes (ADR 0013);
             --contract-ref id=<contract task id | base>: what the task builds against; a task id is also added
-            to depends_on; a task never holds both keys for one id)
+            to depends_on; a task never holds both keys for one id;
+            --model: the Agent model the coordinator briefs this task's specialist with; absent = its default)
   tasks.py update 0002 [--status in_progress] [--touch api/src/auth.py,web/x.py ... (repeatable)] [--description ...] [--branch ...]
                        [--repos api,web | --repos ""] [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
                        [--contract items | --contract ""] [--contract-ref items=0007,docs=base | --contract-ref ""]
+                       [--model opus | --model ""]
            (--repos replaces the list; the branch is derived when it needs one, cleared when it does not;
             --status done is refused: use close; abandoning a task also reports a parent whose children
             (ideas aside) are all finished,
@@ -23,20 +26,40 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
             --status in_progress also starts planned ancestors, listed in containers_started; idea/blocked
             ancestors stay as they are and are listed in containers_not_started;
             --contract / --contract-ref replace the key ('' removes it); a frozen contract hash cannot be removed)
-  tasks.py close 0002 [--additive items --reason "..."] [--skip generate|codegen --reason "..."]
-           the one way to done (ADR 0013): with a `contracts` registry it first runs the contract checks of a work
-           task (contracts.py check --task); red: exit 1 naming every failing check, nothing written. --additive
-           accepts an additive provider source change (agent decision line in the task's decisions.md; breaking
-           never passes); --skip does not run a command check (stored in close_skipped). Green: a contract task
-           freezes its contracts, the task is done (closed, after_close as above), the state file is rewritten
+  tasks.py test 0002 [--repo api] [--check test|lint|<close_check>]
+           runs the repo's configured commands verbatim (default test and lint of every task repo) and records each
+           run in task.json (test_runs: repo, check, cmd, head_sha, tree of the working tree, ok, at), one line
+           under the memo's ## Tests and the output in logs/test_<alias>_<check>.log; prints {"runs", "ok"};
+           exit 1 when a run is red (ADR 0017)
+  tasks.py close 0002 [--additive items --reason "..."] [--skip CHECK --reason "..."]
+           the one way to done (ADR 0013, 0017): an abandoned task is refused; a branch repo on its task branch
+           with uncommitted or untracked files fails `uncommitted`; for every task repo with a diff (git diff
+           base...branch; trunk: touched) it needs a green `test` record at the committed branch tree for test, lint and each
+           repos[].close_checks whose paths match, a test-path change with a code change (test-paths) and an
+           openspec/ or specs/ change in a spec repo (spec); with a `contracts` registry also the contract checks
+           (contracts.py check --task; generate/codegen only in repos with a diff). It runs nothing but contract
+           commands. Red: exit 1 naming every failing check, nothing written. --additive accepts an additive
+           provider source change (agent decision line in the task's decisions.md; breaking never passes); --skip
+           a check by name (test-paths, spec, report, generate, codegen, a close_check; never test, lint or
+           uncommitted; stored in close_skipped, listed as `skipped`). Green: a contract task freezes its contracts, the task is done (closed, after_close as
+           above), the contracts state file is rewritten
+  tasks.py commit-gate <repo dir>
+           run by the git pre-commit hook (ADR 0019): exit 1 with the reason on stderr when the open task of the
+           repo's current branch has no green test (and lint) record at the tree being committed (`git write-tree`);
+           exit 0 for detached HEAD, a merge/rebase/cherry-pick/revert in progress, a branch with no open task
   tasks.py show 0002
+  tasks.py pr-state 0002          per task repo: current vs task branch, clean/dirty, ahead/behind its upstream (local
+                                  refs), and the task branch's PR from gh (number, state, base, url, CI pass/fail/
+                                  pending, `retarget` when an open PR's base is neither the base branch nor an open
+                                  PR's head); plain text to paste into a handoff or memo; exit 0 also without gh
   tasks.py list
   tasks.py new-batch plan.json    a parent feature task + planned children in one call (angon-plan-tasks):
            {"source": "materials", "parent": {"slug": ..., "title": ..., "description": ...},
             "tasks": [{"ref": 1, "slug": ..., "title": ..., "type": "feature", "repos": ["api"],
                        "depends_on": [<earlier ref> | "<existing id>"], "description": ...,
                        "goal": ..., "acceptance": [...], "context": [...], "external_ref": ...,
-                       "contract": ["<contract id>"], "contract_ref": {"<contract id>": <earlier ref> | "<id>" | "base"}}]}
+                       "contract": ["<contract id>"], "contract_ref": {"<contract id>": <earlier ref> | "<id>" | "base"},
+                       "model": "sonnet" | "opus" | "haiku"}]}
            ("parent_id": "0007" instead of "parent" adds children to an existing task)
            Contract: ref is an int; depends_on is a list of ints (earlier refs) and 4-digit strings (existing
            ids, "0007"; "7" is rejected); type (optional, no branch without it) is one of conventions.task_types
@@ -48,7 +71,7 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                                   from tasks/ and notes/angon_feedback.md; a date alone means end of that day;
                                   a task is closed at its `closed` timestamp (set by close; `updated`
                                   for older tasks)
-Writers (new, new-batch, update, close) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
+Writers (new, new-batch, update, test, close) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
   tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done and that
                                   can start now, plus every ready task with a one-line reason (ready), the ready
                                   tasks that can start together (parallel: no repo of an in_progress task, no
@@ -78,7 +101,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] / "lib"))
-from angon.tasks import cleanup, ops, stats  # noqa: E402
+from angon import prs  # noqa: E402
+from angon.tasks import cleanup, gate, ops, stats  # noqa: E402
 from angon.tasks.mapfile import build_map  # noqa: E402
 from angon.tasks.store import NEW_STATUSES, SOURCES, STATUSES, TaskError, read_meta, task_dirs  # noqa: E402
 
@@ -117,7 +141,7 @@ def run(args, tasks_root, project_dir):
             repos=[r for r in (args.repos or "").split(",") if r], branch=args.branch, description=args.description,
             status=args.status, parent=args.parent, depends_on=ids(args.depends_on or None),
             insert_before=args.insert_before, source=args.source, external_ref=args.external_ref,
-            contract=ids(args.contract or None), contract_ref=contract_refs(args.contract_ref)))
+            contract=ids(args.contract or None), contract_ref=contract_refs(args.contract_ref), model=args.model))
     elif args.cmd == "new-batch":
         try:
             plan = json.loads(Path(args.file).read_text())
@@ -132,12 +156,24 @@ def run(args, tasks_root, project_dir):
             touch=[x.strip() for v in args.touch or [] for x in v.split(",")], parent=args.parent,
             depends_on=ids(args.depends_on), external_ref=args.external_ref,
             contract=[c.strip() for c in args.contract.split(",") if c.strip()] if args.contract is not None else None,
-            contract_ref=contract_refs(args.contract_ref)))
+            contract_ref=contract_refs(args.contract_ref), model=args.model))
+    elif args.cmd == "test":
+        out = ops.test_task(tasks_root, project_dir, args.task, repo=args.repo, check_name=args.check)
+        dump(out)
+        if not out["ok"]:
+            sys.exit(1)
+    elif args.cmd == "commit-gate":
+        blocked = gate.commit_gate(project_dir, Path(args.repo_dir))
+        if blocked:
+            print(blocked, file=sys.stderr)
+            sys.exit(1)
     elif args.cmd == "close":
         dump(ops.close_task(tasks_root, project_dir, args.task, additive=args.additive or [], skip=args.skip or [],
                             reason=args.reason))
     elif args.cmd == "show":
         print(json.dumps(ops.show_task(tasks_root, project_dir, args.task), indent=2))
+    elif args.cmd == "pr-state":
+        print("\n".join(prs.pr_state(tasks_root, project_dir, args.task)))
     elif args.cmd == "list":
         if not tasks_root.exists():
             return
@@ -189,6 +225,7 @@ def main():
     n.add_argument("--external-ref", help="tracker key (e.g. a Jira/ADO id)")
     n.add_argument("--contract", help="comma-separated contract ids this contract task freezes")
     n.add_argument("--contract-ref", help="comma-separated <contract id>=<contract task id | base>")
+    n.add_argument("--model", help="the specialist's Agent model for this task: sonnet, opus or haiku")
 
     u = sub.add_parser("update")
     u.add_argument("task", help="task id (e.g. 0002 or 2)")
@@ -205,18 +242,29 @@ def main():
     u.add_argument("--contract", help="comma-separated contract ids, replaces the key ('' removes it)")
     u.add_argument("--contract-ref", help="comma-separated <contract id>=<task id | base>, replaces the key "
                                           "('' removes it)")
+    u.add_argument("--model", help="sonnet, opus or haiku ('' removes it)")
 
     cl = sub.add_parser("close")
     cl.add_argument("task", help="task id (e.g. 0002 or 2)")
     cl.add_argument("--additive", action="append", metavar="CONTRACT",
                     help="accept an additive provider source change of this contract (repeatable; needs --reason)")
-    cl.add_argument("--skip", action="append", choices=ops.SKIPPABLE,
-                    help="do not run this command check (repeatable; needs --reason; stored in close_skipped)")
+    cl.add_argument("--skip", action="append", metavar="CHECK",
+                    help="do not require this check: test-paths, spec, report, generate, codegen or a close_check name "
+                         "(never test, lint or uncommitted; repeatable; needs --reason; stored in close_skipped)")
     cl.add_argument("--reason", help="why --additive / --skip")
+
+    t = sub.add_parser("test")
+    t.add_argument("task", help="task id (e.g. 0002 or 2)")
+    t.add_argument("--repo", help="only this task repo (name or alias)")
+    t.add_argument("--check", help="test, lint or a repos[].close_checks name (default: test and lint)")
 
     s = sub.add_parser("show")
     s.add_argument("task")
+    ps = sub.add_parser("pr-state")
+    ps.add_argument("task", help="task id (e.g. 0002 or 2)")
     sub.add_parser("list")
+    cg = sub.add_parser("commit-gate")
+    cg.add_argument("repo_dir", help="the repo's top level (the git pre-commit hook passes its cwd)")
     b = sub.add_parser("new-batch")
     b.add_argument("file", help="plan JSON (see the module docstring)")
     x = sub.add_parser("next")

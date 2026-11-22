@@ -197,9 +197,16 @@ Refs: task #0031 · task #0084
 ### Requirement: close is the one way to done
 `tasks.py close <id>` SHALL be the only command that sets `done`: on green it writes `done` and `closed`, rebuilds
 the map and prints the task with `after_close`, the output `update --status done` had. `update --status done` SHALL
-be refused with a pointer to `close`; `abandoned` and every other status stay on `update`. Without a `contracts`
-registry, and for containers (roadmap, milestone), close runs no checks. A task that is already done is refused.
-Refs: ADR 0013 · task #0084
+be refused with a pointer to `close`; `abandoned` and every other status stay on `update`. A work task passes the
+close gate first (requirements below), also without a `contracts` registry; containers (roadmap, milestone) run no
+checks. A task that is already done, or abandoned, is refused (abandoned is final: `update --status in_progress`
+reopens it).
+Refs: ADR 0013 · ADR 0017 · task #0084 · task #0106 · task #0114
+
+#### Scenario: abandoned task refused
+- **GIVEN** task 0001 set to `abandoned` with `update`
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it exits 1 naming `abandoned`, and the task stays abandoned
 
 #### Scenario: update done refused
 - **GIVEN** an in-progress task 0001
@@ -207,7 +214,7 @@ Refs: ADR 0013 · task #0084
 - **THEN** it exits 1 naming `tasks.py close`, and `task.json` is unchanged
 
 #### Scenario: close without contracts
-- **GIVEN** a config without `contracts` and task 0002, the last child of milestone 0001
+- **GIVEN** a config without `contracts` and task 0002 with no diff, the last child of milestone 0001
 - **WHEN** `tasks.py close 2` runs
 - **THEN** 0002 is done with `closed`, `after_close.parent_complete` names 0001, and no state file is written
 
@@ -215,6 +222,248 @@ Refs: ADR 0013 · task #0084
 - **GIVEN** an in-progress milestone in a project with a `contracts` registry
 - **WHEN** `tasks.py close` runs on it
 - **THEN** it is done and no contract check runs
+
+### Requirement: test records a configured check run
+`tasks.py test <id> [--repo R] [--check NAME]` SHALL run the configured command of each selected check verbatim in
+the repo (default: `test` and `lint` of every task repo that configures them; `--check`: `test`, `lint` or a
+`repos[].close_checks` name) and append `{repo, check, cmd, head_sha, tree, ok, at}` to `task.json` `test_runs`
+(`tree`: the working tree incl. uncommitted and untracked files), one line per run under the memo's `## Tests`
+(``<time> tasks.py test: <repo> <check> OK|FAILED at <sha7> — `<cmd>` ``) and the output to
+`logs/test_<alias>_<check>.log`. It SHALL print `{"runs", "ok"}`, each run with its last 3 non-empty output lines
+as `summary` (a red run adds the last 20 output lines as `tail`) and exit 1 when a run is red. A repo outside the task or a check no selected repo configures is refused.
+The newest `test` and `lint` records SHALL also gate commits on the task branch (`tasks.py commit-gate`, run by the
+git pre-commit hook: see git-guard).
+Refs: ADR 0017, ADR 0019 · task #0106, task #0121, task #0122
+
+#### Scenario: the record gates a commit
+- **GIVEN** task 0001 on `web` with its branch checked out and a staged change
+- **WHEN** `tasks.py commit-gate web` runs before and after a green `tasks.py test 1` of that tree
+- **THEN** it first exits 1 with `angon pre-commit: blocked` and `test: no run` on stderr, then exits 0
+
+#### Scenario: green run recorded
+- **GIVEN** task 0001 on `web` with `test_command: "true"`
+- **WHEN** `tasks.py test 1` runs
+- **THEN** it exits 0, `test_runs` holds one record with the tree of the working tree, the memo's Tests section
+  has ``web test OK at <sha7> — `true` ``, and `logs/test_w_test.log` exists
+
+#### Scenario: green run prints a summary
+- **GIVEN** `test_command` printing `a`, `b`, an empty line, `3 passed`, an empty line
+- **WHEN** `tasks.py test 1` runs
+- **THEN** the run's `summary` is `a`, `b`, `3 passed` (the counts line reaches the caller without the log)
+
+#### Scenario: red run
+- **GIVEN** `test_command: "echo boom; false"`
+- **WHEN** `tasks.py test 1` runs
+- **THEN** it exits 1 with `ok: false` and `boom` in the run's `tail`, the memo line says `FAILED`, and the record
+  is kept next to earlier ones
+
+### Requirement: close requires a green run at the branch tree
+For every task repo with a diff (`git diff <base>...<task branch>` of the committed refs; a trunk repo: its
+`touched` paths under the repo path; no branch ref or no repo dir: no diff; a dir that is not a git repo is
+refused), `tasks.py close` SHALL require for `test` (when `test_command` is set) and `lint` (when `lint_command` is
+set) a newest record that is green and whose `tree` equals the committed tree of the task branch (trunk: base). A
+missing, red or stale record fails as `<repo> <check>: no run | red at <sha> | stale (...)` with the exact
+`tasks.py test <id> --repo <alias> --check <check>` to run. A branch repo that is on its task branch with a dirty
+working tree (tracked changes or untracked, non-ignored files) SHALL fail as `<repo> uncommitted: uncommitted work
+on <branch>: commit or stash, then tasks.py test <id>`, also when it has no diff. `--skip <check> --reason "..."`
+SHALL accept the check in every repo of the task, append `{check, reason, at}` to `close_skipped` and list the
+skipped checks of the call as `skipped` in the output; `test`, `lint` and `uncommitted` are never skipped, and a
+name that is no check, or that matches no row of the task, is refused. Close runs no test command.
+Refs: ADR 0017 · task #0106 · task #0114
+
+#### Scenario: test, then commit
+- **GIVEN** task 0001 whose changes are tested with `tasks.py test 1` before they are committed
+- **WHEN** they are committed exactly as tested and `tasks.py close 1` runs
+- **THEN** the task is done and `checks` lists `web test` green
+
+#### Scenario: a later commit makes the run stale
+- **GIVEN** a green run, then another commit that changes a file
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it exits 1 with `web test: stale` and writes nothing
+
+#### Scenario: skip with a reason
+- **GIVEN** a diff that changes `src/app.py` only, with a green test record
+- **WHEN** `tasks.py close 1 --skip test-paths --reason "config only"` runs
+- **THEN** the task is done, `close_skipped` holds `test-paths` with the reason and the output lists it in `skipped`
+
+#### Scenario: test and lint are never skipped
+- **GIVEN** a diff and no run
+- **WHEN** `tasks.py close 1 --skip test --reason "suite needs the GPU box"` runs
+- **THEN** it exits 1 with `--skip test: never skipped` and the `tasks.py test` command to run, and writes nothing
+
+#### Scenario: clean tree and no diff needs nothing
+- **GIVEN** a task branch without commits and a clean working tree
+- **WHEN** `tasks.py close 1` runs
+- **THEN** the task is done with no `checks`
+
+#### Scenario: uncommitted work refused
+- **GIVEN** a task branch without commits, checked out, with an uncommitted change or an untracked file
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it exits 1 with `web uncommitted` and the fix (commit or stash, then `tasks.py test`), and writes nothing
+
+#### Scenario: trunk repo
+- **GIVEN** a trunk repo `web` and a task with `touched: ["web/src/app.py"]`
+- **WHEN** `tasks.py close 1` runs without, then with a `tasks.py test 1` run at the base tree
+- **THEN** the first call fails with `web test: no run`, the second closes the task
+
+### Requirement: close checks by changed path
+`repos[].close_checks: [{name, command, paths}]` SHALL be required by close for a repo with a diff when one of its
+`paths` globs (`*` crosses `/`) matches a changed path, or always when it has no `paths`; it is recorded with
+`tasks.py test <id> --check <name>` and skipped with `--skip <name> --reason`. Render and `apply-config` SHALL
+refuse an invalid entry (name `[a-z][a-z0-9-]{0,30}`, unique per repo, not a built-in check name; non-empty
+command; `paths` a list of globs), every finding at once.
+Refs: ADR 0017 · task #0106
+
+#### Scenario: e2e on a source change
+- **GIVEN** `close_checks: [{"name": "e2e", "command": "make e2e", "paths": ["src/*"]}]` and a branch that changes
+  `src/app.py`
+- **WHEN** `tasks.py close 1` runs with only a green `test` record
+- **THEN** it fails with `web e2e: no run` and `--check e2e`; after `tasks.py test 1 --check e2e` it closes
+
+#### Scenario: no e2e on a docs change
+- **GIVEN** the same config and a branch that changes only `docs/y.md`
+- **WHEN** `tasks.py close 1` runs with a green `test` record
+- **THEN** the task is done and no `e2e` row exists
+
+### Requirement: companion paths
+When a repo's diff has a code path (not a test path, not `*.md`, not under `docs/`), close SHALL require a changed
+path matching `repos[].test_paths` in a repo with a test command (check `test-paths`; default globs cover
+`tests/`, `test/`, `test_*`, `*_test.*`, `*.test.*`, `*.spec.*`, `__tests__/`; `[]` turns it off), and in a
+`repos[].spec: "openspec"` repo a changed `openspec/` path (`speckit`: `specs/`; check `spec`). Both are skipped
+by name with a reason.
+Refs: ADR 0017 · task #0106
+
+#### Scenario: code without tests
+- **GIVEN** a branch that changes `src/app.py` only, with a green test record
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it fails with `web test-paths`; with `tests/test_app.py` also changed it closes; `--skip test-paths
+  --reason "config only"` closes it too
+
+#### Scenario: OpenSpec not updated
+- **GIVEN** a repo with `spec: "openspec"` whose branch changes code and tests but nothing under `openspec/`
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it fails with `web spec`; with an `openspec/changes/...` path it closes; `--skip spec --reason` closes it
+
+### Requirement: Specialist report capture
+With the `tasks` module, a `SubagentStop` event of `angon-<alias>-specialist` SHALL write the agent's final text
+verbatim to `tasks/NNNN_slug/reports/<alias>_<n>.md` of the single in-progress work task with that repo (n = 1 +
+the highest existing n; a file is never overwritten, except a blocked report by its re-stop). The text is the last `SubagentHandback` message in the
+agent transcript, else `last_assistant_message`. A header written by the hook comes first: agent and agent_id,
+repo, `branch`, `head` and `dirty` read from git at capture, `captured` (UTC), `source` (`handback` |
+`last_message`), then a `---` line. With no single task, an unknown alias or no text it SHALL write nothing and
+print one `[angon report]` systemMessage. The hook SHALL always exit 0 (a format block is a stdout decision, see
+the report format gate): bad input or any error writes nothing and prints nothing.
+Refs: ADR 0018, ADR 0020 · task #0107, task #0122
+
+#### Scenario: one task with the repo
+- **GIVEN** task 0001 in progress with repo web (alias w) and `reports/w_1.md`
+- **WHEN** `angon-w-specialist` stops with text T
+- **THEN** `reports/w_2.md` holds the header (branch and HEAD of web) and T
+
+#### Scenario: handback
+- **GIVEN** a transcript whose last `SubagentHandback` message is M, after a stray text S, and no
+  `last_assistant_message` in the event
+- **WHEN** the agent stops
+- **THEN** the report holds M with `source: handback`
+
+#### Scenario: ambiguous
+- **GIVEN** two in-progress tasks with repo web
+- **WHEN** `angon-w-specialist` stops
+- **THEN** no file is written and one `[angon report] ... 2 work tasks in progress with repo web (0001, 0002)`
+  warning is printed
+
+### Requirement: Report format gate
+On an implementation stop of `angon-<alias>-specialist` (the repo is dirty, or HEAD differs from the `head` of its
+newest report; no report yet: from the base branch tip; trunk: dirty only), the capture hook SHALL check the text for
+the Markdown headings `## Changed`, `## Tests`, `## Contract impact`, `## Decision impact`, (`## Feature impact`
+where the template renders it), `## Open issues` in this order; other headings are allowed. On a mismatch it SHALL
+first write the report with a `format: off (...)` header line, then print `{"decision": "block", "reason": ...}`
+naming the missing and out-of-order headings and the required list (a block that does not resume the agent still
+leaves the report on disk). On the re-stop (`stop_hook_active`) of the same agent it SHALL overwrite that file: as-is
+with one `[angon report]` systemMessage when still off, without the `format` line when fixed. Other agents are never
+blocked.
+Refs: ADR 0020 · task #0122 · task #0114
+
+#### Scenario: missing heading after a commit
+- **GIVEN** task 0001 in progress with repo web (alias w) and a commit on its branch
+- **WHEN** `angon-w-specialist` stops with a report without `## Contract impact`
+- **THEN** `reports/w_1.md` holds the report with `format: off (missing ## Contract impact; ...)` and the hook
+  blocks with `missing ## Contract impact` in the reason
+
+#### Scenario: re-stop
+- **GIVEN** the blocked `reports/w_1.md` and the same report with `stop_hook_active: true`
+- **WHEN** the agent stops again
+- **THEN** `reports/w_1.md` is overwritten with it as-is, no `w_2.md` is written, and one
+  `[angon report] ... report format still off` warning is printed
+
+#### Scenario: plan-only stop
+- **GIVEN** a clean repo at the base branch tip and no report yet
+- **WHEN** `angon-w-specialist` stops with a plan in any format
+- **THEN** it is captured and not blocked
+
+#### Scenario: extra headings
+- **GIVEN** a report with the required headings in order plus `## Summary` and `## Commit`
+- **WHEN** the specialist stops after a commit
+- **THEN** it is captured and not blocked
+
+#### Scenario: other agents
+- **GIVEN** a commit on the task branch
+- **WHEN** a `general-purpose` agent hands back text off the format
+- **THEN** it is captured to `reports/general-purpose_1.md` and not blocked
+
+Best effort: a `SubagentStop` of any other agent type (not `Explore`, `angon-code-searcher`, `angon-log-reader`,
+`claude-code-guide`, `statusline-setup`, `fork`) SHALL be captured to `reports/<agent_type>_<n>.md` (header
+without repo fields) when exactly one work task is in progress in the project; otherwise nothing is written and
+nothing is printed. Close never checks these reports.
+Refs: ADR 0018 · task #0107
+
+#### Scenario: analysis subagent
+- **GIVEN** one work task in progress
+- **WHEN** a `general-purpose` subagent hands back M
+- **THEN** `reports/general-purpose_1.md` holds M
+
+#### Scenario: locator agent skipped
+- **GIVEN** one work task in progress
+- **WHEN** an `Explore` or `fork` agent stops, or any agent stops while two tasks are in progress
+- **THEN** no file is written and nothing is printed
+
+### Requirement: Close checks the specialist report
+With the `specialists` module, close SHALL require, for every task repo whose diff has a code path (the
+`test-paths` filter), a report `reports/<alias>_<n>.md` whose body has a `## Tests` heading; of these the newest
+one SHALL have the header `branch` equal to the task branch (trunk: the base branch). `head` is information only.
+The check is named `report`; `--skip report --reason "..."` covers a change the coordinator made itself and the
+general-purpose fallback specialist.
+Refs: ADR 0018 · task #0107
+
+#### Scenario: green
+- **GIVEN** a code change with a green test record and `reports/w_1.md` with `## Tests`, captured on the task branch
+- **WHEN** `tasks.py close 1` runs
+- **THEN** the task is done and `checks` lists `web report` green
+
+#### Scenario: missing report
+- **GIVEN** a code change and no report
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it fails with `web report: no specialist report with a ## Tests section` naming `--skip report --reason`
+
+#### Scenario: a follow-up does not hide the report
+- **GIVEN** `reports/w_1.md` with `## Tests` and a later `reports/w_2.md` without it
+- **WHEN** `tasks.py close 1` runs
+- **THEN** `w_1.md` is the one checked and the task closes
+
+#### Scenario: captured on another branch
+- **GIVEN** the only report with `## Tests` was captured while web was on `main`
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it fails with `reports/w_1.md was captured on main, not feature/0001-t`
+
+#### Scenario: docs-only diff or specialists off
+- **GIVEN** a diff of `docs/` and `*.md` paths only, or a config without the `specialists` module
+- **WHEN** `tasks.py close 1` runs
+- **THEN** no `report` row exists
+
+#### Scenario: skipped with reason
+- **GIVEN** a code change and no report
+- **WHEN** `tasks.py close 1 --skip report --reason "done by the coordinator"` runs
+- **THEN** the task is done and `close_skipped` holds `report`
 
 ### Requirement: stats report process metrics
 `tasks.py stats [--as-of DATE|DATETIME] [--json]` SHALL read `tasks/` without writing anything and report over
@@ -277,8 +526,8 @@ Refs: task #0031, task #0056
 A task MAY hold `contract` (`{"<contract id>": null | "<sha256>"}`, a contract task) and `contract_ref`
 (`{"<contract id>": "<contract task id>" | "base"}`), set by `tasks.py new|update --contract <id>[,<id>]` and
 `--contract-ref <id>=<task|base>[,...]` or the new-batch keys `"contract": ["<id>"]` and
-`"contract_ref": {"<id>": <earlier ref> | "<id>" | "base"}`. The system SHALL accept only registered contract ids
-(no narrative one in `contract`), refuse a task holding both keys for one id, refuse a ref to a task without
+`"contract_ref": {"<id>": <earlier ref> | "<id>" | "base"}`. The system SHALL accept only registered contract ids,
+refuse a task holding both keys for one id, refuse a ref to a task without
 `contract.<id>`, add each referenced task to `depends_on`, and write neither key when it is unset (no migration).
 `update` replaces a key (`''` removes it) and SHALL refuse to remove a frozen hash.
 Refs: ADR 0013 · task #0082
@@ -323,13 +572,14 @@ Refs: ADR 0013 · task #0083 · task #0086
   "0008": "coordinator slot taken by 0007"}`
 
 ### Requirement: Provider and consumer tasks pair only on a frozen contract
-With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a non-narrative contract when one
+With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a contract when one
 touches its provider repo and the other a consumer repo. They SHALL run together only when both hold the same
-`contract_ref.<id>` and it is `"base"` or a `done` task whose `contract.<id>` holds a hash; a missing ref never
-pairs. Two consumers never conflict, and one task spanning provider and consumer is one lane. A held task's
+`contract_ref.<id>` and it is `"base"` or a `done` task whose `contract.<id>` holds a hash; a missing ref counts
+as `"base"`, except for a task that holds `contract.<id>` (it changes the contract and never pairs on base). Two
+consumers never conflict, and one task spanning provider and consumer is one lane. A held task's
 reason is `contract <id>[, <id>] with <task> (no shared frozen ref)`. Without the `contracts` key nothing is
 checked. An invalid registry makes `next` fail with `contracts: the registry is invalid`.
-Refs: ADR 0013 · task #0083
+Refs: ADR 0013 · ADR 0016 · task #0083 · task #0103
 
 #### Scenario: no done contract task
 - **GIVEN** the shop registry (`items`: api provides, web consumes), contract task 0010 on api `in_progress`
@@ -342,9 +592,69 @@ Refs: ADR 0013 · task #0083
 - **GIVEN** 0010 is `done` with a hash in `contract.items`, and ready tasks 0001 (api) and 0002 (web) both have
   `contract_ref.items` = `"0010"` (or both `"base"`)
 - **WHEN** `tasks.py next` runs
-- **THEN** `parallel` is `["0001", "0002"]`; with refs `"0010"` and `"base"`, or one ref missing, 0002 is held
+- **THEN** `parallel` is `["0001", "0002"]`; with refs `"0010"` and `"base"`, or `"0010"` and a missing ref, 0002 is
+  held
+
+#### Scenario: ordinary api and web tasks pair
+- **GIVEN** the shop registry and ready tasks 0001 (api) and 0002 (web), neither with `contract_ref` nor `contract`
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001", "0002"]` and `held` is empty
 
 #### Scenario: no shared contract
 - **GIVEN** the shop registry and ready tasks on api and on worker
 - **WHEN** `tasks.py next` runs
 - **THEN** both are in `parallel`
+
+### Requirement: PR state from a command
+`tasks.py pr-state <id>` SHALL print, as plain text with a dated header, for each task repo its current branch against
+the task branch, clean or the number of uncommitted changes, ahead/behind its upstream (local refs, no fetch), and the
+task branch's pull request from `gh pr view` (number, state OPEN/MERGED/CLOSED, base, URL, CI `pass`/`fail`/`pending`
+with counts or `none`), plus `retarget` for an open PR whose base is neither the base branch nor an open PR's head. It
+SHALL exit 0 when `gh` is missing, offline or finds no PR, saying so in the PR line. The handoff pastes this output
+instead of recalling PR, CI or branch state.
+Refs: task #0108
+
+#### Scenario: open PR with green CI
+- **GIVEN** task 0001 on repo `r1`, branch `feature/0001-x` checked out, clean, one commit ahead of its upstream `main`,
+  and an open PR #83 on `main` with two passed checks
+- **WHEN** `tasks.py pr-state 1` runs
+- **THEN** it prints `r1: feature/0001-x (task branch), clean, upstream main ahead 1 behind 0` and
+  `  PR #83 OPEN base main https://… — CI pass 2/2`
+
+#### Scenario: no gh
+- **GIVEN** `gh` is not installed
+- **WHEN** `tasks.py pr-state 1` runs
+- **THEN** the PR line is `  PR: gh not available` and the exit code is 0
+
+#### Scenario: parent of a stacked PR merged
+- **GIVEN** the task's open PR has base `feature/0099-y` and no open PR has that head
+- **WHEN** `tasks.py pr-state 1` runs
+- **THEN** the PR line ends with `— retarget: base is neither main nor an open PR's head`
+
+### Requirement: Model per task
+A task MAY carry a `model` in `task.json`: one of the Agent tool's model aliases `sonnet`, `opus`, `haiku`, set with
+`tasks.py new --model`, the `new-batch` task key `model` or `tasks.py update --model` (`--model ""` removes it), absent
+unless set and shown by `tasks.py show`. Any other value SHALL be refused before anything is written. The
+`angon-new-task` skill SHALL pass it as the Agent tool's `model` parameter when it briefs the task's specialist;
+`angon-plan-tasks` may set it per task.
+Refs: task #0109 (review Y13)
+
+#### Scenario: set, shown, removed
+- **GIVEN** a task created with `tasks.py new --slug hard --model opus`
+- **WHEN** `tasks.py show` runs, then `tasks.py update <id> --model ""`
+- **THEN** `show` prints `"model": "opus"` and after the update `task.json` has no `model`
+
+#### Scenario: unknown model
+- **GIVEN** a batch plan whose second task has `"model": "fable"`
+- **WHEN** `tasks.py new-batch` runs
+- **THEN** it exits 1 with `tasks[1]: model must be one of ('sonnet', 'opus', 'haiku')` and creates no task
+
+### Requirement: PR and CI state in skills come from pr-state
+`angon-next` (in-progress tasks with a branch) and the final report of `angon-new-task` SHALL take branch, PR and CI
+state from the output of `tasks.py pr-state <id>`, never from memory.
+Refs: task #0109
+
+#### Scenario: resume
+- **GIVEN** an in-progress task with a branch and an open PR
+- **WHEN** the user asks "where are we?"
+- **THEN** `angon-next` runs `tasks.py pr-state <id>` and shows its output

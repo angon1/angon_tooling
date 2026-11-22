@@ -10,6 +10,7 @@ from pathlib import Path
 from angon.contracts import check, openapi
 from angon.contracts.check import base_branch, frozen_path, git, git_show, repo_dir
 from angon.contracts.registry import ContractError, load
+from angon.tasks import gate
 from angon.tasks.store import TaskError, find_task, read_meta
 
 CONFIG_REL = Path(".claude/angon.config.json")
@@ -26,8 +27,6 @@ def read_source(project_dir: Path, cfg: dict, contract) -> bytes:
 
 
 def show(project_dir, cfg, c, path_prefix, task):
-    if c.type == "narrative":
-        return [f"{c.id} (narrative): described in docs/api-contracts.md"]
     if task:
         frozen = frozen_path(project_dir, c, task)
         data, where = frozen.read_bytes(), frozen.relative_to(project_dir).as_posix()
@@ -45,8 +44,6 @@ def diff(project_dir, cfg, c, task):
     """The source on the provider's base branch vs the task's frozen copy or, without task, vs the source committed
     on the provider's current branch (HEAD): a header, the classification (no change | additive | breaking) and one
     line per change. Informational: the caller exits 0 whatever the classification."""
-    if c.type == "narrative":
-        raise ContractError(f"{c.id} is narrative: it has no source to diff")
     old = read_source(project_dir, cfg, c)
     if task:
         frozen = frozen_path(project_dir, c, task)
@@ -72,7 +69,7 @@ def run_check(root: Path, cfg: dict, task: str | None) -> int:
     missing, or on a failing task row."""
     if task:
         meta = read_meta(find_task(root / "tasks", task))
-        found = check.task_check(root, cfg, meta)
+        found = check.task_check(root, cfg, meta, changed=set(gate.changed_paths(root, cfg, meta)))
         for r in found:
             print(f"{'ok  ' if r['ok'] else 'FAIL'}  {r['contract']}  {r['repo']}  {r['check']}: {r['detail']}")
         if not found:
@@ -91,7 +88,7 @@ def main(argv=None, project_dir=None) -> int:
     ap.add_argument("--project-dir", default=str(project_dir or Path.cwd()))
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="id, type, provider -> consumers")
-    s = sub.add_parser("show", help="operation table (openapi), sha256 and size (file), or the narrative pointer")
+    s = sub.add_parser("show", help="operation table (openapi), or sha256 and size (file)")
     s.add_argument("id")
     s.add_argument("--path", help="only operations whose path starts with PREFIX")
     s.add_argument("--task", help="read the frozen copy tasks/<NNNN>_*/contract/<id><suffix>")
@@ -103,7 +100,8 @@ def main(argv=None, project_dir=None) -> int:
     d.add_argument("--task", help="compare with the frozen copy tasks/<NNNN>_*/contract/<id><suffix>")
     k = sub.add_parser("check", help="binding check: each consumer copy vs the provider source on the base "
                        "branches (ok, drift, missing, pending <task>); writes .claude/angon/state/contracts.json")
-    k.add_argument("--task", help="the close checks of task NNNN without closing (runs generate/codegen)")
+    k.add_argument("--task", help="the contract close checks of task NNNN without closing (runs generate/codegen "
+                   "in the repos with a diff)")
     args = ap.parse_args(argv)
     root = Path(args.project_dir).resolve()
     try:

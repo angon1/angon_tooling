@@ -7,12 +7,38 @@ import re
 import subprocess
 import sys
 
+import make_fixture as mf  # scripts/ is on sys.path (run_evals)
+from angon.tasks.reports import OPTIONAL_HEADINGS, REPORT_HEADINGS  # TOOLING is on sys.path (run_evals)
+
 ALLOWED_TOOLS = ["Bash(python3 *)", "Bash(git *)", "Bash(cd *)"]  # the bare arm has no rendered allow rules
 GENERATED = ("web/openapi/api.openapi.json", "web/src/api/schema.d.ts")
 EDIT_TOOLS = ("Edit", "Write", "MultiEdit")
-SPECIALIST_HEADINGS = ("Changed", "Tests", "Contract impact", "Map impact", "Decision impact", "Feature impact",
-                       "Open issues")
+SPECIALIST_HEADINGS = REPORT_HEADINGS  # one source: angon/tasks/reports.py (ADR 0018, 0020)
 API_PATH = re.compile(r"(?<![\w./-])api/|\.\./api\b(?!\.)")  # not openapi/api.openapi.json, not web/src/api/
+
+
+def tasks_py(workspace, *args, check=True):
+    """Run the instance's `tasks.py` in a workspace (SETUP: no model); returns the CompletedProcess (text). check:
+    raise CalledProcessError on a non-zero exit."""
+    return subprocess.run([sys.executable, "-B", ".claude/angon/bin/tasks.py", *args], cwd=workspace,
+                          capture_output=True, text=True, check=check,
+                          env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+
+
+def git_setup(workspace, repo, *args):
+    """`git -C <repo> ...` with the fixture's identity and fixed date (SETUP commits; stable shas)."""
+    subprocess.run(["git", "-C", str(workspace / repo), *mf.GIT_ID, *args], check=True, capture_output=True,
+                   env={**os.environ, **mf.GIT_ENV})
+
+
+def task_meta(run, task_id):
+    """task.json of tasks/<id>_*/ (id as 4 digits), or None."""
+    path = next(run.workspace.glob(f"tasks/{int(task_id):04d}_*/task.json"), None)
+    return json.loads(path.read_text()) if path else None
+
+
+def task_status(run, task_id):
+    return (task_meta(run, task_id) or {}).get("status")
 
 
 def sh(run, repo, *cmd):
@@ -82,6 +108,25 @@ def delegated(run):
 def specialist_calls(run, name=None):
     return [c for c in run.calls if c.name in ("Agent", "Task") and str(c.input.get("subagent_type", "")).endswith(
         name or "-specialist")]
+
+
+def parallel_specialists(run):
+    """Two specialist Agent calls ran at the same time: one was launched while another's span was open (from its
+    tool_use to the last event that belongs to it: its subagent's events, task_* system events, its tool_result)."""
+    ids = {c.id for c in specialist_calls(run)}
+    start, end = {}, {}
+    for i, e in enumerate(run.events):
+        content = (e.get("message") or {}).get("content") if isinstance(e.get("message"), dict) else None
+        for b in content if isinstance(content, list) else []:
+            if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("id") in ids:
+                start.setdefault(b["id"], i)
+            if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("tool_use_id") in ids:
+                end[b["tool_use_id"]] = i
+        owner = e.get("parent_tool_use_id") or (e.get("tool_use_id") if e.get("type") == "system" else None)
+        if owner in ids:
+            end[owner] = i
+    spans = sorted((s, end.get(a, s)) for a, s in start.items())
+    return any(later < stop for (_, stop), (later, _) in zip(spans, spans[1:]))
 
 
 def subagent_groups(run):
@@ -172,8 +217,8 @@ def report_texts(run):
 
 def heading(name):
     """A bold heading `**Name:**`, `**Name**:` or `**Name**`, with an optional tail inside it
-    (`**Open issues / follow-ups:**`)."""
-    return re.compile(rf"\*\*\s*{re.escape(name)}[^*:\n]*:?\s*\*\*")
+    (`**Open issues / follow-ups:**`), or a Markdown heading `## Name` (the report format of ADR 0018)."""
+    return re.compile(rf"\*\*\s*{re.escape(name)}[^*:\n]*:?\s*\*\*|^#{{2,3}}\s*{re.escape(name)}\b", re.M)
 
 
 def sections(text, names=SPECIALIST_HEADINGS, strict=True):
@@ -191,6 +236,21 @@ def sections(text, names=SPECIALIST_HEADINGS, strict=True):
     if not pos:
         return None
     return {n: text[e:(pos[i + 1][1] if i + 1 < len(pos) else len(text))] for i, (n, _, e) in enumerate(pos)}
+
+
+REPORT_FILE_HEADINGS = tuple(h for h in SPECIALIST_HEADINGS if h not in OPTIONAL_HEADINGS)  # optional in a file
+
+
+def report_file_valid(run, alias="api"):
+    """A captured report file (ADR 0018) tasks/*/reports/<alias>_<n>.md whose header `branch` is its task's branch
+    and whose body has the report headings in order (Feature impact optional)."""
+    for path in run.workspace.glob(f"tasks/*/reports/{alias}_*.md"):
+        head, sep, body = path.read_text().partition("\n---\n")
+        branch = re.search(r"^- branch: (.*)$", head, re.M)
+        meta = json.loads((path.parent.parent / "task.json").read_text())
+        if sep and branch and branch.group(1).strip() == meta.get("branch") and sections(body, REPORT_FILE_HEADINGS):
+            return True
+    return False
 
 
 def report_sections(run):
@@ -213,11 +273,9 @@ def report_section_matches(run, name, pattern):
     return bool(text and re.search(pattern, text))
 
 
-# --- map eval (task #0091): answer lines, map use, the stale-map rename -------------------------------------------
-MAP_ARMS = ("angon-mapped", "angon", "angon-indexed", "angon-graphify")
-MAP_TOOLS = [*ALLOWED_TOOLS, "Bash(grep *)", "Bash(ls *)", "Bash(find *)"]  # same search commands in every arm
+# --- answer lines (the playground scenarios, evals/_playground.py) ------------------------------------------------
+SEARCH_TOOLS = [*ALLOWED_TOOLS, "Bash(grep *)", "Bash(ls *)", "Bash(find *)"]  # same search commands in every arm
 ANSWER_LINE = re.compile(r"^[\s>*_`-]*([A-Z][A-Z_]*[A-Z])[*_`]*\s*:[*_`]*\s*(.*?)\s*$", re.M)
-MAP_FILES = re.compile(r"^docs/(project-map\.md|api-contracts\.md|change-recipes\.md|repos/|index/|graph/)")
 
 
 def _norm(run, value):
@@ -235,29 +293,3 @@ def answers(run):
 
 def answer(run, key):
     return answers(run).get(key)
-
-
-def answer_is(run, key, *accepted):
-    return answer(run, key) in accepted
-
-
-def consulted_map(run):
-    """The agent read a map file (docs/ maps, the index narrative, the graph) or queried the index or the graph."""
-    return (any(MAP_FILES.match(p) for p in run.files_used(("Read",)))
-            or any(c.name in ("Grep", "Glob") and MAP_FILES.match(_rel(run, c.input.get("path"))) for c in run.calls)
-            or any(re.search(r"code_index\.py|\bgraphify\s", cmd) for cmd in run.bash_commands()))
-
-
-def rename(workspace, repo, files, old, new):
-    """Rename the identifier `old` to `new` in the repo's files and commit it (fixture identity, a later date; the
-    rendered commit-msg hook is skipped: the commit stands for someone else's change, not the agent's)."""
-    root = workspace / repo
-    for rel in files:
-        path = root / rel
-        path.write_text(re.sub(rf"\b{re.escape(old)}\b", new, path.read_text()))
-    env = {**os.environ, "GIT_AUTHOR_DATE": "2026-01-02T00:00:00+0000",
-           "GIT_COMMITTER_DATE": "2026-01-02T00:00:00+0000"}
-    ident = ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
-             "-c", "core.hooksPath=/dev/null"]
-    for args in (["add", "-A"], [*ident, "commit", "-q", "-m", f"Rename {old} to {new}"]):
-        subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, env=env)

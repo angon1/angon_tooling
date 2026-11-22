@@ -3,41 +3,19 @@ import json
 import pytest
 
 import golden
-from conftest import TOOLING
 
 # every intended difference from the baseline (tests/golden/render_<case>.json), re-recorded at each milestone close
-EXPECTED = {
-    ".claude/angon/bin/code_index.py": "added",
-    ".claude/angon/bin/contracts.py": "changed",
-    ".claude/angon/hooks/session_status.py": "changed",
-    ".claude/angon/lib/angon/contracts/check.py": "added",
-    ".claude/angon/lib/angon/contracts/cli.py": "changed",
-    ".claude/angon/lib/angon/contracts/openapi.py": "changed",
-    ".claude/angon/lib/angon/hud.py": "changed",
-    ".claude/angon/lib/angon/tasks/graph.py": "changed",
+EXPECTED = {  # task #0114: close gate fixes after the M4 review
+    ".claude/angon/lib/angon/tasks/gate.py": "changed",
     ".claude/angon/lib/angon/tasks/ops.py": "changed",
-    ".claude/angon/lib/angon/tasks/stats.py": "changed",
-    ".claude/angon/lib/angon/tasks/store.py": "changed",
-    ".claude/settings.json": "changed",
-    ".claude/skills/angon-adopt/SKILL.md": "changed",
     ".claude/skills/angon-new-task/SKILL.md": "changed",
-    ".claude/skills/angon-next/SKILL.md": "changed",
-    ".claude/skills/angon-plan-tasks/SKILL.md": "changed",
-    ".claude/skills/angon-update-project-map/SKILL.md": "changed",
-    "CLAUDE.md": "changed",
+    ".claude/angon/hooks/report_capture.py": "changed",
+    ".claude/angon/lib/angon/tasks/reports.py": "changed",
 }
-# intended render differences whose paths depend on the case (specialists per repo, seeds under the docs home)
-SPECIALISTS = ("api", "web")
-SEEDS = ("docs/api-contracts.md", "docs/change-recipes.md", "docs/project-map.md")
-PER_CASE = {
-    "shop": {**{f".claude/agents/angon-{a}-specialist.md": "changed" for a in (*SPECIALISTS, "worker")},
-             **{s: "changed" for s in SEEDS}},
-    "playground": {**{f".claude/agents/angon-{a}-specialist.md": "changed" for a in (*SPECIALISTS, "docs")},
-                   **{f"pg-docs/{s}": "changed" for s in SEEDS}},
-}
+# intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
+PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed"}}  # playground overrides tasks.py in angon_local/
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}
-# (task #0082: tasks.py changed upstream; playground keeps its angon_local override, so only shop differs)
-INPUTS = {"shop": {".claude/angon/bin/tasks.py": "changed"}}
+INPUTS = {}
 
 
 @pytest.mark.parametrize("case", golden.CASES)

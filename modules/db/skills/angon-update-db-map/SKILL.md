@@ -23,6 +23,3 @@ Arguments: `$ARGUMENTS` (a database name from `docs/db/README.md`, or `all`).
      host-side URL (localhost + the published port). Relay the message, and let the user fix the value.
    - Other connection errors: report them as printed (they never contain the password) and stop.
 3. Report the change summary it printed (tables added/removed, column changes, alembic revision).
-4. If the change affects an API (new or changed columns behind endpoints), mention that
-   `docs/api-contracts.md` or the repo maps may need `/angon-update-project-map` or
-   `/angon-update-repo-map <repo>`.

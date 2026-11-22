@@ -110,7 +110,7 @@ def test_session_status(proj):
     assert "0001_y [in_progress]" in out
     assert "svc-api: feature/x, clean" in out
     assert "svc-web: main" in out and "expects branch feature/0001-y" in out
-    assert "api: never mapped from code" in out
+    assert "Stale maps" not in out and "never mapped" not in out  # repo maps are gone (ADR 0014)
     assert "Queue" not in out and "envs/" not in out
     assert "Contracts" not in out and not (proj.root / ".claude/angon/state/contracts.json").exists()
     proj.tasks("new", "--slug", "p1", "--status", "planned", "--repos", "api")
@@ -152,7 +152,63 @@ def test_session_status_runs_the_binding_check_and_names_drift(proj):
     meta = json.loads(meta_path.read_text())
     meta_path.write_text(json.dumps({**meta, "contract": {"items": hashlib.sha256(b"y\n").hexdigest()}}))
     out = proj.hook("session_status.py", {}).stdout
+    assert "items → web: drift" in out  # no open task builds on 0001: nothing planned fixes it
+    proj.tasks("new", "--slug", "d", "--status", "planned")
+    dep_path = proj.root / "tasks/0002_d/task.json"
+    dep_path.write_text(json.dumps({**json.loads(dep_path.read_text()), "contract_ref": {"items": "0001"}}))
+    out = proj.hook("session_status.py", {}).stdout
     assert "  - items → web: pending 0001 (a planned contract change, half merged; informative)" in out
+
+
+def test_session_status_lists_prs_to_retarget_from_the_cache(proj):
+    import time
+    state = proj.root / ".claude/angon/state/prs.json"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    row = {"number": 5, "title": "t", "url": "https://h/5", "branch": "feature/b", "base": "feature/a"}
+    state.write_text(json.dumps({"written_at": time.time(), "repos": {
+        "svc-api": [{**row, "status": "retarget"}, {**row, "number": 6, "url": "https://h/6", "status": "open"}]}}))
+    out = proj.hook("session_status.py", {}).stdout
+    assert "PRs to retarget (base branch merged or closed; `gh pr edit <n> --base <base branch>`):" in out
+    assert "  - svc-api #5 https://h/5 (base feature/a)" in out and "#6" not in out
+    state.write_text(json.dumps({"written_at": time.time() - 3600, "repos": {"svc-api": [{**row, "status": "retarget"}]}}))
+    assert "retarget" not in proj.hook("session_status.py", {}).stdout  # too old: not shown
+
+
+def test_session_status_warns_about_another_active_coordinator_session(proj):
+    import time
+    sessions = proj.root / ".claude/angon/state/sessions"
+    out = proj.hook("session_status.py", {"session_id": "me-1"}).stdout
+    assert "Another coordinator session" not in out
+    assert (sessions / "me-1").exists()  # session status touches its own id too
+    (sessions / "other-session-42").touch()
+    os.utime(sessions / "other-session-42", (time.time() - 65,) * 2)
+    out = proj.hook("session_status.py", {"session_id": "me-1"}).stdout
+    assert ("⚠ Another coordinator session is active in this project_dir (other-se, 1 min ago): two writers in one "
+            "repo collide. Tell the user before writing to a repo.") in out
+    assert "Another coordinator session" not in proj.hook("session_status.py", {"session_id": "me-1",
+                                                                                "source": "clear"}).stdout
+    os.utime(sessions / "other-session-42", (time.time() - 121,) * 2)
+    assert "Another coordinator session" not in proj.hook("session_status.py", {"session_id": "me-1"}).stdout
+
+
+STANDING = "## Standing orders\n- push + PR after every task without asking\n\n- after a merge start the next task\n"
+
+
+def test_session_status_prints_standing_orders_of_in_progress_milestones(proj):
+    proj.tasks("new", "--type", "milestone", "--slug", "m4", "--title", "M4")
+    proj.tasks("new", "--type", "milestone", "--slug", "m5", "--status", "planned")
+    for name in ("0001_m4", "0002_m5"):
+        memo = proj.root / "tasks" / name / "memo.md"
+        memo.write_text(memo.read_text().replace("## Plan", STANDING + "\n## Plan", 1))
+    out = proj.hook("session_status.py", {}).stdout
+    assert ("Standing orders (milestone 0001 M4, tasks/0001_m4/memo.md):\n"
+            "  - push + PR after every task without asking\n"
+            "  - after a merge start the next task\n") in out
+    assert "0002" not in out.split("Standing orders", 1)[1]  # planned milestone: not shown
+    memo = proj.root / "tasks/0001_m4/memo.md"
+    memo.write_text(memo.read_text().replace("## Plan", "\n".join(f"- order {i}" for i in range(12)) + "\n## Plan", 1))
+    out = proj.hook("session_status.py", {}).stdout
+    assert "  - order 7\n  … (4 more lines in tasks/0001_m4/memo.md)" in out and "order 8" not in out
 
 
 def test_session_status_newest_handoff_by_mtime(proj):
@@ -165,63 +221,17 @@ def test_session_status_newest_handoff_by_mtime(proj):
     assert "newest handoff tasks/0001_y/handoff_2026-10-01.md" in proj.hook("session_status.py", {}).stdout
 
 
-def test_session_status_trunk_repo_and_hub_map(project):
+def test_session_status_trunk_repo(project):
     git_repo(project.root / "svc-api", {"app.py": "x\n"})
-    hub = git_repo(project.root / "svc-docs", {"README.md": "docs\n", ".gitignore": "tasks/\nnotes/\n"})
-    project.config(modules=["core", "tasks", "maps", "session-status"], repos=[
+    hub = git_repo(project.root / "svc-docs", {"README.md": "docs\n"})
+    project.config(modules=["core", "tasks", "session-status"], repos=[
         TWO_REPOS[0], {"name": "svc-docs", "alias": "docs", "path": "svc-docs", "workflow": "trunk",
-                       "test_command": None}],
-        layout={"home": "docs", "tracked": ["docs"], "status_page": "docs/project/status.md"})
+                       "test_command": None}])
     project.angon("render")
-    commit = lambda msg: subprocess.run(["git", "-C", str(hub), "-c", "user.email=t@t", "-c", "user.name=t",
-                                         "commit", "-qam" if msg == "readme" else "-qm", msg], check=True)
-    subprocess.run(["git", "-C", str(hub), "add", "docs"], check=True)
-    commit("maps seeded")
-    head = subprocess.run(["git", "-C", str(hub), "rev-parse", "--short", "HEAD"], capture_output=True,
-                          text=True).stdout.strip()
-    m = hub / "docs/repos/docs.md"
-    m.write_text(m.read_text().replace("Mapped at commit: -", f"Mapped at commit: {head}"))
-    project.tasks("new", "--slug", "t", "--repos", "docs")  # rewrites the tracked status page
-    subprocess.run(["git", "-C", str(hub), "add", "docs"], check=True)
-    commit("map + status")  # only map/status commits since the mapped one -> not stale
+    project.tasks("new", "--slug", "t", "--repos", "docs")
     (hub / "README.md").write_text("changed\n")
     out = project.hook("session_status.py", {}).stdout
-    assert "  - docs: map at" not in out and "  - docs: never mapped" not in out
     assert "svc-docs: main, 1 uncommitted change(s) (trunk repo" in out and "expects branch" not in out
-    commit("readme")  # content edit of an existing page in the hub: not structure
-    assert "  - docs: map at" not in project.hook("session_status.py", {}).stdout
-    (hub / "guide.md").write_text("new page\n")
-    subprocess.run(["git", "-C", str(hub), "add", "guide.md"], check=True)
-    commit("new page")
-    out = project.hook("session_status.py", {}).stdout
-    assert f"  - docs: map at {head}" in out and "(1 file(s) changed since: guide.md)" in out
-
-
-def test_session_status_map_lag_ignores_merges_releases_and_flags_unmerged(project):
-    repo = git_repo(project.root / "svc-api", {"app.py": "x\n", "pyproject.toml": 'name = "a"\nversion = "0.1.0"\n'})
-    project.config(modules=["core", "maps", "session-status"], repos=[TWO_REPOS[0]])
-    project.angon("render")
-    g = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t", *a],
-                                  check=True, capture_output=True, text=True).stdout.strip()
-    g("checkout", "-qb", "feature/x")
-    (repo / "app.py").write_text("y\n")
-    g("commit", "-qam", "feature")
-    mapped = g("rev-parse", "--short", "HEAD")
-    map_file = project.root / "docs/repos/api.md"
-    map_file.write_text(map_file.read_text().replace("Mapped at commit: -", f"Mapped at commit: `{mapped}`"))
-    g("checkout", "-q", "main")
-    status = lambda: project.hook("session_status.py", {}).stdout
-    assert "unmerged branch?" in status()  # the map describes code main does not have
-    g("merge", "-q", "--no-ff", "-m", "merge PR", "feature/x")
-    assert "  - api: map at" not in status() and "never mapped" not in status()  # backticks parsed; merge only
-    (repo / "pyproject.toml").write_text('name = "a"\nversion = "0.2.0"\n')
-    (repo / "uv.lock").write_text("lock\n")
-    g("add", "-A")
-    g("commit", "-qm", "release 0.2.0")
-    assert "  - api: map at" not in status()  # release-only
-    (repo / "app.py").write_text("z\n")
-    g("commit", "-qam", "code")
-    assert f"  - api: map at {mapped}" in status() and "(1 file(s) changed since: app.py)" in status()
 
 
 def test_session_status_detects_stale_config(proj):
@@ -328,3 +338,40 @@ def test_session_status_claude_code_version(proj, version, warned):
                          "mention it to the user."]
     else:
         assert lines == []
+
+
+# ---------------------------------------------------------------- report capture (tasks module, ADR 0018)
+
+def test_report_capture_is_registered_and_runs_in_the_instance(proj):
+    hooks = json.loads(proj.read(".claude/settings.json"))["hooks"]["SubagentStop"]
+    assert any("report_capture.py" in h["command"] for e in hooks for h in e["hooks"])
+    proj.tasks("new", "--slug", "x", "--type", "feature", "--repos", "api")
+    proc = proj.hook("report_capture.py", {"agent_type": "angon-api-specialist", "agent_id": "a1",
+                                           "last_assistant_message": "## Tests\n- ok\n"})
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, "", "")
+    report = next((proj.root / "tasks").glob("0001_*/reports/api_1.md")).read_text()
+    assert "- branch: feature/x\n" in report and report.endswith("---\n## Tests\n- ok\n")
+
+
+# ---------------------------------------------------------------- guards fail closed (task #0110)
+
+@pytest.mark.parametrize("hook,name", [("tooling_guard.py", "tooling-guard"), ("env_guard.py", "env-guard"),
+                                       ("git_guard.py", "git-guard"), ("tmp_guard.py", "tmp-guard")])
+def test_guard_crash_blocks(proj, hook, name):
+    proc = proj.hook(hook, [])  # valid JSON that is not an event: the guard crashes on event.get
+    assert proc.returncode == 2, proc.stderr
+    assert f"{name}: crashed (AttributeError: " in proc.stderr
+    assert "blocked to be safe" in proc.stderr and "`! <command>`" in proc.stderr
+
+
+def test_git_guard_blocks_when_git_times_out(proj, monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("git_guard_0110", proj.root / ".claude/angon/hooks/git_guard.py")
+    guard = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guard)
+
+    def hang(cmd, **kw):
+        raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+    monkeypatch.setattr(guard.subprocess, "run", hang)
+    with pytest.raises(guard.Blocked, match="did not answer"):
+        guard.check("git -C svc-api commit -m x", str(proj.root), {}, str(proj.root))

@@ -143,12 +143,53 @@ def load_config(project_dir, path=None):
             die(f"repo '{r['name']}': spec must be one of {', '.join(SPEC_FRAMEWORKS)} (or none)")
     if not isinstance((cfg.get("openspec") or {}).get("command", "openspec"), str):
         die('openspec.command must be a command string (e.g. "openspec" or "npx -y @fission-ai/openspec@1.14.1")')
+    close_checks(cfg)
     system_env(cfg)
     env_access(cfg)
     layout(cfg)
     models(cfg)
     contracts(cfg)
     return cfg
+
+
+CHECK_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
+
+
+def close_checks(cfg):
+    """Validate repos[].close_checks and repos[].test_paths (ADR 0017); every finding in one error."""
+    if str(TOOLING_ROOT) not in sys.path:
+        sys.path.insert(0, str(TOOLING_ROOT))  # `angon` must be the package, not this file (ADR 0010 name clash)
+    from angon.tasks.gate import RESERVED
+    findings = []
+    for r in cfg["repos"]:
+        where = f"repo '{r['name']}'"
+        checks = r.get("close_checks", [])
+        if not isinstance(checks, list):
+            findings.append(f"{where}: close_checks must be a list of {{name, command, paths}}")
+            checks = []
+        names = []
+        for i, c in enumerate(checks):
+            at = f"{where}: close_checks[{i}]"
+            if not isinstance(c, dict):
+                findings.append(f"{at} must be an object {{name, command, paths}}")
+                continue
+            name = c.get("name")
+            if not isinstance(name, str) or not CHECK_NAME_RE.match(name):
+                findings.append(f"{at}: name must match [a-z][a-z0-9-]{{0,30}}")
+            elif name in RESERVED:
+                findings.append(f"{at}: name '{name}' is reserved ({', '.join(RESERVED)})")
+            elif name in names:
+                findings.append(f"{at}: name '{name}' is used twice")
+            names.append(name)
+            if not isinstance(c.get("command"), str) or not c["command"].strip():
+                findings.append(f"{at}: command must be a non-empty command string")
+            if "paths" in c and not (isinstance(c["paths"], list) and all(isinstance(g, str) for g in c["paths"])):
+                findings.append(f"{at}: paths must be a list of globs (absent: any change)")
+        paths = r.get("test_paths", [])
+        if not (isinstance(paths, list) and all(isinstance(g, str) for g in paths)):
+            findings.append(f"{where}: test_paths must be a list of globs ([] turns the test-paths check off)")
+    if findings:
+        die("close checks are invalid:\n  " + "\n  ".join(findings))
 
 
 def contracts(cfg):
@@ -535,13 +576,10 @@ def build_context(cfg, enabled):
             f"- **angon-{repo_alias(r)}-specialist** — owns `{r.get('path', r['name'])}/`"
             f" ({r.get('description', '').strip() or ', '.join(r.get('stack', [])) or 'repo'})"
             + (f" · specs: {SPEC_NAMES[r['spec']]}" if r.get("spec") in SPEC_NAMES else "") for r in repos)
-        ctx["repo_maps_list"] = "\n".join(
-            f"  - `{r['name']}` → `docs/repos/{repo_alias(r)}.md`" for r in repos)
     else:
         ctx["repos_table"] = "_No repos yet._"
         ctx["repos_layout"] = "- _(no repos yet)_"
         ctx["specialists_list"] = "- _(no repos yet)_"
-        ctx["repo_maps_list"] = "- _(no repos yet)_"
     ctx["openspec_command"] = (cfg.get("openspec") or {}).get("command", "openspec")
     ctx["openspec_repos"] = ", ".join(f"`{r.get('path', r['name'])}/` ({repo_alias(r)})" for r in repos
                                       if r.get("spec") == "openspec") or "_none yet (repos[].spec)_"
@@ -550,13 +588,7 @@ def build_context(cfg, enabled):
     return ctx
 
 
-GIT_LEVELS = {
-    "ask": "commit and push only when the user asks, every single time",
-    "commit": "commit each green logical step of a task without asking (tests + lint pass first); push only "
-              "when the user asks",
-    "push": "commit each green step, push the task branch and open its PR without asking (trunk repo: push the "
-            "base branch); never merge",
-}
+GIT_LEVELS = ("ask", "commit", "push")  # meaning: "Git rules" in core/claude.md
 
 
 def git_level(repo):
@@ -588,7 +620,7 @@ def git_level_rules(cfg):
 
     for repo in cfg["repos"]:
         add(git_level(repo), f"git -C {repo.get('path', repo['name'])}")
-    strictest = min((git_level(r) for r in cfg["repos"]), key=list(GIT_LEVELS).index)
+    strictest = min((git_level(r) for r in cfg["repos"]), key=GIT_LEVELS.index)
     add(strictest, "git", may_allow=False)
     (allow if strictest == "push" else ask).extend(rules("gh pr create"))
     return allow, ask
@@ -608,7 +640,7 @@ def db_env_names(spec):
 WORK_DIR_ROLES = {
     "tasks": "one dir per task + generated tasks_map.json",
     "notes": "free-form notes, drafts, scratch that belongs to no task",
-    "docs": "project + repo maps, cross-service contracts, project docs",
+    "docs": "project map, project docs",
 }
 
 
@@ -711,6 +743,12 @@ def spec_section(spec, flow):
     return ""
 
 
+def commit_gated(cfg, ctx, repo):
+    """True when render installs the pre-commit commit gate (ADR 0019) in this repo."""
+    enabled = ctx["modules"].split(", ")
+    return "git-guard" in enabled and repo.get("workflow") != "trunk" and "pre-commit" in wanted_git_hooks(cfg, enabled)
+
+
 def repo_context(ctx, cfg, repo, profiles):
     names = repo.get("profiles", [])
     unknown = [n for n in names if n not in profiles]
@@ -730,7 +768,7 @@ def repo_context(ctx, cfg, repo, profiles):
         "repo_stack": ", ".join(repo.get("stack", [])) or "unknown",
         "repo_test_command": test_label(repo, "{}", "unknown — ask the coordinator"),
         "repo_lint_command": repo.get("lint_command") or "none configured (use the lint/format checks of the rules below)",
-        "repo_git": f"{git_level(repo)}: {GIT_LEVELS[git_level(repo)]}",
+        "repo_git": git_level(repo),
         "repo_workflow": ("trunk: work directly on the base branch, no task branch" if repo.get("workflow") == "trunk"
                           else "a task branch per task"),
         "repo_profiles": ", ".join(names) or "none",
@@ -738,8 +776,14 @@ def repo_context(ctx, cfg, repo, profiles):
         "repo_profiles_knowledge": joined("knowledge"),
         "repo_extra_rules": "\n".join(f"- {r}" for r in repo.get("rules", [])) or "_None._",
         "specialist_model": repo.get("model") or ctx["specialist_model"],
+        "repo_test_record": (f" Run them with `python3 .claude/angon/bin/tasks.py test <task id> --repo {repo['name']}` "
+                             f"(task id from the brief) before each commit: "
+                             f"{'the commit and ' if commit_gated(cfg, ctx, repo) else ''}"
+                             f"close need a green record of the committed tree."
+                             if "tasks" in ctx["modules"].split(", ") and (repo.get("test_command")
+                                                                         or repo.get("lint_command")) else ""),
         "repo_spec": spec_section(repo.get("spec"), "openspec" in ctx["modules"].split(", ")),
-        "repo_feature_line": ("\n  - **Feature impact:** none, or the requirements and scenarios of `docs/features/` "
+        "repo_feature_line": ("\n  - `## Feature impact` — none, or the requirements and scenarios of `docs/features/` "
                               "that you added or changed (in this task, from the brief's feature delta)"
                               if "docs" in ctx["modules"].split(", ") and repo.get("spec") in (None, "none") else ""),
         "repo_spec_line": {"openspec": "- Specs: OpenSpec. Current behavior is in `openspec/specs/`; behavior changes "
@@ -801,8 +845,7 @@ def dynamic_settings(cfg, enabled):
                       "Bash(.claude/angon/bin/prchecks *)"]  # read-only: polls a PR's checks
             allow += [f"Bash(python3 .claude/angon/bin/contracts.py {c})"  # read-only (ADR 0013)
                       for c in ("list", "list *", "show *", "who-consumes *", "diff *", "check")]  # `check --task` asks
-        if "maps" in enabled:  # read-only lint and code index lookups (`build` writes the index: asks)
-            allow += ["Bash(python3 .claude/angon/bin/check_maps.py)", "Bash(python3 .claude/angon/bin/check_maps.py *)"]
+        if "maps" in enabled:  # read-only code index lookups (`build` writes the index: asks)
             allow += [f"Bash(python3 .claude/angon/bin/code_index.py {c} *)" for c in ("query", "explain")]
         if "ops" in enabled:  # local dev services; nothing here deletes data (down keeps volumes)
             for target in ("help", "up", "down", "restart", "logs", "ps", "status", "test", "fresh-main"):
@@ -999,7 +1042,7 @@ def layout_links(cfg, project_dir, dry_run):
     return actions, warnings
 
 
-GIT_HOOKS = ("pre-push", "commit-msg")  # git-guard's githooks/<name>: installed into .git/hooks of every repo with task branches
+GIT_HOOKS = ("pre-push", "commit-msg", "pre-commit")  # git-guard's githooks/<name>: installed into .git/hooks of every repo with task branches
 GIT_HOOK_ORIG = ".angon-orig"  # a project's own hook, kept and chained by ours
 
 
@@ -1013,15 +1056,23 @@ def commit_pattern(fmt):
     return next((rx for rx, pattern_fmt in COMMIT_PATTERNS.values() if pattern_fmt == fmt), "")
 
 
-def git_hook_text(name, cfg):
+def wanted_git_hooks(cfg, enabled):
+    """The git hooks a branch repo gets: pre-push and commit-msg, plus the pre-commit commit gate (ADR 0019) with the
+    tasks module unless `git_guard.commit_gate` is false."""
+    gate = "tasks" in enabled and cfg.get("git_guard", {}).get("commit_gate", True)
+    return tuple(n for n in GIT_HOOKS if n != "pre-commit" or gate)
+
+
+def git_hook_text(name, cfg, project_dir):
     """The hook file for this config: modules/git-guard/githooks/<name> with @BASE_REF@, and the shell-quoted
-    @SUBJECT_RE@ and @COMMIT_FORMAT@ filled in."""
+    @SUBJECT_RE@, @COMMIT_FORMAT@ and @TASKS_PY@ (the instance's tasks.py, absolute) filled in."""
     conv = cfg.get("conventions", {})
     fmt = conv.get("commit_format", DEFAULT_COMMIT_FORMAT)
     return (module_file("git-guard", f"githooks/{name}").read_text()
             .replace("@BASE_REF@", f"refs/heads/{conv.get('base_branch', 'main')}")
             .replace("@SUBJECT_RE@", shlex.quote(commit_pattern(fmt)))
-            .replace("@COMMIT_FORMAT@", shlex.quote(fmt)))
+            .replace("@COMMIT_FORMAT@", shlex.quote(fmt))
+            .replace("@TASKS_PY@", shlex.quote(str(Path(project_dir).resolve() / LAYOUT["bin"] / "tasks.py"))))
 
 
 def hooks_dir(repo_dir):
@@ -1073,7 +1124,8 @@ def uninstall_git_hook(hooks, name, dry_run):
 def git_hooks(cfg, enabled, project_dir, previous, dry_run):
     """Install the git hooks in every configured repo that takes task branches (git-guard enabled), and remove them
     where they are no longer wanted: a trunk repo, a repo that left the config (`previous`, from the manifest), or
-    git-guard disabled. A missing or not-cloned repo dir is skipped quietly.
+    git-guard disabled; in a branch repo the pre-commit hook also when wanted_git_hooks drops it. A missing or
+    not-cloned repo dir is skipped quietly.
     Returns (repo paths that hold our hooks, action lines, warnings)."""
     wanted, unwanted = [], set(previous)
     for repo in cfg["repos"]:
@@ -1083,6 +1135,7 @@ def git_hooks(cfg, enabled, project_dir, previous, dry_run):
         else:
             unwanted.add(path)
     unwanted -= set(wanted)
+    names = wanted_git_hooks(cfg, enabled)
     installed, actions, warnings = [], [], []
     for path in wanted:
         hooks, hooks_path = hooks_dir(project_dir / path)
@@ -1090,7 +1143,7 @@ def git_hooks(cfg, enabled, project_dir, previous, dry_run):
             continue
         if hooks_path:
             warnings.append(f"{path}: core.hooksPath is set ({hooks_path}), so the angon git hooks "
-                            f"({', '.join(GIT_HOOKS)}) are not installed: base-branch pushes there are guarded by the "
+                            f"({', '.join(names)}) are not installed: base-branch pushes there are guarded by the "
                             f"Bash guard only and commit subjects are not checked. Add the checks to your hook "
                             f"manager yourself.")
             if any(git_hook_marker(n) in ((hooks / n).read_text(errors="replace") if (hooks / n).exists() else "")
@@ -1099,7 +1152,13 @@ def git_hooks(cfg, enabled, project_dir, previous, dry_run):
             continue
         rel = os.path.relpath(hooks, project_dir)
         for name in GIT_HOOKS:
-            action, warning = install_git_hook(hooks, name, git_hook_text(name, cfg), dry_run)
+            if name not in names:
+                done = uninstall_git_hook(hooks, name, dry_run)
+                if done:
+                    note = "; original restored" if done == "restored" else ""
+                    actions.append(f"- {rel}/{name} (git {name} hook{note})")
+                continue
+            action, warning = install_git_hook(hooks, name, git_hook_text(name, cfg, project_dir), dry_run)
             if warning:
                 warnings.append(f"{path}: {os.path.relpath(hooks, project_dir / path)}/{warning}")
                 continue
@@ -1124,6 +1183,9 @@ def inside_project(rel):
     (docs -> hub repo) are ours even though they resolve elsewhere."""
     p = Path(rel)
     return bool(p.parts) and not p.is_absolute() and ".." not in p.parts
+
+
+MAP_LEFTOVERS = ("docs/repos", "docs/api-contracts.md", "docs/change-recipes.md")  # dropped by ADR 0014
 
 
 def cmd_render(args):
@@ -1193,6 +1255,9 @@ def cmd_render(args):
     warnings += [f"{LOCAL_DIR}/{rel} overrides an upstream file that changed since the override was made: compare "
                  f"and merge (or delete the override if upstream now covers it)"
                  for rel, sha in overrides.items() if rel in old_overrides and old_overrides[rel] != sha]
+    warnings += [f"{LOCAL_DIR}/{rel}: upstream removed this file, so it now renders as a project file: delete it "
+                 f"unless you keep it on purpose" for rel in old_overrides
+                 if LOCAL_ROOT and (LOCAL_ROOT / rel).is_file() and not (TOOLING_ROOT / rel).is_file()]
     if not args.dry_run:
         for rel in seeded:
             (project_dir / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -1242,6 +1307,10 @@ def cmd_render(args):
     if (project_dir / "envs").is_dir():
         print("warning: envs/ is left over from the old env model: move its values into each repo's gitignored "
               ".env yourself, then delete envs/")
+    leftovers = [rel for rel in MAP_LEFTOVERS if (project_dir / rel).exists()]
+    if leftovers:
+        print(f"warning: {', '.join(leftovers)}: no longer used (ADR 0014): move what is still true (rules, proxies, "
+              "mismatches) into docs/project-map.md, then delete them (hub repo: commit it there)")
 
 
 def cmd_apply_config(args):
@@ -1659,8 +1728,8 @@ def setup_guide(cfg, enabled, project_dir, dir_name):
         steps.append("Start the local stack: make up (or ask Claude: /angon-ops). make status shows what runs.\n"
                      "If make says \"not configured yet\", run /angon-ops-setup in Claude first.")
     if "maps" in enabled:
-        steps.append("Build the maps (code orientation for the agents, generated per developer):\n"
-                     "/angon-update-repo-map all, then /angon-update-project-map"
+        steps.append("Build the code index (code orientation for the agents, generated per developer):\n"
+                     "python3 .claude/angon/bin/code_index.py build"
                      + (".\nWith the database running, also /angon-update-db-map all." if "db" in enabled else "."))
     if "tasks" in enabled:
         steps.append("Start working: ask Claude \"what is the next task?\", then \"ok, do it\".")

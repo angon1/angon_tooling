@@ -33,8 +33,8 @@ Arguments: `$ARGUMENTS`
      a repo. If a local-stack value is listed there, it belongs in `.env.example` as a dev-only default.
    - **layout:** a docs/hub repo (`layout.home`) is cloned like every other repo. The first render recreates
      the `tasks/`, `notes/`, `docs/` links into it.
-   - **not included:** private `tasks/` and `notes/`, and maps in an untracked `docs/`. The other developer
-     regenerates maps with `/angon-update-repo-map all` + `/angon-update-project-map`.
+   - **not included:** private `tasks/` and `notes/`, and an untracked `docs/`. The other developer builds the
+     code index with `code_index.py build` and writes the project map with `/angon-update-project-map`.
 4. Only the `.sh` file is sent. How the other developer uses it (the printed guide has the details):
    `bash setup_<project>.sh <parent_dir>` (`.` = here) → `cd <project dir>` → `claude` + `/angon-init` (it finds the config,
    offers to regenerate as-is or adjust personal settings such as the context window, and fills the local env
