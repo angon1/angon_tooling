@@ -432,6 +432,9 @@ GIT_GUARD_ROWS = [
     Row("V20", "svc-api", "git commit -qnm x", "block", "L1", note="short option cluster"),
     Row("V21", "svc-api", 'git commit -m "-n"', "allow", "", note="-n is the message, not an option"),
     Row("V22", "svc-api", "git commit -F msg.txt --amend", "allow", ""),
+    Row("V23", "svc-api", 'git -c core.hooksPath=/dev/null commit -m "[0001] x"', "block", "L1",
+        note="hooks path override skips the commit-msg hook, like --no-verify"),
+    Row("V24", "svc-api", 'git -c user.name=x commit -m "[0001] x"', "allow", "", note="another -c option"),
     # ---- class W: git run from the work dirs tasks/ and notes/ (incident 2026-10-27: tasks/ was a symlink into a
     #      hub repo, and `git add -A; git commit; git push` from a task dir pushed to the hub's main)
     Row("W01", "tasks/0001_x", "git add -A", "block", "L1", note="tasks/ is a symlink into hub/"),

@@ -11,9 +11,14 @@ EXPECTED = {  # task #0114: close gate fixes after the M4 review
     ".claude/skills/angon-new-task/SKILL.md": "changed",
     ".claude/angon/hooks/report_capture.py": "changed",
     ".claude/angon/lib/angon/tasks/reports.py": "changed",
+    ".claude/angon/hooks/git_guard.py": "changed",  # task #0127: core.hooksPath on commit
+    ".claude/agents/angon-api-specialist.md": "changed",  # task #0127: run_in_background for long suites
+    ".claude/agents/angon-web-specialist.md": "changed",
 }
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
-PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed"}}  # playground overrides tasks.py in angon_local/
+PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed",  # playground overrides tasks.py in angon_local/
+                     ".claude/agents/angon-worker-specialist.md": "changed"},
+            "playground": {".claude/agents/angon-docs-specialist.md": "changed"}}
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}
 INPUTS = {}
 

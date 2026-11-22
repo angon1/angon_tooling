@@ -889,7 +889,8 @@ def test_specialist_records_its_test_run_with_tasks_module(project):
     project.config(modules=["core", "tasks", "specialists"],
                    repos=[TWO_REPOS[0], {**TWO_REPOS[1], "test_command": None}])
     project.angon("render")
-    assert "tasks.py test <task id> --repo svc-api`" in project.read(".claude/agents/angon-api-specialist.md")
+    api = project.read(".claude/agents/angon-api-specialist.md")
+    assert "tasks.py test <task id> --repo svc-api`" in api and "`run_in_background`" in api
     assert "tasks.py test" not in project.read(".claude/agents/angon-web-specialist.md")
     project.config(modules=["core", "specialists"], repos=[TWO_REPOS[0]])
     project.angon("render")
