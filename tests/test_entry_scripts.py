@@ -16,9 +16,7 @@ BOOTSTRAP = 'sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] /
 CALLS = ("sys.exit({name}())",  # F1: argv, stdin and CLAUDE_PROJECT_DIR are read by the library
          "sys.exit({name}(project_dir=Path(os.path.abspath(__file__)).parents[3]))")  # F2: project_dir from the path
 GUARDS = ("tooling", "tmp", "env", "git")
-NOT_YET = {  # fat entry scripts still to move (emptied commit by commit, then removed)
-    "components/maps/bin/code_index.py",
-}
+NOT_YET = set()  # fat entry scripts still to move (emptied commit by commit, then removed)
 
 
 def entry_scripts(root):
