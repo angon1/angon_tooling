@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """PreToolUse hook: block writes to /tmp, /var/tmp and $TMPDIR.
 
 Bash commands are checked word by word: text that merely mentions a temp path is not a target and passes —

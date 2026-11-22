@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """PreToolUse hook: keep env VALUES out of the agent's context and out of files.
 
 Blocks (exit 2):

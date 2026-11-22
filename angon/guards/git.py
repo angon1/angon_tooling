@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """PreToolUse hook (Bash): enforce git rules that must not depend on the model remembering them.
 
 Blocks (exit 2, reason on stderr):

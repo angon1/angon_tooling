@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """PreToolUse hook: project sessions do not edit angon_tooling/ (the upstream starting point).
 
 The project's own tooling changes go to angon_local/ (same layout, overlaid on render). Owners of a fork who

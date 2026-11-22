@@ -315,7 +315,7 @@ def test_session_status_flags_db_maps(proj):
 
 
 def test_alembic_heads_branches(tmp_path):
-    m = load(TOOLING / "components/session-status/hooks/session_status.py", "session_status")
+    from angon import status as m
     assert m.alembic_heads(str(tmp_path)) is None
     migration(tmp_path, "a", None)
     migration(tmp_path, "b", "a")
