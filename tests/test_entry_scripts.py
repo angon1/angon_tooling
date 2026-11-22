@@ -17,7 +17,6 @@ CALLS = ("sys.exit({name}())",  # F1: argv, stdin and CLAUDE_PROJECT_DIR are rea
          "sys.exit({name}(project_dir=Path(os.path.abspath(__file__)).parents[3]))")  # F2: project_dir from the path
 GUARDS = ("tooling", "tmp", "env", "git")
 NOT_YET = {  # fat entry scripts still to move (emptied commit by commit, then removed)
-    "components/tmp-guard/hooks/tmp_guard.py",
     "components/env/hooks/env_guard.py", "components/git-guard/hooks/git_guard.py",
     "components/session-status/hooks/session_status.py", "components/handoff/hooks/context_monitor.py",
     "components/hud/hooks/usage_guard.py", "components/tasks/hooks/report_capture.py",
