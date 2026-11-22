@@ -8,7 +8,7 @@ instead of failing silently.
 
 ### Requirement: Claude Code version warning
 The session status SHALL add one line to the `[angon status]` block when the installed Claude Code (read from
-`claude --version`) is outside the tested major.minor range (`TESTED_CLAUDE_CODE` in `session_status.py`), and
+`claude --version`) is outside the tested major.minor range (`TESTED_CLAUDE_CODE` in `angon/status.py`), and
 SHALL add nothing when the version is inside the range or cannot be read.
 Refs: task #0038
 

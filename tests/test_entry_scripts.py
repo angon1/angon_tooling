@@ -16,7 +16,6 @@ BOOTSTRAP = 'sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1] /
 CALLS = ("sys.exit({name}())",  # F1: argv, stdin and CLAUDE_PROJECT_DIR are read by the library
          "sys.exit({name}(project_dir=Path(os.path.abspath(__file__)).parents[3]))")  # F2: project_dir from the path
 GUARDS = ("tooling", "tmp", "env", "git")
-NOT_YET = set()  # fat entry scripts still to move (emptied commit by commit, then removed)
 
 
 def entry_scripts(root):
@@ -66,20 +65,15 @@ def target(path):
     return imp.module, imp.names[0].name
 
 
-def thin_scripts():
-    return [p for p in entry_scripts(TOOLING) if p.relative_to(TOOLING).as_posix() not in NOT_YET]
-
-
 def test_entry_scripts_are_bootstrap_plus_one_call():
     scripts = entry_scripts(TOOLING)
     assert len(scripts) >= 18
-    assert NOT_YET <= {p.relative_to(TOOLING).as_posix() for p in scripts}  # no stale entry
-    found = [v for p in thin_scripts() for v in violations(p)]
+    found = [v for p in scripts for v in violations(p)]
     assert found == []
 
 
 def test_entry_targets_exist_and_bin_keeps_the_exec_bit():
-    for p in thin_scripts():
+    for p in entry_scripts(TOOLING):
         module, name = target(p)
         assert callable(getattr(importlib.import_module(module), name)), p
         if p.parent.name == "bin":
@@ -125,13 +119,11 @@ def loaded_angon_modules(module):
 
 @pytest.mark.parametrize("guard", GUARDS)
 def test_a_guard_imports_only_its_own_module(guard):
-    if not (TOOLING / "angon/guards" / f"{guard}.py").exists():
-        pytest.skip("not moved yet")
     assert loaded_angon_modules(f"angon.guards.{guard}") == ["angon", "angon.guards", f"angon.guards.{guard}"]
 
 
 def test_no_hook_imports_render_or_config():
-    for p in thin_scripts():
+    for p in entry_scripts(TOOLING):
         if p.parent.name != "hooks":
             continue
         loaded = loaded_angon_modules(target(p)[0])

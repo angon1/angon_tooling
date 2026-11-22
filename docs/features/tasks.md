@@ -3,7 +3,7 @@
 ## Purpose
 Task bookkeeping in `tasks/`: the dependency and parent graph, the queue (`next`), what closing a task unlocks
 (`after_close`) and the status page. The logic is the `angon.tasks` library (`angon/tasks/`); `tasks.py`
-(`components/tasks/bin/tasks.py`) is its command line. This file covers the graph rules fixed in task #0025; the rest
+(`components/tasks/bin/tasks.py`, logic: `angon/tasks/cli.py`) is its command line. This file covers the graph rules fixed in task #0025; the rest
 of the capability is documented when a task changes it.
 
 ## Requirements

@@ -1,7 +1,7 @@
 # env-guard
 
 ## Purpose
-The PreToolUse hook `components/env/hooks/env_guard.py` keeps env values out of the agent's context and out of
+The PreToolUse hook `components/env/hooks/env_guard.py` (logic: `angon/guards/env.py`) keeps env values out of the agent's context and out of
 files: it blocks reads of env files, environment dumps and printing of secret variables. It is an accident
 guard, not a security boundary. Env access modes per repo (`allowed` | `local` | `forbidden`, ADR 0007) decide
 what is open. This file covers the cases added in tasks #0028 and #0048; the rest of the capability is
