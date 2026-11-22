@@ -25,8 +25,8 @@ HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2[ \t]*(?=\n|$)
 
 def message():
     return ("tooling-guard: blocked — angon_tooling/ is the upstream starting point and is not edited from a project "
-            "session. Put the project's tooling change in angon_local/ (same layout: angon_local/modules/<module>/..., "
-            "angon_local/profiles/<name>.md — copy the upstream file there and edit it), then run "
+            "session. Put the project's tooling change in angon_local/ (same layout: "
+            "angon_local/components/<component>/..., angon_local/profiles/<name>.md — copy the upstream file there and edit it), then run "
             "`python3 angon_tooling/scripts/angon.py render`; log ideas worth sending upstream in "
             "notes/angon_feedback.md. (Working on your own fork? Set \"tooling\": {\"editable\": true} in the config.)")
 

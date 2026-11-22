@@ -16,6 +16,9 @@ EXPECTED = {  # task #0114: close gate fixes after the M4 review
     ".claude/agents/angon-web-specialist.md": "changed",
     ".claude/angon/lib/angon/prs.py": "changed",  # task #0128: comment names components/tasks/bin/prchecks
     ".claude/angon/lib/angon/components.py": "changed",  # task #0128: validator over several roots, load_merged
+    ".claude/angon/hooks/tooling_guard.py": "changed",  # task #0128: texts naming angon_local/components/...
+    ".claude/rules/angon-tooling.md": "changed",
+    ".claude/skills/angon-start/SKILL.md": "changed",
 }
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
 PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed",  # playground overrides tasks.py in angon_local/

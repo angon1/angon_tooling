@@ -1,6 +1,8 @@
 # 0010 — Target structure and naming
 
-- **Status:** accepted
+- **Status:** accepted. Amended 2026-11-22 by task #0128 (decided by: project owner, 2026-11-22, task #0128):
+  step 3 row 1 (`modules/` -> `components/`) ran before steps 1-2, because the rename touches about 15 lines of
+  `scripts/angon.py` and the logic extraction then writes thin entry scripts on their final paths
 - **Date:** 2026-11-16
 - **Decided by:** project owner, 2026-11-16, task #0057
 

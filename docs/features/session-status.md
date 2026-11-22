@@ -1,7 +1,7 @@
 # session-status
 
 ## Purpose
-The `[angon status]` block the SessionStart hook (`modules/session-status/hooks/session_status.py`) adds to a new
+The `[angon status]` block the SessionStart hook (`components/session-status/hooks/session_status.py`) adds to a new
 session's context. This file covers what task #0109 added; the rest of the block (tasks, queue, repos, contracts, PRs to
 retarget, version, stale instance) is documented in `hud.md`, `contracts.md` and `claude-code-compat.md`.
 

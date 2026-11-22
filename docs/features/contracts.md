@@ -412,7 +412,7 @@ CLAUDE.md fragment, seed or stack profile tells a plan or a task to write shapes
 Refs: ADR 0013, ADR 0014 · task #0085, task #0105
 
 #### Scenario: No contradicting sentence
-- **GIVEN** the prose under `modules/` and `profiles/`
+- **GIVEN** the prose under `components/` and `profiles/`
 - **WHEN** it is searched for the sentences ADR 0013 section 6 replaces
 - **THEN** none is found
 

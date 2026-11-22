@@ -18,6 +18,23 @@ version.
 - README: a commit in a linked worktree matches no configured repo and passes the commit gate (documented limit,
   M4 review F8). `docs/baselines/2026-11-21_evals.md` records the always-loaded words of a task session (`CLAUDE.md`
   plus `angon-tasks.md`: 2548) next to the 1902-word `CLAUDE.md` budget (M4 review F9).
+- `modules/<name>/` is now `components/<name>/` and `module.json` is `component.json` (ADR 0010 step 3, task
+  #0128); the project overlay follows: `angon_local/components/<name>/`. Render, apply-config, discover and
+  export-setup stop with a message on the old `angon_local/modules/` dir or a left `module.json`, no fallback.
+- Render validates `component.json` of every component found (upstream merged with `angon_local/`) against the
+  ADR 0011 schema before it writes: unknown keys, `requires` cycles or unknown names, undeclared files under
+  `templates/`, a destination owned twice. `core`, `docs` and `tasks` declare their `templates/` files; the unused
+  `dirs` key is gone. The instance output is unchanged except three texts that name the upstream path
+  (`tooling_guard.py`, `angon-tooling.md`, `/angon-start`). Task #0128.
+
+### Migration from 0.6.0
+1. A project with `angon_local/modules/`: move it to `angon_local/components/` and rename each `module.json` there
+   to `component.json`. A local `component.json` follows ADR 0011: `description` and `requires` are required,
+   unknown keys are an error (`dirs` is gone), and every file under the component's `templates/` is declared in
+   `templates`. Render stops with a message until then.
+2. Re-render. The first render after the move does not report drifted overrides (their recorded paths changed):
+   compare each `angon_local/components/...` override with its upstream file once.
+3. An editable or forked tooling: upstream paths `modules/<name>/...` are now `components/<name>/...`.
 
 ## [0.6.0] - 2026-11-21
 M4 Consistency: what depended on model obedience is enforced by scripts (ADR 0015, accepted: every synthesis §7.3,
