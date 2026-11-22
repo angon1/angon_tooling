@@ -7,6 +7,7 @@ from angon.config import export_setup
 from angon.config.discover import infer_commit_convention
 from angon.config.load import git_level
 from angon.render.context import git_level_rules
+from angon.render.plan import claude_md_soft_limit_warning, claude_md_words
 from conftest import ALL_COMPONENTS, TOOLING, TWO_REPOS, git_repo
 
 
@@ -120,6 +121,37 @@ def test_errors(project):
     assert "unknown stack" in project.angon("render", check=False).stderr
     project.config(components=["core"], repos=[TWO_REPOS[0], {**TWO_REPOS[1], "alias": "api"}])
     assert "aliases must be unique" in project.angon("render", check=False).stderr
+
+
+CLAUDE_MD = "<!-- note -->\n\n# Guide\nintro words\n@docs/project-map.md\n\n## Big\none two three four\n\n## Small\none\n\n## Mid\none two\n\n## Tiny\n"
+
+
+def test_claude_md_words_skip_import_lines():
+    assert claude_md_words(CLAUDE_MD) == 22  # every word but the `@docs/...` import line
+
+
+def test_claude_md_soft_limit_warning():
+    """Task #0132: one line over the limit, naming the count, the key and the three largest sections."""
+    assert claude_md_soft_limit_warning(CLAUDE_MD, 22) is None
+    assert claude_md_soft_limit_warning(CLAUDE_MD, 21) == (
+        "CLAUDE.md has 22 words > core.claude_md_words_soft_limit 21: review what can move to path-scoped rules or "
+        "skills (angon_local/); largest sections: Big 6, Mid 4, Small 3")
+
+
+def test_render_warns_over_the_claude_md_soft_limit(project):
+    project.config(core={"claude_md_words_soft_limit": 100})
+    out = project.angon("render").stdout
+    warnings = [line for line in out.splitlines() if line.startswith("warning: CLAUDE.md has ")]
+    assert len(warnings) == 1 and "> core.claude_md_words_soft_limit 100:" in warnings[0]
+    project.config()  # default 3000: a core-only CLAUDE.md is far below
+    assert "warning: CLAUDE.md" not in project.angon("render").stdout
+
+
+@pytest.mark.parametrize("value", [0, -5, "2000", True, 1.5])
+def test_claude_md_soft_limit_must_be_a_positive_integer(project, value):
+    project.config(core={"claude_md_words_soft_limit": value})
+    proc = project.angon("render", check=False)
+    assert proc.returncode == 1 and "core.claude_md_words_soft_limit must be a positive integer" in proc.stderr
 
 
 GH_MERGE_DENY = ["Bash(gh pr merge)", "Bash(gh pr merge *)"]

@@ -10,12 +10,12 @@ from pathlib import Path
 
 from angon.config.base import (COMPONENTS_DIR, CONFIG_REL, LOCAL_DIR, MANIFEST_REL, TOOLING_ROOT, WORK_DIRS, die,
     tooling_state, tooling_version)
-from angon.config.load import layout, load_config
+from angon.config.load import claude_md_words_soft_limit, layout, load_config
 from angon.overlay import overlay_digest
 from angon.render import overlay
 from angon.render.githooks import git_hooks, inside_project
 from angon.render.overlay import component_meta, local_overrides, rename_warnings, use_local_overlay
-from angon.render.plan import expand_repos, plan_outputs
+from angon.render.plan import claude_md_soft_limit_warning, expand_repos, plan_outputs
 from angon.render.state import STATE_REL, prune_state
 
 
@@ -141,6 +141,9 @@ def cmd_render(args):
         renames.update(component_meta(name).get("renamed", {}))
     warnings = rename_warnings(project_dir, [Path(r) for r in removed], outputs, renames)
     warnings += [f"manifest entry {p} is outside project_dir: ignored" for p in outside]
+    budget = claude_md_soft_limit_warning(outputs[Path("CLAUDE.md")][0].decode(), claude_md_words_soft_limit(cfg))
+    if budget:
+        warnings.append(budget)
     if (cfg.get("specialists") or {}).get("model"):
         warnings.append("specialists.model is the old key: move it to models.specialists (models also sets the "
                         "coordinator and helper models)")

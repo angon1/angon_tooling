@@ -5,6 +5,7 @@ import re
 import pytest
 
 import golden
+from angon.render.plan import claude_md_words
 
 SHINGLE = 15  # words: long enough that shared phrasing ("run the repo's test command") is not a copied rule
 # Tooling regression ratchet on a fixed fixture (`shop`), not a limit on a user's project (F13 target 1908 words,
@@ -59,8 +60,7 @@ def test_no_rule_block_in_two_rendered_files(shop):
 
 
 def test_claude_md_word_budget(shop):
-    lines = (shop / "CLAUDE.md").read_text().splitlines()
-    count = len(" ".join(line for line in lines if not line.lstrip().startswith("@")).split())
+    count = claude_md_words((shop / "CLAUDE.md").read_text())
     assert count <= LIMIT, f"rendered CLAUDE.md has {count} words, budget {LIMIT}"
 
 

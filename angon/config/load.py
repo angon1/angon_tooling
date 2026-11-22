@@ -97,6 +97,7 @@ def load_config(project_dir, path=None):
     layout(cfg)
     models(cfg)
     contracts(cfg)
+    claude_md_words_soft_limit(cfg)
     return cfg
 
 
@@ -142,6 +143,18 @@ def contracts(cfg):
     findings = registry.validate(cfg)
     if findings:
         die("contracts: the registry is invalid:\n  " + "\n  ".join(findings))
+
+
+DEFAULT_CLAUDE_MD_WORDS_SOFT_LIMIT = 3000  # above a `recommended` render (about 2600 words), task #0132
+
+
+def claude_md_words_soft_limit(cfg):
+    """core.claude_md_words_soft_limit: render warns (never fails) when CLAUDE.md has more words."""
+    value = (cfg.get("core") or {}).get("claude_md_words_soft_limit", DEFAULT_CLAUDE_MD_WORDS_SOFT_LIMIT)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        die(f"core.claude_md_words_soft_limit must be a positive integer (the soft word limit of CLAUDE.md; "
+            f"default {DEFAULT_CLAUDE_MD_WORDS_SOFT_LIMIT}), not {value!r}")
+    return value
 
 
 def models(cfg):
