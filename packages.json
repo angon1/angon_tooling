@@ -1,0 +1,50 @@
+{
+  "packages": {
+    "tasks": {
+      "description": "Tasks and planning: queue, task dirs, handoff, session status, tooling feedback",
+      "components": ["tasks", "handoff", "session-status", "feedback"]
+    },
+    "guards": {
+      "description": "Guardrails: git rules and hooks, no system temp, permission rules per git level",
+      "components": ["git-guard", "tmp-guard", "permissions"]
+    },
+    "specialists": {
+      "description": "One specialist agent per repo with its stack rules",
+      "components": ["specialists"]
+    },
+    "maps": {
+      "description": "Project map and the deterministic code index",
+      "components": ["maps"]
+    },
+    "docs": {
+      "description": "Versioned docs: ADRs, architecture, features, docs templates",
+      "components": ["docs"]
+    },
+    "environment": {
+      "description": "Secrets and environment: repo .env files, envrun, env guard",
+      "components": ["env"]
+    },
+    "services": {
+      "description": "Run the project's services: Makefile, /angon-ops, log reader",
+      "components": ["ops"]
+    },
+    "databases": {
+      "description": "Databases: db specialist with MCP servers, schema maps (needs a databases map in the config)",
+      "components": ["db"]
+    },
+    "statusline": {
+      "description": "Status line HUD: task, context, usage, branches and PRs",
+      "components": ["hud"]
+    },
+    "openspec": {
+      "description": "OpenSpec change flow for repos with spec: openspec (needs the openspec CLI)",
+      "components": ["openspec"]
+    }
+  },
+  "presets": {
+    "recommended": {
+      "description": "Everything a typical project needs",
+      "packages": ["tasks", "guards", "specialists", "maps", "docs", "environment", "services"]
+    }
+  }
+}

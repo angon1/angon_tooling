@@ -68,6 +68,8 @@ EXPECTED = {  # task #0114: close gate fixes after the M4 review
     ".claude/skills/angon-adopt/SKILL.md": "changed",
     ".claude/skills/angon-init/SKILL.md": "changed",
     "CLAUDE.md": "changed",  # Repos table column "tech", specialists fragment
+    # task #0137: packages.json resolver
+    ".claude/angon/lib/angon/packages.py": "added",
 }
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
 PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed",  # playground overrides tasks.py in angon_local/
