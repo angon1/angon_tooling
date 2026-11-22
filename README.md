@@ -177,6 +177,34 @@ Stacks live in `stacks/` (see its README): a repo lists its stacks in `repos[].s
 detected technology tokens that `discover` matches against each stack's `tech_tokens` to suggest them. Maps are in `docs/`, not `.claude/`, because Claude Code
 asks for approval on every agent write under `.claude/`.
 
+### Packages and presets
+`packages.json` groups the components into packages (what a user needs) and packages into presets (ADR 0021):
+
+| package | components |
+|---|---|
+| `tasks` | tasks, handoff, session-status, feedback |
+| `guards` | git-guard, tmp-guard, permissions |
+| `specialists`, `maps`, `docs`, `openspec` | the component of the same name |
+| `environment` | env |
+| `services` | ops |
+| `databases` | db (needs a `databases` map in the config) |
+| `statusline` | hud |
+
+The one preset, `recommended`, is tasks, guards, specialists, maps, docs, environment and services. In the config:
+```json
+"packages": ["recommended", "databases"],
+"components": ["journeys"]
+```
+- `packages` is required (it may be `[]`); it takes package and preset names. `components` (optional) adds single
+  components, e.g. a local one from `angon_local/components/`. `core` is always on.
+- The config is a set: render adds every `requires`, then orders the result canonically (`core`, the
+  `packages.json` order, local components by name). Any spelling of the same set renders the same.
+- Packages are only a way to write the config: the manifest's `components` is what an instance has, and every
+  check works on components. `requires` may cross packages (`guards` needs the `tasks` component); `discover`
+  reports each package's `needs`.
+- Presets and packages are resolved at every render: render prints `components changed: +x, -y` when an upgrade
+  or a config edit changes the set. To leave out one component of a preset, name packages or components instead.
+
 Component layout (all parts optional except `component.json`):
 ```
 component.json   {"description": ..., "requires": [...], "skills": {"<skill>": "use it when ..."},
