@@ -39,13 +39,21 @@ EXPECTED = {  # task #0114: close gate fixes after the M4 review
     ".claude/angon/lib/angon/tasks/prchecks.py": "added",
     ".claude/angon/bin/fresh_main.py": "changed",
     ".claude/angon/bin/prchecks": "changed",
+    ".claude/angon/lib/angon/env/__init__.py": "added",
+    ".claude/angon/lib/angon/env/envrun.py": "added",
+    ".claude/angon/lib/angon/db/__init__.py": "added",
+    ".claude/angon/lib/angon/db/mcp.py": "added",
+    ".claude/angon/lib/angon/db/dbmap.py": "added",
 }
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
 PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed",  # playground overrides tasks.py in angon_local/
                      ".claude/agents/angon-worker-specialist.md": "changed"},
             "playground": {".claude/agents/angon-docs-specialist.md": "changed",
                            # task #0129: thin entry scripts of the env and db modules (enabled here only)
-                           ".claude/angon/hooks/env_guard.py": "changed"}}
+                           ".claude/angon/hooks/env_guard.py": "changed",
+                           ".claude/angon/bin/envrun": "changed",
+                           ".claude/angon/bin/dbmcp": "changed",
+                           ".claude/angon/bin/dbmap.py": "changed"}}
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}
 INPUTS = {"playground": {  # task #0128: angon_local/modules/ -> angon_local/components/, module.json -> component.json
     "angon_local/modules/journeys/claude.md": "removed",

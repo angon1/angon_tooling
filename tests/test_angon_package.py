@@ -31,7 +31,8 @@ def test_init_is_empty_and_imports_are_stdlib():
                      else [node.module] if isinstance(node, ast.ImportFrom) and node.level == 0 else [])
             for name in names:
                 top = name.split(".")[0]
-                assert top in sys.stdlib_module_names or top == "angon", f"{path}: {name}"
+                lazy_psycopg = (top, path.relative_to(TOOLING).as_posix()) == ("psycopg", "angon/db/dbmap.py")
+                assert top in sys.stdlib_module_names or top == "angon" or lazy_psycopg, f"{path}: {name}"
 
 
 def test_unknown_when_no_version_file(tmp_path):
