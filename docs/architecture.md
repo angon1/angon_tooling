@@ -36,7 +36,8 @@ a project map with a code index, and guards. It is rendered into a project direc
   `docs/index/code-index.json` from the repos' tracked files and the contract registry, `query` / `explain` read it.
 - `components/<component>/` — one directory per component (ADR 0010): `component.json` (ADR 0011, validated by
   `angon/components.py` at render), its `CLAUDE.md` fragment, skills, agents, rules, entry scripts in `bin/` and
-  `hooks/`, and files to copy. An entry script is only the path bootstrap (`../lib` from its own location) and one
+  `hooks/`, and every file to copy in `templates/` (declared in `component.json` with its destination and kind:
+  `managed` is overwritten on every render, `seed` is written once and then belongs to the project). An entry script is only the path bootstrap (`../lib` from its own location) and one
   call into the library (`tests/test_entry_scripts.py` enforces the shape); render copies it to the stable instance
   path `.claude/angon/bin|hooks/<file>`.
 - `stacks/` — per-technology knowledge (`stacks/<name>.md`) given to repo specialists through `repos[].stacks`.

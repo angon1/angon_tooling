@@ -173,7 +173,8 @@ Each component in `components/<name>/` is self-contained and optional (`core` is
 | `openspec` | opt-in, for repos with `"spec": "openspec"`: a behavior-changing task is one OpenSpec change (`new change` → artifacts as the plan → `validate --strict` → `archive` on the task branch), `/angon-openspec`, read-only CLI calls allowlisted. Needs the user-installed `openspec` CLI (`openspec.command`). Without it, spec repos are still detected (discover, session-status drift + active changes) and respected (specialist reads the specs, reports the spec delta) |
 | `docs` | versioned docs convention: per-repo `docs/` (README, architecture, ADRs), project-wide hub (`layout.home`), ADR/docs templates, when a decision needs an ADR (written in the task, checked at close), features (`docs/features/<capability>.md`: requirements + GIVEN/WHEN/THEN scenarios in OpenSpec format; planning drafts the delta, the delivering task writes it, specialists report "Feature impact"), no user quotes in tracked docs; the full rules in path-scoped `.claude/rules/angon-docs.md` |
 
-Stacks live in `stacks/` (see its README). Maps are in `docs/`, not `.claude/`, because Claude Code
+Stacks live in `stacks/` (see its README): a repo lists its stacks in `repos[].stacks`; `repos[].tech` holds the
+detected technology tokens that `discover` matches against each stack's `tech_tokens` to suggest them. Maps are in `docs/`, not `.claude/`, because Claude Code
 asks for approval on every agent write under `.claude/`.
 
 Component layout (all parts optional except `component.json`):
@@ -182,14 +183,16 @@ component.json   {"description": ..., "requires": [...], "skills": {"<skill>": "
                   "renamed": {...}, "templates": {"<file>": {"dest": ..., "kind": "managed|seed"}}}
                  (schema: ADR 0011, checked at render; skills → the routing table in CLAUDE.md, every skill needs
                  an entry, a test checks it; every file under templates/ is declared)
+templates/<src>  every file to copy, at its declared "dest" (relative to project_dir, may hold __repo__):
+                 managed -> copied byte for byte on every render, manifest-tracked (the exec bit comes along;
+                            e.g. .claude/angon/templates/memo.md, angon-get-fresh-main.sh)
+                 seed    -> written once if missing (.md rendered), then project-owned; never overwritten
+                            (e.g. docs/project-map.md, Makefile)
 claude.md        fragment appended to the generated CLAUDE.md ({{var}} placeholders rendered)
 skills/<name>/   -> .claude/skills/<name>/   (.md rendered)
 agents/*.md      -> .claude/agents/           (rendered)
 rules/*.md       -> .claude/rules/            (rendered)
 bin/, hooks/     -> .claude/angon/bin|hooks/  (copied)
-root/            -> <project_dir>/            (copied; user-facing helpers such as angon-get-fresh-main.sh)
-templates/       -> .claude/angon/templates/  (copied)
-seed/<path>      -> <project_dir>/<path>      (rendered once if missing, then project-owned; never overwritten)
 settings.json    deep-merged into .claude/settings.json
 ```
 A `__repo__` in a file path renders that file once per repo, named by the repo alias, with extra variables:

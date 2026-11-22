@@ -38,6 +38,15 @@ version.
   `settings`, `plan`, `commands`); `scripts/setup_template.sh` is now `angon/config/setup_template.sh`. The command,
   its help and its output are unchanged. `python3 -m angon` now runs every command (`render`, `discover`, ...), and
   `scripts/angon.py contracts ...` works too. A rendered instance differs only in `.claude/angon/lib/angon/`.
+- Every file a component copies lives in its `templates/` and is declared in `component.json` with its `dest` and
+  `kind` (ADR 0010 step 3, ADR 0011, task #0130): `seed/` (project map, ops `Makefile`) and `root/`
+  (`angon-get-fresh-main.sh`) are gone. The rendered instance is unchanged.
+- Config schema 3 (ADR 0010 step 4, task #0130): stack profiles are now stacks. `profiles/` is `stacks/`,
+  `repos[].profiles` is `repos[].stacks`, and the detected technology tokens `repos[].stack` are `repos[].tech` (the
+  stack files' frontmatter key `stack_tokens` is `tech_tokens`). `discover` reports `tech`, `suggested_stacks` and
+  `available_stacks`; the template variables are `repo_tech`, `repo_stacks`, `repo_stacks_rules`,
+  `repo_stacks_knowledge`. The Repos table in `CLAUDE.md` has a `tech` column, and the specialist agent and repo rule
+  say `Tech:` and `Stacks:`. A schema 2 config stops every config command with the steps below, no fallback.
 
 ### Migration from 0.6.0
 1. A project with `angon_local/modules/`: move it to `angon_local/components/` and rename each `module.json` there
@@ -47,6 +56,16 @@ version.
 2. Re-render. The first render after the move does not report drifted overrides (their recorded paths changed):
    compare each `angon_local/components/...` override with its upstream file once.
 3. An editable or forked tooling: upstream paths `modules/<name>/...` are now `components/<name>/...`.
+4. Config schema 3: render prints these steps for a schema 2 config. Copy `.claude/angon.config.json` to
+   `notes/angon.config.draft.json`, set `"schema_version": 3`, rename in every repo `"profiles"` to `"stacks"` and
+   `"stack"` to `"tech"`, then `python3 angon_tooling/scripts/angon.py apply-config notes/angon.config.draft.json`
+   and render.
+5. A project with `angon_local/profiles/`: move it to `angon_local/stacks/` and rename `stack_tokens` to
+   `tech_tokens` in each file there. A local override that uses `{{repo_stack}}` or `{{repo_profiles...}}` now uses
+   `{{repo_tech}}` / `{{repo_stacks...}}` (render stops on an unknown template variable).
+6. A project with `angon_local/components/<name>/seed/` or `root/`: move the files into that component's
+   `templates/` and declare each in its `component.json` `templates` (`"kind": "seed"` for a file written once,
+   `"managed"` for one rewritten on every render, `"dest"` relative to project_dir). Render stops until then.
 
 ## [0.6.0] - 2026-11-21
 M4 Consistency: what depended on model obedience is enforced by scripts (ADR 0015, accepted: every synthesis §7.3,
