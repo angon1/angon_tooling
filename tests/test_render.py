@@ -94,7 +94,7 @@ def test_requires_pulls_dependencies(project):
 
 def test_errors(project):
     project.config(modules=["core", "nope"])
-    assert "unknown module 'nope'" in project.angon("render", check=False).stderr
+    assert "unknown component 'nope'" in project.angon("render", check=False).stderr
     project.config(modules=["core", "specialists"], repos=[{**TWO_REPOS[0], "profiles": ["cobol"]}])
     assert "unknown profile" in project.angon("render", check=False).stderr
     project.config(modules=["core"], repos=[TWO_REPOS[0], {**TWO_REPOS[1], "alias": "api"}])
@@ -269,7 +269,7 @@ def test_apply_config_validates_before_installing(project):
     assert out.returncode == 1 and "schema_version 1" in out.stderr and "env_alias" in out.stderr
     draft.write_text(json.dumps(cfg))
     out = project.angon("apply-config", str(draft), check=False)
-    assert out.returncode == 1 and "unknown module 'nope'" in out.stderr
+    assert out.returncode == 1 and "unknown component 'nope'" in out.stderr
     narrative = {"proxy": {"type": "narrative", "provider": "svc-api"}}
     draft.write_text(json.dumps({**cfg, "modules": ["core"], "contracts": narrative}))
     out = project.angon("apply-config", str(draft), check=False)
