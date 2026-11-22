@@ -21,7 +21,7 @@ Refs: task #0028
 
 ### Requirement: Render ships the angon library
 Render SHALL copy every `angon/**/*.py` of the tooling (not `__pycache__`) byte-for-byte to
-`.claude/angon/lib/angon/`, whatever modules are enabled, and SHALL list the files in the manifest. `angon_local/`
+`.claude/angon/lib/angon/`, whatever components are enabled, and SHALL list the files in the manifest. `angon_local/`
 does not overlay the library.
 Refs: ADR 0010, task #0058
 
@@ -54,10 +54,27 @@ Refs: ADR 0014 · task #0105
 - **THEN** both renders print the warning naming the three paths, and the files are byte-identical
 
 #### Scenario: override of a removed skill
-- **GIVEN** `angon_local/modules/maps/skills/angon-update-repo-map/SKILL.md`, recorded as an override by the last
+- **GIVEN** `angon_local/components/maps/skills/angon-update-repo-map/SKILL.md`, recorded as an override by the last
   render, and an upstream without that file
 - **WHEN** `angon.py render` runs twice
 - **THEN** the first render warns that upstream removed the file, the second does not
+
+### Requirement: The old angon_local layout stops render
+`angon_local/` mirrors the tooling layout: `components/<name>/` with `component.json`. Render, apply-config, discover
+and export-setup SHALL stop with a message naming the migration while `angon_local/modules/` exists or a
+`angon_local/components/<name>/module.json` is left, with no fallback to the old layout.
+Refs: ADR 0010 · task #0128
+
+#### Scenario: old overlay dir
+- **GIVEN** `angon_local/modules/tasks/skills/angon-next/SKILL.md`
+- **WHEN** `angon.py render` or `angon.py discover` runs
+- **THEN** it exits 1 with `angon_local/modules/ is the old layout ...` naming `angon_local/components/`, and
+  nothing is rendered
+
+#### Scenario: module.json left in a local component
+- **GIVEN** `angon_local/components/team/module.json`
+- **WHEN** `angon.py render` runs
+- **THEN** it exits 1 with `angon_local/components/team/module.json: rename it to component.json ...`
 
 ### Requirement: Rendered prompt text has one source per rule
 A rule block SHALL appear in only one rendered prompt file (`CLAUDE.md`, skills, agents, rules); other files point

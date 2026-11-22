@@ -409,6 +409,11 @@ def use_local_overlay(project_dir):
     global LOCAL_ROOT
     root = Path(project_dir) / LOCAL_DIR
     LOCAL_ROOT = root if root.is_dir() else None
+    if LOCAL_ROOT and (root / "modules").is_dir():
+        die(f"{LOCAL_DIR}/modules/ is the old layout (angon_tooling 0.6.0 and earlier): move it to {LOCAL_DIR}/components/ "
+            f"and rename each module.json to component.json (CHANGELOG \"Migration from 0.6.0\"), then re-render")
+    for old in sorted(root.glob("components/*/module.json")) if LOCAL_ROOT else []:
+        die(f"{old.relative_to(project_dir)}: rename it to component.json (CHANGELOG \"Migration from 0.6.0\")")
 
 
 def component_dirs(name):

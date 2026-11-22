@@ -895,3 +895,26 @@ def test_specialist_records_its_test_run_with_tasks_module(project):
     project.config(modules=["core", "specialists"], repos=[TWO_REPOS[0]])
     project.angon("render")
     assert "tasks.py test" not in project.read(".claude/agents/angon-api-specialist.md")
+
+
+def test_old_angon_local_modules_dir_stops_every_overlay_command(project):
+    """ADR 0010 step 3: no fallback for the pre-0.7.0 overlay layout, a clear message instead (task #0128)."""
+    project.config(modules=["core", "tasks"])
+    skill = project.root / "angon_local/modules/tasks/skills/angon-next/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: angon-next\ndescription: local\n---\nlocal\n")
+    for cmd in ("render", "discover"):
+        out = project.angon(cmd, check=False)
+        assert out.returncode == 1, cmd
+        assert "angon_local/modules/ is the old layout" in out.stderr and "angon_local/components/" in out.stderr
+    assert not project.exists("CLAUDE.md")
+
+
+def test_local_module_json_must_be_renamed(project):
+    project.config(modules=["core"])
+    team = project.root / "angon_local/components/team"
+    team.mkdir(parents=True)
+    (team / "module.json").write_text(json.dumps({"description": "x", "requires": []}))
+    out = project.angon("render", check=False)
+    assert out.returncode == 1
+    assert "angon_local/components/team/module.json: rename it to component.json" in out.stderr
