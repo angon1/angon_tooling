@@ -3,6 +3,7 @@ import re
 
 import pytest
 
+from angon.config import export_setup
 from angon.config.discover import infer_commit_convention
 from angon.config.load import git_level
 from angon.render.context import git_level_rules
@@ -470,12 +471,8 @@ def test_docs_module(project):
     assert "no hub repo is configured" in project.read("CLAUDE.md")
 
 
-def test_tooling_ref_pins_a_feature_branch_and_warns_when_unpushed(tmp_path):
-    import importlib.util
-    from conftest import ANGON, run
-    spec = importlib.util.spec_from_file_location("angon_ref", ANGON)
-    angon = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(angon)
+def test_tooling_ref_pins_a_feature_branch_and_warns_when_unpushed(tmp_path, monkeypatch):
+    from conftest import run
     origin = tmp_path / "origin.git"
     run(["git", "init", "-q", "--bare", "-b", "main", str(origin)])
     clone = tmp_path / "tooling"
@@ -484,15 +481,15 @@ def test_tooling_ref_pins_a_feature_branch_and_warns_when_unpushed(tmp_path):
     git("commit", "-q", "--allow-empty", "-m", "one")
     git("push", "-q", "origin", "main")
     git("remote", "set-head", "origin", "main")
-    angon.TOOLING_ROOT = clone
+    monkeypatch.setattr(export_setup, "TOOLING_ROOT", clone)
     warnings = []
-    assert angon.tooling_ref(warnings) == "" and warnings == []
+    assert export_setup.tooling_ref(warnings) == "" and warnings == []
     git("checkout", "-q", "-b", "feature")
     git("commit", "-q", "--allow-empty", "-m", "two")
     git("push", "-q", "origin", "feature")
-    assert angon.tooling_ref(warnings) == "feature" and "rendered from branch feature" in warnings[-1]
+    assert export_setup.tooling_ref(warnings) == "feature" and "rendered from branch feature" in warnings[-1]
     git("commit", "-q", "--allow-empty", "-m", "three")
-    assert angon.tooling_ref(warnings) == "feature" and "is not pushed" in warnings[-1]
+    assert export_setup.tooling_ref(warnings) == "feature" and "is not pushed" in warnings[-1]
 
 
 def test_discover_finds_the_stack_of_monorepo_subprojects(project):

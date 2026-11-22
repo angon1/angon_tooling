@@ -328,6 +328,7 @@ def contract_proposal(repos):
 
 EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 
+
 def cmd_discover(args):
     project_dir = Path(args.project_dir).resolve()
     use_local_overlay(project_dir)
