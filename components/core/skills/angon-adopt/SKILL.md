@@ -12,7 +12,7 @@ The tooling source is `angon_tooling/` in project_dir (it holds `scripts/angon.p
 
 ## 1. Deterministic scan
 Run `python3 angon_tooling/scripts/angon.py discover --deep`. Per repo with code it reports:
-- `stack` and `suggested_profiles`;
+- `tech` and `suggested_stacks`;
 - `deep.commits`: the commit-message pattern of the last 50 subjects (`dominant`, `proposed_commit_format`,
   examples);
 - `deep.branches`: the base branch, branch prefixes (e.g. `feature`, `bugfix`) with counts, examples;
@@ -22,8 +22,8 @@ Run `python3 angon_tooling/scripts/angon.py discover --deep`. Per repo with code
 - `deep.docs`, `deep.claude_files` (existing CLAUDE.md/.claude/AGENTS.md — report only), `deep.db`
   (migrations dirs, DB services in compose), `deep.size`;
 - `subprojects` (a monorepo: `backend/`, `frontend/`, … with their own manifests): the stack per subproject.
-  `stack` and `suggested_profiles` already include them, and `deep.commands.subprojects` lists their
-  commands. The repo gets one specialist with the profiles of all its subprojects. Its test command runs
+  `tech` and `suggested_stacks` already include them, and `deep.commands.subprojects` lists their
+  commands. The repo gets one specialist with the stacks of all its subprojects. Its test command runs
   each subproject's tests in its own dir (e.g. `cd backend && uv run pytest && cd ../frontend && npm test`).
   A subproject without a test script is a finding to report.
 - `deep.env`: how the repo keeps its config — file names only, never contents. It reports `.env.example`,
@@ -73,7 +73,7 @@ For a single small repo (`tracked_files` < 200) you may read it yourself instead
 - **Remote resources** found in docs or config (QA/staging databases, external APIs): propose `system_env`
   keys and remote `databases` entries, with variable NAMES only.
 - **Proposed tooling:** modules (default all; `db` if a database was found — remind that it needs the `env`
-  module and connection data as env var names only), repo aliases, profiles per repo, specialists, extra
+  module and connection data as env var names only), repo aliases, stacks per repo, specialists, extra
   per-repo rules derived from the findings, the models, `spec` per repo (and the `openspec` module for an
   OpenSpec repo, if the team wants tasks to run as OpenSpec changes).
 - **Proposed contract registry** (only when `contracts` was reported): one table, one row per contract

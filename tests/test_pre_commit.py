@@ -10,7 +10,7 @@ from test_pre_push import git, l2_project
 
 HOOK = ".git/hooks/pre-commit"
 BLOCKED = "angon pre-commit: blocked"
-REPO = {"name": "svc-api", "alias": "api", "path": "svc-api", "description": "API", "stack": ["python"],
+REPO = {"name": "svc-api", "alias": "api", "path": "svc-api", "description": "API", "tech": ["python"],
         "test_command": "true"}
 BRANCH = "feature/0001-x"
 

@@ -1,6 +1,6 @@
 ---
 description: Python project managed with uv (PEP 621 pyproject + uv.lock), ruff, pytest
-stack_tokens: uv
+tech_tokens: uv
 ---
 ## Rules
 - Dependencies: `uv add <pkg>` / `uv add --dev <pkg>` / `uv remove <pkg>`. Never edit `uv.lock` by hand, and never use bare `pip install`.

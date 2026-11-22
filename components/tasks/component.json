@@ -10,6 +10,10 @@
     "get_fresh_main.sh": "angon-get-fresh-main.sh"
   },
   "templates": {
+    "angon-get-fresh-main.sh": {
+      "dest": "angon-get-fresh-main.sh",
+      "kind": "managed"
+    },
     "memo.md": {
       "dest": ".claude/angon/templates/memo.md",
       "kind": "managed"

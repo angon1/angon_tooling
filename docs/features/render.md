@@ -76,6 +76,36 @@ Refs: ADR 0010 · task #0128
 - **WHEN** `angon.py render` runs
 - **THEN** it exits 1 with `angon_local/components/team/module.json: rename it to component.json ...`
 
+### Requirement: Every copied file is a declared template
+Render SHALL copy a component's files only from its `templates/`, each to the `dest` its `component.json` declares:
+`managed` files on every render (bytes and exec bit, manifest-tracked), `seed` files once when missing (`.md`
+rendered with the template variables), then never again. `angon_local/components/<name>/seed/` or `root/` and
+`angon_local/profiles/` (the layout of 0.6.0 and earlier) SHALL stop render, apply-config, discover and export-setup
+with a message naming the move, with no fallback.
+Refs: ADR 0010, ADR 0011 · task #0130
+
+#### Scenario: managed template keeps its mode
+- **GIVEN** `components/tasks/templates/angon-get-fresh-main.sh` (executable), declared `managed` with dest
+  `angon-get-fresh-main.sh`
+- **WHEN** `angon.py render` runs
+- **THEN** `angon-get-fresh-main.sh` in project_dir is executable and listed in the manifest
+
+#### Scenario: seed template is written once
+- **GIVEN** the `ops` component enabled and `Makefile` in project_dir edited after the first render
+- **WHEN** `angon.py render` runs again
+- **THEN** the edited `Makefile` is kept
+
+#### Scenario: old seed or root dir in angon_local
+- **GIVEN** `angon_local/components/ops/seed/Makefile`
+- **WHEN** `angon.py render` runs
+- **THEN** it exits 1 with `angon_local/components/ops/seed/ is the old layout ...` naming `templates/`, and nothing
+  is rendered
+
+#### Scenario: old profiles dir in angon_local
+- **GIVEN** `angon_local/profiles/team.md`
+- **WHEN** `angon.py render` runs
+- **THEN** it exits 1 with `angon_local/profiles/ is the old layout ...` naming `angon_local/stacks/`
+
 ### Requirement: Render validates component.json of every component
 Before it writes anything, render SHALL check every component found, enabled or not, upstream merged with
 `angon_local/components/` (a local `component.json` replaces the upstream one whole; a local file at an upstream path

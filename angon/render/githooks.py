@@ -4,7 +4,8 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from angon.config.base import COMMIT_PATTERNS, DEFAULT_COMMIT_FORMAT, LAYOUT
+from angon.components import CODE_DIRS
+from angon.config.base import COMMIT_PATTERNS, DEFAULT_COMMIT_FORMAT
 from angon.render.overlay import component_file
 
 
@@ -38,7 +39,7 @@ def git_hook_text(name, cfg, project_dir):
             .replace("@BASE_REF@", f"refs/heads/{conv.get('base_branch', 'main')}")
             .replace("@SUBJECT_RE@", shlex.quote(commit_pattern(fmt)))
             .replace("@COMMIT_FORMAT@", shlex.quote(fmt))
-            .replace("@TASKS_PY@", shlex.quote(str(Path(project_dir).resolve() / LAYOUT["bin"] / "tasks.py"))))
+            .replace("@TASKS_PY@", shlex.quote(str(Path(project_dir).resolve() / CODE_DIRS["bin"] / "tasks.py"))))
 
 
 def hooks_dir(repo_dir):

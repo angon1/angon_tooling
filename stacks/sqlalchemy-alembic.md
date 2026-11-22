@@ -1,6 +1,6 @@
 ---
 description: SQLAlchemy 2.x ORM + Alembic migrations on PostgreSQL
-stack_tokens: sqlalchemy, alembic, postgres
+tech_tokens: sqlalchemy, alembic, postgres
 ---
 ## Rules
 - Use the SQLAlchemy 2.0 style only:

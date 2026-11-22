@@ -5,8 +5,8 @@ import pytest
 from conftest import TWO_REPOS, Project, git_repo
 from guard_variants import GIT_GUARD_ROWS, check_row
 
-TRUNK_REPO = {"name": "svc-trunk", "alias": "trunk", "path": "svc-trunk", "description": "Trunk", "stack": ["python"],
-              "profiles": ["python-uv"], "test_command": "uv run pytest", "workflow": "trunk"}
+TRUNK_REPO = {"name": "svc-trunk", "alias": "trunk", "path": "svc-trunk", "description": "Trunk", "tech": ["python"],
+              "stacks": ["python-uv"], "test_command": "uv run pytest", "workflow": "trunk"}
 
 
 def guard_project(root):

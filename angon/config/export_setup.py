@@ -51,7 +51,7 @@ def env_handover(cfg, enabled, project_dir):
 def setup_guide(cfg, enabled, project_dir, dir_name):
     """Plain-text step-by-step guide that setup_<project>.sh prints (after setting up, or with --guide)."""
     repos = cfg["repos"]
-    tokens = {t.lower() for r in repos for t in r.get("stack", []) + r.get("profiles", [])}
+    tokens = {t.lower() for r in repos for t in r.get("tech", []) + r.get("stacks", [])}
     tokens |= {t.lower() for r in repos for t in (r.get("test_command") or "").split()[:1]}
     out = ["Repos:"] + [f"  - {r.get('path', r['name'])}: {r.get('description') or ''}".rstrip(": ") for r in repos]
     out += ["", "You also need:"]

@@ -54,7 +54,7 @@ def test_template_variables_and_generated_note(project):
     assert "{{" not in agent and "uv run pytest" in agent and "Routes under /api/v1." in agent
     rule = project.read(".claude/rules/angon-repo-api.md")
     assert '  - "svc-api/**"' in rule and "### python-uv" in rule and "### fastapi" in rule
-    assert "## Knowledge" not in rule  # profile knowledge goes to the agent only
+    assert "## Knowledge" not in rule  # stack knowledge goes to the agent only
     claude = project.read("CLAUDE.md")
     assert "@docs/project-map.md" in claude and "**angon-api-specialist**" in claude
 
@@ -99,8 +99,8 @@ def test_requires_pulls_dependencies(project):
 def test_errors(project):
     project.config(modules=["core", "nope"])
     assert "unknown component 'nope'" in project.angon("render", check=False).stderr
-    project.config(modules=["core", "specialists"], repos=[{**TWO_REPOS[0], "profiles": ["cobol"]}])
-    assert "unknown profile" in project.angon("render", check=False).stderr
+    project.config(modules=["core", "specialists"], repos=[{**TWO_REPOS[0], "stacks": ["cobol"]}])
+    assert "unknown stack" in project.angon("render", check=False).stderr
     project.config(modules=["core"], repos=[TWO_REPOS[0], {**TWO_REPOS[1], "alias": "api"}])
     assert "aliases must be unique" in project.angon("render", check=False).stderr
 
@@ -176,8 +176,8 @@ def test_discover(project):
     repos = {r["name"]: r for r in d["repos"]}
     assert set(repos) == {"svc-api", "empty-repo"}
     assert repos["empty-repo"]["empty"] is True
-    assert {"python", "fastapi", "uv"} <= set(repos["svc-api"]["stack"])
-    assert {"python-uv", "fastapi"} <= set(repos["svc-api"]["suggested_profiles"])
+    assert {"python", "fastapi", "uv"} <= set(repos["svc-api"]["tech"])
+    assert {"python-uv", "fastapi"} <= set(repos["svc-api"]["suggested_stacks"])
     assert "angon_tooling" not in repos and "notes" not in d["non_repo_dirs"]
 
 
@@ -257,11 +257,39 @@ def test_commit_convention_without_a_dominant_pattern():
     assert bracket["dominant"] == "bracket-id" and bracket["proposed_commit_format"] == "[{task_id}] {short description}"
 
 
+def test_schema_2_config_stops_with_the_migration_steps(project):
+    """Task #0130 (ADR 0010 step 4): no shim, a clear error with the exact edits."""
+    cfg = project.config(modules=["core"], repos=[{"name": "svc-api", "stack": ["python"], "profiles": ["python-uv"]}])
+    project.config(**{**cfg, "schema_version": 2})
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and "schema_version 2" in out.stderr
+    for step in ('"schema_version": 3', '"profiles" -> "stacks"', '"stack" -> "tech"', "angon_local/profiles/ -> angon_local/stacks/",
+                 "apply-config notes/angon.config.draft.json"):
+        assert step in out.stderr, step
+    assert not project.exists("CLAUDE.md")
+
+
+@pytest.mark.parametrize("old, new", [("profiles", "stacks"), ("stack", "tech")])
+def test_schema_3_rejects_the_old_repo_keys(project, old, new):
+    project.config(modules=["core"], repos=[{"name": "svc-api", old: []}])
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and f"repo 'svc-api': '{old}' is now '{new}' (schema 3" in out.stderr
+
+
+def test_old_angon_local_profiles_dir_stops_render(project):
+    project.config(modules=["core"])
+    (project.root / "angon_local/profiles").mkdir(parents=True)
+    (project.root / "angon_local/profiles/team.md").write_text("---\ndescription: t\n---\n## Rules\n- R\n")
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and not project.exists("CLAUDE.md")
+    assert "angon_local/profiles/ is the old layout" in out.stderr and "angon_local/stacks/" in out.stderr
+
+
 def test_apply_config_validates_before_installing(project):
     git_repo(project.root / "svc-api")
     (project.root / "notes").mkdir()
     draft = project.root / "notes/angon.config.draft.json"
-    cfg = {"schema_version": 2, "project_name": "demo", "project_description": "d", "modules": ["core", "nope"],
+    cfg = {"schema_version": 3, "project_name": "demo", "project_description": "d", "modules": ["core", "nope"],
            "repos": []}
     draft.write_text(json.dumps({**cfg, "schema_version": 1}))
     out = project.angon("apply-config", str(draft), check=False)
@@ -315,8 +343,8 @@ def test_export_setup_script_recreates_the_project(project, tmp_path):
     (project.root / "svc-api/.env.example").write_text("API_KEY=\nexport DB_URL='postgres://localhost/dev'\n")
     (project.root / "svc-api/.env").write_text("API_KEY=s3cr3t-value\n")
 
-    (project.root / "angon_local/profiles").mkdir(parents=True)
-    (project.root / "angon_local/profiles/team.md").write_text("---\ndescription: team\n---\n## Rules\n- $HOME stays literal\n")
+    (project.root / "angon_local/stacks").mkdir(parents=True)
+    (project.root / "angon_local/stacks/team.md").write_text("---\ndescription: team\n---\n## Rules\n- $HOME stays literal\n")
     out = project.angon("export-setup", "--tooling-url", str(TOOLING)).stdout
     assert "angon_local/: 1 file(s) included" in out
     script = project.root / "setup_demo.sh"
@@ -345,7 +373,7 @@ def test_export_setup_script_recreates_the_project(project, tmp_path):
                 ".claude/angon.config.json", ".claude/skills/angon-init/SKILL.md"):
         assert (new / rel).exists(), rel
     assert json.loads((new / ".claude/angon.config.json").read_text())["repos"][0]["alias"] == "api"
-    assert (new / "angon_local/profiles/team.md").read_text() == "---\ndescription: team\n---\n## Rules\n- $HOME stays literal\n"
+    assert (new / "angon_local/stacks/team.md").read_text() == "---\ndescription: team\n---\n## Rules\n- $HOME stays literal\n"
     assert not (new / "envs").exists() and not (new / "tasks").exists()  # render creates the work dirs
     assert "Done. Project dir:" in res.stdout and "Steps:" in res.stdout and "svc-api/.env: API_KEY" in res.stdout
 
@@ -501,9 +529,9 @@ def test_discover_finds_the_stack_of_monorepo_subprojects(project):
         "frontend/vite.config.ts": "", "frontend/node_modules/x/package.json": "{}",
         "docs/README.md": "x"})
     repo = json.loads(project.angon("discover", "--deep").stdout)["repos"][0]
-    assert repo["stack"][:2] == ["docker-compose", "github-actions"]
-    assert {"python", "uv", "fastapi", "alembic", "node", "vite", "react"} <= set(repo["stack"])
-    assert {"python-uv", "fastapi", "react-vite-ts"} <= set(repo["suggested_profiles"])
+    assert repo["tech"][:2] == ["docker-compose", "github-actions"]
+    assert {"python", "uv", "fastapi", "alembic", "node", "vite", "react"} <= set(repo["tech"])
+    assert {"python-uv", "fastapi", "react-vite-ts"} <= set(repo["suggested_stacks"])
     assert set(repo["subprojects"]) == {"backend", "frontend"} and repo["has_tests_dir"] is True
     cmds = repo["deep"]["commands"]
     assert cmds["subprojects"]["frontend"]["npm_scripts"] == {"dev": "vite", "lint": "eslint ."}  # no test script
@@ -892,6 +920,18 @@ def test_old_angon_local_modules_dir_stops_every_overlay_command(project):
         assert out.returncode == 1, cmd
         assert "angon_local/modules/ is the old layout" in out.stderr and "angon_local/components/" in out.stderr
     assert not project.exists("CLAUDE.md")
+
+
+@pytest.mark.parametrize("old", ["seed", "root"])
+def test_local_seed_or_root_dir_stops_render(project, old):
+    """Task #0130: every copied file is a declared template; the old convention dirs stop with a message."""
+    project.config(modules=["core", "ops"])
+    f = project.root / f"angon_local/components/ops/{old}/Makefile"
+    f.parent.mkdir(parents=True)
+    f.write_text("local\n")
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and not project.exists("CLAUDE.md")
+    assert f"angon_local/components/ops/{old}/ is the old layout" in out.stderr and "templates/" in out.stderr
 
 
 def test_local_module_json_must_be_renamed(project):

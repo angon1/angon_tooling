@@ -6,7 +6,7 @@ from pathlib import Path
 
 from angon.config.base import COMMIT_PATTERNS, CONFIG_REL, ENV_EXAMPLES, LOCAL_DIR, TOOLING_ROOT
 from angon.render import overlay
-from angon.render.context import load_profiles, suggest_profiles
+from angon.render.context import load_stacks, suggest_stacks
 from angon.render.overlay import available_components, component_meta, use_local_overlay
 
 
@@ -332,7 +332,7 @@ EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 def cmd_discover(args):
     project_dir = Path(args.project_dir).resolve()
     use_local_overlay(project_dir)
-    profiles = load_profiles()
+    stacks = load_stacks()
     repos, other = [], []
     for d in sorted(p for p in project_dir.iterdir() if p.is_dir() and not p.name.startswith(".")):
         if d.resolve() == TOOLING_ROOT.resolve() or (d.name in NON_REPO_DIRS and not (d / ".git").exists()):
@@ -341,8 +341,8 @@ def cmd_discover(args):
             stack = detect_stack(d)
             is_empty = not any(p for p in d.iterdir() if p.name != ".git")
             subs = {sub.name: stack_markers(sub) for sub in subprojects(d)}
-            repos.append({"name": d.name, "path": d.name, "empty": is_empty, "stack": stack,
-                          "suggested_profiles": suggest_profiles(stack, profiles),
+            repos.append({"name": d.name, "path": d.name, "empty": is_empty, "tech": stack,
+                          "suggested_stacks": suggest_stacks(stack, stacks),
                           "has_tests_dir": (d / "tests").is_dir() or any((d / n / "tests").is_dir() for n in subs),
                           "spec": spec_scan(d),
                           **({"subprojects": subs} if subs else {})})
@@ -364,7 +364,7 @@ def cmd_discover(args):
         "description_candidates": descriptions,
         "repos": repos,
         "non_repo_dirs": other,
-        "available_profiles": {n: p["description"] for n, p in profiles.items()},
+        "available_stacks": {n: s["description"] for n, s in stacks.items()},
         "available_modules": {n: component_meta(n).get("description", "")
                               for n in available_components()},
         "local_overlay": str(overlay.LOCAL_ROOT.relative_to(project_dir)) if overlay.LOCAL_ROOT else None,

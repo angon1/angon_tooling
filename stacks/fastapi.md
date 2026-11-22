@@ -1,6 +1,6 @@
 ---
 description: FastAPI service (Pydantic v2, async, httpx TestClient)
-stack_tokens: fastapi
+tech_tokens: fastapi
 ---
 ## Rules
 - Keep the layers apart:

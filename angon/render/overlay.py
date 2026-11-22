@@ -11,7 +11,7 @@ LOCAL_ROOT = None          # set by use_local_overlay(); None = no overlay
 
 
 def use_local_overlay(project_dir):
-    """Activate project_dir/angon_local/ (same layout as angon_tooling: components/<name>/..., profiles/*.md).
+    """Activate project_dir/angon_local/ (same layout as angon_tooling: components/<name>/..., stacks/*.md).
     A local file replaces the upstream file at the same path; new files and whole new components are added."""
     global LOCAL_ROOT
     root = Path(project_dir) / LOCAL_DIR
@@ -19,8 +19,14 @@ def use_local_overlay(project_dir):
     if LOCAL_ROOT and (root / "modules").is_dir():
         die(f"{LOCAL_DIR}/modules/ is the old layout (angon_tooling 0.6.0 and earlier): move it to {LOCAL_DIR}/components/ "
             f"and rename each module.json to component.json (CHANGELOG \"Migration from 0.6.0\"), then re-render")
+    if LOCAL_ROOT and (root / "profiles").is_dir():
+        die(f"{LOCAL_DIR}/profiles/ is the old layout (angon_tooling 0.6.0 and earlier): move it to {LOCAL_DIR}/stacks/ "
+            f"and rename stack_tokens to tech_tokens in each file (CHANGELOG \"Migration from 0.6.0\"), then re-render")
     for old in sorted(root.glob("components/*/module.json")) if LOCAL_ROOT else []:
         die(f"{old.relative_to(project_dir)}: rename it to component.json (CHANGELOG \"Migration from 0.6.0\")")
+    for old in sorted(p for d in ("seed", "root") for p in root.glob(f"components/*/{d}")) if LOCAL_ROOT else []:
+        die(f"{old.relative_to(project_dir)}/ is the old layout: move its files into templates/ of the component and "
+            f"declare each in component.json \"templates\" (kind seed or managed; CHANGELOG \"Migration from 0.6.0\")")
 
 
 def component_dirs(name):

@@ -9,8 +9,8 @@ import pytest
 from conftest import TWO_REPOS, Project, git_repo, run
 from guard_variants import GIT_GUARD_ROWS
 
-TRUNK_REPO = {"name": "svc-trunk", "alias": "trunk", "path": "svc-trunk", "description": "Trunk", "stack": ["python"],
-              "profiles": ["python-uv"], "test_command": "uv run pytest", "workflow": "trunk"}
+TRUNK_REPO = {"name": "svc-trunk", "alias": "trunk", "path": "svc-trunk", "description": "Trunk", "tech": ["python"],
+              "stacks": ["python-uv"], "test_command": "uv run pytest", "workflow": "trunk"}
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 HOOK = ".git/hooks/pre-push"
 ORIG = ".git/hooks/pre-push.angon-orig"

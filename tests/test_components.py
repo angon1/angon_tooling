@@ -161,7 +161,9 @@ def test_load_merged_local_component_json_replaces_the_upstream_one_whole(tmp_pa
 def test_the_components_tree_is_valid():
     comps = load_dir(TOOLING / "components")
     assert len(comps) >= 16
-    for c in comps.values():  # until render reads the declarations (task #0130): what LAYOUT renders
-        for dest, (kind, src) in c.files.items():
-            if src.startswith("templates/"):
-                assert (kind, dest) == ("managed", ".claude/angon/templates/" + src.removeprefix("templates/")), c.name
+    # task #0130: every copied file is a declared template; no seed/ or root/ convention dir is left
+    assert sorted(p.relative_to(TOOLING).as_posix() for d in ("seed", "root")
+                  for p in (TOOLING / "components").glob(f"*/{d}")) == []
+    seeds = {dest for c in comps.values() for dest, (kind, _) in c.files.items() if kind == "seed"}
+    assert seeds == {"docs/project-map.md", "Makefile"}
+    assert comps["tasks"].files["angon-get-fresh-main.sh"] == ("managed", "templates/angon-get-fresh-main.sh")

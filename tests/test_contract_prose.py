@@ -6,7 +6,7 @@ import pytest
 from angon.contracts.cli import main
 from conftest import TOOLING
 
-PROSE = sorted(p for d in ("components", "profiles") for p in (TOOLING / d).rglob("*.md"))
+PROSE = sorted(p for d in ("components", "stacks") for p in (TOOLING / d).rglob("*.md"))
 # F12(1): sentences that send agents to prose for shapes (`docs/api-contracts.md` itself is gone: see the last test)
 CONTRADICTIONS = [
     "endpoints and payloads between services",
@@ -40,7 +40,7 @@ def test_no_prose_or_code_names_the_dropped_maps():
     """ADR 0014: repo maps, api-contracts.md, change-recipes.md, the map lint and the narrative contract type are
     gone; only the registry's migration finding still names `narrative`."""
     dropped = re.compile(r"update-repo-map|docs/repos|api-contracts|change-recipes|check_maps|repo_maps_list")
-    files = [p for d in ("components", "profiles", "angon") for p in (TOOLING / d).rglob("*")
+    files = [p for d in ("components", "stacks", "angon") for p in (TOOLING / d).rglob("*")
              if p.is_file() and "__pycache__" not in p.parts]
     # render deletes the dropped maps from old instances: MAP_LEFTOVERS is the one line that names them
     text = {p: "".join(line for line in p.read_text().splitlines(True) if not line.startswith("MAP_LEFTOVERS = "))

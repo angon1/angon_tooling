@@ -1,18 +1,18 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "project_name": "shop",
   "project_description": "Fixture project: api with a committed openapi.json, web with a copy of it and generated types, a trivial worker.",
   "language": "English",
   "modules": ["core", "tasks", "tmp-guard", "handoff", "maps", "specialists", "git-guard", "permissions", "session-status", "feedback", "docs"],
   "repos": [
-    {"name": "api", "alias": "api", "path": "api", "description": "Items API; openapi.json is generated from app.py", "stack": ["python"],
-     "profiles": [], "test_command": "python3 -m unittest discover -s tests -t .", "git": "commit",
+    {"name": "api", "alias": "api", "path": "api", "description": "Items API; openapi.json is generated from app.py", "tech": ["python"],
+     "stacks": [], "test_command": "python3 -m unittest discover -s tests -t .", "git": "commit",
      "rules": ["After a route change run python3 export_openapi.py and commit openapi.json."]},
-    {"name": "web", "alias": "web", "path": "web", "description": "Client with a copy of the api contract and generated types", "stack": ["python"],
-     "profiles": [], "test_command": "python3 -m unittest discover -s tests -t .", "git": "commit",
+    {"name": "web", "alias": "web", "path": "web", "description": "Client with a copy of the api contract and generated types", "tech": ["python"],
+     "stacks": [], "test_command": "python3 -m unittest discover -s tests -t .", "git": "commit",
      "rules": ["Never edit openapi/api.openapi.json or src/api/schema.d.ts by hand: run scripts/sync_contract.py, then gen_types.py."]},
-    {"name": "worker", "alias": "worker", "path": "worker", "description": "Trivial item-total worker", "stack": ["python"],
-     "profiles": [], "test_command": "python3 -m unittest discover -s tests -t .", "git": "commit"}
+    {"name": "worker", "alias": "worker", "path": "worker", "description": "Trivial item-total worker", "tech": ["python"],
+     "stacks": [], "test_command": "python3 -m unittest discover -s tests -t .", "git": "commit"}
   ],
   "contracts": {
     "items": {"type": "openapi", "provider": "api", "source": "openapi.json", "generate": "python3 export_openapi.py",

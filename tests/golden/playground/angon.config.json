@@ -1,15 +1,15 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "project_name": "playground",
   "project_description": "Golden test project shaped like a real multi-repo project with a local module and an overridden file.",
   "language": "Polish",
   "modules": ["core", "tasks", "tmp-guard", "handoff", "maps", "specialists", "git-guard", "permissions", "session-status", "feedback", "env", "db", "ops", "docs", "journeys"],
   "repos": [
-    {"name": "pg-api", "alias": "api", "path": "pg-api", "description": "API", "stack": ["python"], "profiles": [],
+    {"name": "pg-api", "alias": "api", "path": "pg-api", "description": "API", "tech": ["python"], "stacks": [],
      "test_command": "uv run pytest", "git": "push", "rules": ["Routes under /api/v1."]},
-    {"name": "pg-web", "alias": "web", "path": "pg-web", "description": "Web client", "stack": ["node"], "profiles": [],
+    {"name": "pg-web", "alias": "web", "path": "pg-web", "description": "Web client", "tech": ["node"], "stacks": [],
      "test_command": "npm test", "git": "commit"},
-    {"name": "pg-docs", "alias": "docs", "path": "pg-docs", "description": "Docs", "stack": [], "profiles": [],
+    {"name": "pg-docs", "alias": "docs", "path": "pg-docs", "description": "Docs", "tech": [], "stacks": [],
      "test_command": "true", "git": "ask", "workflow": "trunk"}
   ],
   "conventions": {"base_branch": "main", "task_types": ["feature", "bugfix", "hotfix", "analysis"],

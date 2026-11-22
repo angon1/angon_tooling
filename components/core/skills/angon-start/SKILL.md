@@ -39,8 +39,8 @@ Present it in one message:
   `<project>-<role>` (e.g. `golden-thoughts-api`) with short aliases (`api`).
 - **API contract sketch** (method, path, purpose) and the data model, if parts talk to each other.
 - **Deployment:** a Dockerfile per app repo + compose; how to run it locally.
-- **Tooling:** the angon modules to enable (default: all; mention `db` if there is a database) and the stack
-  profiles per repo (list them with `python3 angon_tooling/scripts/angon.py discover`).
+- **Tooling:** the angon modules to enable (default: all; mention `db` if there is a database) and the
+  stacks per repo (list them with `python3 angon_tooling/scripts/angon.py discover`).
 Iterate until the user accepts.
 
 ## 5. Write `notes/project_description.md`

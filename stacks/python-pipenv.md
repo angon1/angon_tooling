@@ -1,6 +1,6 @@
 ---
 description: Python project managed with Pipenv (Pipfile + Pipfile.lock)
-stack_tokens: pipenv
+tech_tokens: pipenv
 ---
 ## Rules
 - Dependencies: `pipenv install <pkg>` / `pipenv install --dev <pkg>` / `pipenv uninstall <pkg>`. Never edit `Pipfile.lock` by hand.

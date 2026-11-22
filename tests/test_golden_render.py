@@ -61,11 +61,20 @@ EXPECTED = {  # task #0114: close gate fixes after the M4 review
     ".claude/angon/lib/angon/config/discover.py": "added",
     ".claude/angon/lib/angon/config/export_setup.py": "added",
     ".claude/angon/lib/angon/cli.py": "changed",
+    # task #0130: schema 3 (repos[].profiles -> stacks, repos[].stack -> tech) and the stack/tech wording
+    ".claude/angon.config.json": "changed",  # input: the migrated config
+    ".claude/rules/angon-repo-api.md": "changed",
+    ".claude/rules/angon-repo-web.md": "changed",
+    ".claude/skills/angon-adopt/SKILL.md": "changed",
+    ".claude/skills/angon-init/SKILL.md": "changed",
+    "CLAUDE.md": "changed",  # Repos table column "tech", specialists fragment
 }
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
 PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed",  # playground overrides tasks.py in angon_local/
-                     ".claude/agents/angon-worker-specialist.md": "changed"},
+                     ".claude/agents/angon-worker-specialist.md": "changed",
+                     ".claude/rules/angon-repo-worker.md": "changed"},  # task #0130: stack/tech wording
             "playground": {".claude/agents/angon-docs-specialist.md": "changed",
+                           ".claude/rules/angon-repo-docs.md": "changed",  # task #0130: stack/tech wording
                            # task #0129: thin entry scripts of the env and db modules (enabled here only)
                            ".claude/angon/hooks/env_guard.py": "changed",
                            ".claude/angon/bin/envrun": "changed",

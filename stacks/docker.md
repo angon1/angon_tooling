@@ -1,6 +1,6 @@
 ---
 description: Dockerfile conventions for a service repo
-stack_tokens: docker
+tech_tokens: docker
 ---
 ## Rules
 - One `Dockerfile` at the repo root. The image must build from the repo alone (`docker build .`), with no references to sibling repos.

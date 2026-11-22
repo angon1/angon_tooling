@@ -1,6 +1,6 @@
 ---
 description: Python project managed with Poetry (pyproject + poetry.lock)
-stack_tokens: poetry
+tech_tokens: poetry
 ---
 ## Rules
 - Dependencies: `poetry add <pkg>` / `poetry add --group dev <pkg>` / `poetry remove <pkg>`. Never edit `poetry.lock` by hand; never `pip install` into the project env.

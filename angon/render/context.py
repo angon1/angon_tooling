@@ -11,7 +11,7 @@ from angon.render.githooks import wanted_git_hooks
 from angon.render.overlay import component_meta
 
 
-PROFILES_DIR = TOOLING_ROOT / "profiles"
+STACKS_DIR = TOOLING_ROOT / "stacks"
 
 
 def db_mcp_servers_yaml(dbs):
@@ -77,17 +77,17 @@ def build_context(cfg, enabled):
                        "Propose a docs repo as soon as other people follow the project")
     if repos:
         ctx["repos_table"] = md_table(
-            ["repo", "alias", "path", "stack", "test command", "lint command", "branches", "git"],
-            [(r["name"], repo_alias(r), f"`{r.get('path', r['name'])}/`", ", ".join(r.get("stack", [])) or "?",
+            ["repo", "alias", "path", "tech", "test command", "lint command", "branches", "git"],
+            [(r["name"], repo_alias(r), f"`{r.get('path', r['name'])}/`", ", ".join(r.get("tech", [])) or "?",
               test_label(r, "`{}`", "_unknown — ask_"), f"`{r['lint_command']}`" if r.get("lint_command") else "—",
               "trunk (no task branch)" if r.get("workflow") == "trunk" else "task branches", git_level(r))
              for r in repos])
         ctx["repos_layout"] = "\n".join(
-            f"- `{r.get('path', r['name'])}/` — {r.get('description', '').strip() or ', '.join(r.get('stack', [])) or 'repo'}"
+            f"- `{r.get('path', r['name'])}/` — {r.get('description', '').strip() or ', '.join(r.get('tech', [])) or 'repo'}"
             for r in repos)
         ctx["specialists_list"] = "\n".join(
             f"- **angon-{repo_alias(r)}-specialist** — owns `{r.get('path', r['name'])}/`"
-            f" ({r.get('description', '').strip() or ', '.join(r.get('stack', [])) or 'repo'})"
+            f" ({r.get('description', '').strip() or ', '.join(r.get('tech', [])) or 'repo'})"
             + (f" · specs: {SPEC_NAMES[r['spec']]}" if r.get("spec") in SPEC_NAMES else "") for r in repos)
     else:
         ctx["repos_table"] = "_No repos yet._"
@@ -187,12 +187,12 @@ def split_frontmatter(text):
     return {}, text
 
 
-def load_profiles():
-    """profiles/<name>.md: frontmatter (description, stack_tokens) + '## Rules' and '## Knowledge' sections."""
-    profiles = {}
-    paths = {p.stem: p for p in PROFILES_DIR.glob("*.md")}
-    if overlay.LOCAL_ROOT and (overlay.LOCAL_ROOT / "profiles").is_dir():
-        paths.update({p.stem: p for p in (overlay.LOCAL_ROOT / "profiles").glob("*.md")})  # local profiles win
+def load_stacks():
+    """stacks/<name>.md: frontmatter (description, tech_tokens) + '## Rules' and '## Knowledge' sections."""
+    stacks = {}
+    paths = {p.stem: p for p in STACKS_DIR.glob("*.md")}
+    if overlay.LOCAL_ROOT and (overlay.LOCAL_ROOT / "stacks").is_dir():
+        paths.update({p.stem: p for p in (overlay.LOCAL_ROOT / "stacks").glob("*.md")})  # local stacks win
     for _, path in sorted(paths.items()):
         if path.name == "README.md":
             continue
@@ -204,17 +204,17 @@ def load_profiles():
                 sections[current] = []
             elif current:
                 sections[current].append(line)
-        profiles[path.stem] = {
+        stacks[path.stem] = {
             "description": meta.get("description", ""),
-            "stack_tokens": [t.strip() for t in meta.get("stack_tokens", "").split(",") if t.strip()],
+            "tech_tokens": [t.strip() for t in meta.get("tech_tokens", "").split(",") if t.strip()],
             "rules": "\n".join(sections.get("rules", [])).strip(),
             "knowledge": "\n".join(sections.get("knowledge", [])).strip(),
         }
-    return profiles
+    return stacks
 
 
-def suggest_profiles(stack, profiles):
-    return [name for name, p in profiles.items() if set(p["stack_tokens"]) & set(stack)]
+def suggest_stacks(tech, stacks):
+    return [name for name, s in stacks.items() if set(s["tech_tokens"]) & set(tech)]
 
 
 SPEC_NAMES = {"openspec": "OpenSpec", "speckit": "Spec Kit"}
@@ -238,7 +238,7 @@ def spec_section(spec, flow):
         return ("## Specs (Spec Kit)\n"
                 "This repo uses Spec Kit: `.specify/memory/constitution.md` holds its principles, `specs/NNN-<feature>/` "
                 "the spec, plan and tasks of each feature.\n"
-                "- Read the constitution before any change. It outranks the profile rules below.\n"
+                "- Read the constitution before any change. It outranks the stack rules below.\n"
                 "- If your brief names a feature dir, follow its `spec.md` / `plan.md` / `tasks.md` and tick tasks as "
                 "done. Run no Spec Kit command and create no feature dir unless the brief says so.\n"
                 "- Add to your report: **Spec impact:** none, or the spec/plan statements the change affects.\n")
@@ -251,15 +251,15 @@ def commit_gated(cfg, ctx, repo):
     return "git-guard" in enabled and repo.get("workflow") != "trunk" and "pre-commit" in wanted_git_hooks(cfg, enabled)
 
 
-def repo_context(ctx, cfg, repo, profiles):
-    names = repo.get("profiles", [])
-    unknown = [n for n in names if n not in profiles]
+def repo_context(ctx, cfg, repo, stacks):
+    names = repo.get("stacks", [])
+    unknown = [n for n in names if n not in stacks]
     if unknown:
-        die(f"repo '{repo['name']}': unknown profile(s) {unknown} (available: {', '.join(profiles)})")
+        die(f"repo '{repo['name']}': unknown stack(s) {unknown} (available: {', '.join(stacks)})")
 
     def joined(part):
-        blocks = [f"### {n}\n{profiles[n][part]}" for n in names if profiles[n][part]]
-        return "\n\n".join(blocks) or "_No stack profiles configured for this repo._"
+        blocks = [f"### {n}\n{stacks[n][part]}" for n in names if stacks[n][part]]
+        return "\n\n".join(blocks) or "_No stacks configured for this repo._"
 
     rctx = dict(ctx)
     rctx.update({
@@ -267,15 +267,15 @@ def repo_context(ctx, cfg, repo, profiles):
         "repo_alias": repo_alias(repo),
         "repo_path": repo.get("path", repo["name"]),
         "repo_description": repo.get("description", "").strip() or "(no description)",
-        "repo_stack": ", ".join(repo.get("stack", [])) or "unknown",
+        "repo_tech": ", ".join(repo.get("tech", [])) or "unknown",
         "repo_test_command": test_label(repo, "{}", "unknown — ask the coordinator"),
         "repo_lint_command": repo.get("lint_command") or "none configured (use the lint/format checks of the rules below)",
         "repo_git": git_level(repo),
         "repo_workflow": ("trunk: work directly on the base branch, no task branch" if repo.get("workflow") == "trunk"
                           else "a task branch per task"),
-        "repo_profiles": ", ".join(names) or "none",
-        "repo_profiles_rules": joined("rules"),
-        "repo_profiles_knowledge": joined("knowledge"),
+        "repo_stacks": ", ".join(names) or "none",
+        "repo_stacks_rules": joined("rules"),
+        "repo_stacks_knowledge": joined("knowledge"),
         "repo_extra_rules": "\n".join(f"- {r}" for r in repo.get("rules", [])) or "_None._",
         "specialist_model": repo.get("model") or ctx["specialist_model"],
         "repo_test_record": (f" Run them with `python3 .claude/angon/bin/tasks.py test <task id> --repo {repo['name']}` "
