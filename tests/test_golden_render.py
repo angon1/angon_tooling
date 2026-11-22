@@ -25,6 +25,7 @@ EXPECTED = {  # task #0114: close gate fixes after the M4 review
     ".claude/angon/lib/angon/guards/tmp.py": "added",
     ".claude/angon/hooks/tmp_guard.py": "changed",
     ".claude/angon/lib/angon/guards/env.py": "added",
+    ".claude/angon/lib/angon/guards/git.py": "added",
 }
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
 PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed",  # playground overrides tasks.py in angon_local/
