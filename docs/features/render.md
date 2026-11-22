@@ -225,16 +225,24 @@ Refs: ADR 0022 · task #0131
 
 ### Requirement: Rendered prompt text has one source per rule
 A rule block SHALL appear in only one rendered prompt file (`CLAUDE.md`, skills, agents, rules); other files point
-to it by section name. The specialist agent and repo rule of a repo count as one file. The rendered `CLAUDE.md` of
+to it by section name. Specialist agents count as one file among themselves, repo rules likewise (each kind renders
+one template per repo); an agent and a repo rule are separate files. A repo's stack rules and repo-specific rules
+(`repos[].rules`) SHALL render only in its repo rule; the specialist agent points to that file. The rendered `CLAUDE.md` of
 the `shop` fixture SHALL stay within a word budget (lines starting with `@` excluded) that is only ever lowered. A
 quoted section name a prompt file points to SHALL exist in the target file, and every `.claude/...md` path it names
 SHALL exist in the render.
-Refs: task #0111, task #0112
+Refs: task #0111, task #0112, task #0132
 
 #### Scenario: copied rule block
 - **GIVEN** the `shop` fixture rendered
 - **WHEN** a run of 15 words appears in two prompt files
 - **THEN** `tests/test_prompt_text.py` fails and names both files and the copied words
+
+#### Scenario: stack rules once
+- **GIVEN** a repo with stacks and `rules`
+- **WHEN** render runs
+- **THEN** every stack rule line and repo-specific rule is in `.claude/rules/angon-repo-<alias>.md` and not in
+  `.claude/agents/angon-<alias>-specialist.md`, which names the repo rule's path
 
 #### Scenario: git level in specialist files
 - **GIVEN** a repo with `git: push`
@@ -251,6 +259,29 @@ Refs: task #0111, task #0112
 - **WHEN** a prompt file names `"<Section>" in <file>` or a `.claude/...md` path
 - **THEN** `<file>` has a heading or bold label `<Section>` and the path exists; otherwise the test fails with the
   file and the name
+
+### Requirement: Render warns when CLAUDE.md is over its soft word limit
+Render SHALL print one warning line when the rendered `CLAUDE.md` (lines starting with `@` excluded) has more words
+than `core.claude_md_words_soft_limit` (default 3000), naming the count, the limit and the three largest `##`
+sections by words. It SHALL NOT fail the render. A value that is not a positive integer SHALL stop render and
+`apply-config` naming the key.
+Refs: task #0132
+
+#### Scenario: over the limit
+- **GIVEN** `core.claude_md_words_soft_limit` 100
+- **WHEN** render runs
+- **THEN** it prints exactly one `warning: CLAUDE.md has <N> words > core.claude_md_words_soft_limit 100: …;
+  largest sections: <name> <words>, …` line and writes the instance as usual
+
+#### Scenario: within the limit
+- **GIVEN** no `core` section (default 3000) and a core-only render
+- **WHEN** render runs
+- **THEN** no CLAUDE.md warning is printed
+
+#### Scenario: invalid value
+- **GIVEN** `core.claude_md_words_soft_limit` 0, a negative number, a string, a float or a boolean
+- **WHEN** render runs
+- **THEN** it exits 1 with `core.claude_md_words_soft_limit must be a positive integer`
 
 ### Requirement: Always-loaded CLAUDE.md holds role, routing and hard rules
 Workflow rules of the tasks, docs and core components SHALL render into path-scoped rules files
