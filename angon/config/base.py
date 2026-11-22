@@ -8,6 +8,8 @@ from pathlib import Path
 # abspath, not resolve(): angon_tooling may be a symlink inside project_dir, and its parent must stay project_dir
 TOOLING_ROOT = Path(os.path.abspath(__file__)).parents[2]
 COMPONENTS_DIR = TOOLING_ROOT / "components"
+
+
 LOCAL_DIR = "angon_local"  # project_dir/angon_local: the project's own tooling layer over angon_tooling
 
 

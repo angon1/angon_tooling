@@ -3,6 +3,8 @@ import re
 
 import pytest
 
+from angon.config.load import git_level
+from angon.render.context import git_level_rules
 from conftest import ALL_MODULES, TOOLING, TWO_REPOS, git_repo
 
 
@@ -706,15 +708,6 @@ def test_spec_repos_are_detected_respected_and_the_openspec_flow_is_opt_in(proje
     assert "spec must be one of openspec, speckit" in project.angon("render", check=False).stderr
 
 
-def load_angon():
-    import importlib.util
-    from conftest import ANGON
-    spec = importlib.util.spec_from_file_location("angon", ANGON)
-    angon = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(angon)
-    return angon
-
-
 def both(cmd):
     return {f"Bash({cmd})", f"Bash({cmd} *)"}
 
@@ -729,7 +722,7 @@ def rules_for(*commands):
     ("push", ["commit", "add", "push"], []),
 ])
 def test_git_level_rules_per_level(level, allowed, asked):
-    allow, ask = load_angon().git_level_rules({"repos": [{"name": "svc", "git": level}]})
+    allow, ask = git_level_rules({"repos": [{"name": "svc", "git": level}]})
     pr_allowed = level == "push"
     assert set(allow) == rules_for(*[f"git -C svc {v}" for v in allowed],  # cwd git forms: never allow
                                    *(["gh pr create"] if pr_allowed else []))
@@ -738,41 +731,39 @@ def test_git_level_rules_per_level(level, allowed, asked):
 
 
 def test_git_level_default_is_commit():
-    angon = load_angon()
-    assert angon.git_level({"name": "svc"}) == "commit"
-    allow, ask = angon.git_level_rules({"repos": [{"name": "svc"}]})
+    assert git_level({"name": "svc"}) == "commit"
+    allow, ask = git_level_rules({"repos": [{"name": "svc"}]})
     assert "Bash(git -C svc commit *)" in allow and "Bash(git -C svc push *)" in ask
 
 
 def test_git_level_rules_use_nested_repo_path():
-    allow, ask = load_angon().git_level_rules({"repos": [{"name": "api", "path": "services/api", "git": "commit"}]})
+    allow, ask = git_level_rules({"repos": [{"name": "api", "path": "services/api", "git": "commit"}]})
     assert "Bash(git -C services/api commit *)" in allow and "Bash(git -C services/api push)" in ask
     assert not any("git -C api " in r for r in allow + ask)
 
 
 def test_git_level_cwd_forms_take_strictest_level():
-    allow, ask = load_angon().git_level_rules({"repos": [{"name": "a", "git": "push"}, {"name": "b", "git": "commit"}]})
+    allow, ask = git_level_rules({"repos": [{"name": "a", "git": "push"}, {"name": "b", "git": "commit"}]})
     assert both("git -C a push") <= set(allow) and both("git -C b push") <= set(ask)
     assert both("git push") | both("gh pr create") <= set(ask)
     assert not both("git commit") & set(allow + ask)  # allowed by the strictest level: no cwd rule at all
-    allow, ask = load_angon().git_level_rules({"repos": [{"name": "a", "git": "push"}, {"name": "b", "git": "ask"}]})
+    allow, ask = git_level_rules({"repos": [{"name": "a", "git": "push"}, {"name": "b", "git": "ask"}]})
     assert both("git commit") <= set(ask) and not any(r.startswith("Bash(git add") for r in allow)
-    assert load_angon().git_level_rules({"repos": []}) == ([], [])
+    assert git_level_rules({"repos": []}) == ([], [])
 
 
 @pytest.mark.parametrize("levels", [["ask"], ["commit"], ["push"], ["push", "commit"], ["push", "push"]])
 def test_git_level_cwd_forms_never_allowed(levels):
     """S8 (task 0050): `git commit|add|push` without -C runs in any directory, so it is never an allow rule;
     `gh pr create` (no -C form) stays allowed only when every repo is at level push."""
-    allow, ask = load_angon().git_level_rules({"repos": [{"name": f"r{i}", "git": lv} for i, lv in enumerate(levels)]})
+    allow, ask = git_level_rules({"repos": [{"name": f"r{i}", "git": lv} for i, lv in enumerate(levels)]})
     assert not any(r.startswith(("Bash(git commit", "Bash(git add", "Bash(git push")) for r in allow)
     assert (both("gh pr create") <= set(allow)) == (set(levels) == {"push"})
 
 
 def test_git_level_trunk_repo_same_rules():
-    angon = load_angon()
-    branches = angon.git_level_rules({"repos": [{"name": "svc", "git": "commit"}]})
-    trunk = angon.git_level_rules({"repos": [{"name": "svc", "git": "commit", "workflow": "trunk"}]})
+    branches = git_level_rules({"repos": [{"name": "svc", "git": "commit"}]})
+    trunk = git_level_rules({"repos": [{"name": "svc", "git": "commit", "workflow": "trunk"}]})
     assert trunk == branches
 
 
