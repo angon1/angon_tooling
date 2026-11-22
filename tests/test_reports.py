@@ -12,7 +12,7 @@ from conftest import TOOLING, git_repo, run
 from test_contracts_check import branch
 
 SAMPLES = Path(__file__).parent / "samples"
-HOOK = TOOLING / "modules/tasks/hooks/report_capture.py"
+HOOK = TOOLING / "components/tasks/hooks/report_capture.py"
 REPORT = ("## Changed\n- src/app.py\n\n## Tests\n- 3 passed\n\n## Contract impact\nnone\n\n## Decision impact\nnone\n\n"
           "## Open issues\nnone\n")
 
@@ -204,7 +204,7 @@ BAD = "## Summary\nDone.\n\n## Tests\n- 3 passed\n\n## Changed\n- src/app.py\n\n
 
 
 def test_headings_single_source_matches_the_specialist_template():
-    template = (TOOLING / "modules/specialists/agents/angon-__repo__-specialist.md").read_text()
+    template = (TOOLING / "components/specialists/agents/angon-__repo__-specialist.md").read_text()
     listed = re.findall(r"^  - `## ([^`]+)`|\{\{(repo_feature_line)\}\}", template, re.M)
     names = [a or "Feature impact" for a, _ in listed]
     assert tuple(names) == reports.REPORT_HEADINGS

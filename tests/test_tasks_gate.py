@@ -61,7 +61,7 @@ def memo(project):
 
 
 def tasks_cli(project, *args):
-    return run([sys.executable, str(TOOLING / "modules/tasks/bin/tasks.py"), "--project-dir", str(project), *args],
+    return run([sys.executable, str(TOOLING / "components/tasks/bin/tasks.py"), "--project-dir", str(project), *args],
                env={"PYTHONPATH": str(TOOLING)}, check=False)
 
 

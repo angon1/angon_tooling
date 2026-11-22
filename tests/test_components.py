@@ -138,7 +138,7 @@ def test_load_dir_ok(tmp_path):
 def component_json(mdir):
     """Rehearsal of the M5 conversion: today's module.json + dirs as a component.json dict, with
     templates/ and root/ managed and seed/ seed, dests as render computes them (scripts/angon.py plan_outputs)."""
-    data = json.loads((mdir / "module.json").read_text())
+    data = json.loads((mdir / "component.json").read_text())
     data.setdefault("requires", [])
     templates = {}
     for entry, dest, kind in (("templates", ".claude/angon/templates/", "managed"), ("root", "", "managed"),
@@ -167,7 +167,7 @@ def converted_tree(tmp_path, mdir, data):
 
 
 def test_every_module_json_converts_cleanly(tmp_path):
-    dirs = sorted(p.parent for p in (TOOLING / "modules").glob("*/module.json"))
+    dirs = sorted(p.parent for p in (TOOLING / "components").glob("*/component.json"))
     assert dirs
     comps = {}
     for mdir in dirs:

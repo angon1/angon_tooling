@@ -18,7 +18,7 @@ from pathlib import Path
 import make_fixture as mf
 
 INDEXED = mf.OVERLAYS / "indexed"
-CODE_INDEX = mf.TOOLING / "modules" / "maps" / "bin" / "code_index.py"
+CODE_INDEX = mf.TOOLING / "components" / "maps" / "bin" / "code_index.py"
 SECTIONS = ("Product", "Request flow", "Local run")
 HEADER = """# {name} — narrative
 

@@ -20,7 +20,16 @@ PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed",  # playground over
                      ".claude/agents/angon-worker-specialist.md": "changed"},
             "playground": {".claude/agents/angon-docs-specialist.md": "changed"}}
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}
-INPUTS = {}
+INPUTS = {"playground": {  # task #0128: angon_local/modules/ -> angon_local/components/, module.json -> component.json
+    "angon_local/modules/journeys/claude.md": "removed",
+    "angon_local/modules/journeys/module.json": "removed",
+    "angon_local/modules/journeys/skills/journey-map/SKILL.md": "removed",
+    "angon_local/modules/tasks/bin/tasks.py": "removed",
+    "angon_local/components/journeys/claude.md": "added",
+    "angon_local/components/journeys/component.json": "added",
+    "angon_local/components/journeys/skills/journey-map/SKILL.md": "added",
+    "angon_local/components/tasks/bin/tasks.py": "added",
+}}
 
 
 @pytest.mark.parametrize("case", golden.CASES)

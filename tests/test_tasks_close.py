@@ -27,7 +27,7 @@ def meta(project, task):
 
 def tasks_cli(project, *args):
     """The upstream tasks.py CLI over this project (the library from the checkout)."""
-    return run([sys.executable, str(TOOLING / "modules/tasks/bin/tasks.py"), "--project-dir", str(project), *args],
+    return run([sys.executable, str(TOOLING / "components/tasks/bin/tasks.py"), "--project-dir", str(project), *args],
                env={"PYTHONPATH": str(TOOLING)}, check=False)
 
 

@@ -28,7 +28,7 @@ from pathlib import Path
 
 # abspath, not resolve(): angon_tooling may be a symlink inside project_dir, and its parent must stay project_dir
 TOOLING_ROOT = Path(os.path.abspath(__file__)).parent.parent
-MODULES_DIR = TOOLING_ROOT / "modules"
+MODULES_DIR = TOOLING_ROOT / "components"
 PROFILES_DIR = TOOLING_ROOT / "profiles"
 LOCAL_DIR = "angon_local"  # project_dir/angon_local: the project's own tooling layer over angon_tooling
 LOCAL_ROOT = None          # set by use_local_overlay(); None = no overlay
@@ -415,7 +415,7 @@ def module_dirs(name):
     """[upstream dir, local dir] that exist for a module, lowest priority first."""
     dirs = [MODULES_DIR / name]
     if LOCAL_ROOT:
-        dirs.append(LOCAL_ROOT / "modules" / name)
+        dirs.append(LOCAL_ROOT / "components" / name)
     return [d for d in dirs if d.is_dir()]
 
 
@@ -440,9 +440,9 @@ def module_tree(name, entry):
 
 
 def available_modules():
-    names = {p.name for p in MODULES_DIR.iterdir() if (p / "module.json").exists()}
-    if LOCAL_ROOT and (LOCAL_ROOT / "modules").is_dir():
-        names |= {p.name for p in (LOCAL_ROOT / "modules").iterdir() if (p / "module.json").exists()}
+    names = {p.name for p in MODULES_DIR.iterdir() if (p / "component.json").exists()}
+    if LOCAL_ROOT and (LOCAL_ROOT / "components").is_dir():
+        names |= {p.name for p in (LOCAL_ROOT / "components").iterdir() if (p / "component.json").exists()}
     return sorted(names)
 
 
@@ -499,7 +499,7 @@ def load_modules(names):
             return
         if name not in available:
             die(f"unknown module '{name}' (available: {', '.join(sorted(available))})")
-        meta = json.loads(module_file(name, "module.json").read_text())
+        meta = json.loads(module_file(name, "component.json").read_text())
         for dep in meta.get("requires", []):
             if dep in chain:
                 die(f"module dependency cycle: {' -> '.join(chain + (name, dep))}")
@@ -537,7 +537,7 @@ def build_context(cfg, enabled):
     }
     rows = []
     for name in enabled:
-        meta = json.loads(module_file(name, "module.json").read_text())
+        meta = json.loads(module_file(name, "component.json").read_text())
         rows += [(f"`/{skill}`", when) for skill, when in meta.get("skills", {}).items()]
     ctx["skills_routing"] = md_table(["skill", "use it when"], rows) if rows else "_No skills enabled._"
     if "db" in enabled:
@@ -1244,7 +1244,7 @@ def cmd_render(args):
     seeded = [rel for rel in sorted(seeds) if not (project_dir / rel).exists()]
     renames = {}
     for name in enabled:
-        renames.update(json.loads(module_file(name, "module.json").read_text()).get("renamed", {}))
+        renames.update(json.loads(module_file(name, "component.json").read_text()).get("renamed", {}))
     warnings = rename_warnings(project_dir, [Path(r) for r in removed], outputs, renames)
     warnings += [f"manifest entry {p} is outside project_dir: ignored" for p in outside]
     if (cfg.get("specialists") or {}).get("model"):
@@ -1264,7 +1264,7 @@ def cmd_render(args):
             (project_dir / rel).parent.mkdir(parents=True, exist_ok=True)
             (project_dir / rel).write_bytes(seeds[rel])
         for name in enabled:  # module-declared project dirs
-            meta = json.loads(module_file(name, "module.json").read_text())
+            meta = json.loads(module_file(name, "component.json").read_text())
             for d, mode in meta.get("dirs", {}).items():
                 (project_dir / d).mkdir(exist_ok=True)
                 os.chmod(project_dir / d, int(mode, 8))
@@ -1889,7 +1889,7 @@ def cmd_discover(args):
         "repos": repos,
         "non_repo_dirs": other,
         "available_profiles": {n: p["description"] for n, p in profiles.items()},
-        "available_modules": {n: json.loads(module_file(n, "module.json").read_text()).get("description", "")
+        "available_modules": {n: json.loads(module_file(n, "component.json").read_text()).get("description", "")
                               for n in available_modules()},
         "local_overlay": str(LOCAL_ROOT.relative_to(project_dir)) if LOCAL_ROOT else None,
         **proposal,
