@@ -2,7 +2,8 @@
 import json
 from pathlib import Path
 
-from angon.config.base import GENERATED_NOTE, LAYOUT, TOOLING_ROOT, die
+from angon.components import CODE_DIRS
+from angon.config.base import GENERATED_NOTE, TOOLING_ROOT, die
 from angon.config.load import databases, repo_alias
 from angon.render.context import (add_generated_note, build_context, db_env_names, load_profiles, md_table,
     render_text, repo_context)
@@ -56,27 +57,30 @@ def plan_outputs(cfg, project_dir):
         fragment = component_file(name, "claude.md")
         if fragment:
             claude_md_parts.append(render_text(fragment.read_text(), ctx, fragment))
-        for entry, dest in LAYOUT.items():
+        for entry, dest in CODE_DIRS.items():
             for rel_src, src in component_tree(name, entry).items():
-                mode = 0o755 if src.stat().st_mode & 0o111 else 0o644
-                for rel, fctx in expand(dest / rel_src):
+                for rel, fctx in expand(Path(dest) / rel_src):
                     if src.suffix in RENDERED_SUFFIXES and entry in RENDERED_ENTRIES:
                         text = add_generated_note(render_text(src.read_text(), fctx, src), name)
-                        put(rel, text.encode(), mode)
+                        put(rel, text.encode(), file_mode(src))
                     else:
-                        put(rel, src.read_bytes(), mode)
-        for rel_src, src in component_tree(name, "seed").items():
-            for rel, fctx in expand(rel_src):
-                data = render_text(src.read_text(), fctx, src) if src.suffix in RENDERED_SUFFIXES else src.read_text()
-                seeds[rel] = data.encode()
+                        put(rel, src.read_bytes(), file_mode(src))
+        for rel_src, spec in meta.get("templates", {}).items():  # ADR 0011: dest and kind declared
+            src = component_file(name, f"templates/{rel_src}")
+            for rel, fctx in expand(Path(spec["dest"])):
+                if spec["kind"] == "managed":
+                    put(rel, src.read_bytes(), file_mode(src))
+                elif src.suffix in RENDERED_SUFFIXES:
+                    seeds[rel] = render_text(src.read_text(), fctx, src).encode()
+                else:
+                    seeds[rel] = src.read_bytes()
         settings_file = component_file(name, "settings.json")
         if settings_file:
             merge_settings(settings, json.loads(settings_file.read_text()), f"component {name}")
 
     for src in sorted((TOOLING_ROOT / LIB_SRC).rglob("*.py")):
         if "__pycache__" not in src.parts:
-            put(LIB_DEST / LIB_SRC / src.relative_to(TOOLING_ROOT / LIB_SRC), src.read_bytes(),
-                0o755 if src.stat().st_mode & 0o111 else 0o644)
+            put(LIB_DEST / LIB_SRC / src.relative_to(TOOLING_ROOT / LIB_SRC), src.read_bytes(), file_mode(src))
 
     header = GENERATED_NOTE.format(module=", ".join(enabled))
     put("CLAUDE.md", (header + "\n\n" + "\n\n".join(p.strip() for p in claude_md_parts) + "\n").encode())
@@ -89,6 +93,10 @@ def plan_outputs(cfg, project_dir):
     if clash:
         die(f"files both generated and seeded: {sorted(map(str, clash))}")
     return outputs, seeds, enabled
+
+
+def file_mode(src):
+    return 0o755 if src.stat().st_mode & 0o111 else 0o644
 
 
 def db_index(dbs):

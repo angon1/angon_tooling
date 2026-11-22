@@ -894,6 +894,18 @@ def test_old_angon_local_modules_dir_stops_every_overlay_command(project):
     assert not project.exists("CLAUDE.md")
 
 
+@pytest.mark.parametrize("old", ["seed", "root"])
+def test_local_seed_or_root_dir_stops_render(project, old):
+    """Task #0130: every copied file is a declared template; the old convention dirs stop with a message."""
+    project.config(modules=["core", "ops"])
+    f = project.root / f"angon_local/components/ops/{old}/Makefile"
+    f.parent.mkdir(parents=True)
+    f.write_text("local\n")
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and not project.exists("CLAUDE.md")
+    assert f"angon_local/components/ops/{old}/ is the old layout" in out.stderr and "templates/" in out.stderr
+
+
 def test_local_module_json_must_be_renamed(project):
     project.config(modules=["core"])
     team = project.root / "angon_local/components/team"

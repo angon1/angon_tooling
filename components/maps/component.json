@@ -3,5 +3,11 @@
   "requires": [],
   "skills": {
     "angon-update-project-map": "the cross-service request flow or the local run changed, or the project map is missing"
+  },
+  "templates": {
+    "docs/project-map.md": {
+      "dest": "docs/project-map.md",
+      "kind": "seed"
+    }
   }
 }
