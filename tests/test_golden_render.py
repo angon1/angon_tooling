@@ -14,7 +14,7 @@ EXPECTED = {  # task #0114: close gate fixes after the M4 review
     ".claude/angon/lib/angon/tasks/reports.py": "changed",
     ".claude/angon/hooks/git_guard.py": "changed",  # task #0127: core.hooksPath on commit
     ".claude/agents/angon-api-specialist.md": "changed",  # task #0127: run_in_background for long suites
-    ".claude/agents/angon-web-specialist.md": "changed",
+    ".claude/agents/angon-web-specialist.md": "changed",  # task #0132: rules only in the repo rule, a pointer here
     ".claude/angon/lib/angon/prs.py": "changed",  # task #0128: comment names components/tasks/bin/prchecks
     ".claude/angon/lib/angon/components.py": "changed",  # task #0128: validator over several roots, load_merged
     ".claude/angon/hooks/tooling_guard.py": "changed",  # task #0128: texts naming angon_local/components/...

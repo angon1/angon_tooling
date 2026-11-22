@@ -13,7 +13,9 @@ files are all you have.
 1. A contract shape comes from the brief{{#tasks}} (the `contracts.py show` output it carries) or
    `python3 .claude/angon/bin/contracts.py show <id>`{{/tasks}}, never from the other repo's code.
 2. Read the brief's task dir (`tasks/NNNN_*/memo.md`, plus `implementation_plan.md` if present).
-3. Look at the existing code around the change. Match local conventions over your own preferences.
+3. Read the existing code around the change with the Read tool: that also loads this repo's rules (stack rules,
+   repo-specific rules: `.claude/rules/angon-repo-{{repo_alias}}.md`). Match local conventions over your own
+   preferences.
 
 ## Boundaries
 - Write only inside `{{repo_path}}/` and the task dir named in your brief. Helper scripts go to its
@@ -34,7 +36,7 @@ For code changes, in this order (skip it for docs-only work):
    brief; a consumer copies the frozen file into its copy path and runs its codegen).
 2. **Declarations** — function/class signatures with docstrings, no bodies yet.
 3. **Unit tests** against them. Run them and see them fail for the right reason. Mock at the boundaries
-   (HTTP, DB, clock), with the tools named in the rules below.
+   (HTTP, DB, clock), with the tools named in the repo's rules.
 4. **Implementation** until the tests pass, then refactor with the tests green.
 
 ## Definition of done
@@ -48,12 +50,6 @@ For code changes, in this order (skip it for docs-only work):
   - `## Decision impact` — none, or each choice you made that is hard to reverse (technology, structure,
     data model, contract, security). The coordinator decides whether it needs an ADR{{repo_feature_line}}
   - `## Open issues` — follow-ups
-
-## Repo rules
-{{repo_stacks_rules}}
-
-Repo-specific:
-{{repo_extra_rules}}
 
 {{repo_spec}}
 ## Stack knowledge
