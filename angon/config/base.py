@@ -9,6 +9,8 @@ from pathlib import Path
 TOOLING_ROOT = Path(os.path.abspath(__file__)).parents[2]
 COMPONENTS_DIR = TOOLING_ROOT / "components"
 LOCAL_DIR = "angon_local"  # project_dir/angon_local: the project's own tooling layer over angon_tooling
+
+
 CONFIG_REL = Path(".claude/angon.config.json")
 MANIFEST_REL = Path(".claude/angon/manifest.json")
 

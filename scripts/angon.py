@@ -27,16 +27,18 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1]))  # `angon` is the library, not this file
-from angon.components import ComponentError, load_merged
 from angon.config.base import (COMMIT_PATTERNS, COMPONENTS_DIR, CONFIG_REL, DEFAULT_COMMIT_FORMAT, ENV_EXAMPLES,
     GENERATED_NOTE, LAYOUT, LOCAL_DIR, MANIFEST_REL, TOOLING_ROOT, WORK_DIRS, default_project_dir, die,
     tooling_state, tooling_version)
 from angon.config.load import (DB_COMPONENT_ENVS, ENV_NAME_RE, GIT_LEVELS, databases, env_access_list,
     env_deny_rules, git_level, layout, load_config, models, repo_alias, system_env)
+from angon.overlay import overlay_digest
+from angon.render import overlay
+from angon.render.overlay import (available_components, check_components, component_file, component_meta,
+    component_tree, load_components, local_overrides, rename_warnings, use_local_overlay)
 
 
 PROFILES_DIR = TOOLING_ROOT / "profiles"
-LOCAL_ROOT = None          # set by use_local_overlay(); None = no overlay
 
 LIB_SRC = "angon"  # the library package in the tooling root: copied whole, not a component entry, no angon_local overlay
 LIB_DEST = Path(".claude/angon/lib")
@@ -71,133 +73,6 @@ def db_mcp_servers_yaml(dbs):
             lines += [f"  - angon-{name}_{suffix}:", "      type: stdio", "      command: sh",
                       f"      args: {json.dumps(['-c', cmd])}"]
     return "\n".join(lines)
-
-
-def use_local_overlay(project_dir):
-    """Activate project_dir/angon_local/ (same layout as angon_tooling: components/<name>/..., profiles/*.md).
-    A local file replaces the upstream file at the same path; new files and whole new components are added."""
-    global LOCAL_ROOT
-    root = Path(project_dir) / LOCAL_DIR
-    LOCAL_ROOT = root if root.is_dir() else None
-    if LOCAL_ROOT and (root / "modules").is_dir():
-        die(f"{LOCAL_DIR}/modules/ is the old layout (angon_tooling 0.6.0 and earlier): move it to {LOCAL_DIR}/components/ "
-            f"and rename each module.json to component.json (CHANGELOG \"Migration from 0.6.0\"), then re-render")
-    for old in sorted(root.glob("components/*/module.json")) if LOCAL_ROOT else []:
-        die(f"{old.relative_to(project_dir)}: rename it to component.json (CHANGELOG \"Migration from 0.6.0\")")
-
-
-def component_dirs(name):
-    """[upstream dir, local dir] that exist for a component, lowest priority first."""
-    dirs = [COMPONENTS_DIR / name]
-    if LOCAL_ROOT:
-        dirs.append(LOCAL_ROOT / "components" / name)
-    return [d for d in dirs if d.is_dir()]
-
-
-def component_file(name, rel):
-    """The effective file for a component path (local wins), or None."""
-    for d in reversed(component_dirs(name)):
-        if (d / rel).is_file():
-            return d / rel
-    return None
-
-
-def component_meta(name):
-    """The effective component.json of a component, parsed."""
-    return json.loads(component_file(name, "component.json").read_text())
-
-
-def component_tree(name, entry):
-    """{relative path under <entry>/: effective file} merged over upstream and local."""
-    files = {}
-    for d in component_dirs(name):
-        root = d / entry
-        if root.is_dir():
-            for src in root.rglob("*"):
-                if src.is_file() and "__pycache__" not in src.parts:
-                    files[src.relative_to(root)] = src
-    return dict(sorted(files.items()))
-
-
-def available_components():
-    names = {p.name for p in COMPONENTS_DIR.iterdir() if (p / "component.json").exists()}
-    if LOCAL_ROOT and (LOCAL_ROOT / "components").is_dir():
-        names |= {p.name for p in (LOCAL_ROOT / "components").iterdir() if (p / "component.json").exists()}
-    return sorted(names)
-
-
-def overlay_digest():
-    """sha256 over the overlay's files (paths + contents), or None without an overlay."""
-    if not LOCAL_ROOT:
-        return None
-    h = hashlib.sha256()
-    files = [p for p in LOCAL_ROOT.rglob("*") if p.is_file() and "__pycache__" not in p.parts]
-    for f in sorted(files, key=lambda f: str(f.relative_to(LOCAL_ROOT))):  # same order as session_status.py
-        h.update(str(f.relative_to(LOCAL_ROOT)).encode() + b"\0" + f.read_bytes() + b"\0")
-    return h.hexdigest()
-
-
-def local_overrides():
-    """{overlay path: sha256 of the upstream file it replaces} — the base each override was made from."""
-    if not LOCAL_ROOT:
-        return {}
-    out = {}
-    for f in sorted(p for p in LOCAL_ROOT.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
-        upstream = TOOLING_ROOT / f.relative_to(LOCAL_ROOT)
-        if upstream.is_file():
-            out[str(f.relative_to(LOCAL_ROOT))] = hashlib.sha256(upstream.read_bytes()).hexdigest()
-    return out
-
-
-def rename_warnings(project_dir, removed, outputs, renames):
-    """One line per project-owned top-level file that still names a generated file this render removed.
-    Printed only by the render that removes it; project-owned files are never patched."""
-    if not removed:
-        return []
-    owned = [p for p in sorted(project_dir.iterdir()) if p.is_file() and not p.name.startswith(".")
-             and Path(p.name) not in outputs and p.stat().st_size < 1_000_000]
-    out = []
-    for rel in removed:
-        name = rel.name if len(rel.parts) == 1 else str(rel)
-        now = f", now {renames[str(rel)]}" if str(rel) in renames else ""
-        for f in owned:
-            try:
-                if name in f.read_text():
-                    out.append(f"{f.name} still references {name} (no longer generated{now}): update it yourself, "
-                               f"render never touches project-owned files")
-            except UnicodeDecodeError:
-                pass
-    return out
-
-
-def check_components():
-    """ADR 0011: validate every component found (upstream + angon_local merged, not only the enabled ones)."""
-    try:
-        load_merged({name: component_dirs(name) for name in available_components()})
-    except ComponentError as e:
-        die(f"invalid component.json or component files:\n{e}")
-
-
-def load_components(names):
-    available = {n: component_dirs(n)[-1] for n in available_components()}
-    order, seen = [], set()
-
-    def add(name, chain=()):
-        if name in seen:
-            return
-        if name not in available:
-            die(f"unknown component '{name}' in modules (available: {', '.join(sorted(available))})")
-        meta = component_meta(name)
-        for dep in meta.get("requires", []):
-            if dep in chain:
-                die(f"component dependency cycle: {' -> '.join(chain + (name, dep))}")
-            add(dep, chain + (name,))
-        seen.add(name)
-        order.append((name, available[name], meta))
-
-    for n in ["core"] + [m for m in names if m != "core"]:
-        add(n)
-    return order
 
 
 def md_table(headers, rows):
@@ -363,8 +238,8 @@ def load_profiles():
     """profiles/<name>.md: frontmatter (description, stack_tokens) + '## Rules' and '## Knowledge' sections."""
     profiles = {}
     paths = {p.stem: p for p in PROFILES_DIR.glob("*.md")}
-    if LOCAL_ROOT and (LOCAL_ROOT / "profiles").is_dir():
-        paths.update({p.stem: p for p in (LOCAL_ROOT / "profiles").glob("*.md")})  # local profiles win
+    if overlay.LOCAL_ROOT and (overlay.LOCAL_ROOT / "profiles").is_dir():
+        paths.update({p.stem: p for p in (overlay.LOCAL_ROOT / "profiles").glob("*.md")})  # local profiles win
     for _, path in sorted(paths.items()):
         if path.name == "README.md":
             continue
@@ -909,7 +784,7 @@ def cmd_render(args):
                  for rel, sha in overrides.items() if rel in old_overrides and old_overrides[rel] != sha]
     warnings += [f"{LOCAL_DIR}/{rel}: upstream removed this file, so it now renders as a project file: delete it "
                  f"unless you keep it on purpose" for rel in old_overrides
-                 if LOCAL_ROOT and (LOCAL_ROOT / rel).is_file() and not (TOOLING_ROOT / rel).is_file()]
+                 if overlay.LOCAL_ROOT and (overlay.LOCAL_ROOT / rel).is_file() and not (TOOLING_ROOT / rel).is_file()]
     if not args.dry_run:
         for rel in seeded:
             (project_dir / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -924,7 +799,7 @@ def cmd_render(args):
             "tooling_commit": commit,
             "tooling_dirty": dirty,
             "config_sha256": hashlib.sha256((project_dir / CONFIG_REL).read_bytes()).hexdigest(),
-            "local_overlay_sha256": overlay_digest(),
+            "local_overlay_sha256": overlay_digest(overlay.LOCAL_ROOT) if overlay.LOCAL_ROOT else None,
             "local_overrides": overrides,  # overlay path -> upstream sha it replaces (drift warning, once)
             "files": sorted(str(p) for p in outputs),
             # top-level names the instance owns in project_dir (generated or seeded); `tasks.py cleanup` keeps them
@@ -1464,10 +1339,10 @@ def cmd_export_setup(args):
         "@CONFIG_SHA@": hashlib.sha256((project_dir / CONFIG_REL).read_bytes()).hexdigest()[:12],
     }.items():
         text = text.replace(key, value)
-    overlay, n_overlay = [], 0
-    if LOCAL_ROOT:
-        for f in sorted(p for p in LOCAL_ROOT.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
-            rel = f"{LOCAL_DIR}/{f.relative_to(LOCAL_ROOT)}"
+    overlay_lines, n_overlay = [], 0
+    if overlay.LOCAL_ROOT:
+        for f in sorted(p for p in overlay.LOCAL_ROOT.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+            rel = f"{LOCAL_DIR}/{f.relative_to(overlay.LOCAL_ROOT)}"
             try:
                 content = f.read_text()
             except UnicodeDecodeError:
@@ -1475,13 +1350,13 @@ def cmd_export_setup(args):
                 continue
             n_overlay += 1
             tag = f"ANGON_LOCAL_{n_overlay}_END"
-            overlay += [f"if [ ! -f {shlex.quote(rel)} ]; then",
+            overlay_lines += [f"if [ ! -f {shlex.quote(rel)} ]; then",
                         f"  mkdir -p {shlex.quote(str(Path(rel).parent))}",
                         f"  cat > {shlex.quote(rel)} <<'{tag}'", content.rstrip("\n"), tag]
             if f.stat().st_mode & 0o111:
-                overlay.append(f"  chmod +x {shlex.quote(rel)}")
-            overlay += [f'  echo "  + {rel}"', "fi"]
-    text = text.replace("@LOCAL_OVERLAY@", "\n".join(overlay) or "# (none)")
+                overlay_lines.append(f"  chmod +x {shlex.quote(rel)}")
+            overlay_lines += [f'  echo "  + {rel}"', "fi"]
+    text = text.replace("@LOCAL_OVERLAY@", "\n".join(overlay_lines) or "# (none)")
     out.write_text(text)
     out.chmod(0o755)
     print(f"wrote {out}")
@@ -1537,7 +1412,7 @@ def cmd_discover(args):
         "available_profiles": {n: p["description"] for n, p in profiles.items()},
         "available_modules": {n: component_meta(n).get("description", "")
                               for n in available_components()},
-        "local_overlay": str(LOCAL_ROOT.relative_to(project_dir)) if LOCAL_ROOT else None,
+        "local_overlay": str(overlay.LOCAL_ROOT.relative_to(project_dir)) if overlay.LOCAL_ROOT else None,
         **proposal,
     }, indent=2))
 
