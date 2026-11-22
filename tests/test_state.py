@@ -58,13 +58,14 @@ def test_undeclared_files_and_temp_files_are_removed(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == ["usage.json"]
 
 
-def test_per_session_files_are_pruned_by_age(tmp_path):
+def test_files_older_than_seven_days_are_pruned(tmp_path):
     make(tmp_path, "handoff_old.json", age_days=8)
     make(tmp_path, "handoff_new.json", age_days=1)
-    make(tmp_path, "usage.json", age_days=30)  # one file, not per session: kept at any age
-    removed = prune_state(tmp_path, ["handoff_*.json", "usage.json"], NOW)
-    assert removed == ["handoff_old.json"]
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["handoff_new.json", "usage.json"]
+    make(tmp_path, "usage.json", age_days=8)  # every state file is disposable: one age for all
+    make(tmp_path, "prs.json", age_days=6)
+    removed = prune_state(tmp_path, ["handoff_*.json", "usage.json", "prs.json"], NOW)
+    assert removed == ["handoff_old.json", "usage.json"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["handoff_new.json", "prs.json"]
     assert STATE_MAX_AGE == 7 * DAY
 
 

@@ -9,8 +9,8 @@ argument-hint: "[--parent <id>]"
 Orient yourself from the files, then propose the next step. Arguments: `$ARGUMENTS`
 
 ## 1. Read (cheap, in this order)
-1. The `[angon status]` block from session start, if this session has one. Otherwise run
-   `python3 .claude/angon/hooks/session_status.py < /dev/null`.
+1. The `[angon status]` block from session start, if this session has one.{{#session-status}} Otherwise run
+   `python3 .claude/angon/hooks/session_status.py < /dev/null`.{{/session-status}}
 2. `python3 .claude/angon/bin/tasks.py next` (add `--parent <id>` if given). It returns:
    - `next`: the first ready task that can start now (null when every ready task is held);
    - `ready`: every ready task with a `why`;

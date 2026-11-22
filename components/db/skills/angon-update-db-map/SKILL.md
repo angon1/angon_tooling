@@ -18,7 +18,7 @@ Arguments: `$ARGUMENTS` (a database name from `docs/db/README.md`, or `all`).
      repo's `.env`, or an `export` in `~/.bashrc`), in which format. Relay exactly that to the user. Never ask for values in chat, and
      never read env files.
    - Before connecting it probes the server. A local database that is not running ("nothing accepts
-     connections"): offer to start the stack (`/angon-ops`, `make up`) and retry once it is up.
+     connections"): offer to start the stack{{#ops}} (`/angon-ops`, `make up`){{/ops}} and retry once it is up.
      A host that "looks like a compose service name": dbmcp runs on the host, so the env file needs the
      host-side URL (localhost + the published port). Relay the message, and let the user fix the value.
    - Other connection errors: report them as printed (they never contain the password) and stop.

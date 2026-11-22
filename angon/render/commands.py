@@ -15,7 +15,7 @@ from angon.overlay import overlay_digest
 from angon.render import overlay
 from angon.render.githooks import git_hooks, inside_project
 from angon.render.overlay import component_meta, local_overrides, rename_warnings, use_local_overlay
-from angon.render.plan import plan_outputs
+from angon.render.plan import expand_repos, plan_outputs
 from angon.render.state import STATE_REL, prune_state
 
 
@@ -115,6 +115,12 @@ def cmd_render(args):
         target = project_dir / rel
         if target.exists() and not args.dry_run:
             target.unlink()
+            if target.suffix == ".py":  # the bytecode of a removed script would keep its dir alive (ADR 0022)
+                for pyc in (target.parent / "__pycache__").glob(f"{target.stem}.*.pyc"):
+                    pyc.unlink()
+                pycache = target.parent / "__pycache__"
+                if pycache.is_dir() and not any(pycache.iterdir()):
+                    pycache.rmdir()
             parent = target.parent
             while parent != project_dir and parent.exists() and not any(parent.iterdir()):
                 parent.rmdir()
@@ -125,6 +131,11 @@ def cmd_render(args):
                                 dry_run=args.dry_run)
 
     seeded = [rel for rel in sorted(seeds) if not (project_dir / rel).exists()]
+    kept_seeds = []  # seeds of the components this render disables: project-owned, never deleted (ADR 0022)
+    for name in sorted(set(old_enabled or []) - set(enabled)):
+        for spec in component_meta(name).get("templates", {}).values():
+            if spec["kind"] == "seed":
+                kept_seeds += [(dest, name) for dest in expand_repos(spec["dest"], cfg) if (project_dir / dest).exists()]
     renames = {}
     for name in enabled:
         renames.update(component_meta(name).get("renamed", {}))
@@ -181,9 +192,11 @@ def cmd_render(args):
         print(f"  - {rel}")
     for rel in seeded:
         print(f"  * {rel} (seeded — project-owned from now on)")
+    for dest, name in kept_seeds:
+        print(f"  kept (project-owned): {dest} — seeded by {name}")
     if state_removed:
-        print(f"{prefix}state: {len(state_removed)} removed (files no enabled component declares, per-session files "
-              f"older than 7 days)")
+        print(f"{prefix}state: {len(state_removed)} removed (files no enabled component declares, files older than "
+              f"7 days)")
     for link in links:
         print(f"  @ {link} (layout symlink)")
     for action in hook_actions:

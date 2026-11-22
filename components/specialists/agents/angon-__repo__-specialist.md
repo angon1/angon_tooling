@@ -10,8 +10,8 @@ The coordinator delegates work to you. You start with no memory of earlier conve
 files are all you have.
 
 ## Before you change anything
-1. A contract shape comes from the brief (the `contracts.py show` output it carries) or
-   `python3 .claude/angon/bin/contracts.py show <id>`, never from the other repo's code.
+1. A contract shape comes from the brief{{#tasks}} (the `contracts.py show` output it carries) or
+   `python3 .claude/angon/bin/contracts.py show <id>`{{/tasks}}, never from the other repo's code.
 2. Read the brief's task dir (`tasks/NNNN_*/memo.md`, plus `implementation_plan.md` if present).
 3. Look at the existing code around the change. Match local conventions over your own preferences.
 

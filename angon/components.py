@@ -61,9 +61,9 @@ def parse_component(name: str, data: dict) -> Component:
     patterns = []
     for pattern in state:
         path = PurePosixPath(pattern)
-        if str(path) == "." or path.is_absolute() or ".." in path.parts:
-            bad.append(f"{name}: state pattern '{pattern}' must be a non-empty relative path without '..'")
-        patterns.append(str(path))
+        if str(path) != pattern or str(path) == "." or path.is_absolute() or ".." in path.parts:
+            bad.append(f"{name}: state pattern '{pattern}' must be a normalized, non-empty relative path without '..'")
+        patterns.append(pattern)
     if bad:
         raise ComponentError("\n".join(bad))
     return Component(name, data["description"], tuple(requires), dict(data.get("skills", {})),

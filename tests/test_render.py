@@ -1054,3 +1054,44 @@ def test_apply_config_names_the_packages(project):
                                  "components": ["maps"], "repos": []}))
     out = project.angon("apply-config", str(draft)).stdout
     assert "(valid: 6 components (packages: tasks), 0 repos," in out
+
+
+SECTION_CTX = {"#sections": (frozenset({"core", "tasks", "git-guard"}), frozenset({"core", "tasks", "maps", "git-guard",
+                                                                              "feedback"})), "x": "X"}
+
+
+@pytest.mark.parametrize("text, out", [
+    ("a{{#tasks}} b{{/tasks}} c", "a b c"),  # inline, enabled
+    ("a{{#maps}} b{{/maps}} c", "a c"),  # inline, disabled
+    ("one\n{{#tasks}}\ntwo {{x}}\n{{/tasks}}\nthree\n", "one\ntwo X\nthree\n"),  # own lines: no tag lines left
+    ("one\n{{#maps}}\ntwo\n{{/maps}}\nthree\n", "one\nthree\n"),  # no blank line where it was
+    ("one\n{{#maps}}- two{{/maps}}\nthree\n", "one\nthree\n"),  # one bullet: its line goes too
+    ("one\n{{#git-guard}}- two{{/git-guard}}\nthree", "one\n- two\nthree"),  # `-` in the name
+    ("{{#tasks}}a{{/tasks}}{{#maps}}b{{/maps}}", "a"),
+    ("{{#tasks}}a{{#maps}}b{{/maps}}{{#git-guard}}c{{/git-guard}}{{/tasks}}", "ac"),  # nested names AND together
+    ("{{#maps}}{{#tasks}}a{{/tasks}}{{/maps}}b", "b"),
+    ("a{{#maps}} {{db_names}}{{/maps}}", "a"),  # a dropped section may name a variable that does not exist now
+    ("{{#feedback}}x{{/feedback}}", ""),  # `feedback` holds no `db`: names are a set, not a substring of a string
+])
+def test_component_sections_keep_their_text_only_when_enabled(text, out):
+    """ADR 0022: {{#c}}…{{/c}} is kept only when component c is enabled."""
+    from angon.render.context import render_text
+    assert render_text(text, SECTION_CTX, "f.md") == out
+
+
+def test_variable_values_are_never_read_as_sections():
+    from angon.render.context import render_text
+    assert render_text("{{x}}", {**SECTION_CTX, "x": "{{#maps}}y{{/maps}}"}, "f.md") == "{{#maps}}y{{/maps}}"
+
+
+@pytest.mark.parametrize("text, err", [
+    ("{{#taks}}a{{/taks}}", "unknown component 'taks' in a section in f.md"),
+    ("{{#tasks}}a", "unclosed or stray section tag in f.md"),
+    ("a{{/tasks}}", "unclosed or stray section tag in f.md"),
+    ("{{#tasks}}a{{/maps}}", "unclosed or stray section tag in f.md"),
+])
+def test_component_section_errors(text, err, capsys):
+    from angon.render.context import render_text
+    with pytest.raises(SystemExit):
+        render_text(text, SECTION_CTX, "f.md")
+    assert err in capsys.readouterr().err

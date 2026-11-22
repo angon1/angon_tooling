@@ -33,7 +33,7 @@ Steps 1–6 below are story mode; the roadmap and milestone modes reuse them as 
   `--external-ref`.
 - Project context: `docs/project-map.md`, the registered contracts (`python3 .claude/angon/bin/contracts.py list`,
   shapes with `show <id>`), and the rules (`.claude/rules/angon-repo-<alias>.md`) of every repo the feature may
-  touch; locate code with `code_index.py query|explain`.
+  touch{{#maps}}; locate code with `code_index.py query|explain`{{/maps}}.
   Use **angon-code-searcher** when you need to know where something lives. Do not read whole repos.
 - What the touched repos do now: `<repo>/docs/features/README.md` and the capability files it points to (the
   hub's `docs/project/features/` for cross-repo ones); for a repo with its own specs (`· specs:` in the
@@ -63,10 +63,12 @@ Sizing rules (each task must satisfy all of them):
 - Prefer a **vertical slice** (thin end-to-end) over a horizontal layer when it stays small.
 - **Testable acceptance criteria** for each task: observable behavior, tests that must exist and pass,
   commands to run. "Works" is not a criterion.
+{{#docs}}
 - **Architectural decisions made while planning** (clarifying answers that meet "When a decision needs an ADR" in
   .claude/rules/angon-docs.md, if CLAUDE.md has a "Project docs" section: read it now) are not written here:
   planning creates no repo files. Give each one to the first task that depends on it, with the acceptance
   criterion `ADR "<title>" accepted in <repo> | hub`.
+{{/docs}}
 - **Feature delta** (with a "Project docs" section in CLAUDE.md, or a repo with its own specs): the behavior
   the plan adds or changes, per capability: ADDED / MODIFIED / REMOVED requirements, each with its scenarios
   (GIVEN / WHEN / THEN). The acceptance criteria of each task name the scenarios it delivers ("Scenario

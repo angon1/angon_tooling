@@ -61,8 +61,10 @@ working around it. A **user-only** row: reply with the exact command for the use
 
 ## Changing the tooling
 Tooling is regenerated, never patched in place:
-- **generated** (`CLAUDE.md`, `.claude/`, the status page, `docs/db/`, `angon-get-fresh-main.sh`): never edit them.
+- **generated** (`CLAUDE.md`, `.claude/`{{#tasks}}, the status page{{/tasks}}{{#db}}, `docs/db/`{{/db}}{{#tasks}}, `angon-get-fresh-main.sh`{{/tasks}}): never edit them.
+{{#maps}}
 - **project map** (`docs/project-map.md`): written only through `/angon-update-project-map`.
+{{/maps}}
 - **project-owned** (`Makefile`, `setup_<project>.sh`, `CLAUDE.local.md`, `angon_local/`): edit freely.
 - `angon_tooling/` is upstream: **do not edit it** (a guard hook blocks it).
 How to change the project's tooling (config keys, `angon_local/` overrides, apply-config, render):

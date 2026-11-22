@@ -7,8 +7,8 @@ paths:
 ---
 
 # Versioned docs
-Where docs live and the rule on user quotes and secrets: "Project docs" in CLAUDE.md. Generated files (status
-page, `docs/db/`) and the maps follow "Changing the tooling" in CLAUDE.md: never edit them by hand.
+Where docs live and the rule on user quotes and secrets: "Project docs" in CLAUDE.md. Generated files and
+the maps follow "Changing the tooling" in CLAUDE.md (it lists them): never edit them by hand.
 
 - **One repo's `docs/`:** `README.md` (what is documented where), `architecture.md` (modules, data flow, key
   decisions), `decisions/` (ADRs `NNNN-title.md` and the index `decisions/README.md`). Project-wide docs
@@ -51,8 +51,8 @@ page, `docs/db/`) and the maps follow "Changing the tooling" in CLAUDE.md: never
   - Existing code: no upfront spec writing. `features/` grows with the tasks; a capability is documented
     whole only when the team asks for it (an `analysis` task).
 - **Open problems** (optional): known problems accepted for now go to `open-problems.md` in the hub's
-  `docs/project/` (template `.claude/angon/templates/docs/open-problems.md`). `/angon-next` and
-  `/angon-plan-tasks` read it when it exists; a problem with no task is the backlog.
+  `docs/project/` (template `.claude/angon/templates/docs/open-problems.md`).{{#tasks}} `/angon-next` and
+  `/angon-plan-tasks` read it when it exists; a problem with no task is the backlog.{{/tasks}}
 - **Missing docs skeleton:** a repo that has no `docs/` yet gets one inside a task, from the templates in
   `.claude/angon/templates/docs/` (`repo-README.md`, `architecture.md`, `decisions-README.md`;
   `features-README.md` when the first feature is written). The hub gets `how-we-work.md` from there too.
