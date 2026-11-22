@@ -69,6 +69,20 @@ def write_memo(project):
     (project / "tasks/0001_t/memo.md").write_text("# memo\n\n## Tests\n<!-- what was run -->\n\n## Notes\nx\n")
 
 
+def test_tree_of_uses_a_per_process_index_and_removes_it(project, monkeypatch):
+    """F11 (M4 review): two concurrent `tasks.py test` runs in one repo must not share the temporary index."""
+    real, seen = gate.subprocess.run, []
+    def spy(cmd, **kw):
+        seen.append(kw.get("env", {}).get("GIT_INDEX_FILE"))
+        return real(cmd, **kw)
+    monkeypatch.setattr(gate.subprocess, "run", spy)
+    tree = gate.tree_of(project / "web")
+    index = {i for i in seen if i}
+    assert len(tree) == 40 and len(index) == 1
+    path = index.pop()
+    assert f".{gate.os.getpid()}." in path and not gate.Path(path).exists()
+
+
 # --- tasks.py test -------------------------------------------------------------------------------------------
 
 def test_green_run_is_recorded_with_memo_line_and_log(project):

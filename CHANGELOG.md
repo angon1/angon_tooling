@@ -6,6 +6,19 @@ version.
 
 ## [Unreleased]
 
+### Fixed
+- git-guard blocks `git -c core.hooksPath=... commit` (and `--config-env`), which skipped the commit-msg and
+  pre-commit hooks like `--no-verify` (task #0127, M4 review F8).
+- `tasks.py test`: the temporary index of the tree record is per process (`angon-test.<pid>.index`), so two
+  concurrent runs in one repo do not race on it (task #0127, M4 review F11).
+
+### Changed
+- The specialist brief says to run `tasks.py test` with `run_in_background` when the suite may exceed the 120 s Bash
+  limit (task #0127, M4 review F11).
+- README: a commit in a linked worktree matches no configured repo and passes the commit gate (documented limit,
+  M4 review F8). `docs/baselines/2026-11-21_evals.md` records the always-loaded words of a task session (`CLAUDE.md`
+  plus `angon-tasks.md`: 2548) next to the 1902-word `CLAUDE.md` budget (M4 review F9).
+
 ## [0.6.0] - 2026-11-21
 M4 Consistency: what depended on model obedience is enforced by scripts (ADR 0015, accepted: every synthesis §7.3,
 Y12 and M4 roadmap entry has a mechanism or a recorded rejection), the always-loaded `CLAUDE.md` is lean (shop

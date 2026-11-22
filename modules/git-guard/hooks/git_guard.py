@@ -13,6 +13,7 @@ Blocks (exit 2, reason on stderr):
   - switching off the pre-push hook: `send-pack`, `http-push`, `--no-verify` or a `core.hooksPath` override on a
     push that may touch the base, any `git config` write of `core.hooksPath`
   - switching off the commit-msg hook (commit subject format, ADR 0006): `git commit --no-verify` / `-n`
+    or a `core.hooksPath` override on it
   - `git commit` whose message carries a Co-Authored-By trailer naming Claude/Anthropic
     (unless git_guard.hide_attribution is false)
   - any git command whose directory (cwd after `cd`, or `-C`) resolves into project_dir/tasks or notes, also
@@ -596,10 +597,14 @@ def resolve_alias(sub, args, git):
     return sub, args
 
 
+def hooks_path_set(global_opts):
+    """True when core.hooksPath is set by -c or --config-env."""
+    return any("core.hookspath" in o.lower() for o in global_opts)
+
+
 def hooks_off(global_opts, args):
-    """True when a `git push` skips the pre-push hook: --no-verify (or a prefix git accepts), core.hooksPath set by
-    -c or --config-env."""
-    return "no-verify" in parse_push(args)[0] or any("core.hookspath" in o.lower() for o in global_opts)
+    """True when a `git push` skips the pre-push hook: --no-verify (or a prefix git accepts) or a hooks path."""
+    return "no-verify" in parse_push(args)[0] or hooks_path_set(global_opts)
 
 
 def hooks_path_write(args):
@@ -665,9 +670,10 @@ def check_git(state, seg, toks, base, cfg, project_dir):
             block("`git config core.hooksPath` moves the git hooks away, and with them the pre-push hook (layer L2) "
                   "that guards the base branch.")
         return
-    if sub == "commit" and parse_args("commit", args)[0].keys() & {"--no-verify", "-n"}:
-        block("`git commit --no-verify` switches off the commit-msg hook that checks the commit subject format. "
-              "Commit without it and fix the subject if the hook rejects it.")
+    no_verify = sub == "commit" and parse_args("commit", args)[0].keys() & {"--no-verify", "-n"}
+    if sub == "commit" and (no_verify or hooks_path_set(global_opts)):
+        block("`git commit --no-verify` or a `core.hooksPath` override switches off the commit-msg hook that checks "
+              "the commit subject format. Commit without it and fix the subject if the hook rejects it.")
     if where is None or sub not in HANDLED:
         return  # a repo the guard cannot resolve passes (L2 still checks a push)
     key = git("rev-parse", "--absolute-git-dir") or where

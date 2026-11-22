@@ -61,7 +61,7 @@ def require_git(path: Path, repo: str):
 def tree_of(path: Path) -> str:
     """The tree sha of the working tree: HEAD plus every uncommitted and untracked, non-ignored file (a temporary
     index, the real one is untouched)."""
-    index = Path(_git_out(path, "rev-parse", "--git-path", "angon-test.index"))
+    index = Path(_git_out(path, "rev-parse", "--git-path", f"angon-test.{os.getpid()}.index"))
     index = index if index.is_absolute() else Path(path) / index
     env = {**os.environ, "GIT_INDEX_FILE": str(index)}
     try:

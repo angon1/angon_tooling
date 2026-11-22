@@ -779,7 +779,8 @@ def repo_context(ctx, cfg, repo, profiles):
         "repo_test_record": (f" Run them with `python3 .claude/angon/bin/tasks.py test <task id> --repo {repo['name']}` "
                              f"(task id from the brief) before each commit: "
                              f"{'the commit and ' if commit_gated(cfg, ctx, repo) else ''}"
-                             f"close need a green record of the committed tree."
+                             f"close need a green record of the committed tree. Run it with `run_in_background` "
+                             f"when the suite may take longer than the 120 s Bash limit."
                              if "tasks" in ctx["modules"].split(", ") and (repo.get("test_command")
                                                                          or repo.get("lint_command")) else ""),
         "repo_spec": spec_section(repo.get("spec"), "openspec" in ctx["modules"].split(", ")),
