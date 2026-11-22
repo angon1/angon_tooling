@@ -70,7 +70,7 @@ def test_contracts_help_lists_every_command_and_the_task_rules_point_to_it(capsy
 def test_no_instruction_sets_done_through_update():
     """Task #0093: `tasks.py close` is the one way to done (ADR 0013 section 4); prose and the CLI help never tell
     an agent to run `update --status done` (the help may only say it is refused)."""
-    texts = [*PROSE, TOOLING / "components/tasks/bin/tasks.py"]
+    texts = [*PROSE, TOOLING / "angon/tasks/cli.py"]
     found = [f"{p.relative_to(TOOLING)}: {m.group(0)}" for p in texts
              for m in re.finditer(r"--status done(?! is refused)", flat(p))]
     assert found == []
