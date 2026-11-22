@@ -94,7 +94,7 @@ def test_requires_pulls_dependencies(project):
 
 def test_errors(project):
     project.config(modules=["core", "nope"])
-    assert "unknown module 'nope'" in project.angon("render", check=False).stderr
+    assert "unknown component 'nope'" in project.angon("render", check=False).stderr
     project.config(modules=["core", "specialists"], repos=[{**TWO_REPOS[0], "profiles": ["cobol"]}])
     assert "unknown profile" in project.angon("render", check=False).stderr
     project.config(modules=["core"], repos=[TWO_REPOS[0], {**TWO_REPOS[1], "alias": "api"}])
@@ -269,7 +269,7 @@ def test_apply_config_validates_before_installing(project):
     assert out.returncode == 1 and "schema_version 1" in out.stderr and "env_alias" in out.stderr
     draft.write_text(json.dumps(cfg))
     out = project.angon("apply-config", str(draft), check=False)
-    assert out.returncode == 1 and "unknown module 'nope'" in out.stderr
+    assert out.returncode == 1 and "unknown component 'nope'" in out.stderr
     narrative = {"proxy": {"type": "narrative", "provider": "svc-api"}}
     draft.write_text(json.dumps({**cfg, "modules": ["core"], "contracts": narrative}))
     out = project.angon("apply-config", str(draft), check=False)
@@ -369,9 +369,9 @@ def test_export_setup_requires_remotes(project):
 
 def test_every_skill_has_a_routing_entry_and_claude_md_lists_enabled_ones(project):
     from conftest import TOOLING
-    for mod in (TOOLING / "modules").iterdir():
+    for mod in (TOOLING / "components").iterdir():
         skills = {p.name for p in (mod / "skills").iterdir()} if (mod / "skills").is_dir() else set()
-        declared = set(json.loads((mod / "module.json").read_text()).get("skills", {}))
+        declared = set(json.loads((mod / "component.json").read_text()).get("skills", {}))
         assert skills == declared, mod.name
     full(project)
     project.angon("render")
@@ -522,17 +522,17 @@ def test_render_warns_once_about_renamed_and_drifted_files(project):
     manifest = project.root / ".claude/angon/manifest.json"
     m = json.loads(manifest.read_text())
     m["files"].append("get_fresh_main.sh")  # as if an older render had generated it
-    m["local_overrides"] = {"modules/tasks/skills/angon-next/SKILL.md": "0" * 64}
+    m["local_overrides"] = {"components/tasks/skills/angon-next/SKILL.md": "0" * 64}
     manifest.write_text(json.dumps(m))
     (project.root / "get_fresh_main.sh").write_text("old")
     (project.root / "Makefile").write_text("fresh-main:\n\t./get_fresh_main.sh\n")
-    skill = project.root / "angon_local/modules/tasks/skills/angon-next/SKILL.md"
+    skill = project.root / "angon_local/components/tasks/skills/angon-next/SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text("---\nname: angon-next\ndescription: local\n---\nlocal\n")
     out = project.angon("render").stdout
     assert "warning: Makefile still references get_fresh_main.sh (no longer generated, now " \
            "angon-get-fresh-main.sh)" in out
-    assert "warning: angon_local/modules/tasks/skills/angon-next/SKILL.md overrides an upstream file that " \
+    assert "warning: angon_local/components/tasks/skills/angon-next/SKILL.md overrides an upstream file that " \
            "changed" in out
     assert project.read("Makefile") == "fresh-main:\n\t./get_fresh_main.sh\n"  # never patched
     assert "warning" not in project.angon("render").stdout  # once: the next render is quiet
@@ -587,7 +587,7 @@ print(json.dumps({{"url": "https://x/pr/1", "statusCheckRollup": [
   {{"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS"}}]}}))
 """)
     (fake / "gh").chmod(0o755)
-    proc = subprocess.run([sys.executable, str(TOOLING / "modules/tasks/bin/prchecks"), str(tmp_path), "1",
+    proc = subprocess.run([sys.executable, str(TOOLING / "components/tasks/bin/prchecks"), str(tmp_path), "1",
                            "--interval", "0"], capture_output=True, text=True,
                           env={**os.environ, "PATH": f"{fake}:{os.environ['PATH']}"})
     assert proc.returncode == 1 and "https://x/pr/1: 1/2 checks passed; failed: test (failure)" in proc.stdout
@@ -613,7 +613,7 @@ def test_render_warns_about_dropped_maps_and_overrides_of_removed_files(project)
     for rel, text in old.items():
         (project.root / rel).parent.mkdir(parents=True, exist_ok=True)
         (project.root / rel).write_text(text)
-    gone = "modules/maps/skills/angon-update-repo-map/SKILL.md"
+    gone = "components/maps/skills/angon-update-repo-map/SKILL.md"
     manifest = project.root / ".claude/angon/manifest.json"
     manifest.write_text(json.dumps({**json.loads(manifest.read_text()), "local_overrides": {gone: "0" * 64}}))
     override = project.root / "angon_local" / gone
@@ -895,3 +895,48 @@ def test_specialist_records_its_test_run_with_tasks_module(project):
     project.config(modules=["core", "specialists"], repos=[TWO_REPOS[0]])
     project.angon("render")
     assert "tasks.py test" not in project.read(".claude/agents/angon-api-specialist.md")
+
+
+def test_old_angon_local_modules_dir_stops_every_overlay_command(project):
+    """ADR 0010 step 3: no fallback for the pre-0.7.0 overlay layout, a clear message instead (task #0128)."""
+    project.config(modules=["core", "tasks"])
+    skill = project.root / "angon_local/modules/tasks/skills/angon-next/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: angon-next\ndescription: local\n---\nlocal\n")
+    for cmd in ("render", "discover"):
+        out = project.angon(cmd, check=False)
+        assert out.returncode == 1, cmd
+        assert "angon_local/modules/ is the old layout" in out.stderr and "angon_local/components/" in out.stderr
+    assert not project.exists("CLAUDE.md")
+
+
+def test_local_module_json_must_be_renamed(project):
+    project.config(modules=["core"])
+    team = project.root / "angon_local/components/team"
+    team.mkdir(parents=True)
+    (team / "module.json").write_text(json.dumps({"description": "x", "requires": []}))
+    out = project.angon("render", check=False)
+    assert out.returncode == 1
+    assert "angon_local/components/team/module.json: rename it to component.json" in out.stderr
+
+
+def test_render_validates_component_json_of_every_component(project):
+    """ADR 0011, wired in task #0128: the merged upstream + angon_local tree is checked before render writes."""
+    project.config(modules=["core"])
+    team = project.root / "angon_local/components/team"
+    team.mkdir(parents=True)
+    (team / "component.json").write_text(json.dumps({"description": "x", "requires": [], "dirs": {}}))
+    out = project.angon("render", check=False)  # not enabled: every component found is checked
+    assert out.returncode == 1 and "team: unknown key 'dirs'" in out.stderr and not project.exists("CLAUDE.md")
+    (team / "component.json").write_text(json.dumps({"description": "x", "requires": []}))
+    extra = project.root / "angon_local/components/docs/templates/docs/extra.md"
+    extra.parent.mkdir(parents=True)
+    extra.write_text("x\n")
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and "docs: template file not declared: templates/docs/extra.md" in out.stderr
+    extra.unlink()
+    override = project.root / "angon_local/components/core/rules/angon-tooling.md"
+    override.parent.mkdir(parents=True)
+    override.write_text("local rule\n")
+    project.angon("render")  # a local file at an upstream path is an override, not a second owner
+    assert "local rule" in project.read(".claude/rules/angon-tooling.md")

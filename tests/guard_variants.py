@@ -615,7 +615,7 @@ TOOLING_GUARD_ROWS = [
     GuardRow("TOOL07", "Bash",
         {"command": "cp angon_tooling/profiles/docker.md angon_local/profiles/docker.md"}, "allow"),
     GuardRow("TOOL08", "Bash", {"command": "cp x.md angon_tooling/profiles/x.md"}, "block"),
-    GuardRow("TOOL09", "Bash", {"command": "rm -rf angon_tooling/modules/ops"}, "block"),
+    GuardRow("TOOL09", "Bash", {"command": "rm -rf angon_tooling/components/ops"}, "block"),
     GuardRow("TOOL10", "Bash", {"command": "git -C angon_tooling log --oneline -3"}, "allow"),
     GuardRow("TOOL11", "Bash", {"command": "git -C angon_tooling commit -am fix"}, "block"),
     GuardRow("TOOL12", "Bash", {"command": "git -C angon_tooling push"}, "block"),

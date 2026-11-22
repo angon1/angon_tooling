@@ -697,7 +697,7 @@ def test_prchecks_default_limit_below_subagent_bash_timeout(tmp_path):
     gh = tmp_path / "gh"
     gh.write_text("#!/bin/sh\necho '{\"url\":\"u\",\"statusCheckRollup\":[{\"name\":\"ci\",\"status\":\"IN_PROGRESS\"}]}'\n")
     gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
-    prchecks = os.path.join(os.path.dirname(__file__), "..", "modules/tasks/bin/prchecks")
+    prchecks = os.path.join(os.path.dirname(__file__), "..", "components/tasks/bin/prchecks")
     env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
     proc = subprocess.run([sys.executable, prchecks, str(tmp_path), "1", "--timeout", "1", "--interval", "1"],
                           capture_output=True, text=True, env=env)
@@ -712,7 +712,7 @@ def test_prchecks_stops_at_timeout_not_after_next_interval(tmp_path):
     gh = tmp_path / "gh"
     gh.write_text("#!/bin/sh\necho '{\"url\":\"u\",\"statusCheckRollup\":[{\"name\":\"ci\",\"status\":\"IN_PROGRESS\"}]}'\n")
     gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
-    prchecks = os.path.join(os.path.dirname(__file__), "..", "modules/tasks/bin/prchecks")
+    prchecks = os.path.join(os.path.dirname(__file__), "..", "components/tasks/bin/prchecks")
     env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"}
     start = time.monotonic()
     proc = subprocess.run([sys.executable, prchecks, str(tmp_path), "1", "--timeout", "3", "--interval", "2",

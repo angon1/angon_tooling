@@ -276,12 +276,12 @@ def test_local_overlay_overrides_and_extends(project):
     (local / "profiles/fastapi.md").write_text("---\ndescription: local fastapi\nstack_tokens: fastapi\n---\n"
                                                "## Rules\n- LOCAL FASTAPI RULE\n## Knowledge\n- local\n")
     (local / "profiles/team.md").write_text("---\ndescription: team conventions\n---\n## Rules\n- TEAM RULE\n")
-    skill = local / "modules/tasks/skills/angon-new-task/SKILL.md"
+    skill = local / "components/tasks/skills/angon-new-task/SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text("---\nname: angon-new-task\ndescription: local version\n---\n# local new-task {{base_branch}}\n")
-    mod = local / "modules/team"
+    mod = local / "components/team"
     (mod / "skills/angon-team-release").mkdir(parents=True)
-    (mod / "module.json").write_text(json.dumps({"description": "team release flow", "requires": ["tasks"],
+    (mod / "component.json").write_text(json.dumps({"description": "team release flow", "requires": ["tasks"],
                                                  "skills": {"angon-team-release": "cut a release"}}))
     (mod / "skills/angon-team-release/SKILL.md").write_text("---\nname: angon-team-release\ndescription: x\n---\nrelease\n")
     (mod / "claude.md").write_text("## Team\nTeam fragment.\n")

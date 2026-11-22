@@ -316,7 +316,7 @@ def test_post_tool_use_warns_with_additional_context_json(rendered):
 
 def usage_message(pct):
     import importlib.util
-    spec = importlib.util.spec_from_file_location("usage_guard", os.path.join(os.path.dirname(__file__), "..", "modules/hud/hooks/usage_guard.py"))
+    spec = importlib.util.spec_from_file_location("usage_guard", os.path.join(os.path.dirname(__file__), "..", "components/hud/hooks/usage_guard.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod.message([("five_hour", pct, 90)], None, "")

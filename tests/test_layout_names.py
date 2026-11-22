@@ -1,0 +1,45 @@
+"""ADR 0010 step 3 (task #0128): no path of the old `modules/` layout and no `module.json` outside history, recorded
+test data and the migration error. The concept word "module" (config key `modules`) is not checked: it goes in 0130."""
+import re
+
+from conftest import TOOLING
+
+ALLOWED = (  # history, recorded data, the migration error and its tests
+    "CHANGELOG.md", "docs/decisions/", "docs/baselines/", "docs/features/render.md", "tests/golden/tasks_project/",
+    "tests/golden/render_playground.json", "tests/golden/render_shop.json", "tests/evals_samples/",
+    "tests/test_golden_render.py", "tests/test_render.py", "tests/test_layout_names.py", "scripts/angon.py",
+)
+SKIP_DIRS = {".git", "__pycache__", "dist"}
+
+
+def old_layout_hits(root, names):
+    path_re = re.compile(r"(?<![\w-])modules/(?:%s|<module>|\*)(?![\w-])" % "|".join(map(re.escape, names)))
+    hits = []
+    for p in sorted(root.rglob("*")):
+        rel = p.relative_to(root).as_posix()
+        if not p.is_file() or SKIP_DIRS & set(p.relative_to(root).parts) or rel.startswith(ALLOWED):
+            continue
+        if p.name == "module.json":
+            hits.append(rel)
+            continue
+        try:
+            text = p.read_text()
+        except UnicodeDecodeError:
+            continue
+        hits += [f"{rel}:{n}" for n, line in enumerate(text.splitlines(), 1)
+                 if path_re.search(line) or "module.json" in line or "angon_local/modules" in line]
+    return hits
+
+
+def test_no_old_layout_names_in_the_tree():
+    names = sorted(p.parent.name for p in (TOOLING / "components").glob("*/component.json"))
+    assert len(names) >= 16
+    assert old_layout_hits(TOOLING, names) == []
+
+
+def test_old_layout_scan_flags_planted_names(tmp_path):
+    for rel, text in {"a/module.json": "{}", "b.md": "see modules/tasks/bin/x\n", "c.py": "x = 'node_modules/tasks'\n",
+                      "d.md": "angon_local/modules/x\n", "CHANGELOG.md": "modules/tasks/\n"}.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    assert old_layout_hits(tmp_path, ["tasks"]) == ["a/module.json", "b.md:1", "d.md:1"]

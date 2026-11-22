@@ -132,10 +132,11 @@ Project knobs (all optional):
 hook blocks writes there). Project-specific changes live in `project_dir/angon_local/`, with the same layout:
 ```
 angon_local/profiles/fastapi.md                         replaces the upstream profile (or adds a new one)
-angon_local/modules/tasks/skills/angon-new-task/SKILL.md replaces one file of an upstream module
-angon_local/modules/team/{module.json,skills/...}       a whole new module (enable it in the config)
+angon_local/components/tasks/skills/angon-new-task/SKILL.md replaces one file of an upstream component
+angon_local/components/team/{component.json,skills/...}    a whole new component (enable it in `modules`)
 ```
-`render` overlays it (local file wins, new files are added); `session-status` flags a changed overlay;
+`render` overlays it (local file wins, new files are added; a local `component.json` replaces the upstream one
+whole) and validates the merged tree (ADR 0011); `session-status` flags a changed overlay;
 `export-setup` ships it to teammates. Ideas for everyone go to `notes/angon_feedback.md`.
 Your own fork: set `"tooling": {"editable": true}` in the config to edit `angon_tooling/` directly.
 
@@ -149,10 +150,11 @@ disabled module) are removed. Pre-existing files are never overwritten silently:
 `--adopt` backs them up to `notes/angon_backup/` first. Your own overrides go in `.claude/settings.local.json`
 and `CLAUDE.local.md`, which are never touched.
 
-## Modules
-Each module in `modules/<name>/` is self-contained and optional (`core` is always on):
+## Components
+Each component in `components/<name>/` is self-contained and optional (`core` is always on); the config key
+`modules` lists the enabled ones:
 
-| module | provides |
+| component | provides |
 |---|---|
 | `core` | coordinator `CLAUDE.md` (Layout rendered from `layout`; role, routing and hard rules under a word budget), path-scoped `.claude/rules/angon-tooling.md` (how to change the project's tooling), `angon-code-searcher` agent (helper model), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos), `angon-get-setup-script` (shareable `setup_<project>.sh` for teammates) — always on |
 | `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./angon-get-fresh-main.sh` (repos on a fresh base branch), `bin/prchecks` (waits for a PR's CI checks), `tasks.py` (task.json with an optional `model` per task, generated `tasks/tasks_map.json` + status page, `cleanup` candidates, read-only `stats` metrics, `pr-state` branch/PR/CI state), `roadmap.py` (roadmap view: milestones, one milestone, backlog, ideas; box or md, html writes `tasks/ROADMAP.html`), generated `tasks/ROADMAP.html` (one auto-refreshing page, written by `build-map`), memo template, path-scoped `.claude/rules/angon-tasks.md` (task workflow rules), SubagentStop hook `report_capture.py` (a subagent's final report into the task's `reports/`; close checks the specialist's, ADR 0018) |
@@ -174,10 +176,12 @@ Each module in `modules/<name>/` is self-contained and optional (`core` is alway
 Stack profiles live in `profiles/` (see its README). Maps are in `docs/`, not `.claude/`, because Claude Code
 asks for approval on every agent write under `.claude/`.
 
-Module layout (all parts optional):
+Component layout (all parts optional except `component.json`):
 ```
-module.json      {"description": ..., "requires": [...], "skills": {"<skill>": "use it when ..."}}
-                 (skills → the routing table in CLAUDE.md; every skill needs an entry, a test checks it)
+component.json   {"description": ..., "requires": [...], "skills": {"<skill>": "use it when ..."},
+                  "renamed": {...}, "templates": {"<file>": {"dest": ..., "kind": "managed|seed"}}}
+                 (schema: ADR 0011, checked at render; skills → the routing table in CLAUDE.md, every skill needs
+                 an entry, a test checks it; every file under templates/ is declared)
 claude.md        fragment appended to the generated CLAUDE.md ({{var}} placeholders rendered)
 skills/<name>/   -> .claude/skills/<name>/   (.md rendered)
 agents/*.md      -> .claude/agents/           (rendered)

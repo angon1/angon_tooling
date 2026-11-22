@@ -44,7 +44,7 @@ Present it in one message:
 Iterate until the user accepts.
 
 ## 5. Write `notes/project_description.md`
-Fill in `angon_tooling/modules/core/templates/project_description.md` (same sections, all placeholders
+Fill in `angon_tooling/components/core/templates/project_description.md` (same sections, all placeholders
 replaced, the instruction paragraph removed). Show the user the path and a 5-line summary; apply their edits.
 
 ## 6. Scaffold

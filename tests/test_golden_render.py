@@ -14,13 +14,27 @@ EXPECTED = {  # task #0114: close gate fixes after the M4 review
     ".claude/angon/hooks/git_guard.py": "changed",  # task #0127: core.hooksPath on commit
     ".claude/agents/angon-api-specialist.md": "changed",  # task #0127: run_in_background for long suites
     ".claude/agents/angon-web-specialist.md": "changed",
+    ".claude/angon/lib/angon/prs.py": "changed",  # task #0128: comment names components/tasks/bin/prchecks
+    ".claude/angon/lib/angon/components.py": "changed",  # task #0128: validator over several roots, load_merged
+    ".claude/angon/hooks/tooling_guard.py": "changed",  # task #0128: texts naming angon_local/components/...
+    ".claude/rules/angon-tooling.md": "changed",
+    ".claude/skills/angon-start/SKILL.md": "changed",
 }
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
 PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed",  # playground overrides tasks.py in angon_local/
                      ".claude/agents/angon-worker-specialist.md": "changed"},
             "playground": {".claude/agents/angon-docs-specialist.md": "changed"}}
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}
-INPUTS = {}
+INPUTS = {"playground": {  # task #0128: angon_local/modules/ -> angon_local/components/, module.json -> component.json
+    "angon_local/modules/journeys/claude.md": "removed",
+    "angon_local/modules/journeys/module.json": "removed",
+    "angon_local/modules/journeys/skills/journey-map/SKILL.md": "removed",
+    "angon_local/modules/tasks/bin/tasks.py": "removed",
+    "angon_local/components/journeys/claude.md": "added",
+    "angon_local/components/journeys/component.json": "added",
+    "angon_local/components/journeys/skills/journey-map/SKILL.md": "added",
+    "angon_local/components/tasks/bin/tasks.py": "added",
+}}
 
 
 @pytest.mark.parametrize("case", golden.CASES)

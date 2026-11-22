@@ -275,7 +275,7 @@ def test_cli_default_project_dir(tmp_path):
 
 @pytest.mark.skipif(shutil.which("make") is None, reason="make not installed")
 def test_makefile_seed_has_roadmap_target():
-    seed = TOOLING / "modules/ops/seed/Makefile"
+    seed = TOOLING / "components/ops/seed/Makefile"
     text = seed.read_text()
     assert "roadmap: ## " in text and "milestone" in text and "format" in text
     out = run(["make", "--no-print-directory", "-n", "-f", str(seed), "roadmap", "milestone=M2", "format=md"])

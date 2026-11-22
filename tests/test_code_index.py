@@ -1,4 +1,4 @@
-"""code_index.py (modules/maps/bin): deterministic code index, query and explain (map variant (c), task #0090)."""
+"""code_index.py (components/maps/bin): deterministic code index, query and explain (map variant (c), task #0090)."""
 import importlib.util
 import json
 import re
@@ -9,10 +9,10 @@ import pytest
 
 from conftest import TOOLING, run
 
-SCRIPT = TOOLING / "modules/maps/bin/code_index.py"
+SCRIPT = TOOLING / "components/maps/bin/code_index.py"
 spec = importlib.util.spec_from_file_location("code_index", SCRIPT)
 ci = importlib.util.module_from_spec(spec)
-_bytecode, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # no __pycache__ inside modules/ (shipped tree)
+_bytecode, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # no __pycache__ inside components/ (shipped tree)
 spec.loader.exec_module(ci)
 sys.dont_write_bytecode = _bytecode
 

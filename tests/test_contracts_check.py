@@ -486,5 +486,5 @@ def test_commands_run_through_envrun_when_the_instance_ships_it(project):
     assert ck.run_command(project, "web", web, command).returncode == 1  # no envrun: process env only
     bin_dir = project / ".claude/angon/bin"
     bin_dir.mkdir(parents=True)
-    (bin_dir / "envrun").write_bytes((TOOLING / "modules/env/bin/envrun").read_bytes())
+    (bin_dir / "envrun").write_bytes((TOOLING / "components/env/bin/envrun").read_bytes())
     assert ck.run_command(project, "web", web, command).returncode == 0

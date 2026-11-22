@@ -17,23 +17,24 @@ def scan(root):
         if PY_SKIP & set(rel.parts) or rel.parts[:2] == ("angon", "tasks"):
             continue
         hits += [f"{rel}:{n}" for n, ln in enumerate(p.read_text().splitlines(), 1) if PY_READ.search(ln)]
-    md = [*root.glob("modules/*/skills/*/SKILL.md"), *root.glob("modules/*/agents/*.md"), *root.glob("modules/*/claude.md")]
+    md = [*root.glob("components/*/skills/*/SKILL.md"), *root.glob("components/*/agents/*.md"), *root.glob("components/*/claude.md")]
     for p in sorted(md):
         hits += [f"{p.relative_to(root)}:{n}" for n, ln in enumerate(p.read_text().splitlines(), 1) if MD_READ.search(ln)]
     return hits
 
 
 def test_no_direct_task_json_reads_in_the_tree():
+    assert list(TOOLING.glob("components/*/skills/*/SKILL.md"))  # not vacuous after a move
     assert scan(TOOLING) == []
 
 
 def test_scan_flags_planted_reads_but_not_the_allowed_places(tmp_path):
     for rel, text in {
-        "modules/x/hooks/h.py": 'open("tasks/0001_a/task.json")\n',
+        "components/x/hooks/h.py": 'open("tasks/0001_a/task.json")\n',
         "angon/tasks/store.py": 'path = d / "task.json"\n',
         "evals/e.py": 'glob("tasks/*/task.json")\n',
-        "modules/x/skills/s/SKILL.md": "- Read its `task.json` first.\n- It creates `task.json`.\n",
+        "components/x/skills/s/SKILL.md": "- Read its `task.json` first.\n- It creates `task.json`.\n",
     }.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text)
-    assert scan(tmp_path) == ["modules/x/hooks/h.py:1", "modules/x/skills/s/SKILL.md:1"]
+    assert scan(tmp_path) == ["components/x/hooks/h.py:1", "components/x/skills/s/SKILL.md:1"]

@@ -1,4 +1,0 @@
-{
-  "description": "Project docs convention: per-repo docs/ (README, architecture.md, decisions/ ADRs), a hub for project-wide docs/ADRs/roadmap/how-we-work (the layout home repo), features (docs/features/: requirements + scenarios, OpenSpec format, updated by the task that changes the behavior), ADR + docs templates, and the rule 'no verbatim user quotes in tracked docs'.",
-  "requires": []
-}
