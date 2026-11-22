@@ -40,6 +40,9 @@ a project map with a code index, and guards. It is rendered into a project direc
   `managed` is overwritten on every render, `seed` is written once and then belongs to the project). An entry script is only the path bootstrap (`../lib` from its own location) and one
   call into the library (`tests/test_entry_scripts.py` enforces the shape); render copies it to the stable instance
   path `.claude/angon/bin|hooks/<file>`.
+  `state` lists the runtime files the component's code writes under `.claude/angon/state/`; render deletes every
+  file there that no enabled component declares, and per-session files after 7 days (ADR 0022). Rendered text may
+  hold `{{#<component>}}…{{/<component>}}` sections, kept only when that component is enabled.
 - `packages.json` and `angon/packages.py` — packages (named groups of components) and presets (named groups of
   packages), validated on every render (ADR 0021). The config's `packages` and `components` resolve to a set of
   components (`angon/render/overlay.py` adds `requires` and orders it canonically: `core`, `packages.json` order,
@@ -77,7 +80,7 @@ replace upstream files at render.
 - [0008 Narrowings of ADR 0005, 0006 and 0007 after the v0.2.0 review](decisions/0008-narrowings-after-the-v0-2-0-review.md)
 - [0009 Evals run on an own headless runner, not `claude plugin eval`](decisions/0009-evals-run-on-an-own-headless-runner.md)
 - [0010 Target structure and naming: `angon/` library, components, stacks, packages; M5 move order](decisions/0010-target-structure-and-naming.md) (extended by 0021)
-- [0011 The component.json schema: requires, templates](decisions/0011-component-json-schema.md)
+- [0011 The component.json schema: requires, templates](decisions/0011-component-json-schema.md) (amended by 0022)
 - [0012 Session HUD: statusLine module and state files](decisions/0012-session-hud-statusline-module-and-state-files.md)
 - [0013 Contract model: registry, frozen copy, `next` gate, `tasks.py close`](decisions/0013-contract-model.md) (partly superseded by 0016, amended by 0017)
 - [0014 Map form: deterministic code index plus one short narrative page](decisions/0014-map-form.md)
@@ -88,3 +91,4 @@ replace upstream files at render.
 - [0019 Commit gate: the pre-commit hook requires the green record of ADR 0017](decisions/0019-commit-gate-pre-commit-hook-requires-the-green-record.md)
 - [0020 Report format gate: SubagentStop blocks a specialist report off the format once](decisions/0020-report-format-gate.md)
 - [0021 packages.json and config schema 3: packages, presets, components, stacks, tech](decisions/0021-packages-json-and-config-schema-3.md)
+- [0022 A disabled component leaves nothing: component sections and the `state` key](decisions/0022-disabled-component-leaves-nothing.md)

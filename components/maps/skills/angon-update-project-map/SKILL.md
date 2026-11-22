@@ -10,7 +10,9 @@ Refresh `docs/project-map.md`. Optional focus: `$ARGUMENTS`.
 
 ## Inputs
 - The code, only to find the cross-service edges.
+{{#tasks}}
 - The contract registry: `python3 .claude/angon/bin/contracts.py list` and `who-consumes <id>`.
+{{/tasks}}
 - This skill never reads or writes `tasks/`: the map describes the base branches, not planned work.
 
 ## Steps

@@ -12,8 +12,17 @@ version.
   Render and apply-config validate it (every component except `core` in exactly one package, presets name
   packages, names disjoint, `requires` declared first). `discover` reports `available_components`,
   `available_packages` (with each package's `needs` from `requires`) and `presets`.
+- A disabled component leaves nothing behind (ADR 0022, task #0131): `{{#<component>}}…{{/<component>}}` sections
+  in rendered text (kept only when the component is enabled; resolved before variables), used where one
+  component's text names another (`tasks.py`, `contracts.py`, `/angon-update-project-map`, `/angon-openspec`, ...);
+  `component.json` key `state` declares the runtime files under `.claude/angon/state/` (hud, session-status,
+  handoff, tasks), and render deletes every file there that no enabled component declares or that is older than 7
+  days (also `*.tmp` of an interrupted write); a removed script's `__pycache__/*.pyc` goes with it; the render that
+  disables a component names its seeds as kept. `tests/test_disabled_component.py` checks every optional component.
 
 ### Fixed
+- The `permissions` component no longer allows `tasks.py` and `CLAUDE.md` no longer names the status page when
+  `tasks` is off (task #0131).
 - git-guard blocks `git -c core.hooksPath=... commit` (and `--config-env`), which skipped the commit-msg and
   pre-commit hooks like `--no-verify` (task #0127, M4 review F8).
 - `tasks.py test`: the temporary index of the tree record is per process (`angon-test.<pid>.index`), so two

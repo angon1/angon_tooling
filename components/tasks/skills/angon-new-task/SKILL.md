@@ -86,16 +86,18 @@ gets no branch: work on its base branch. A task whose repos are all trunk has `b
    in the specialist's brief; tools from the repo's stacks). Docs-only and analysis tasks skip this.
 4. Record non-obvious choices in `decisions.md` as they are made — user decisions with the user's words quoted
    ("Recording decisions" in .claude/rules/angon-tasks.md).
-5. **ADR candidates** (only if CLAUDE.md has a "Project docs" section): read `.claude/rules/angon-docs.md` now.
+5. **ADR candidates** (only if CLAUDE.md has a "Project docs" section){{#docs}}: read `.claude/rules/angon-docs.md` now.
    Check the plan and the decisions against "When a decision needs an ADR" in .claude/rules/angon-docs.md and
    handle each candidate per its "ADR flow inside a task", also for a decision made later in the task. No
-   candidates → say so in one line of the plan.
+   candidates → say so in one line of the plan{{/docs}}.
 6. **Features / specs** — only if the task changes behavior. Read what the repo says it does now: its
    `docs/features/` (with a "Project docs" section in CLAUDE.md), or its own specs (`· specs:` in the
    Specialists list). The plan includes the delta (per requirement: ADDED / MODIFIED / REMOVED, with
    scenarios); a planned task takes its part from the parent's `features_delta.md`. Then:
+{{#openspec}}
    - OpenSpec repo with an "OpenSpec" section in CLAUDE.md: the delta is an OpenSpec change: run
      `/angon-openspec start <id>`;
+{{/openspec}}
    - another repo with its own specs: the delta stays in the plan, and the team updates its specs;
    - otherwise the task itself writes the delta into `docs/features/` (the specialist, with the code).
 
@@ -144,17 +146,21 @@ What you do without asking follows each repo's `git` level ("Git rules" in CLAUD
 
 ## 8. Close
 1. Check the memo's Acceptance criteria one by one and record the evidence. Unmet criteria → not done.
+{{#db}}
    If the task added or changed a migration and the project has databases (`docs/db/README.md`), apply it
    locally and run `/angon-update-db-map <db>`.
+{{/db}}
+{{#docs}}
    With a "Project docs" section in CLAUDE.md: every decision in `decisions.md` that meets the ADR criteria
    has its ADR per "ADR flow inside a task" in .claude/rules/angon-docs.md, and `architecture.md` matches what
    changed (modules, data flow). Missing → write it now, in this task.
+{{/docs}}
    If a decision in this task changed a repo's role or the project's scope, check the repo descriptions in
    `.claude/angon.config.json` and the project map. Propose the config update (draft → apply-config →
    render) before closing.
    A behavior change is done only with its features: the delivered requirements and scenarios are in
-   `docs/features/` (and its README index), or the OpenSpec change of this task (see the memo) is closed with
-   `/angon-openspec close <id>` first.
+   `docs/features/` (and its README index){{#openspec}}, or the OpenSpec change of this task (see the memo) is closed with
+   `/angon-openspec close <id>` first{{/openspec}}.
 2. Run `python3 .claude/angon/bin/tasks.py update <id> --description "<final one-line summary of what changed>"`,
    then `python3 .claude/angon/bin/tasks.py close <id>`. Close is the only way to `done`. Uncommitted work on a
    task branch fails it (`uncommitted`). For every repo with a diff it needs a green `tasks.py test` record at the

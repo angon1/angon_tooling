@@ -35,6 +35,13 @@ def test_parse_minimal_and_templates():
     ({"description": "x", "requires": [], "renamed": {"a": ["b"]}}, "renamed must be"),
     ({"description": "x", "requires": [], "templates": {
         "a": {"dest": "d/x.md", "kind": "seed"}, "b": {"dest": "./d/x.md", "kind": "managed"}}}, "declared twice"),
+    ({"description": "x", "requires": [], "state": "a.json"}, "state must be"),
+    ({"description": "x", "requires": [], "state": [1]}, "state must be"),
+    ({"description": "x", "requires": [], "state": [""]}, "state pattern"),
+    ({"description": "x", "requires": [], "state": ["/abs/*"]}, "state pattern"),
+    ({"description": "x", "requires": [], "state": ["../x.json"]}, "state pattern"),
+    ({"description": "x", "requires": [], "state": ["./x.json"]}, "state pattern"),  # render matches it as written
+    ({"description": "x", "requires": [], "state": ["sessions/"]}, "state pattern"),
 ])
 def test_parse_rejects(data, text):
     with pytest.raises(ComponentError, match=text):
@@ -45,6 +52,13 @@ def test_parse_normalizes_dest_and_keeps_skills_and_renamed():
     c = parse_component("a", {"description": "x", "requires": [], "skills": {"s": "when"}, "renamed": {"o": "n"},
                               "templates": {"t": {"dest": "./d//x.md", "kind": "seed"}}})
     assert list(c.files) == ["d/x.md"] and c.skills == {"s": "when"} and c.renamed == {"o": "n"}
+
+
+def test_parse_state_patterns():
+    """ADR 0022: runtime files under .claude/angon/state/, `*` marks a per-session family."""
+    c = parse_component("a", {"description": "x", "requires": [], "state": ["usage.json", "sessions/*"]})
+    assert c.state == ("usage.json", "sessions/*")
+    assert parse_component("a", {"description": "x", "requires": []}).state == ()
 
 
 def test_valid_set_has_no_findings():
@@ -167,3 +181,12 @@ def test_the_components_tree_is_valid():
     seeds = {dest for c in comps.values() for dest, (kind, _) in c.files.items() if kind == "seed"}
     assert seeds == {"docs/project-map.md", "Makefile"}
     assert comps["tasks"].files["angon-get-fresh-main.sh"] == ("managed", "templates/angon-get-fresh-main.sh")
+
+
+def test_every_section_in_the_components_tree_names_a_component():
+    """ADR 0022: render dies on an unknown section name only in enabled texts; this catches typos in all of them."""
+    import re
+    names = {p.parent.name for p in (TOOLING / "components").glob("*/component.json")}
+    found = {(str(f.relative_to(TOOLING)), n) for root in ("components", "stacks")
+             for f in (TOOLING / root).rglob("*.md") for n in re.findall(r"\{\{[#/]([a-z0-9-]+)\}\}", f.read_text())}
+    assert found and not [(f, n) for f, n in found if n not in names]

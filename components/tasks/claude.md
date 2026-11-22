@@ -12,6 +12,6 @@ All work happens inside a task. The user should not need command names:
   your decision.
 - What earlier work touched an area: read `tasks/tasks_map.json` first.
 - A decision that changes a repo's role or the project's scope: propose with it a config draft, apply-config and
-  render (and `/angon-update-project-map` if the flow changed).
+  render{{#maps}} (and `/angon-update-project-map` if the flow changed){{/maps}}.
 - Task files, decisions, naming, commits and cleanup in detail: `.claude/rules/angon-tasks.md` (it loads when you
   touch `tasks/`).

@@ -170,11 +170,14 @@ Refs: task #0108
 
 ### Requirement: Usage state
 The status line SHALL write the rate limits and a context block (`session_id`, used %, tokens, window size) atomically to
-the account-level `.claude/angon/state/usage.json` on every run, and SHALL NOT fail when it cannot. When the input has no
+the project's `.claude/angon/state/usage.json` on every run, and SHALL NOT fail when it cannot. When the input has no
 `rate_limits` the earlier windows SHALL stay with the time they were last received. A reader SHALL drop windows whose
 `resets_at` has passed or that were last received more than 900 s ago, and SHALL treat a file written more than 900 s ago, a
 missing file or a broken file as no data. Only the context block is tagged with a session (the last writer wins).
-Refs: ADR 0012 · task #0068
+The `hud` component declares its state files (`usage.json`, `prs.json`, `prs.started`, `usage_warned_*.json`,
+`sessions/*`) in `component.json` `state`: render deletes them when `hud` is disabled, and any of them not modified for
+7 days (ADR 0022).
+Refs: ADR 0012 · ADR 0022 · task #0068 · task #0131
 
 #### Scenario: carried windows age out
 - **GIVEN** rate limits received once, then only status line runs without `rate_limits` for more than 900 s

@@ -128,8 +128,9 @@ Refs: ADR 0010, ADR 0011 · task #0130
 Before it writes anything, render SHALL check every component found, enabled or not, upstream merged with
 `angon_local/components/` (a local `component.json` replaces the upstream one whole; a local file at an upstream path
 overrides it), against the ADR 0011 schema: unknown keys, `requires` cycles or unknown names, files under
-`templates/` not declared, a destination owned twice. It SHALL stop with every finding in one error.
-Refs: ADR 0011 · task #0128
+`templates/` not declared, a destination owned twice, a `state` entry that is not a list of normalized relative
+patterns (ADR 0022). It SHALL stop with every finding in one error.
+Refs: ADR 0011 · ADR 0022 · task #0128 · task #0131
 
 #### Scenario: unknown key in a local component
 - **GIVEN** `angon_local/components/team/component.json` with a `dirs` key, `team` not enabled
@@ -145,6 +146,82 @@ Refs: ADR 0011 · task #0128
 - **GIVEN** `angon_local/components/core/rules/angon-tooling.md`
 - **WHEN** `angon.py render` runs
 - **THEN** it succeeds and `.claude/rules/angon-tooling.md` is rendered from the local file
+
+### Requirement: A disabled component leaves nothing behind
+When a component is no longer enabled (with the components that require it), render SHALL leave none of its
+files (with the `__pycache__/<stem>.*.pyc` of a removed script), none of its git hooks, none of its state files, and
+no text in `CLAUDE.md`, `.claude/settings.json` or any other generated file that names its skills, agents, rules,
+scripts, hooks or managed files (core's setup skills `angon-init`, `angon-adopt`, `angon-start`,
+`angon-get-setup-script` name every package on purpose). Seeds stay (project-owned); the render that disables
+their component prints `kept (project-owned): <path> — seeded by <component>` once. Init questions stay prose in
+`angon-init`, gated by the package choice; `--regenerate` asks none.
+Refs: ADR 0022 · task #0131
+
+#### Scenario: an optional component disabled
+- **GIVEN** a project rendered with every upstream component
+- **WHEN** one optional component and the components that require it are removed and render runs
+- **THEN** none of its files, git hooks or state files remain, and no generated text names its skills, agents,
+  scripts or managed files (`tests/test_disabled_component.py`, one case per optional component)
+
+#### Scenario: seed kept
+- **GIVEN** `ops` rendered and its `Makefile` seeded
+- **WHEN** `ops` is removed and render runs
+- **THEN** the `Makefile` stays and render prints `kept (project-owned): Makefile — seeded by ops`; the next render
+  prints nothing about it
+
+#### Scenario: bytecode of a removed script
+- **GIVEN** `.claude/angon/bin/__pycache__/tasks.cpython-313.pyc`
+- **WHEN** `tasks` is removed and render runs
+- **THEN** the pyc is gone, and so are `__pycache__/` and `bin/` when nothing else is left in them
+
+### Requirement: Component sections in rendered text
+In every text render fills (`claude.md`, skills, agents, rules, seed `.md` templates, stack files),
+`{{#<component>}}…{{/<component>}}` SHALL keep its body only when the component is enabled. Sections SHALL be
+resolved before the variables, in the source text only. A dropped section from a line start to a line end SHALL take
+its line break; tags alone on their lines SHALL leave no line. Sections of different names nest (AND). An unknown
+component name, a stray or an unclosed tag SHALL stop render naming the file.
+Refs: ADR 0022 · task #0131
+
+#### Scenario: section of a disabled component
+- **GIVEN** `git-guard` enabled without `tasks`
+- **WHEN** render runs
+- **THEN** the "Git guard" section of `CLAUDE.md` has no `tasks.py test` text and no blank line where it was
+
+#### Scenario: typo
+- **GIVEN** `{{#taks}}…{{/taks}}` in a local `claude.md` of an enabled component
+- **WHEN** render runs
+- **THEN** it exits 1 naming `unknown component 'taks'` and the file
+
+#### Scenario: a variable value holds a tag
+- **GIVEN** a repo rule `{{#maps}}x{{/maps}}` in the config
+- **WHEN** render runs
+- **THEN** the specialist shows the rule as written
+
+### Requirement: Render keeps `.claude/angon/state/` to the declared files
+`component.json` `state` SHALL list the runtime files a component's code writes under `.claude/angon/state/`
+(`fnmatch` patterns; `hud`: `usage.json`, `prs.json`, `prs.started`, `usage_warned_*.json`, `sessions/*`;
+`session-status`: `sessions/*`; `handoff`: `handoff_*.json`; `tasks`: `contracts.json`). The directory holds only
+disposable, re-creatable data. Render SHALL delete every file there that no enabled component declares (state of a
+disabled component, `*.tmp` of an interrupted write, files of another tooling version) and every file not modified
+for 7 days, remove empty subdirs, keep `state/`, and print `state: N removed …` (`--dry-run` deletes nothing and
+prints the line with `[dry-run]`).
+Refs: ADR 0022 · task #0131
+
+#### Scenario: hud disabled
+- **GIVEN** a project rendered with `hud` and its state files, `session-status` and `handoff` still enabled
+- **WHEN** `hud` is removed and render runs
+- **THEN** `usage.json`, `prs.json`, `prs.started` and `usage_warned_*.json` are gone; `sessions/*` and
+  `handoff_*.json` stay
+
+#### Scenario: old files pruned
+- **GIVEN** `handoff_a.json` modified 8 days ago and `handoff_b.json` 1 day ago, `handoff` enabled
+- **WHEN** render runs
+- **THEN** only `handoff_b.json` remains
+
+#### Scenario: interrupted write
+- **GIVEN** `usage.json.4242.tmp` next to `usage.json`, `hud` enabled
+- **WHEN** render runs
+- **THEN** the temp file is gone and `usage.json` stays
 
 ### Requirement: Rendered prompt text has one source per rule
 A rule block SHALL appear in only one rendered prompt file (`CLAUDE.md`, skills, agents, rules); other files point

@@ -21,6 +21,13 @@ RENDERED_SUFFIXES = {".md"}
 REPO_PLACEHOLDER = "__repo__"  # in a component file path: rendered once per repo, named by the repo alias
 
 
+def expand_repos(dest, cfg):
+    """A destination path, once per repo alias if it holds __repo__."""
+    if REPO_PLACEHOLDER not in dest:
+        return [dest]
+    return [dest.replace(REPO_PLACEHOLDER, repo_alias(r)) for r in cfg["repos"]]
+
+
 def plan_outputs(cfg, project_dir):
     """Return ({relative_path: (content_bytes, mode)}, {seed_path: bytes}, enabled components).
 
@@ -85,7 +92,7 @@ def plan_outputs(cfg, project_dir):
             put(LIB_DEST / LIB_SRC / src.relative_to(TOOLING_ROOT / LIB_SRC), src.read_bytes(), file_mode(src))
 
     header = GENERATED_NOTE.format(component=", ".join(enabled))
-    put("CLAUDE.md", (header + "\n\n" + "\n\n".join(p.strip() for p in claude_md_parts) + "\n").encode())
+    put("CLAUDE.md", (header + "\n\n" + "\n\n".join(p.strip() for p in claude_md_parts if p.strip()) + "\n").encode())
 
     if "db" in enabled:
         put("docs/db/README.md", db_index(databases(cfg)).encode())
