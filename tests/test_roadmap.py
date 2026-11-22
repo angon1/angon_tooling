@@ -16,7 +16,7 @@ ROADMAP_PY = None
 def instance(tmp_path_factory):
     global ROADMAP_PY
     project = Project(tmp_path_factory.mktemp("instance"))
-    project.config(modules=["core", "tasks"])
+    project.config(components=["core", "tasks"])
     project.angon("render")
     ROADMAP_PY = project.root / ".claude" / "angon" / "bin" / "roadmap.py"
 
@@ -264,7 +264,7 @@ def test_cli_unknown_milestone(root):
 
 def test_cli_default_project_dir(tmp_path):
     project = Project(tmp_path)
-    project.config(modules=["core", "tasks"])
+    project.config(components=["core", "tasks"])
     project.angon("render")
     mk(tmp_path, "0001", "m1", typ="milestone", title="M1 Only")
     other = tmp_path / "elsewhere"

@@ -7,7 +7,8 @@ from pathlib import Path
 from angon.config.base import COMMIT_PATTERNS, CONFIG_REL, ENV_EXAMPLES, LOCAL_DIR, TOOLING_ROOT
 from angon.render import overlay
 from angon.render.context import load_stacks, suggest_stacks
-from angon.render.overlay import available_components, component_meta, use_local_overlay
+from angon import packages
+from angon.render.overlay import available_components, component_meta, load_packages, use_local_overlay
 
 
 STACK_MARKERS = {
@@ -333,6 +334,8 @@ def cmd_discover(args):
     project_dir = Path(args.project_dir).resolve()
     use_local_overlay(project_dir)
     stacks = load_stacks()
+    data = load_packages()
+    needs = packages.needs(data, {n: component_meta(n).get("requires", []) for n in available_components()})
     repos, other = [], []
     for d in sorted(p for p in project_dir.iterdir() if p.is_dir() and not p.name.startswith(".")):
         if d.resolve() == TOOLING_ROOT.resolve() or (d.name in NON_REPO_DIRS and not (d / ".git").exists()):
@@ -365,8 +368,9 @@ def cmd_discover(args):
         "repos": repos,
         "non_repo_dirs": other,
         "available_stacks": {n: s["description"] for n, s in stacks.items()},
-        "available_modules": {n: component_meta(n).get("description", "")
-                              for n in available_components()},
+        "available_components": {n: component_meta(n).get("description", "") for n in available_components()},
+        "available_packages": {n: {**spec, "needs": needs[n]} for n, spec in data["packages"].items()},
+        "presets": data["presets"],
         "local_overlay": str(overlay.LOCAL_ROOT.relative_to(project_dir)) if overlay.LOCAL_ROOT else None,
         **proposal,
     }, indent=2))

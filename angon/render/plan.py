@@ -7,7 +7,8 @@ from angon.config.base import GENERATED_NOTE, TOOLING_ROOT, die
 from angon.config.load import databases, repo_alias
 from angon.render.context import (add_generated_note, build_context, db_env_names, load_stacks, md_table,
     render_text, repo_context)
-from angon.render.overlay import check_components, component_file, component_tree, load_components
+from angon.render.overlay import (check_components, component_file, component_tree, load_components, load_packages,
+    selected_components)
 from angon.render.settings import dynamic_settings, merge_settings
 
 
@@ -21,13 +22,14 @@ REPO_PLACEHOLDER = "__repo__"  # in a component file path: rendered once per rep
 
 
 def plan_outputs(cfg, project_dir):
-    """Return ({relative_path: (content_bytes, mode)}, {seed_path: bytes}, enabled_modules).
+    """Return ({relative_path: (content_bytes, mode)}, {seed_path: bytes}, enabled components).
 
     outputs are owned by angon (manifest-tracked, overwritten on every render).
     seeds are created only when missing and then belong to the project (e.g. LLM-maintained maps).
     """
     check_components()
-    components = load_components(cfg["modules"])
+    data = load_packages()
+    components = load_components(selected_components(cfg, data), data)
     enabled = [name for name, _, _ in components]
     ctx = build_context(cfg, enabled)
     stacks = load_stacks()

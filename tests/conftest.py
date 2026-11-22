@@ -41,7 +41,7 @@ class Project:
             "project_name": "demo",
             "project_description": "Test project.",
             "language": "English",
-            "modules": ["core"],
+            "packages": [], "components": ["core"],
             "repos": [],
         }
         cfg.update(overrides)

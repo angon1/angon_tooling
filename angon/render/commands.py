@@ -76,9 +76,10 @@ def cmd_render(args):
     links, link_warnings = layout_links(cfg, project_dir, args.dry_run)
 
     manifest_path = project_dir / MANIFEST_REL
-    old, old_hooks, outside = set(), [], []
+    old, old_hooks, outside, old_enabled = set(), [], [], None
     if manifest_path.exists():
         old_manifest = json.loads(manifest_path.read_text())
+        old_enabled = old_manifest.get("components")  # absent (older manifest, bootstrap): no change line
         entries = old_manifest.get("files", []) + old_manifest.get("git_hooks", [])
         outside = [p for p in entries if not inside_project(p)]
         old = {Path(p) for p in old_manifest.get("files", []) if inside_project(p)}
@@ -147,7 +148,7 @@ def cmd_render(args):
         manifest_path.write_text(json.dumps({
             "rendered_at": dt.datetime.now().isoformat(timespec="seconds"),
             "tooling_root": str(TOOLING_ROOT),
-            "modules": enabled,
+            "components": enabled,
             "tooling_version": tooling_version(),
             "tooling_commit": commit,
             "tooling_dirty": dirty,
@@ -165,7 +166,11 @@ def cmd_render(args):
                            check=True, stdout=subprocess.DEVNULL)
 
     prefix = "[dry-run] " if args.dry_run else ""
-    print(f"{prefix}modules: {', '.join(enabled)}")
+    print(f"{prefix}components: {', '.join(enabled)}")
+    if old_enabled is not None and set(old_enabled) != set(enabled):
+        delta = [f"+{n}" for n in enabled if n not in old_enabled] + [f"-{n}" for n in sorted(old_enabled)
+                                                                       if n not in enabled]
+        print(f"{prefix}components changed: {', '.join(delta)}")  # presets and packages are live (ADR 0021)
     print(f"{prefix}{len(changed)} written/updated, {len(removed)} removed, {len(outputs) - len(changed)} unchanged")
     for rel in changed:
         print(f"  + {rel}")
@@ -194,7 +199,7 @@ def cmd_apply_config(args):
     draft = Path(args.draft)
     draft = draft if draft.is_absolute() else Path.cwd() / draft
     cfg = load_config(project_dir, draft)
-    outputs, _, enabled = plan_outputs(cfg, project_dir)  # full validation: modules, repos, databases, templates
+    outputs, _, enabled = plan_outputs(cfg, project_dir)  # full validation: components, repos, databases, templates
     target = project_dir / CONFIG_REL
     target.parent.mkdir(parents=True, exist_ok=True)
     old = target.read_text() if target.exists() else None
@@ -202,7 +207,8 @@ def cmd_apply_config(args):
     target.write_text(new)
     state = "unchanged" if old == new else ("updated" if old else "created")
     print(f"{CONFIG_REL} {state} from {os.path.relpath(draft, project_dir)} "
-          f"(valid: {len(enabled)} modules, {len(cfg['repos'])} repos, {len(outputs)} files to render)")
+          f"(valid: {len(enabled)} components (packages: {', '.join(cfg['packages']) or 'none'}), "
+          f"{len(cfg['repos'])} repos, {len(outputs)} files to render)")
     print("next: python3 angon_tooling/scripts/angon.py render")
 
 
@@ -220,7 +226,7 @@ def cmd_bootstrap(args):
     if manifest.get("bootstrap"):
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         files = sorted(str(p.relative_to(project_dir)) for d in dests for p in d.rglob("*") if p.is_file())
-        manifest.update(modules=[], files=files)
+        manifest.update(files=files)
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
     rel_tooling = os.path.relpath(TOOLING_ROOT, project_dir)
     for dest in dests:

@@ -12,7 +12,7 @@ from guard_variants import TMP_GUARD_ROWS, TOOLING_GUARD_ROWS, check_row, guard_
 def proj(project):
     git_repo(project.root / "svc-api", {"app.py": "x\n"})
     git_repo(project.root / "svc-web", {"a.js": "x\n"})
-    project.config(modules=ALL_MODULES, repos=TWO_REPOS, handoff={"warn_at_tokens": [400000, 200000]})
+    project.config(components=ALL_MODULES, repos=TWO_REPOS, handoff={"warn_at_tokens": [400000, 200000]})
     project.angon("render")
     subprocess.run(["git", "-C", str(project.root / "svc-api"), "checkout", "-qb", "feature/x"], check=True)
     return project
@@ -224,7 +224,7 @@ def test_session_status_newest_handoff_by_mtime(proj):
 def test_session_status_trunk_repo(project):
     git_repo(project.root / "svc-api", {"app.py": "x\n"})
     hub = git_repo(project.root / "svc-docs", {"README.md": "docs\n"})
-    project.config(modules=["core", "tasks", "session-status"], repos=[
+    project.config(components=["core", "tasks", "session-status"], repos=[
         TWO_REPOS[0], {"name": "svc-docs", "alias": "docs", "path": "svc-docs", "workflow": "trunk",
                        "test_command": None}])
     project.angon("render")
@@ -287,7 +287,7 @@ def test_local_overlay_overrides_and_extends(project):
     (mod / "claude.md").write_text("## Team\nTeam fragment.\n")
     repos = [dict(r) for r in TWO_REPOS]
     repos[0]["stacks"] = ["python-uv", "fastapi", "team"]
-    project.config(modules=["core", "tasks", "specialists", "team"], repos=repos)
+    project.config(components=["core", "tasks", "specialists", "team"], repos=repos)
     out = project.angon("render").stdout
     assert ".claude/skills/angon-team-release/SKILL.md" in out
     assert "# local new-task main" in project.read(".claude/skills/angon-new-task/SKILL.md")
@@ -301,17 +301,17 @@ def test_local_overlay_overrides_and_extends(project):
     project.angon("render")
     assert json.loads(project.read(".claude/angon/manifest.json"))["local_overlay_sha256"] != m1
     d = json.loads(project.angon("discover").stdout)
-    assert d["local_overlay"] == "angon_local" and "team" in d["available_modules"]
+    assert d["local_overlay"] == "angon_local" and "team" in d["available_components"]
 
 
 def test_session_status_reports_spec_drift_and_active_changes(project):
     git_repo(project.root / "svc-api", {"openspec/changes/add-login/proposal.md": "p\n"})
     git_repo(project.root / "svc-web", {"app.js": "x\n"})
-    project.config(modules=["core", "session-status"], repos=TWO_REPOS)
+    project.config(components=["core", "session-status"], repos=TWO_REPOS)
     project.angon("render")
     out = project.hook("session_status.py", {}).stdout
     assert "api: has openspec files but the config says spec none" in out and "web:" not in out.split("Specs:")[1]
-    project.config(modules=["core", "session-status"], repos=[{**TWO_REPOS[0], "spec": "openspec"},
+    project.config(components=["core", "session-status"], repos=[{**TWO_REPOS[0], "spec": "openspec"},
                                                               {**TWO_REPOS[1], "spec": "speckit"}])
     out = project.hook("session_status.py", {}).stdout
     assert "api: OpenSpec, active change(s): add-login" in out

@@ -3,7 +3,7 @@
   "project_name": "shop",
   "project_description": "Fixture project: api with a committed openapi.json, web with a copy of it and generated types, a trivial worker.",
   "language": "English",
-  "modules": ["core", "tasks", "tmp-guard", "handoff", "maps", "specialists", "git-guard", "permissions", "session-status", "feedback", "docs"],
+  "packages": ["tasks", "guards", "specialists", "maps", "docs"],
   "repos": [
     {"name": "api", "alias": "api", "path": "api", "description": "Items API; openapi.json is generated from app.py", "tech": ["python"],
      "stacks": [], "test_command": "python3 -m unittest discover -s tests -t .", "git": "commit",

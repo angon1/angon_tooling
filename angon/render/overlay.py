@@ -3,11 +3,13 @@ import hashlib
 import json
 from pathlib import Path
 
+from angon import packages
 from angon.components import ComponentError, load_merged
 from angon.config.base import COMPONENTS_DIR, LOCAL_DIR, TOOLING_ROOT, die
 
 
 LOCAL_ROOT = None          # set by use_local_overlay(); None = no overlay
+PACKAGES_FILE = TOOLING_ROOT / "packages.json"  # ADR 0021: upstream only, never overlaid
 
 
 def use_local_overlay(project_dir):
@@ -110,23 +112,57 @@ def check_components():
         die(f"invalid component.json or component files:\n{e}")
 
 
-def load_components(names):
-    available = {n: component_dirs(n)[-1] for n in available_components()}
-    order, seen = [], set()
+def load_packages():
+    """The validated packages.json (ADR 0021); every finding in one error."""
+    data = json.loads(PACKAGES_FILE.read_text())
+    requires = {p.parent.name: json.loads(p.read_text()).get("requires", [])
+                for p in sorted(COMPONENTS_DIR.glob("*/component.json"))}
+    findings = packages.validate(data, requires)
+    if findings:
+        die(f"{PACKAGES_FILE.name} is invalid:\n  " + "\n  ".join(findings))
+    return data
 
-    def add(name, chain=()):
-        if name in seen:
+
+def selected_components(cfg, data):
+    """The set the config asks for: config `packages` (presets and packages) expanded, plus `components`."""
+    names, unknown = packages.expand(data, cfg["packages"])
+    if unknown:
+        die(f"unknown package or preset '{unknown[0]}' in packages (packages: {', '.join(data['packages'])}; "
+            f"presets: {', '.join(data['presets'])})")
+    return names | set(cfg.get("components", []))
+
+
+def load_components(names, data):
+    """[(name, dir, meta)] of `names` plus everything they require, in the canonical order (ADR 0021): core, the
+    packaged components in packages.json order, the rest (local components) by name; requires before dependents.
+    Only the set counts, so any spelling of the same set renders the same."""
+    available = {n: component_dirs(n)[-1] for n in available_components()}
+    metas, wanted = {}, set()
+
+    def visit(name, chain=()):
+        if name in wanted:
             return
         if name not in available:
-            die(f"unknown component '{name}' in modules (available: {', '.join(sorted(available))})")
-        meta = component_meta(name)
-        for dep in meta.get("requires", []):
-            if dep in chain:
+            die(f"unknown component '{name}' in components (available: {', '.join(sorted(available))})")
+        metas[name] = component_meta(name)
+        for dep in metas[name].get("requires", []):
+            if dep in chain + (name,):
                 die(f"component dependency cycle: {' -> '.join(chain + (name, dep))}")
-            add(dep, chain + (name,))
-        seen.add(name)
-        order.append((name, available[name], meta))
+            visit(dep, chain + (name,))
+        wanted.add(name)
 
-    for n in ["core"] + [m for m in names if m != "core"]:
+    for n in ["core", *sorted(names)]:
+        visit(n)
+    rank = {n: i for i, n in enumerate(packages.order(data))}
+    order, seen = [], set()
+
+    def add(name):
+        if name not in seen:
+            seen.add(name)
+            for dep in metas[name].get("requires", []):
+                add(dep)
+            order.append((name, available[name], metas[name]))
+
+    for n in ["core", *sorted(wanted - {"core"}, key=lambda n: (n not in rank, rank.get(n, 0), n))]:
         add(n)
     return order

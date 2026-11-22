@@ -314,7 +314,7 @@ def test_render_with_failing_gh_has_no_rows(proj, tmp_path, monkeypatch):
 
 @pytest.fixture
 def rendered(project):
-    project.config(modules=ALL_MODULES + ["hud"], repos=[])
+    project.config(components=ALL_MODULES + ["hud"], repos=[])
     project.angon("render")
     return project
 
@@ -325,7 +325,7 @@ def statusline(project, stdin, env=None):
 
 
 def test_module_off_by_default(project):
-    project.config(modules=ALL_MODULES, repos=[])
+    project.config(components=ALL_MODULES, repos=[])
     project.angon("render")
     assert not project.exists(".claude/angon/bin/statusline.py")
     assert "statusLine" not in json.loads(project.read(".claude/settings.json"))
@@ -339,7 +339,7 @@ def test_module_renders_settings_and_script(rendered):
 
 
 def test_hud_requires_tasks_and_handoff(project):
-    project.config(modules=["core", "hud"], repos=[])
+    project.config(components=["core", "hud"], repos=[])
     project.angon("render")
     assert project.exists(".claude/angon/bin/statusline.py") and project.exists(".claude/angon/bin/tasks.py")
     assert project.exists(".claude/skills/angon-handoff/SKILL.md")

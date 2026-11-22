@@ -11,6 +11,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from angon.contracts.check import base_branch, dirty, git, task_branch
+from angon.manifest import enabled_components
 from angon.tasks import reports
 from angon.tasks.store import FINISHED, PLANNING_TYPES, TaskError, all_meta, find_task, load_config, trunk_repos
 
@@ -152,7 +153,7 @@ def gate_rows(project_dir: Path, cfg: dict, meta: dict, changed: dict, skip=()) 
             ok = any(fnmatchcase(p, spec) for p in paths)
             rows.append({"repo": repo, "check": "spec", "ok": ok,
                          "detail": f"{spec[:-2]}/ changed" if ok else f"code changed but no {spec[:-2]}/ change"})
-        if code and "specialists" in (cfg.get("modules") or []):
+        if code and "specialists" in enabled_components(project_dir):
             task_dir = find_task(Path(project_dir) / "tasks", meta["id"])
             rows.append(reports.close_row(task_dir, alias(cfg, repo), repo, ref))
     for r in rows:

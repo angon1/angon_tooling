@@ -11,7 +11,7 @@ PYTHONPATH = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the 
 
 @pytest.fixture
 def proj(project):
-    project.config(modules=["core", "tasks"])
+    project.config(components=["core", "tasks"])
     project.angon("render")
     return project
 
@@ -238,7 +238,7 @@ def test_new_batch_validates_model(proj):
 
 
 def test_new_rejects_unknown_type(project):
-    project.config(modules=["core", "tasks"], conventions={"task_types": ["feature", "refactor"]})
+    project.config(components=["core", "tasks"], conventions={"task_types": ["feature", "refactor"]})
     project.angon("render")
     out = project.tasks("new", "--slug", "x", "--type", "bugfix", check=False)
     assert out.returncode == 1 and "unknown type 'bugfix'" in out.stderr
@@ -278,7 +278,7 @@ def fresh_project(project, tmp_path):
     origin = git_repo(tmp_path / "origin-api", {"a.txt": "1\n"})
     run(["git", "clone", "-q", str(origin), str(project.root / "svc-api")])
     git_repo(project.root / "svc-web")  # empty, no remote
-    project.config(modules=["core", "tasks", "permissions"], repos=TWO_REPOS)
+    project.config(components=["core", "tasks", "permissions"], repos=TWO_REPOS)
     project.angon("render")
     return origin, git
 
@@ -379,7 +379,7 @@ def test_planning_types_have_no_repos(proj):
 
 
 def test_session_status_lists_milestones_to_plan(project):
-    project.config(modules=["core", "tasks", "session-status"])
+    project.config(components=["core", "tasks", "session-status"])
     project.angon("render")
     project.tasks("new-batch", plan_file(project, ROADMAP))
     out = project.hook("session_status.py", {}).stdout
@@ -419,7 +419,7 @@ def test_closing_the_last_child_reports_the_parent_and_queue(proj):
 
 @pytest.fixture
 def cfg_proj(project):
-    project.config(modules=["core", "tasks"], repos=[
+    project.config(components=["core", "tasks"], repos=[
         {"name": "svc-api", "alias": "api", "path": "svc-api"},
         {"name": "svc-docs", "alias": "docs", "path": "svc-docs", "workflow": "trunk", "test_command": None}],
         layout={"status_page": "docs/project/status.md"})
@@ -520,7 +520,7 @@ def test_cleanup_project_owned_files_and_backups_by_age(cfg_proj):
 
 
 def test_cleanup_keep_list_and_applied_draft(project):
-    project.config(modules=["core", "tasks"], layout={"keep_in_project_dir": ["count_loc.py"]})
+    project.config(components=["core", "tasks"], layout={"keep_in_project_dir": ["count_loc.py"]})
     project.angon("render")
     (project.root / "count_loc.py").write_text("x")
     (project.root / "stray.txt").write_text("x")
@@ -531,7 +531,7 @@ def test_cleanup_keep_list_and_applied_draft(project):
     assert "angon.config.draft.json" not in out  # differs from the config: not applied yet
     draft.write_bytes((project.root / ".claude/angon.config.json").read_bytes())
     assert "notes/angon.config.draft.json — already applied" in project.tasks("cleanup").stdout
-    project.config(modules=["core"], layout={"keep_in_project_dir": ["a/b"]})
+    project.config(components=["core"], layout={"keep_in_project_dir": ["a/b"]})
     assert "keep_in_project_dir" in project.angon("render", check=False).stderr
 
 
@@ -588,7 +588,7 @@ def test_next_reports_abandoned_and_missing_dependencies(proj):
 
 
 def test_session_status_counts_tasks_that_need_replan(project):
-    project.config(modules=["core", "tasks", "session-status"])
+    project.config(components=["core", "tasks", "session-status"])
     project.angon("render")
     new(project, "a", "--status", "planned")
     new(project, "b", "--status", "planned", "--depends-on", "1")
@@ -783,7 +783,7 @@ def test_cleanup_delete_refuses_top_level_directories(cfg_proj):
 
 
 def test_contract_flags_new_update_show(project):
-    project.config(modules=["core", "tasks"], repos=[
+    project.config(components=["core", "tasks"], repos=[
         {"name": "svc-api", "alias": "api", "path": "svc-api"}, {"name": "svc-web", "alias": "web", "path": "svc-web"}],
         contracts={"items": {"type": "openapi", "provider": "api", "source": "openapi.json",
                              "consumers": [{"repo": "web", "copy": "items.json"}]}})

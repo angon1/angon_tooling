@@ -61,7 +61,7 @@ def fake_pristine(root):
     repos = [{"name": f"p-{a}", "alias": a, "path": f"p-{a}", "description": a, "tech": ["python"],
               "test_command": "true", "git": "push"} for a in ("api", "web", "docs")]
     cfg = {"schema_version": 3, "project_name": "demo", "project_description": "Demo.", "language": "English",
-           "modules": ["core", "tasks", "maps"], "repos": repos, "layout": {"home": "docs", "tracked": ["docs"]}}
+           "packages": [], "components": ["core", "tasks", "maps"], "repos": repos, "layout": {"home": "docs", "tracked": ["docs"]}}
     (root / ".claude").mkdir()
     (root / ".claude" / "angon.config.json").write_text(json.dumps(cfg, indent=2))
     (root / "CLAUDE.local.md").write_text("# Local rules\n- owner rule\n")

@@ -13,7 +13,7 @@ def guard_project(root):
     project = Project(root)
     for name in ("svc-api", "svc-web", "svc-trunk"):
         git_repo(root / name, {"a.txt": "x\n"})
-    project.config(modules=["core", "git-guard"], repos=TWO_REPOS + [TRUNK_REPO])
+    project.config(components=["core", "git-guard"], repos=TWO_REPOS + [TRUNK_REPO])
     project.angon("render")
     subprocess.run(["git", "-C", str(root / "svc-api"), "checkout", "-qb", "feature/x"], check=True)
     for name in ("svc-api", "svc-web", "svc-trunk"):

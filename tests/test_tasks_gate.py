@@ -19,11 +19,14 @@ def project(tmp_path):
     return tmp_path
 
 
-def write_cfg(project, web, **top):
+def write_cfg(project, web, components=None, **top):
+    """The config; with `components` also the manifest the instance readers take the enabled components from."""
     cfg = {"repos": [{"name": "web", "alias": "w", "path": "web", "test_command": "true", **web}],
            "conventions": {"base_branch": "main"}, **top}
-    (project / ".claude").mkdir(exist_ok=True)
+    (project / ".claude/angon").mkdir(parents=True, exist_ok=True)
     (project / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    if components is not None:
+        (project / ".claude/angon/manifest.json").write_text(json.dumps({"components": components}))
 
 
 def task(project, slug="t"):
@@ -442,7 +445,7 @@ def report(project, text="## Changed\n- src/app.py\n\n## Tests\n- 3 passed\n", o
 
 @pytest.fixture
 def specialists(project):
-    write_cfg(project, {}, modules=["tasks", "specialists"])
+    write_cfg(project, {}, components=["tasks", "specialists"])
     task(project)
     change(project, {"src/app.py": "x = 2\n", "tests/test_app.py": "# t\n"})
     test(project)
@@ -493,12 +496,12 @@ def test_skip_report_with_reason(specialists):
 
 
 def test_docs_only_change_or_specialists_off_needs_no_report(project):
-    write_cfg(project, {}, modules=["tasks", "specialists"])
+    write_cfg(project, {}, components=["tasks", "specialists"])
     task(project)
     change(project, {"docs/a.txt": "a\n", "README.md": "new\n"})
     test(project)
     assert all(r["check"] != "report" for r in close(project)["checks"])
-    write_cfg(project, {}, modules=["tasks"])
+    write_cfg(project, {}, components=["tasks"])
     task(project, slug="u")
     change(project, {"src/app.py": "x = 3\n", "tests/test_app.py": "# u\n"})
     ops.test_task(project / "tasks", project, "2")
