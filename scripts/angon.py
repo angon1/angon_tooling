@@ -26,25 +26,18 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents[1]))  # `angon` is the library, not this file
-from angon.config.base import (COMMIT_PATTERNS, COMPONENTS_DIR, CONFIG_REL, ENV_EXAMPLES, GENERATED_NOTE, LAYOUT,
-    LOCAL_DIR, MANIFEST_REL, TOOLING_ROOT, WORK_DIRS, default_project_dir, die, tooling_state, tooling_version)
-from angon.config.load import (ENV_NAME_RE, databases, env_deny_rules, layout, load_config, models, repo_alias,
-    system_env)
+from angon.config.base import (COMMIT_PATTERNS, COMPONENTS_DIR, CONFIG_REL, ENV_EXAMPLES, LOCAL_DIR, MANIFEST_REL,
+    TOOLING_ROOT, WORK_DIRS, default_project_dir, die, tooling_state, tooling_version)
+from angon.config.load import ENV_NAME_RE, databases, layout, load_config, system_env
 from angon.overlay import overlay_digest
 from angon.render import overlay
-from angon.render.context import (add_generated_note, build_context, db_env_names, git_level_rules, load_profiles,
-    md_table, render_text, repo_context, suggest_profiles)
+from angon.render.context import db_env_names, load_profiles, suggest_profiles
 from angon.render.githooks import git_hooks, inside_project
-from angon.render.overlay import (available_components, check_components, component_file, component_meta,
-    component_tree, load_components, local_overrides, rename_warnings, use_local_overlay)
+from angon.render.overlay import (available_components, component_meta, local_overrides, rename_warnings,
+    use_local_overlay)
+from angon.render.plan import plan_outputs
 
 
-LIB_SRC = "angon"  # the library package in the tooling root: copied whole, not a component entry, no angon_local overlay
-LIB_DEST = Path(".claude/angon/lib")
-RENDERED_ENTRIES = ("skills", "agents", "rules")
-RENDERED_SUFFIXES = {".md"}
-READONLY_GIT = ("status", "diff", "log", "show", "branch --show-current", "rev-parse")
-REPO_PLACEHOLDER = "__repo__"  # in a component file path: rendered once per repo, named by the repo alias
 STACK_MARKERS = {
     "pyproject.toml": "python", "requirements.txt": "python", "setup.py": "python",
     "package.json": "node", "tsconfig.json": "typescript", "vite.config.ts": "vite", "vite.config.js": "vite",
@@ -57,171 +50,7 @@ NON_REPO_DIRS = {"tasks", "notes", "docs", ".claude", "infra", "envs", LOCAL_DIR
 # needed before the first render, so bootstrap installs them (all live in components/core/skills/)
 INIT_SKILLS = ("angon-init", "angon-start", "angon-adopt")
 DESCRIPTION_HINTS = ("description", "blueprint", "brief", "spec", "readme")
-OPENSPEC_READONLY = ("list", "show", "status", "validate", "instructions")  # allowlisted with the openspec module
 DB_MARKERS = ("alembic.ini", "migrations", "alembic", "prisma/schema.prisma", "db/migrate", "flyway.conf")
-
-
-def merge_settings(into, extra, where, path=""):
-    """Deep merge: dicts merge, lists concatenate without duplicates, conflicting scalars are an error."""
-    for key, value in extra.items():
-        here = f"{path}.{key}" if path else key
-        if key not in into:
-            into[key] = json.loads(json.dumps(value))
-        elif isinstance(into[key], dict) and isinstance(value, dict):
-            merge_settings(into[key], value, where, here)
-        elif isinstance(into[key], list) and isinstance(value, list):
-            into[key] += [v for v in value if v not in into[key]]
-        elif into[key] != value:
-            die(f"settings conflict on '{here}' ({where}): {into[key]!r} vs {value!r}")
-
-
-def dynamic_settings(cfg, enabled):
-    """Settings that depend on the config rather than on component files."""
-    out = {}
-    coordinator = models(cfg)["coordinator"]
-    if coordinator:  # .claude/settings.local.json or /model still override it for one person or one session
-        out["model"] = coordinator
-    if "permissions" in enabled:
-        allow = ["Bash(python3 .claude/angon/bin/tasks.py *)"]
-        # read-only / write-only-a-new-file angon commands (render and apply-config stay prompted)
-        allow += [f"Bash(python3 angon_tooling/scripts/angon.py {c})" for c in ("discover", "export-setup")]
-        allow += [f"Bash(python3 angon_tooling/scripts/angon.py {c} *)" for c in ("discover", "export-setup")]
-        if "tasks" in enabled:
-            allow += ["Bash(./angon-get-fresh-main.sh)", "Bash(./angon-get-fresh-main.sh *)",
-                      "Bash(.claude/angon/bin/prchecks *)"]  # read-only: polls a PR's checks
-            allow += [f"Bash(python3 .claude/angon/bin/contracts.py {c})"  # read-only (ADR 0013)
-                      for c in ("list", "list *", "show *", "who-consumes *", "diff *", "check")]  # `check --task` asks
-        if "maps" in enabled:  # read-only code index lookups (`build` writes the index: asks)
-            allow += [f"Bash(python3 .claude/angon/bin/code_index.py {c} *)" for c in ("query", "explain")]
-        if "ops" in enabled:  # local dev services; nothing here deletes data (down keeps volumes)
-            for target in ("help", "up", "down", "restart", "logs", "ps", "status", "test", "fresh-main"):
-                allow += [f"Bash(make {target})", f"Bash(make {target} *)"]
-            allow += ["Bash(make -n *)"]
-        if "session-status" in enabled:  # /angon-next re-reads the status
-            allow += ["Bash(python3 .claude/angon/hooks/session_status.py)",
-                      "Bash(python3 .claude/angon/hooks/session_status.py *)"]
-        allow += [f"Bash(git {sub} *)" for sub in READONLY_GIT]
-        for repo in cfg["repos"]:
-            # literal repo path: a `*` before the git subcommand would trigger a Claude Code startup warning
-            path = repo.get("path", repo["name"])
-            allow += [f"Bash(git -C {path} {sub} *)" for sub in READONLY_GIT]
-            for cmd in (repo.get("test_command"), repo.get("lint_command")):
-                if cmd:
-                    allow += [f"Bash({cmd})", f"Bash({cmd} *)"]
-        level_allow, level_ask = git_level_rules(cfg)
-        extra = cfg.get("permissions", {})
-        out["permissions"] = {"allow": allow + level_allow + extra.get("allow", []), "deny": extra.get("deny", [])}
-        if level_ask or extra.get("ask"):
-            out["permissions"]["ask"] = level_ask + extra.get("ask", [])
-    if "db" in enabled:
-        # reads through angon-<db>_ro stay prompt-free; every tool of an angon-<db>_rw server asks the user each time
-        dbs = databases(cfg)
-        perms = out.setdefault("permissions", {})
-        perms.setdefault("allow", [])
-        perms["allow"] += [f"mcp__angon-{name}_ro__*" for name, _ in dbs]
-        perms["allow"] += [f"Bash(.claude/angon/bin/dbmcp {sub} *)" for sub in ("check", "map")]
-        perms["allow"] += ["Bash(.claude/angon/bin/dbmcp list)"]
-        perms.setdefault("ask", [])
-        perms["ask"] += [f"mcp__angon-{name}_rw__*" for name, spec in dbs if spec["access"] == "read_write"]
-    if "env" in enabled:  # the env guard is the main layer; this keeps Read of a closed .env denied outright
-        perms = out.setdefault("permissions", {})
-        perms["deny"] = perms.get("deny", []) + env_deny_rules(cfg)
-    if "openspec" in enabled and "permissions" in enabled:  # read-only CLI calls; new / archive stay prompted
-        cmd = (cfg.get("openspec") or {}).get("command", "openspec")
-        out["permissions"]["allow"] += [f"Bash({cmd} {sub} *)" for sub in OPENSPEC_READONLY]
-    if "git-guard" in enabled and cfg.get("git_guard", {}).get("hide_attribution", True):
-        # object form (not `false`) so older Claude Code versions accept the file too
-        out["attribution"] = {"commit": "", "pr": "", "sessionUrl": False}
-    return out
-
-
-def plan_outputs(cfg, project_dir):
-    """Return ({relative_path: (content_bytes, mode)}, {seed_path: bytes}, enabled_modules).
-
-    outputs are owned by angon (manifest-tracked, overwritten on every render).
-    seeds are created only when missing and then belong to the project (e.g. LLM-maintained maps).
-    """
-    check_components()
-    components = load_components(cfg["modules"])
-    enabled = [name for name, _, _ in components]
-    ctx = build_context(cfg, enabled)
-    profiles = load_profiles()
-    aliases = [repo_alias(r) for r in cfg["repos"]]
-    if len(set(aliases)) != len(aliases):
-        die(f"repo aliases must be unique: {aliases}")
-    repo_ctxs = [repo_context(ctx, cfg, r, profiles) for r in cfg["repos"]]
-    outputs, seeds = {}, {}
-
-    def expand(rel):
-        """Yield (relative_path, context) — once, or once per repo if the path holds __repo__."""
-        if REPO_PLACEHOLDER in str(rel):
-            for rctx in repo_ctxs:
-                yield Path(str(rel).replace(REPO_PLACEHOLDER, rctx["repo_alias"])), rctx
-        else:
-            yield rel, ctx
-
-    def put(rel, data, mode=0o644):
-        rel = Path(rel)
-        if rel in outputs:
-            die(f"two components produce the same file: {rel}")
-        outputs[rel] = (data, mode)
-
-    claude_md_parts = []
-    settings = {}
-    for name, cdir, meta in components:
-        fragment = component_file(name, "claude.md")
-        if fragment:
-            claude_md_parts.append(render_text(fragment.read_text(), ctx, fragment))
-        for entry, dest in LAYOUT.items():
-            for rel_src, src in component_tree(name, entry).items():
-                mode = 0o755 if src.stat().st_mode & 0o111 else 0o644
-                for rel, fctx in expand(dest / rel_src):
-                    if src.suffix in RENDERED_SUFFIXES and entry in RENDERED_ENTRIES:
-                        text = add_generated_note(render_text(src.read_text(), fctx, src), name)
-                        put(rel, text.encode(), mode)
-                    else:
-                        put(rel, src.read_bytes(), mode)
-        for rel_src, src in component_tree(name, "seed").items():
-            for rel, fctx in expand(rel_src):
-                data = render_text(src.read_text(), fctx, src) if src.suffix in RENDERED_SUFFIXES else src.read_text()
-                seeds[rel] = data.encode()
-        settings_file = component_file(name, "settings.json")
-        if settings_file:
-            merge_settings(settings, json.loads(settings_file.read_text()), f"component {name}")
-
-    for src in sorted((TOOLING_ROOT / LIB_SRC).rglob("*.py")):
-        if "__pycache__" not in src.parts:
-            put(LIB_DEST / LIB_SRC / src.relative_to(TOOLING_ROOT / LIB_SRC), src.read_bytes(),
-                0o755 if src.stat().st_mode & 0o111 else 0o644)
-
-    header = GENERATED_NOTE.format(module=", ".join(enabled))
-    put("CLAUDE.md", (header + "\n\n" + "\n\n".join(p.strip() for p in claude_md_parts) + "\n").encode())
-
-    if "db" in enabled:
-        put("docs/db/README.md", db_index(databases(cfg)).encode())
-    merge_settings(settings, dynamic_settings(cfg, enabled), "config")
-    put(".claude/settings.json", (json.dumps(settings, indent=2) + "\n").encode())
-    clash = set(outputs) & set(seeds)
-    if clash:
-        die(f"files both generated and seeded: {sorted(map(str, clash))}")
-    return outputs, seeds, enabled
-
-
-def db_index(dbs):
-    rows = []
-    for name, spec in dbs:
-        source = f"`{spec['env_file']}`" if spec["local"] else "system env"
-        rows.append((f"`{name}`", spec["engine"], f"{source}: " + ", ".join(db_env_names(spec)),
-                     spec["access"], "yes" if spec["local"] else "no", spec.get("owner_repo") or "-",
-                     f"`{spec['map']}`"))
-    return (GENERATED_NOTE.format(module="db") + "\n\n# Databases\n\n"
-            "Connection data lives only in the env (names below): a local database in its repo's gitignored "
-            "`.env`, a remote one in the user's system env. Never in config, code or chat.\n"
-            "A local database runs on this machine — for a compose database, its container reached from the "
-            "host on its published port (not a Postgres installed in the system).\n"
-            "Live access: the **angon-db-specialist** agent (MCP `angon-<db>_ro`, plus `angon-<db>_rw` for local read_write — "
-            "every write asks the user). Schema maps: `/angon-update-db-map <db>`.\n\n"
-            + md_table(["db", "engine", "env (names only)", "access", "local", "owner repo", "schema map"], rows) + "\n")
 
 
 def layout_links(cfg, project_dir, dry_run):

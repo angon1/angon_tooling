@@ -1,0 +1,108 @@
+"""Planning a render: every output file with its bytes and mode, the seeded files, the database index."""
+import json
+from pathlib import Path
+
+from angon.config.base import GENERATED_NOTE, LAYOUT, TOOLING_ROOT, die
+from angon.config.load import databases, repo_alias
+from angon.render.context import (add_generated_note, build_context, db_env_names, load_profiles, md_table,
+    render_text, repo_context)
+from angon.render.overlay import check_components, component_file, component_tree, load_components
+from angon.render.settings import dynamic_settings, merge_settings
+
+
+LIB_SRC = "angon"  # the library package in the tooling root: copied whole, not a component entry, no angon_local overlay
+LIB_DEST = Path(".claude/angon/lib")
+RENDERED_ENTRIES = ("skills", "agents", "rules")
+RENDERED_SUFFIXES = {".md"}
+
+
+REPO_PLACEHOLDER = "__repo__"  # in a component file path: rendered once per repo, named by the repo alias
+
+
+def plan_outputs(cfg, project_dir):
+    """Return ({relative_path: (content_bytes, mode)}, {seed_path: bytes}, enabled_modules).
+
+    outputs are owned by angon (manifest-tracked, overwritten on every render).
+    seeds are created only when missing and then belong to the project (e.g. LLM-maintained maps).
+    """
+    check_components()
+    components = load_components(cfg["modules"])
+    enabled = [name for name, _, _ in components]
+    ctx = build_context(cfg, enabled)
+    profiles = load_profiles()
+    aliases = [repo_alias(r) for r in cfg["repos"]]
+    if len(set(aliases)) != len(aliases):
+        die(f"repo aliases must be unique: {aliases}")
+    repo_ctxs = [repo_context(ctx, cfg, r, profiles) for r in cfg["repos"]]
+    outputs, seeds = {}, {}
+
+    def expand(rel):
+        """Yield (relative_path, context) — once, or once per repo if the path holds __repo__."""
+        if REPO_PLACEHOLDER in str(rel):
+            for rctx in repo_ctxs:
+                yield Path(str(rel).replace(REPO_PLACEHOLDER, rctx["repo_alias"])), rctx
+        else:
+            yield rel, ctx
+
+    def put(rel, data, mode=0o644):
+        rel = Path(rel)
+        if rel in outputs:
+            die(f"two components produce the same file: {rel}")
+        outputs[rel] = (data, mode)
+
+    claude_md_parts = []
+    settings = {}
+    for name, cdir, meta in components:
+        fragment = component_file(name, "claude.md")
+        if fragment:
+            claude_md_parts.append(render_text(fragment.read_text(), ctx, fragment))
+        for entry, dest in LAYOUT.items():
+            for rel_src, src in component_tree(name, entry).items():
+                mode = 0o755 if src.stat().st_mode & 0o111 else 0o644
+                for rel, fctx in expand(dest / rel_src):
+                    if src.suffix in RENDERED_SUFFIXES and entry in RENDERED_ENTRIES:
+                        text = add_generated_note(render_text(src.read_text(), fctx, src), name)
+                        put(rel, text.encode(), mode)
+                    else:
+                        put(rel, src.read_bytes(), mode)
+        for rel_src, src in component_tree(name, "seed").items():
+            for rel, fctx in expand(rel_src):
+                data = render_text(src.read_text(), fctx, src) if src.suffix in RENDERED_SUFFIXES else src.read_text()
+                seeds[rel] = data.encode()
+        settings_file = component_file(name, "settings.json")
+        if settings_file:
+            merge_settings(settings, json.loads(settings_file.read_text()), f"component {name}")
+
+    for src in sorted((TOOLING_ROOT / LIB_SRC).rglob("*.py")):
+        if "__pycache__" not in src.parts:
+            put(LIB_DEST / LIB_SRC / src.relative_to(TOOLING_ROOT / LIB_SRC), src.read_bytes(),
+                0o755 if src.stat().st_mode & 0o111 else 0o644)
+
+    header = GENERATED_NOTE.format(module=", ".join(enabled))
+    put("CLAUDE.md", (header + "\n\n" + "\n\n".join(p.strip() for p in claude_md_parts) + "\n").encode())
+
+    if "db" in enabled:
+        put("docs/db/README.md", db_index(databases(cfg)).encode())
+    merge_settings(settings, dynamic_settings(cfg, enabled), "config")
+    put(".claude/settings.json", (json.dumps(settings, indent=2) + "\n").encode())
+    clash = set(outputs) & set(seeds)
+    if clash:
+        die(f"files both generated and seeded: {sorted(map(str, clash))}")
+    return outputs, seeds, enabled
+
+
+def db_index(dbs):
+    rows = []
+    for name, spec in dbs:
+        source = f"`{spec['env_file']}`" if spec["local"] else "system env"
+        rows.append((f"`{name}`", spec["engine"], f"{source}: " + ", ".join(db_env_names(spec)),
+                     spec["access"], "yes" if spec["local"] else "no", spec.get("owner_repo") or "-",
+                     f"`{spec['map']}`"))
+    return (GENERATED_NOTE.format(module="db") + "\n\n# Databases\n\n"
+            "Connection data lives only in the env (names below): a local database in its repo's gitignored "
+            "`.env`, a remote one in the user's system env. Never in config, code or chat.\n"
+            "A local database runs on this machine — for a compose database, its container reached from the "
+            "host on its published port (not a Postgres installed in the system).\n"
+            "Live access: the **angon-db-specialist** agent (MCP `angon-<db>_ro`, plus `angon-<db>_rw` for local read_write — "
+            "every write asks the user). Schema maps: `/angon-update-db-map <db>`.\n\n"
+            + md_table(["db", "engine", "env (names only)", "access", "local", "owner repo", "schema map"], rows) + "\n")
