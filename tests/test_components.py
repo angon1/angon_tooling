@@ -35,6 +35,11 @@ def test_parse_minimal_and_templates():
     ({"description": "x", "requires": [], "renamed": {"a": ["b"]}}, "renamed must be"),
     ({"description": "x", "requires": [], "templates": {
         "a": {"dest": "d/x.md", "kind": "seed"}, "b": {"dest": "./d/x.md", "kind": "managed"}}}, "declared twice"),
+    ({"description": "x", "requires": [], "state": "a.json"}, "state must be"),
+    ({"description": "x", "requires": [], "state": [1]}, "state must be"),
+    ({"description": "x", "requires": [], "state": [""]}, "state pattern"),
+    ({"description": "x", "requires": [], "state": ["/abs/*"]}, "state pattern"),
+    ({"description": "x", "requires": [], "state": ["../x.json"]}, "state pattern"),
 ])
 def test_parse_rejects(data, text):
     with pytest.raises(ComponentError, match=text):
@@ -45,6 +50,13 @@ def test_parse_normalizes_dest_and_keeps_skills_and_renamed():
     c = parse_component("a", {"description": "x", "requires": [], "skills": {"s": "when"}, "renamed": {"o": "n"},
                               "templates": {"t": {"dest": "./d//x.md", "kind": "seed"}}})
     assert list(c.files) == ["d/x.md"] and c.skills == {"s": "when"} and c.renamed == {"o": "n"}
+
+
+def test_parse_state_patterns():
+    """ADR 0022: runtime files under .claude/angon/state/, `*` marks a per-session family."""
+    c = parse_component("a", {"description": "x", "requires": [], "state": ["usage.json", "./sessions/*"]})
+    assert c.state == ("usage.json", "sessions/*")
+    assert parse_component("a", {"description": "x", "requires": []}).state == ()
 
 
 def test_valid_set_has_no_findings():

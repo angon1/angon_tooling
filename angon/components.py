@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 KINDS = ("managed", "seed")
-KEYS = ("description", "requires", "skills", "renamed", "templates")
+KEYS = ("description", "requires", "skills", "renamed", "templates", "state")
 CODE_DIRS = {  # convention dirs -> destination under project_dir (ADR 0010)
     "skills": ".claude/skills", "agents": ".claude/agents", "rules": ".claude/rules",
     "bin": ".claude/angon/bin", "hooks": ".claude/angon/hooks",
@@ -23,6 +23,7 @@ class Component:
     skills: dict = field(default_factory=dict)
     renamed: dict = field(default_factory=dict)
     files: dict = field(default_factory=dict)  # dest -> (kind, src)
+    state: tuple = ()  # fnmatch patterns under .claude/angon/state/ (ADR 0022)
 
 
 def parse_component(name: str, data: dict) -> Component:
@@ -53,10 +54,20 @@ def parse_component(name: str, data: dict) -> Component:
         if str(path) in files:
             bad.append(f"{name}: dest '{path}' is declared twice")
         files[str(path)] = (kind, f"templates/{src}")
+    state = data.get("state", [])
+    if not isinstance(state, list) or not all(isinstance(v, str) for v in state):
+        bad.append(f"{name}: state must be a list of patterns")
+        state = []
+    patterns = []
+    for pattern in state:
+        path = PurePosixPath(pattern)
+        if str(path) == "." or path.is_absolute() or ".." in path.parts:
+            bad.append(f"{name}: state pattern '{pattern}' must be a non-empty relative path without '..'")
+        patterns.append(str(path))
     if bad:
         raise ComponentError("\n".join(bad))
     return Component(name, data["description"], tuple(requires), dict(data.get("skills", {})),
-                     dict(data.get("renamed", {})), files)
+                     dict(data.get("renamed", {})), files, tuple(patterns))
 
 
 def owned_files(roots: list, comp: Component) -> tuple[dict, list]:
@@ -129,7 +140,7 @@ def load_merged(dirs: dict, filename: str = "component.json") -> dict:
             continue
         files, missing = owned_files(dirs[name], c)
         findings += missing
-        comps[name] = Component(name, c.description, c.requires, c.skills, c.renamed, files)
+        comps[name] = Component(name, c.description, c.requires, c.skills, c.renamed, files, c.state)
     findings += validate(comps)
     if findings:
         raise ComponentError("\n".join(findings))

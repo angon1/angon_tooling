@@ -18,5 +18,6 @@
       "dest": ".claude/angon/templates/memo.md",
       "kind": "managed"
     }
-  }
+  },
+  "state": ["contracts.json"]
 }

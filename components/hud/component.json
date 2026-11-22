@@ -1,4 +1,5 @@
 {
   "description": "Optional statusLine HUD: current in-progress task(s) with the next step, model, context %, 5h/weekly usage (+ a hook that warns before the 5h limit), branch and open PRs of the project's repos (cached gh state). Off by default.",
-  "requires": ["tasks", "handoff"]
+  "requires": ["tasks", "handoff"],
+  "state": ["usage.json", "prs.json", "prs.started", "usage_warned_*.json", "sessions/*"]
 }

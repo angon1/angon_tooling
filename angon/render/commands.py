@@ -16,6 +16,7 @@ from angon.render import overlay
 from angon.render.githooks import git_hooks, inside_project
 from angon.render.overlay import component_meta, local_overrides, rename_warnings, use_local_overlay
 from angon.render.plan import plan_outputs
+from angon.render.state import STATE_REL, prune_state
 
 
 # needed before the first render, so bootstrap installs them (all live in components/core/skills/)
@@ -120,6 +121,8 @@ def cmd_render(args):
                 parent = parent.parent
 
     hook_repos, hook_actions, hook_warnings = git_hooks(cfg, enabled, project_dir, old_hooks, args.dry_run)
+    state_removed = prune_state(project_dir / STATE_REL, [p for n in enabled for p in component_meta(n).get("state", [])],
+                                dry_run=args.dry_run)
 
     seeded = [rel for rel in sorted(seeds) if not (project_dir / rel).exists()]
     renames = {}
@@ -178,6 +181,9 @@ def cmd_render(args):
         print(f"  - {rel}")
     for rel in seeded:
         print(f"  * {rel} (seeded — project-owned from now on)")
+    if state_removed:
+        print(f"{prefix}state: {len(state_removed)} removed (files no enabled component declares, per-session files "
+              f"older than 7 days)")
     for link in links:
         print(f"  @ {link} (layout symlink)")
     for action in hook_actions:

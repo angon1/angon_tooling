@@ -1,6 +1,6 @@
 # 0011 — The component.json schema
 
-- **Status:** accepted
+- **Status:** accepted, amended by ADR 0022 (key `state`; `optional_uses` replaced by template sections)
 - **Date:** 2026-11-17
 - **Decided by:** project owner, 2026-11-17, task #0061 (reviewed before acceptance)
 

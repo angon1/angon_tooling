@@ -51,6 +51,10 @@ def context_tokens(transcript_path):
     return last
 
 
+def state_file(project_dir, session_id):
+    return os.path.join(project_dir, ".claude/angon/state", f"handoff_{session_id}.json")
+
+
 def say_blind(state_dir, state_file):
     if os.path.exists(state_file):
         return
@@ -71,27 +75,27 @@ def main():
     transcript_path = event.get("transcript_path") or ""
     used = context_tokens(transcript_path)
     state_dir = os.path.join(project_dir, ".claude/angon/state")
-    state_file = os.path.join(state_dir, f"handoff_{event.get('session_id', 'unknown')}.json")
+    state_path = state_file(project_dir, event.get("session_id", "unknown"))
     if used is None:
         if os.path.exists(transcript_path) and os.path.getsize(transcript_path) >= BLIND_AT_BYTES:
-            say_blind(state_dir, state_file)
+            say_blind(state_dir, state_path)
         return
     levels = load_levels(project_dir)
 
     reached = sum(1 for level in levels if used >= level)  # how many levels are crossed
     if reached == 0:
-        if os.path.exists(state_file):
-            os.remove(state_file)  # back under the first level (compaction): warn again on the next climb
+        if os.path.exists(state_path):
+            os.remove(state_path)  # back under the first level (compaction): warn again on the next climb
         return
     try:
-        with open(state_file) as f:
+        with open(state_path) as f:
             warned = int(json.load(f).get("reached", 0))
     except (OSError, ValueError, TypeError):
         warned = 0
     if reached <= warned:
         return
     os.makedirs(state_dir, exist_ok=True)
-    with open(state_file, "w") as f:
+    with open(state_path, "w") as f:
         json.dump({"reached": reached, "used": used}, f)
 
     level = levels[reached - 1]
