@@ -1,9 +1,12 @@
-"""options.json (ADR 0023): one entry per user-facing config key with its question, explanation, choices and
-default. File order is question order. Pure functions over the parsed file, stdlib only."""
+"""options.json (ADR 0023): one entry per user-facing config key. `wizard` and `init` entries are asked (question,
+explanation, choices, default; file order is question order); `advanced` ones are only listed, so apply-config can
+reject a key that is not there. Pure functions over the parsed file, stdlib only."""
 
 KEYS = ("key", "component", "ask", "question", "why", "choices", "default")
 ASK = ("wizard", "init", "advanced")
 PACKAGES_CHOICES = "packages.json"  # `choices` built from packages.json, not duplicated
+MISSING = object()
+EMPTY = ("", [], {})
 
 
 def validate(data, components, packages_data):
@@ -31,8 +34,9 @@ def validate(data, components, packages_data):
             bad += [f"{where}: an advanced entry has no {k}: the code default is the answer"
                     for k in ("question", "why", "default", "choices") if k in entry]
             continue
-        else:
-            bad += [f"{where}: {k} must be a non-empty string" for k in ("question", "why")
+        else:  # an init entry is a fact Claude asks in its own words: `question` is optional
+            asked = ("question", "why") if ask == "wizard" else ("why",) + (("question",) if "question" in entry else ())
+            bad += [f"{where}: {k} must be a non-empty string" for k in asked
                     if not isinstance(entry.get(k), str) or not entry[k].strip()]
         choices = entry.get("choices")
         if choices == PACKAGES_CHOICES:
@@ -63,3 +67,56 @@ def entry(data, key):
 def values(option):
     """The choice values of an entry with a choice list."""
     return [c["value"] for c in option["choices"]]
+
+
+def unknown_keys(cfg, data):
+    """The keys of a config that options.json does not list: `x`, `x.sub`, `repos[<name>].x`. A listed key takes any
+    value (map-like ones: models, databases, system_env, contracts); a key with listed `key.sub` entries needs each
+    sub-key listed."""
+    listed = {e["key"] for e in data["options"]}
+    bad = []
+    for key, value in cfg.items():
+        if key == "repos":
+            bad += [f"repos[{r.get('name')}].{k}" for r in value for k in r if f"repos[].{k}" not in listed]
+        elif key in listed:
+            continue
+        elif any(k.startswith(key + ".") for k in listed) and isinstance(value, dict):
+            bad += [f"{key}.{sub}" for sub in value if f"{key}.{sub}" not in listed]
+        else:
+            bad.append(key)
+    return bad
+
+
+def get(raw, key):
+    """The value at a dotted key (`a.b`) of a raw config, or MISSING."""
+    for part in key.split("."):
+        if not isinstance(raw, dict) or part not in raw:
+            return MISSING
+        raw = raw[part]
+    return raw
+
+
+def missing(raw, data, enabled, packages_data):
+    """The asked entries (`wizard`, `init`) of the enabled components that the raw config (the JSON as written, not
+    the loaded dict) still lacks, in options.json order. A choice counts as answered when present; a fact when present
+    and not empty (null is an answer). `repos[].x`: one item per repo, with `"repo": name`. The packages item carries
+    its choices expanded from packages.json (presets first)."""
+    repos = raw.get("repos") or []
+    out = []
+    for e in data["options"]:
+        if e["ask"] == "advanced" or e["component"] not in enabled:
+            continue
+        item = dict(e)
+        if e.get("choices") == PACKAGES_CHOICES:
+            item["choices"] = [{"value": n, "label": s["description"]} for kind in ("presets", "packages")
+                               for n, s in packages_data[kind].items()]
+        if e["key"].startswith("repos[]."):
+            sub = e["key"].removeprefix("repos[].")
+            out += [{**item, "repo": r.get("name")} for r in repos if r.get(sub, MISSING) in (MISSING, *EMPTY)]
+            continue
+        value = get(raw, e["key"])
+        if e["key"] == "conventions.git" and repos and all("git" in r for r in repos):
+            continue  # every repo has its own level: no project default is needed
+        if value is MISSING or (e["ask"] == "init" and value in EMPTY):
+            out.append(item)
+    return out

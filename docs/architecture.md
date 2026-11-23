@@ -10,8 +10,8 @@ What is where on one page, and how to add a component or a stack: [developer.md]
 - `install.sh` — the install wizard (`angon.py wizard`: the config draft), then the init-phase skills.
 - `scripts/angon.py` — the public CLI command, a launcher (repo root on `sys.path`, then `angon.cli.main`; ADR
   0010 step 2, task #0135). The same CLI runs as `python3 -m angon`. The logic lives in `angon/config/` (`base`:
-  shared paths and constants; `load`: config validation and migration; `discover`; `export_setup` with its
-  `setup_template.sh`, which is not shipped to instances) and `angon/render/` (`overlay`: components over
+  shared paths and constants; `load`: config validation and migration; `discover`; `wizard`; `init_step`: the
+  init mode and the missing keys; `export_setup` with its `setup_template.sh`, which is not shipped to instances) and `angon/render/` (`overlay`: components over
   `angon_local/`; `githooks`; `context`; `settings`; `plan`; `commands`: `render`, `apply-config`, `bootstrap`).
   `render` generates `CLAUDE.md` and `.claude/` of a project from the enabled components and records what it wrote
   in a manifest (with the tooling commit and the `VERSION`). With git-guard enabled it also installs the git

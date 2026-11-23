@@ -83,6 +83,7 @@
       "Bash(python3 .claude/angon/bin/tasks.py *)",
       "Bash(python3 angon_tooling/scripts/angon.py discover)",
       "Bash(python3 angon_tooling/scripts/angon.py export-setup)",
+      "Bash(python3 angon_tooling/scripts/angon.py init-step)",
       "Bash(python3 angon_tooling/scripts/angon.py discover *)",
       "Bash(python3 angon_tooling/scripts/angon.py export-setup *)",
       "Bash(./angon-get-fresh-main.sh)",

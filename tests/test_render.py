@@ -203,6 +203,7 @@ def test_settings_merge(project):
     assert "Bash(make lint)" in allow and "Bash(rm -rf *)" in s["permissions"]["deny"]
     assert not any("git -C * " in a for a in allow)
     assert "Bash(python3 angon_tooling/scripts/angon.py export-setup *)" in allow
+    assert "Bash(python3 angon_tooling/scripts/angon.py init-step)" in allow
     assert not any("angon.py render" in a or "apply-config" in a for a in allow)
 
 
@@ -259,20 +260,12 @@ def test_user_visible_skills_and_agents_have_angon_prefix(project):
         assert f"\nname: {name}\n" in path.read_text(), path
 
 
-def test_discover_suggested_mode(project):
-    mode = lambda: json.loads(project.angon("discover").stdout)["suggested_mode"]
-    assert mode() == "start"
-    git_repo(project.root / "empty-repo")
-    assert mode() == "start"
+def test_discover_lists_description_candidates_without_a_mode(project):
     (project.root / "notes").mkdir()
     (project.root / "notes/project_description.md").write_text("x")
     (project.root / "notes/todo.md").write_text("x")
     d = json.loads(project.angon("discover").stdout)
-    assert d["suggested_mode"] == "init" and d["description_candidates"] == ["notes/project_description.md"]
-    git_repo(project.root / "svc", {"main.py": "x = 1\n"})
-    assert mode() == "adopt"
-    project.config()
-    assert mode() == "init"
+    assert d["description_candidates"] == ["notes/project_description.md"] and "suggested_mode" not in d
 
 
 def test_discover_deep_infers_conventions(project):
@@ -375,11 +368,25 @@ def test_apply_config_validates_before_installing(project):
     draft.write_text("{broken")
     assert "not valid JSON" in project.angon("apply-config", str(draft), check=False).stderr
     draft.write_text(json.dumps({**cfg, "packages": [], "components": ["core", "tasks"]}))
+    text = draft.read_text()
     out = project.angon("apply-config", str(draft)).stdout
     assert "created from notes/angon.config.draft.json" in out
+    assert "removed notes/angon.config.draft.json (applied)" in out and not draft.exists()
     assert json.loads(project.read(".claude/angon.config.json"))["components"] == ["core", "tasks"]
-    assert "unchanged" in project.angon("apply-config", str(draft)).stdout
+    other = project.root / "notes/copy.json"
+    other.write_text(text)
+    assert "unchanged" in project.angon("apply-config", str(other)).stdout and other.exists()  # only the draft goes
     assert not project.exists("CLAUDE.md")  # apply-config does not render
+
+
+def test_apply_config_rejects_unknown_keys(project):
+    (project.root / "notes").mkdir()
+    draft = project.root / "notes/angon.config.draft.json"
+    draft.write_text(json.dumps({"schema_version": 3, "project_name": "demo", "packages": [], "components": ["core"],
+                                 "convetions": {"git": "push"}, "repos": [{"name": "svc-api", "tset_command": "x"}]}))
+    out = project.angon("apply-config", str(draft), check=False)
+    assert out.returncode == 1 and "unknown config keys: convetions, repos[svc-api].tset_command" in out.stderr
+    assert "options.json" in out.stderr and not project.exists(".claude/angon.config.json")
 
 
 def test_ops_module_seeds_makefile_and_allowlist(project):

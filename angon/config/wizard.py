@@ -80,9 +80,7 @@ def run_wizard(project_dir, ask, say, preset=None, reconfigure=False):
     else:
         answers["language"] = ask_text(ask, say, options.entry(opts, "language"), answers["language"])
         if not reconfigure and ask_choice(ask, say, HOW, "here") == "claude":
-            draft = {"schema_version": SCHEMA_VERSION, "project_name": project_dir.name,
-                     "language": answers["language"], "components": [], "repos": repos}
-            return finish(path, existed, draft, say)
+            return finish(path, existed, skeleton(project_dir, repos, answers["language"]), say)
         if reconfigure:
             selected = package_names(data, old.get("packages", []))
             marks = {}
@@ -125,6 +123,15 @@ def run_wizard(project_dir, ask, say, preset=None, reconfigure=False):
             say("nothing written")
             return None
     return finish(path, existed, draft, say)
+
+
+def skeleton(project_dir, repos, language=None):
+    """The draft before any choice ("configure with Claude"; init-step when nothing exists): /angon-init asks the
+    rest."""
+    draft = {"schema_version": SCHEMA_VERSION, "project_name": project_dir.name}
+    if language is not None:
+        draft["language"] = language
+    return {**draft, "components": [], "repos": repos}
 
 
 def finish(path, existed, draft, say):

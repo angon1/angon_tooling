@@ -3,7 +3,8 @@
 ## Purpose
 `.claude/angon.config.json` is the one input of a project's instance. `load_config` validates it for render,
 apply-config, discover and export-setup, and stops an outdated config with the exact edits instead of reading it.
-The install wizard (`install.sh`) writes the first draft of it; `options.json` holds the texts of the asked keys.
+The install wizard (`install.sh`) writes the first draft of it; `options.json` lists every config key with the
+texts of the asked ones; `angon.py init-step` tells /angon-init which keys are still missing.
 
 ## Requirements
 
@@ -134,7 +135,8 @@ Refs: ADR 0023 · task #0148
 
 #### Scenario: configure with Claude
 - **GIVEN** answer 2 to "How do you want to configure angon?"
-- **THEN** the draft holds only `schema_version`, `project_name`, `language`, `components` and `repos`
+- **THEN** the draft holds only `schema_version`, `project_name`, `language`, `components` and `repos`, and
+  `init-step` then lists every other choice as missing
 
 #### Scenario: detected database
 - **GIVEN** a repo with `alembic.ini`
@@ -173,10 +175,11 @@ Refs: ADR 0023 · task #0148
 - **THEN** the draft has packages `["recommended", "statusline"]` and bootstrap does not run
 
 ### Requirement: options.json matches the code
-`options.json` SHALL hold one entry per asked config key (`key`, `component`, `ask`, `question`, `why`, optional
-`choices`, `default`); `advanced` entries carry no texts or default. Its choices and defaults SHALL equal the code
-constants, and its `ask: wizard` entries SHALL be the wizard's keys in question order.
-Refs: ADR 0023 · task #0148
+`options.json` SHALL hold one entry per user-facing config key (`key`, `component`, `ask`, and for asked keys
+`question`, `why`, optional `choices`, `default`): `wizard` entries need `question` and `why`, `init` entries need
+`why` (`question` optional), `advanced` entries carry no texts or default. Its choices and defaults SHALL equal the
+code constants, and its `ask: wizard` entries SHALL be the wizard's keys in question order.
+Refs: ADR 0023 · task #0148 · task #0149
 
 #### Scenario: choice list drifts
 - **GIVEN** `conventions.git` choices that differ from `GIT_LEVELS`
@@ -184,6 +187,11 @@ Refs: ADR 0023 · task #0148
 
 #### Scenario: wizard key without texts
 - **GIVEN** a wizard entry without `why`
+- **WHEN** `options.json` is validated
+- **THEN** the findings hold `why must be a non-empty string`
+
+#### Scenario: init key without why
+- **GIVEN** an `init` entry without `why`
 - **WHEN** `options.json` is validated
 - **THEN** the findings hold `why must be a non-empty string`
 
@@ -195,7 +203,8 @@ Refs: ADR 0023 · task #0148
 ### Requirement: conventions.git is the project's default git level
 `conventions.git` (`ask`, `commit`, `push`; default `commit`) SHALL be the git level of every repo without its own
 `git`; `repos[].git` overrides it. An invalid value SHALL stop every config command. apply-config and export-setup
-SHALL write the config as written: the default is never filled into `repos[].git` on disk.
+SHALL write the config as written: the default is never filled into `repos[].git` on disk. apply-config SHALL
+remove `notes/angon.config.draft.json` after installing it (a kept draft would be read as pending changes).
 Refs: ADR 0023 · task #0148
 
 #### Scenario: a repo without git
@@ -211,4 +220,57 @@ Refs: ADR 0023 · task #0148
 #### Scenario: apply-config keeps the draft as written
 - **GIVEN** a draft with `conventions.git` and repos without `git`
 - **WHEN** `angon.py apply-config` runs
-- **THEN** the installed config equals the draft and no repo has `git`
+- **THEN** the installed config equals the draft and no repo has `git`; `notes/angon.config.draft.json` is removed,
+  a draft applied from any other path is kept
+
+### Requirement: init-step reports the mode and the missing keys
+`angon.py init-step` SHALL read `notes/angon.config.draft.json` when it exists, else the config (both validated by
+`load_config`; a draft may lack `project_name`, `packages` and `repos`), and print JSON with the file read, the mode
+(`start`, `adopt`, `init`, `complete`) and the `wizard` and `init` keys of `options.json` still missing, only for
+enabled components. A choice counts as answered when present, a fact when present and not empty (`null` is an
+answer). It SHALL seed the draft from an incomplete config as written, or with the skeleton when nothing exists, and
+write nothing when the mode is `complete`.
+Refs: ADR 0023 · task #0149
+
+#### Scenario: complete config
+- **GIVEN** the shop fixture config and no draft
+- **WHEN** init-step runs
+- **THEN** the mode is `complete`, `missing` is empty and no draft is written
+
+#### Scenario: missing wizard key
+- **GIVEN** a config with the `environment` package and no `env.access`
+- **WHEN** init-step runs
+- **THEN** `missing` holds `env.access` with its question, why, choices and default, and the draft is the config
+  file as written
+
+#### Scenario: disabled component
+- **GIVEN** no `environment` package and no `env`
+- **THEN** `env.access` is not missing
+
+#### Scenario: git level per repo
+- **GIVEN** no `conventions.git` and every repo with `git`
+- **THEN** `conventions.git` is not missing
+
+#### Scenario: modes
+- **GIVEN** nothing, or only empty repos → `start`; a description file in `notes/` → `init`; repos with code and
+  no facts in the draft → `adopt`; a draft with repo descriptions → `init`
+
+#### Scenario: defaults walk
+- **GIVEN** the configure-with-Claude draft
+- **WHEN** every missing choice gets its default, one init-step at a time
+- **THEN** the choices equal those of the `--preset recommended` draft
+
+### Requirement: apply-config rejects unknown config keys
+Every config key SHALL have an `options.json` entry; apply-config SHALL stop on a key without one and name all of
+them. A listed key takes any value (map-like keys: `models`, `databases`, `system_env`, `contracts`). render does
+not check it.
+Refs: ADR 0023 · task #0149
+
+#### Scenario: a typo
+- **GIVEN** a draft with `convetions` and a repo with `tset_command`
+- **WHEN** `angon.py apply-config` runs
+- **THEN** it exits 1 with `unknown config keys: convetions, repos[<name>].tset_command` and installs nothing
+
+#### Scenario: the fixture configs
+- **GIVEN** the shop, playground and tasks fixture configs
+- **THEN** none has an unknown key

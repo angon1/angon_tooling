@@ -49,7 +49,9 @@ MODEL_ID_RE = re.compile(r"^claude-[a-z0-9][a-z0-9.-]*(\[1m\])?$")  # a pinned I
 SPEC_FRAMEWORKS = ("openspec", "speckit")  # repos[].spec: the repo's own spec-driven setup, detected by spec_scan()
 
 
-def load_config(project_dir, path=None):
+def load_config(project_dir, path=None, partial=False):
+    """The validated config. `partial` (init-step reading a draft): an absent project_name, packages or repos is
+    not fatal."""
     path = path or project_dir / CONFIG_REL
     if not path.exists():
         die(f"{path} not found — run the angon-init skill first")
@@ -69,9 +71,11 @@ def load_config(project_dir, path=None):
         if key in (cfg.get("hud") or {}):
             die(f"hud.{key} was removed: the usage warn levels are fixed (5h 90 %, 85 % above 200k context, weekly "
                 f"90 %); delete the key (CHANGELOG, task #0145)")
-    for key in ("project_name", "packages", "repos"):
+    for key, empty in (("project_name", ""), ("packages", []), ("repos", [])):
         if key not in cfg:
-            die(f"config is missing '{key}'")
+            if not partial:
+                die(f"config is missing '{key}'")
+            cfg[key] = empty
     for key, what in (("packages", "package or preset names (packages.json; [] for none)"),
                       ("components", "component names")):
         value = cfg.get(key, [])

@@ -40,6 +40,7 @@ def git(opts):
      "option 'hud.max_tasks': an advanced entry has no why"),
     (lambda o: o[0].pop("why"), "option 'language': why must be a non-empty string"),
     (lambda o: o[0].pop("question"), "option 'language': question must be a non-empty string"),
+    (lambda o: options.entry({"options": o}, "repos").pop("why"), "option 'repos': why must be a non-empty string"),
     (lambda o: git(o).update(default="merge"), "option 'conventions.git': default 'merge' is not one of the choices"),
     (lambda o: git(o)["choices"].append({"value": "ask", "label": "again"}),
      "option 'conventions.git': a choice value is listed twice"),
@@ -77,3 +78,96 @@ def test_wizard_keys_have_texts_in_file_order():
     asked = [e for e in REAL["options"] if e["ask"] == "wizard"]
     assert tuple(e["key"] for e in asked) == wizard.WIZARD_KEYS
     assert all(e["question"].strip() and e["why"].strip() for e in asked)
+
+
+def test_an_init_entry_needs_no_question():
+    data = planted(lambda o: options.entry({"options": o}, "repos").pop("question", None))
+    assert options.validate(data, COMPONENTS, PACKAGES) == []
+
+
+@pytest.mark.parametrize("rel", ["fixtures/shop/angon.config.json", "tests/golden/playground/angon.config.json",
+                                 "tests/golden/tasks_project/angon.config.json"])
+def test_the_fixture_configs_have_no_unknown_key(rel):
+    """Drift guard: a new config key the code reads needs an options.json entry."""
+    assert options.unknown_keys(json.loads((TOOLING / rel).read_text()), REAL) == []
+
+
+def test_unknown_keys_are_named():
+    cfg = {"schema_version": 3, "project_name": "p", "packages": [], "convetions": {"git": "push"},
+           "conventions": {"git": "push", "gti": 1}, "models": {"whatever": "opus"}, "specialists": {"model": "opus"},
+           "repos": [{"name": "api", "tset_command": "x", "test_command": None}, {"name": "web"}]}
+    assert options.unknown_keys(cfg, REAL) == ["convetions", "conventions.gti", "specialists",
+                                               "repos[api].tset_command"]
+
+
+SHOP = json.loads((TOOLING / "fixtures/shop/angon.config.json").read_text())
+PLAYGROUND = json.loads((TOOLING / "tests/golden/playground/angon.config.json").read_text())
+
+
+def missing(cfg, enabled=None):
+    """The keys options.missing reports (per-repo ones as `key@repo`); enabled from the config's packages."""
+    if enabled is None:
+        enabled = wizard.components_on(PACKAGES, cfg.get("packages", []), cfg) | {"core"}
+    items = options.missing(cfg, REAL, enabled, PACKAGES)
+    return [f"{i['key']}@{i['repo']}" if "repo" in i else i["key"] for i in items]
+
+
+def test_a_complete_config_misses_nothing():
+    assert missing(SHOP) == []
+
+
+def test_the_playground_misses_only_env_access():
+    assert missing(PLAYGROUND) == ["env.access"]
+
+
+def test_missing_choices():
+    cfg = copy.deepcopy(SHOP)
+    del cfg["language"]
+    assert missing(cfg) == ["language"]
+    assert missing({**SHOP, "packages": []}) == []  # an empty list is an answer
+
+
+def test_conventions_git_is_answered_by_every_repo_git():
+    cfg = copy.deepcopy(SHOP)
+    assert "conventions" not in cfg and all("git" in r for r in cfg["repos"])
+    assert missing(cfg) == []
+    del cfg["repos"][0]["git"]
+    assert missing(cfg) == ["conventions.git"]
+
+
+def test_a_disabled_component_asks_nothing():
+    assert "env" not in wizard.components_on(PACKAGES, SHOP["packages"], SHOP) and "env" not in SHOP
+    assert missing(SHOP) == []
+    cfg = copy.deepcopy(PLAYGROUND)
+    del cfg["databases"]
+    assert missing(cfg) == ["env.access", "databases"]
+
+
+def test_missing_facts_per_repo():
+    cfg = copy.deepcopy(SHOP)
+    name = cfg["repos"][0]["name"]
+    del cfg["repos"][0]["description"]
+    cfg["repos"][1]["test_command"] = None  # null = no tests: answered
+    assert missing(cfg) == [f"repos[].description@{name}"]
+    item = options.missing(cfg, REAL, {"core"}, PACKAGES)[0]
+    assert item["repo"] == name and item["why"] and item["ask"] == "init"
+
+
+def test_empty_facts_are_missing():
+    assert missing({**SHOP, "repos": [], "conventions": {"git": "push"}}) == ["repos"]
+    assert missing({**SHOP, "project_description": ""}) == ["project_description"]
+
+
+def test_the_packages_item_carries_its_choices():
+    cfg = {k: v for k, v in SHOP.items() if k != "packages"}
+    item = options.missing(cfg, REAL, {"core"}, PACKAGES)[0]
+    assert item["key"] == "packages" and item["default"] == ["recommended"]
+    values = [c["value"] for c in item["choices"]]
+    assert values == list(PACKAGES["presets"]) + list(PACKAGES["packages"])
+    assert item["choices"][1]["label"] == PACKAGES["packages"][values[1]]["description"]
+
+
+def test_get_reads_dotted_keys():
+    assert options.get({"a": {"b": 1}}, "a.b") == 1
+    assert options.get({"a": {}}, "a.b") is options.MISSING
+    assert options.get({}, "a.b") is options.MISSING

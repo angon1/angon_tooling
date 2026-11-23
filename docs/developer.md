@@ -26,7 +26,7 @@ Where each thing lives in this repo, and how to add a component or a stack. Layo
 
 ### angon/
 - `cli.py`, `__main__.py`: `python3 -m angon` (also `contracts ...`); `__init__.py` stays empty.
-- `config/`: config load and migration, `discover`, `wizard`, `export-setup`.
+- `config/`: config load and migration, `discover`, `wizard`, `init_step`, `export-setup`.
 - `render/`: `render`, `apply-config`, `bootstrap`; overlay of `angon_local/`, settings, git hooks.
 - `tasks/`: the task API (store, graph, close gate, reports, stats, roadmap) behind `tasks.py`.
 - `contracts/`: the contract registry and its checks (ADR 0013).

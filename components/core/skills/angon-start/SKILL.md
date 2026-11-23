@@ -1,6 +1,6 @@
 ---
 name: angon-start
-description: Start a brand-new project from an idea, when there is no written project description and no repos yet — a short staged interview, a proposed stack and repo structure, notes/project_description.md, local repos, then the angon-init config and render. Use when the user runs /angon-start, or when angon-init dispatches here.
+description: Start a brand-new project from an idea, when there is no written project description and no repos yet — a short staged interview, a proposed stack and repo structure, notes/project_description.md, local repos, then the angon-init draft, apply and render. Use when the user runs /angon-start, or when angon-init dispatches here.
 argument-hint: "[one-line idea]"
 ---
 
@@ -39,8 +39,9 @@ Present it in one message:
   `<project>-<role>` (e.g. `golden-thoughts-api`) with short aliases (`api`).
 - **API contract sketch** (method, path, purpose) and the data model, if parts talk to each other.
 - **Deployment:** a Dockerfile per app repo + compose; how to run it locally.
-- **Tooling:** the angon packages to enable (default: the preset `recommended`; mention `databases` if there is
-  a database) and the stacks per repo (list them with `python3 angon_tooling/scripts/angon.py discover`).
+- **Tooling:** the stacks per repo (list them with `python3 angon_tooling/scripts/angon.py discover`). The
+  packages were chosen at install time: only when the stack has a database and the draft's `packages` lack
+  `databases`, ask once whether to add it (its description from `angon_tooling/packages.json`).
 Iterate until the user accepts.
 
 ## 5. Write `notes/project_description.md`
@@ -51,8 +52,8 @@ replaced, the instruction paragraph removed). Show the user the path and a 5-lin
 1. Create each repo locally: `git init -b <base branch> <repo-name>` (in project_dir).
 2. Create remotes **only if the user explicitly asks** (`gh repo create <name> --private --source <dir>`).
    Never push without an ask.
-3. Continue straight into the init path: read `.claude/skills/angon-init/SKILL.md` and follow its
-   **Mode: init** with `notes/project_description.md` as the description file. Its questions step asks only
-   what the description does not answer.
+3. Write the repos (name, path, stacks) and the project description into `notes/angon.config.draft.json`, then
+   read `.claude/skills/angon-init/SKILL.md` and continue at its step 2, with `notes/project_description.md` as
+   the source of the facts. init-step lists only what is still open.
 4. In the final report, after the restart note, offer to plan the first work with
    `/angon-plan-tasks notes/project_description.md` (skeleton + MVP) once Claude has been restarted.

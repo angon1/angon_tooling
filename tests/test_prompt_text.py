@@ -17,6 +17,8 @@ LIMIT = 1765
 # The same ratchet on the shop fixture with the recommended preset plus the status line (env, ops, hud), task #0139.
 RECOMMENDED_LIMIT = 2004
 ENV_SECTION_LIMIT = 110  # words of "Environment variables" incl. the access list; the rest loads on demand (#0139)
+# The same ratchet on the angon-init skill (task #0149: 2337 words before init-step); lower it, never raise it.
+INIT_SKILL_WORDS = 1058
 
 
 @pytest.fixture(scope="module")
@@ -86,6 +88,11 @@ def test_no_rule_block_in_two_rendered_files(shop):
 def test_claude_md_word_budget(shop):
     count = claude_md_words((shop / "CLAUDE.md").read_text())
     assert count <= LIMIT, f"rendered CLAUDE.md has {count} words, budget {LIMIT}"
+
+
+def test_init_skill_word_budget():
+    text = (golden.ROOT / "components/core/skills/angon-init/SKILL.md").read_text()
+    assert INIT_SKILL_WORDS <= 2337 and len(text.split()) <= INIT_SKILL_WORDS
 
 
 def test_claude_md_word_budget_recommended(recommended):

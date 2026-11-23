@@ -55,10 +55,11 @@ skills and hooks load.
 
 ## Workflow
 ```
-/angon-init                 dispatcher (run once per project, or --regenerate)
-  ├─ nothing yet            → angon-start  interview → notes/project_description.md → local repos → render
-  ├─ repos with code        → angon-adopt  discover --deep + per-repo scan → notes/project_scan.md → render
-  └─ description / config   → init         questions → .claude/angon.config.json → render
+/angon-init                 angon.py init-step says the mode and the missing keys (or --regenerate)
+  ├─ nothing yet            → angon-start  interview → notes/project_description.md → local repos → init
+  ├─ repos with code        → angon-adopt  discover --deep + per-repo scan → notes/project_scan.md → init
+  ├─ description / config   → init         only the missing keys, one at a time → draft → apply-config → render
+  └─ complete               → apply-config (when a draft is pending) → render
 /angon-plan-tasks <feature> sized, dependency-ordered tasks (status planned) under a parent feature task
 /angon-next                 "what is next?": in-progress work + the queue (one task, or a parallel set)
 /angon-new-task <id>...|next start planned task(s) (or an ad-hoc one: <type> <slug> <repos>)
@@ -77,7 +78,7 @@ the matching skill. For example:
 
 The one exception is `/angon-init`: it is user-only (`disable-model-invocation`), so Claude never starts it.
 Asked in plain language to set up, re-init or re-render the tooling, the coordinator only replies with the
-command to type: `/angon-init` (setup, full config interview) or `/angon-init --regenerate` (re-render as-is).
+command to type: `/angon-init` (setup, missing keys only) or `/angon-init --regenerate` (re-render as-is).
 After a change it made itself (a config draft through `apply-config`, a file in `angon_local/`) the coordinator
 still runs `render` on its own.
 
@@ -104,7 +105,8 @@ while they exist; render never deletes them.
 sets a value, list or level → a config key (below). Behavior specific to the project → `angon_local/`. Prose
 conventions → `CLAUDE.local.md` or the repo's `rules`. Host problems, harness and gh CLI quirks are out of scope.
 
-Project knobs (all optional):
+Project knobs (all optional; every config key is listed in `options.json`, and `apply-config` rejects a key that is
+not there):
 - `layout.keep_in_project_dir: ["count_loc.py"]` — top-level names `tasks.py cleanup` never lists.
 - `repos[].lint_command` — runs before every commit next to `test_command` (Repos table, specialists, allowlist).
 - `repos[].close_checks: [{"name": "e2e", "command": "make e2e", "paths": ["src/*"]}]` (default `[]`) — extra checks

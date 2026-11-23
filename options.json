@@ -42,6 +42,91 @@
         {"value": "allowed", "label": "read and edit .env (only for throwaway local values)"}
       ],
       "default": "forbidden"
-    }
+    },
+    {
+      "key": "schema_version",
+      "component": "core",
+      "ask": "init",
+      "why": "The config format; angon.py checks it before anything else and names the edits when it changed."
+    },
+    {
+      "key": "project_name",
+      "component": "core",
+      "ask": "init",
+      "why": "Names the project in CLAUDE.md, the status page and the setup script."
+    },
+    {
+      "key": "project_description",
+      "component": "core",
+      "ask": "init",
+      "why": "Two sentences at the top of CLAUDE.md: every agent reads what the project is before it works."
+    },
+    {
+      "key": "repos",
+      "component": "core",
+      "ask": "init",
+      "why": "One entry per git repo in project_dir: the agents, rules, tests and git levels are rendered per repo."
+    },
+    {
+      "key": "repos[].name",
+      "component": "core",
+      "ask": "init",
+      "why": "The repo's directory name; the other repo keys hang off it."
+    },
+    {
+      "key": "repos[].description",
+      "component": "core",
+      "ask": "init",
+      "why": "One line per repo in CLAUDE.md and its specialist: the coordinator routes work by it."
+    },
+    {
+      "key": "repos[].test_command",
+      "component": "core",
+      "ask": "init",
+      "why": "The command that says green: commits, PR checks and task close run it (null = the repo has no tests)."
+    },
+    {
+      "key": "databases",
+      "component": "db",
+      "ask": "init",
+      "why": "The database helper and its schema notes need each database's env var names, local or remote, and its access."
+    },
+    {"key": "components", "component": "core", "ask": "advanced"},
+    {"key": "conventions.base_branch", "component": "core", "ask": "advanced"},
+    {"key": "conventions.task_types", "component": "tasks", "ask": "advanced"},
+    {"key": "conventions.commit_format", "component": "git-guard", "ask": "advanced"},
+    {"key": "system_env", "component": "env", "ask": "advanced"},
+    {"key": "layout.home", "component": "core", "ask": "advanced"},
+    {"key": "layout.dirs", "component": "core", "ask": "advanced"},
+    {"key": "layout.tracked", "component": "core", "ask": "advanced"},
+    {"key": "layout.status_page", "component": "tasks", "ask": "advanced"},
+    {"key": "layout.keep_in_project_dir", "component": "core", "ask": "advanced"},
+    {"key": "models", "component": "core", "ask": "advanced"},
+    {"key": "handoff.warn_at_tokens", "component": "handoff", "ask": "advanced"},
+    {"key": "hud.max_tasks", "component": "hud", "ask": "advanced"},
+    {"key": "tasks.roadmap_html", "component": "tasks", "ask": "advanced"},
+    {"key": "tmp_guard.allow", "component": "tmp-guard", "ask": "advanced"},
+    {"key": "git_guard.hide_attribution", "component": "git-guard", "ask": "advanced"},
+    {"key": "git_guard.commit_gate", "component": "git-guard", "ask": "advanced"},
+    {"key": "permissions.allow", "component": "permissions", "ask": "advanced"},
+    {"key": "permissions.ask", "component": "permissions", "ask": "advanced"},
+    {"key": "permissions.deny", "component": "permissions", "ask": "advanced"},
+    {"key": "tooling.editable", "component": "core", "ask": "advanced"},
+    {"key": "contracts", "component": "core", "ask": "advanced"},
+    {"key": "openspec.command", "component": "openspec", "ask": "advanced"},
+    {"key": "core.claude_md_words_soft_limit", "component": "core", "ask": "advanced"},
+    {"key": "repos[].alias", "component": "core", "ask": "advanced"},
+    {"key": "repos[].path", "component": "core", "ask": "advanced"},
+    {"key": "repos[].tech", "component": "core", "ask": "advanced"},
+    {"key": "repos[].stacks", "component": "specialists", "ask": "advanced"},
+    {"key": "repos[].lint_command", "component": "core", "ask": "advanced"},
+    {"key": "repos[].git", "component": "core", "ask": "advanced"},
+    {"key": "repos[].workflow", "component": "core", "ask": "advanced"},
+    {"key": "repos[].spec", "component": "core", "ask": "advanced"},
+    {"key": "repos[].env_access", "component": "env", "ask": "advanced"},
+    {"key": "repos[].model", "component": "specialists", "ask": "advanced"},
+    {"key": "repos[].rules", "component": "specialists", "ask": "advanced"},
+    {"key": "repos[].close_checks", "component": "tasks", "ask": "advanced"},
+    {"key": "repos[].test_paths", "component": "tasks", "ask": "advanced"}
   ]
 }

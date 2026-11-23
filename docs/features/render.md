@@ -153,9 +153,9 @@ files (with the `__pycache__/<stem>.*.pyc` of a removed script), none of its git
 no text in `CLAUDE.md`, `.claude/settings.json` or any other generated file that names its skills, agents, rules,
 scripts, hooks or managed files (core's setup skills `angon-init`, `angon-adopt`, `angon-start`,
 `angon-get-setup-script` name every package on purpose). Seeds stay (project-owned); the render that disables
-their component prints `kept (project-owned): <path> — seeded by <component>` once. Init questions stay prose in
-`angon-init`, gated by the package choice; `--regenerate` asks none.
-Refs: ADR 0022 · task #0131
+their component prints `kept (project-owned): <path> — seeded by <component>` once. Init questions come from
+`options.json` through `init-step`, gated by the enabled components; `--regenerate` asks none.
+Refs: ADR 0022 · task #0131 · task #0149
 
 #### Scenario: an optional component disabled
 - **GIVEN** a project rendered with every upstream component
