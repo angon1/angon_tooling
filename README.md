@@ -130,7 +130,8 @@ Project knobs (all optional):
 
 ## Project-local tooling (`angon_local/`) and forks
 `angon_tooling/` is the upstream starting point; a project session never edits it (the core `tooling_guard`
-hook blocks writes there). Project-specific changes live in `project_dir/angon_local/`, with the same layout:
+hook blocks writes there; read-only git, `fetch` and `checkout`/`switch` of a release tag stay allowed, so the
+instance can be pinned). Project-specific changes live in `project_dir/angon_local/`, with the same layout:
 ```
 angon_local/stacks/fastapi.md                           replaces the upstream stack (or adds a new one)
 angon_local/components/tasks/skills/angon-new-task/SKILL.md replaces one file of an upstream component

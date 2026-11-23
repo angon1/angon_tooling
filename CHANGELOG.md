@@ -6,6 +6,16 @@ version.
 
 ## [Unreleased]
 
+### Changed
+- tmp-guard (task #0144): a system temp root counts only at the start of a word (`tasks/x_*/tmp`, rsync
+  `--exclude='/*/tmp/'` pass), `mktemp` only as a command word, and an assignment alone (`x=/tmp/a`) is checked.
+  Heredoc bodies are never checked (documented limit; `python3 - <<EOF` code included). The block message names
+  the Read tool for reading a file in system temp.
+- tooling-guard (task #0144): `git -C angon_tooling fetch/checkout/switch` are allowed (pin the instance to a release
+  tag); paths resolve against the `cd` of the same command, and a symlink as the last path component is not followed
+  (`rm` of a scratch copy's `angon_tooling` link passes).
+- close `test-paths` (task #0144): `VERSION` does not count as code, so a release-only diff closes.
+
 ## [0.7.0] - 2026-11-23
 M5a Repo layout: modules are components (`components/`, ADR 0011 `component.json`), the instance logic lives in the
 `angon/` library, stack profiles are stacks, `packages.json` groups the components (config schema 3), and a disabled

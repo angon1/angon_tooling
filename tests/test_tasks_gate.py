@@ -369,6 +369,14 @@ def test_docs_only_change_needs_no_test_path(project):
     assert close(project)["status"] == "done"
 
 
+def test_release_only_change_needs_no_test_path(project):
+    task(project)
+    change(project, {"VERSION": "0.8.0\n", "CHANGELOG.md": "## 0.8.0\n"})
+    test(project)
+    out = close(project)
+    assert out["status"] == "done" and [r["check"] for r in out["checks"]] == ["test"]
+
+
 def test_test_paths_override_and_off(project):
     write_cfg(project, {"test_paths": ["spec/*"]})
     task(project)

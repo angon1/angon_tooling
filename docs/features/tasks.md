@@ -326,18 +326,24 @@ Refs: ADR 0017 · task #0106
 - **THEN** the task is done and no `e2e` row exists
 
 ### Requirement: companion paths
-When a repo's diff has a code path (not a test path, not `*.md`, not under `docs/`), close SHALL require a changed
-path matching `repos[].test_paths` in a repo with a test command (check `test-paths`; default globs cover
-`tests/`, `test/`, `test_*`, `*_test.*`, `*.test.*`, `*.spec.*`, `__tests__/`; `[]` turns it off), and in a
-`repos[].spec: "openspec"` repo a changed `openspec/` path (`speckit`: `specs/`; check `spec`). Both are skipped
-by name with a reason.
-Refs: ADR 0017 · task #0106
+When a repo's diff has a code path (not a test path, not `*.md`, not under `docs/`, not `VERSION`), close SHALL
+require a changed path matching `repos[].test_paths` in a repo with a test command (check `test-paths`; default
+globs cover `tests/`, `test/`, `test_*`, `*_test.*`, `*.test.*`, `*.spec.*`, `__tests__/`; `[]` turns it off), and
+in a `repos[].spec: "openspec"` repo a changed `openspec/` path (`speckit`: `specs/`; check `spec`). Both are
+skipped by name with a reason.
+Refs: ADR 0017 · task #0106 · task #0144
 
 #### Scenario: code without tests
 - **GIVEN** a branch that changes `src/app.py` only, with a green test record
 - **WHEN** `tasks.py close 1` runs
 - **THEN** it fails with `web test-paths`; with `tests/test_app.py` also changed it closes; `--skip test-paths
   --reason "config only"` closes it too
+
+#### Scenario: release-only diff
+- **GIVEN** a branch that changes only `VERSION` and `CHANGELOG.md`, with a green test record
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it closes with the `test` row only (no `test-paths` row)
+Refs: task #0144
 
 #### Scenario: OpenSpec not updated
 - **GIVEN** a repo with `spec: "openspec"` whose branch changes code and tests but nothing under `openspec/`

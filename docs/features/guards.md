@@ -4,7 +4,7 @@
 The PreToolUse guard hooks (`tooling_guard.py` in core, `env_guard.py`, `git_guard.py`, `tmp_guard.py`) block an
 agent's tool call by exiting 2. Claude Code treats any other non-zero exit as non-blocking, so a guard that crashes
 would let the call through; this capability makes every guard fail closed. The rules of each guard live in its own
-file ([env-guard.md](env-guard.md), [git-guard.md](git-guard.md)).
+file ([env-guard.md](env-guard.md), [git-guard.md](git-guard.md)); tmp-guard and tooling-guard are below.
 
 ## Requirements
 
@@ -19,3 +19,47 @@ Refs: task #0110
 - **WHEN** a guard gets input it crashes on (e.g. a JSON value that is not an event object)
 - **THEN** it exits 2 and prints `<guard>: crashed (<ExcType>: <message>) — blocked to be safe`, plus the hint to
   run the command yourself with `! <command>` if it is fine
+
+### Requirement: tmp-guard matches a system temp path only where a command can use it
+tmp-guard SHALL block a Bash command only when a system temp root (`/tmp`, `/var/tmp`, the `TMPDIR` value) starts
+a word of a command that can name a host path (or follows `=`, a quote, `(`, `<`, `>`, `:` in it), or when
+`mktemp` is a command word without `-p`, `--tmpdir` or a template with a directory. Write tools are blocked on any
+path under a temp root.
+Refs: task #0144
+
+#### Scenario: relative task tmp dirs and patterns pass
+- **GIVEN** `du -sh tasks/0016_*/tmp`, `ls tasks/0128_*/tmp` or `rsync -a --exclude='/*/tmp/' a/ b/`
+- **WHEN** tmp-guard checks it
+- **THEN** it passes; `echo hi > /tmp/a`, `cd /var/tmp`, `sort -o /tmp/x a`, `x=/tmp/a` and `mktemp -d` are
+  blocked
+
+#### Scenario: mktemp inside text is not a command
+- **GIVEN** `python3 -c "tmp_path_factory.mktemp('a')"` or a heredoc body containing it
+- **WHEN** tmp-guard checks it
+- **THEN** it passes; `x=$(mktemp -d)` is blocked
+
+#### Known limits (documented, not checked)
+- Heredoc bodies are never checked, including code fed to an interpreter (`python3 - <<EOF`): prose and JSON in
+  them often name temp paths.
+- A command shlex cannot split falls back to a text scan for temp roots; a bare `mktemp` in it is not caught.
+- Reading a file in system temp (e.g. a harness bundled-skill dir) goes through the Read tool, which is never
+  blocked; Bash reads are allowed only under the harness's own `/tmp/claude-<uid>/`. The block message says so.
+- Leftovers of `claude plugin eval --keep-temp` are for the owner to remove, or to allowlist in `tmp_guard.allow`.
+
+### Requirement: tooling-guard blocks only writes into the instance
+tooling-guard SHALL block edits and Bash writes into project_dir's own `angon_tooling/` and git commands there that
+change history or local files (`commit`, `push`, `reset`, `pull`, `merge`, `stash`, a new `tag`/`branch`, ...), and
+SHALL allow read-only git, `fetch`, `checkout` and `switch`, so the instance can be pinned to a release tag.
+Refs: task #0144
+
+#### Scenario: instance bump to a release tag
+- **GIVEN** `git -C angon_tooling fetch --tags` then `git -C angon_tooling checkout v0.7.0`
+- **WHEN** tooling-guard checks them
+- **THEN** both pass; `git -C angon_tooling reset --hard v0.7.0` and `git -C angon_tooling pull` are blocked
+
+#### Scenario: scratch copy under a task's tmp/
+- **GIVEN** `cd tasks/0100_x/tmp/p && rm angon_tooling`, or `rm tasks/0100_x/tmp/p/angon_tooling` where that is a
+  symlink to the instance
+- **WHEN** tooling-guard checks it
+- **THEN** it passes (paths resolve against the `cd`, a last-component symlink is not followed); an Edit through
+  the symlink (`.../p/angon_tooling/README.md`) is blocked

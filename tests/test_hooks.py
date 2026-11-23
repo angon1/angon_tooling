@@ -259,6 +259,18 @@ def test_tooling_guard(proj, row):
         assert '"editable": true' in proc.stderr
 
 
+def test_tooling_guard_symlink_in_a_scratch_copy(proj):
+    # removing the link itself is fine; writing through it reaches the instance
+    copy = proj.root / "tasks/0100_x/tmp/p"
+    copy.mkdir(parents=True)
+    (copy / "angon_tooling").symlink_to(proj.root / "angon_tooling")
+    rm = {"tool_name": "Bash", "cwd": str(proj.root), "tool_input": {"command": "rm tasks/0100_x/tmp/p/angon_tooling"}}
+    assert proj.hook("tooling_guard.py", rm).returncode == 0
+    edit = {"tool_name": "Edit", "cwd": str(proj.root),
+            "tool_input": {"file_path": str(copy / "angon_tooling/README.md")}}
+    assert proj.hook("tooling_guard.py", edit).returncode == 2
+
+
 def test_tooling_guard_editable_fork(proj):
     cfg = json.loads(proj.read(".claude/angon.config.json"))
     proj.config(**{**cfg, "tooling": {"editable": True}})
