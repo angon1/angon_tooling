@@ -595,7 +595,8 @@ TMP_GUARD_ROWS = [
     GuardRow("TMP15", "Bash", {"command": "grep -rn \"/tmp/client_temp\" svc-infra/"}, "allow"),
     GuardRow("TMP16", "Bash", {"command": "docker compose exec web ls -la /tmp/client_temp"}, "allow"),
     GuardRow("TMP17", "Bash", {"command": "ls tasks/0093_x/tmp/ && cat tasks/0093_x/tmp/a"}, "allow"),
-    GuardRow("TMP18", "Bash", {"command": "python3 - <<'EOF'\nopen('/tmp/x', 'w').write('1')\nEOF"}, "block"),
+    # heredoc bodies are never checked (documented limit, task 0144)
+    GuardRow("TMP18", "Bash", {"command": "python3 - <<'EOF'\nopen('/tmp/x', 'w').write('1')\nEOF"}, "allow"),
     GuardRow("TMP19", "Bash", {"command": "echo hi | tee /tmp/a"}, "block"),
     GuardRow("TMP20", "Bash", {"command": "docker run -v /tmp/data:/data img"}, "block"),
     GuardRow("TMP21", "Bash", {"command": f"tail -n 20 /tmp/claude-{os.getuid()}/-proj/s1/tasks/b1.output"}, "allow"),
@@ -603,6 +604,23 @@ TMP_GUARD_ROWS = [
     GuardRow("TMP23", "Bash", {"command": f"cat /tmp/claude-{os.getuid()}/x >> /tmp/claude-{os.getuid()}/y"}, "block"),
     GuardRow("TMP24", "Bash", {"command": f"rm /tmp/claude-{os.getuid()}/-proj/s1/tasks/b1.output"}, "block"),
     GuardRow("TMP25", "Bash", {"command": f"tail /tmp/claude-{os.getuid() + 1}/x"}, "block"),
+    # false positives from the feedback log (task 0144): temp roots only at word start, mktemp only as a command
+    GuardRow("TMP26", "Bash", {"command": "du -sh tasks/0016_*/tmp tasks/0016_*/logs"}, "allow"),
+    GuardRow("TMP27", "Bash", {"command": "ls tasks/0128_*/tmp tasks/0129_*/tmp"}, "allow"),
+    GuardRow("TMP28", "Bash", {"command": "rsync -a --exclude='/*/tmp/' a/ b/"}, "allow"),
+    GuardRow("TMP29", "Bash", {"command": "cat >> decisions.md <<'EOF'\nno `/tmp` redirect here\nEOF"}, "allow"),
+    GuardRow("TMP30", "Bash", {"command": "python3 .claude/angon/bin/tasks.py new-batch <<'EOF'\n"
+                                          "{\"d\": \"never write to /tmp or /var/tmp\"}\nEOF"}, "allow"),
+    GuardRow("TMP31", "Bash", {"command": "python3 - <<'EOF'\np = tmp_path_factory.mktemp('a')\nEOF"}, "allow"),
+    GuardRow("TMP32", "Bash", {"command": "cat > tests/t.py <<'EOF'\np = tmp_path_factory.mktemp('a')\nEOF"}, "allow"),
+    GuardRow("TMP33", "Bash", {"command": "python3 -c \"tmp_path_factory.mktemp('a')\""}, "allow"),
+    GuardRow("TMP34", "Bash", {"command": "mktemp -d"}, "block"),
+    GuardRow("TMP35", "Bash", {"command": "x=$(mktemp -d) && cd $x"}, "block"),
+    GuardRow("TMP36", "Bash", {"command": "sort -o /tmp/x a"}, "block"),
+    GuardRow("TMP37", "Bash", {"command": "cp a --target-directory=/tmp/x"}, "block"),
+    GuardRow("TMP38", "Bash", {"command": "ls a; cd /var/tmp"}, "block"),
+    GuardRow("TMP39", "Bash", {"command": "touch \"$(dirname /tmp/x)/y\""}, "block"),
+    GuardRow("TMP40", "Bash", {"command": "x=/tmp/a; touch $x"}, "block"),
 ]
 
 TOOLING_GUARD_ROWS = [
@@ -636,6 +654,17 @@ TOOLING_GUARD_ROWS = [
     GuardRow("TOOL26", "Bash", {"command": "bash -c 'touch angon_tooling/x'"}, "block"),
     GuardRow("TOOL27", "Bash",
         {"command": "echo 'edit angon_tooling/README.md upstream' >> notes/angon_feedback.md"}, "allow"),
+    # instance bump to a release tag (task 0144): fetch, checkout and switch are allowed
+    GuardRow("TOOL28", "Bash", {"command": "git -C angon_tooling fetch --tags"}, "allow"),
+    GuardRow("TOOL29", "Bash", {"command": "git -C angon_tooling checkout v0.7.0"}, "allow"),
+    GuardRow("TOOL30", "Bash", {"command": "git -C angon_tooling switch --detach v0.7.0"}, "allow"),
+    GuardRow("TOOL31", "Bash", {"command": "cd angon_tooling && git fetch --tags && git checkout v0.7.0"}, "allow"),
+    GuardRow("TOOL32", "Bash", {"command": "git -C angon_tooling reset --hard v0.7.0"}, "block"),
+    GuardRow("TOOL33", "Bash", {"command": "git -C angon_tooling pull"}, "block"),
+    # paths resolve against the cd of the same command (a scratch copy under a task's tmp/)
+    GuardRow("TOOL34", "Bash", {"command": "cd tasks/0100_x/tmp/p && rm angon_tooling"}, "allow"),
+    GuardRow("TOOL35", "Bash",
+        {"command": "cd tasks/0100_x/tmp/p && echo x > ../../../../angon_tooling/README.md"}, "block"),
 ]
 
 ENV_GUARD_ROWS = [

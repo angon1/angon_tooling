@@ -9,6 +9,9 @@ import golden
 EXPECTED = {
     ".claude/angon/lib/angon/render/commands.py": "changed",  # #0142: render after a vanished component
     ".claude/angon/lib/angon/config/load.py": "changed",  # #0142: MIGRATE_FROM_2 follows the CHANGELOG order
+    ".claude/angon/lib/angon/guards/tmp.py": "changed",  # #0144: word-start temp roots, mktemp as a command
+    ".claude/angon/lib/angon/guards/tooling.py": "changed",  # #0144: checkout/switch allowed, cd-relative paths
+    ".claude/angon/lib/angon/tasks/gate.py": "changed",  # #0144: VERSION is not code for test-paths
 }
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
 PER_CASE = {}

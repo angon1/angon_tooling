@@ -1,8 +1,10 @@
 """PreToolUse hook: block writes to /tmp, /var/tmp and $TMPDIR.
 
-Bash commands are checked word by word: text that merely mentions a temp path is not a target and passes —
-the body of a `cat`/`tee` heredoc, `echo`/`printf` text, a grep/sed pattern, and the command run inside a
-container (`docker exec`, `docker compose exec`, `kubectl exec`), where /tmp is the container's own.
+Bash commands are checked word by word, and a temp root counts only at the start of a word (or after `=`, a quote,
+`(`, `<`, `>`, `:`), so `tasks/x_*/tmp` is not one. Text that merely mentions a temp path passes: `echo`/`printf`
+text, a grep/sed pattern, the command run inside a container (`docker exec`, `kubectl exec`), where /tmp is its own.
+`mktemp` counts only as a command word. Limits: heredoc bodies are never checked (code in `python3 - <<EOF` too);
+a bare `mktemp` in a command shlex cannot split is not caught. Reading with the Read tool is never blocked.
 
 Task scratch work must stay in tasks/NNNN_slug/{tmp,scripts,logs}/ so the user can trace and re-run it.
 Exit code 2 blocks the tool call and feeds stderr back to Claude.
@@ -45,8 +47,7 @@ def under_temp(path, project_dir):
     return any(inside(path, r) for r in temp_roots())
 
 
-HEREDOC_RE = re.compile(r"(^|\n)([^\n]*?)<<-?\s*(['\"]?)(\w+)\3[^\n]*\n.*?\n\s*\4[ \t]*(?=\n|$)", re.S)
-CONTENT_CMDS = {"cat", "tee"}  # a heredoc fed to these is text; fed to an interpreter it is code
+HEREDOC_RE = re.compile(r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*)\n.*?\n\s*\3[ \t]*(?=\n|$)", re.S)  # group 1 kept
 TEXT_CMDS = {"echo", "printf"}
 PATTERN_FIRST = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk"}
 CONTAINER_EXEC = {"docker", "podman", "kubectl"}
@@ -57,20 +58,10 @@ OPERATORS = {";", "&&", "||", "|", "&", "(", ")", ";;", "|&"}
 
 def mentions_temp(text):
     for root in temp_roots():
-        # the path as a token: not preceded by a path/word char, followed by / or a token boundary
-        if re.search(r"(?<![\w./-])" + re.escape(root) + r"(?=/|$|[\s'\"`;|&)>:])", text):
+        # the path at the start of a word, followed by / or a token boundary
+        if re.search(r"(?:^|(?<=[\s='\"`(<>:]))" + re.escape(root) + r"(?=/|$|[\s'\"`;|&)>:])", text):
             return root
     return None
-
-
-def drop_text_heredocs(command):
-    def sub(m):
-        words = m.group(2).split()
-        prog = os.path.basename(words[0]) if words else ""
-        if prog == "sudo" and len(words) > 1:
-            prog = os.path.basename(words[1])
-        return m.group(1) + m.group(2) if prog in CONTENT_CMDS else m.group(0)
-    return HEREDOC_RE.sub(sub, command)
 
 
 def simple_commands(command):
@@ -110,7 +101,7 @@ def _target_words(words):
     while i < len(words) and re.fullmatch(r"[A-Za-z_]\w*=.*", words[i]):
         i += 1
     if i >= len(words):
-        return []
+        return words  # an assignment alone: x=/tmp/a
     prog, args = os.path.basename(words[i]), words[i + 1:]
     redirects = [args[k + 1] for k, a in enumerate(args[:-1]) if a in (">", ">>", "<")]
     if prog in TEXT_CMDS:
@@ -134,20 +125,16 @@ def _target_words(words):
 
 def bash_offence(command, project_dir):
     command = command.replace(os.path.abspath(project_dir), "PROJECT_DIR")
-    command = drop_text_heredocs(command)
+    command = HEREDOC_RE.sub(r"\1", command)
     commands = simple_commands(command)
     if commands is None:  # unparseable: strict text scan
-        root = mentions_temp(command)
-    else:
-        root = next((r for words in commands for w in target_words(words) for r in [mentions_temp(w)] if r), None)
-        # code in an interpreter heredoc is not split into words: scan what shlex saw as one body
-        root = root or (mentions_temp(command) if HEREDOC_RE.search(command) else None)
-    if root:
-        return root
-    # mktemp without an explicit target dir defaults to the system temp
-    if re.search(r"(?<![\w-])mktemp\b(?![^;|&\n]*(-p\s|--tmpdir=|\s\./|\s[\w.-]+/))", command):
+        return mentions_temp(command)
+    root = next((r for words in commands for w in target_words(words) for r in [mentions_temp(w)] if r), None)
+    # a mktemp command without an explicit target dir defaults to the system temp
+    if not root and any(os.path.basename(c[0]) == "mktemp" and not any(a.startswith(("-p", "--tmpdir")) or "/" in a
+                                                                    for a in c[1:]) for c in commands):
         return "mktemp (system temp by default)"
-    return None
+    return root
 
 
 def block(what, project_dir):
@@ -155,9 +142,9 @@ def block(what, project_dir):
     print(
         f"tmp-guard: blocked — {what} is in the system temp dir. In this project every scratch file, helper "
         f"script and log belongs to the task: use {rel_hint}; with no active task use notes/scratch/. "
-        f"For mktemp, use `mktemp -p tasks/<task>/tmp`. If this is a genuine false positive (e.g. a docker "
-        f"volume mapping), tell the user and ask them to allowlist it under tmp_guard.allow in "
-        f".claude/angon.config.json.",
+        f"For mktemp, use `mktemp -p tasks/<task>/tmp`; to only read a file there, use the Read tool. If this is a "
+        f"genuine false positive (e.g. a docker volume mapping), tell the user and ask them to allowlist it under "
+        f"tmp_guard.allow in .claude/angon.config.json.",
         file=sys.stderr)
     sys.exit(2)
 

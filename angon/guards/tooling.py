@@ -5,7 +5,8 @@ want to edit angon_tooling directly set "tooling": {"editable": true} in .claude
 Blocks (exit 2): Edit/Write/MultiEdit/NotebookEdit under angon_tooling; Bash writers (redirection, tee, sed -i,
 mv/rm/touch/..., cp/rsync/install *into* it) and mutating git in it (`git -C angon_tooling ...`, or git after
 `cd angon_tooling`). Reads are fine, including listing forms such as `git branch --show-current`, `git tag`,
-`git stash list`.
+`git stash list`, and so are `fetch`, `checkout` and `switch` (pinning the instance to a release tag).
+Paths resolve against the `cd` of the same command; a symlink as the last path component is not followed.
 Best effort, not a security boundary.
 """
 import json
@@ -16,7 +17,7 @@ import sys
 
 WRITERS = {"tee", "touch", "rm", "rmdir", "mkdir", "mv", "ln", "chmod", "truncate", "patch", "unlink"}
 COPIERS = {"cp", "rsync", "install"}  # only the destination (last argument) matters
-GIT_MUTATING = {"commit", "push", "reset", "checkout", "switch", "merge", "rebase", "stash", "restore", "clean",
+GIT_MUTATING = {"commit", "push", "reset", "merge", "rebase", "stash", "restore", "clean",
                 "am", "apply", "cherry-pick", "revert", "rm", "mv", "add", "pull", "tag", "branch"}
 OPERATORS = {";", "&&", "||", "|", "&", "(", ")", ";;", "|&"}
 HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2[ \t]*(?=\n|$)", re.S)
@@ -38,7 +39,8 @@ def block():
 def under(path, roots, cwd):
     if not path or any(c.isspace() for c in path):
         return False
-    full = os.path.realpath(os.path.join(cwd, os.path.expanduser(path)))
+    full = os.path.normpath(os.path.join(cwd, os.path.expanduser(path)))
+    full = os.path.join(os.path.realpath(os.path.dirname(full)), os.path.basename(full))
     return any(full == r or full.startswith(r + os.sep) for r in roots)
 
 
@@ -83,7 +85,6 @@ def git_mutates(rest):
 
 
 def check_bash(command, roots, cwd):
-    in_tooling = under(cwd, roots, cwd)
     for words in commands(command):
         for i, w in enumerate(words):
             if w in (">", ">>") and i + 1 < len(words) and under(words[i + 1], roots, cwd):
@@ -92,11 +93,11 @@ def check_bash(command, roots, cwd):
         prog, args = os.path.basename(words[0]), [a for a in words[1:] if a not in (">", ">>", "<")]
         paths = [a for a in args if not a.startswith("-")]
         if prog == "cd":
-            in_tooling = bool(paths) and under(paths[0], roots, cwd)
+            cwd = os.path.join(cwd, os.path.expanduser(paths[0] if paths else "~"))
         elif prog == "git" and "-C" in args and args.index("-C") + 1 < len(args):
             if under(args[args.index("-C") + 1], roots, cwd) and git_mutates(args[args.index("-C") + 2:]):
                 block()
-        elif prog == "git" and in_tooling and git_mutates(args):
+        elif prog == "git" and under(cwd, roots, cwd) and git_mutates(args):
             block()
         elif prog in WRITERS and any(under(a, roots, cwd) for a in paths):
             block()
