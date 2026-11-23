@@ -75,7 +75,8 @@ Option 2, with one central `options.json`.
   did not write: /angon-init asks, then backs it up to `notes/angon_backup/` and replaces it.
 - apply-config and export-setup write the config file as written: the `conventions.git` default filled at load
   never lands in `repos[].git`, so a later change of the default reaches every repo without its own level.
-- `install.sh --reconfigure` needs an existing config and never reinstalls the init skills (a rendered instance
+- `install.sh --reconfigure` needs an existing config (or, since task #0154, a draft not applied yet: it then
+  starts from the draft) and never reinstalls the init skills (a rendered instance
   owns them). It drops each `repos[].git` equal to the default the wizard showed, so the new answer applies.
 - angon-init's interview shrinks to facts and missing choices; angon-start and angon-adopt no longer propose
   packages or models (only a `+databases`/`+openspec` delta). angon-init writes `repos[].git` only for a repo

@@ -39,8 +39,28 @@ def test_installed_skills_stop_before_any_question(tmp_path):
     assert install(root, "--preset", "recommended").returncode == 0
     (root / DRAFT).unlink()
     out = install(root)
-    assert out.returncode == 1 and "--force" in out.stderr and "--reconfigure" in out.stderr
+    assert out.returncode == 1 and "--force" in out.stderr and "--reconfigure" not in out.stderr
     assert not (root / DRAFT).exists() and "Language" not in out.stdout
+
+
+def test_rerun_before_init_names_reconfigure_which_works(tmp_path):
+    """B4: installed with a draft, config not applied: the error names --reconfigure, and --reconfigure works."""
+    root = fixture(tmp_path / "shop")
+    assert install(root, "--preset", "recommended").returncode == 0
+    out = install(root)
+    assert out.returncode == 1 and "--reconfigure" in out.stderr
+    out = install(root, "--reconfigure", "--preset", "recommended,statusline")
+    assert out.returncode == 0, out.stderr
+    assert json.loads((root / DRAFT).read_text())["packages"] == ["recommended", "statusline"]
+
+
+def test_errors_come_after_the_stdout_lines(tmp_path):
+    """B9: stdout is flushed before an error, so the combined output reads in order."""
+    root = fixture(tmp_path / "shop")
+    out = run(["bash", "-c", f"{root / 'angon_tooling' / 'install.sh'} --preset recomended 2>&1"], cwd=root,
+              stdin="", check=False)
+    assert out.returncode == 1
+    assert out.stdout.index("Found 3 repos") < out.stdout.index("unknown package or preset 'recomended'")
 
 
 def test_unknown_argument_and_help(tmp_path):

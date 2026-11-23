@@ -75,6 +75,12 @@ version.
   - the commit-msg hook checks the subject only on task branches (`{type}/{NNNN}-...` with the configured task
     types): your own commits on the base branch or any other branch keep free-form subjects (ADR 0006 amended);
     the wizard summary names the commit format.
+  - `install.sh --reconfigure` before `/angon-init` (a draft, no config) starts from the draft instead of
+    refusing; the "already exists" error names the flag that works; Ctrl-C / Ctrl-D in the wizard print
+    `aborted, nothing written` instead of a traceback; errors no longer print before earlier stdout lines.
+  - with the `guards` package off, the git question and the summary say the git rules are not enforced; env
+    `local` with a Vite/Next.js repo prints a warning naming it (label reason fixed; discover reports `vite` from
+    package.json); the `--reconfigure` summary drops "descriptions and test commands" when the repos have them.
 
 ## [0.7.0] - 2026-11-23
 M5a Repo layout: modules are components (`components/`, ADR 0011 `component.json`), the instance logic lives in the

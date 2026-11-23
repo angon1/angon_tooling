@@ -126,7 +126,12 @@ Refs: ADR 0023 · task #0148
 #### Scenario: init skills already installed
 - **GIVEN** `.claude/skills/angon-init` exists
 - **WHEN** `install.sh` runs without `--force` or `--reconfigure`
-- **THEN** it exits 1 naming both flags before any question
+- **THEN** it exits 1 before any question, naming `--reconfigure` (and `--force`) when a config or draft exists,
+  else only `--force`
+
+#### Scenario: Ctrl-C or Ctrl-D at a prompt
+- **WHEN** the user presses Ctrl-C or Ctrl-D at any question
+- **THEN** the wizard prints `aborted, nothing written` with no traceback, exits 1 and writes no draft
 
 #### Scenario: existing draft
 - **GIVEN** a draft
@@ -137,6 +142,18 @@ Refs: ADR 0023 · task #0148
 - **GIVEN** answer 2 to "How do you want to configure angon?"
 - **THEN** the draft holds only `schema_version`, `project_name`, `language`, `components` and `repos`, and
   `init-step` then lists every other choice as missing
+
+#### Scenario: summary follows the chosen packages
+- **GIVEN** repos with task branches and the `guards` package
+- **THEN** the summary names the git hooks and the commit format they check on task branches
+- **GIVEN** the `guards` package removed
+- **THEN** the git question and the summary say the git rules are CLAUDE.md rules only (nothing enforces them)
+
+#### Scenario: env local with a Vite or Next.js repo
+- **GIVEN** a repo whose tech has `vite` or `next`
+- **WHEN** the user answers `local` to the env question
+- **THEN** the wizard prints a warning naming that repo (its `.env.local` holds real secrets) and
+  `repos[].env_access`
 
 #### Scenario: detected database
 - **GIVEN** a repo with `alembic.ini`
@@ -159,10 +176,11 @@ Refs: ADR 0023 · task #0148
 - **THEN** the wizard exits 1 with `--preset: guards needs tasks`
 
 ### Requirement: --reconfigure starts from the config
-`install.sh --reconfigure` SHALL need an existing config, run the wizard with the config's values as defaults,
+`install.sh --reconfigure` SHALL need an existing config or draft, run the wizard with the draft's values (not
+applied yet, so the newest answers) or else the config's values as defaults, with no reuse question,
 keep every key the wizard does not ask, drop each `repos[].git` equal to the git default shown, and not reinstall
 the init skills.
-Refs: ADR 0023 · task #0148
+Refs: ADR 0023 · task #0148 · task #0154
 
 #### Scenario: defaults are the current values
 - **GIVEN** a config with language `Polish` and every repo at `git: push`
@@ -173,6 +191,12 @@ Refs: ADR 0023 · task #0148
 - **GIVEN** a rendered project
 - **WHEN** `install.sh --reconfigure --preset recommended,statusline` runs
 - **THEN** the draft has packages `["recommended", "statusline"]` and bootstrap does not run
+
+#### Scenario: before /angon-init
+- **GIVEN** `install.sh` ran (a draft, no config)
+- **WHEN** `install.sh --reconfigure` runs and the user presses Enter on every question
+- **THEN** the draft is unchanged; the summary's repo line drops "descriptions and test commands" once every repo
+  has both
 
 ### Requirement: options.json matches the code
 `options.json` SHALL hold one entry per user-facing config key (`key`, `component`, `ask`, and for asked keys

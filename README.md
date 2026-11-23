@@ -43,12 +43,13 @@ the link). It writes `notes/angon.config.draft.json` (the answers only, never `.
 ```
 ./angon_tooling/install.sh [--preset <names>] [--reconfigure] [--force] [--help]
   --preset a,b    answer every question: these packages/presets, defaults for the rest (no terminal needed)
-  --reconfigure   change the answers of an existing config (pre-filled); /angon-init applies them
+  --reconfigure   change the answers of the config or the draft (pre-filled); /angon-init applies them
   --force         reinstall the init skills when they exist
 ```
 Without a terminal (CI, evals) the wizard needs `--preset`, e.g. `--preset recommended`. With a config in place
 (a teammate's `setup_<project>.sh`) it asks nothing. If the init skills already exist, install.sh stops before
-the first question.
+the first question and names the flag that works (`--reconfigure` to change your answers). Ctrl-C at a question
+writes nothing.
 
 `/angon-init` then completes and installs the config and renders the full instance (`CLAUDE.md`, the rest of `.claude/`,
 `tasks/`, `notes/`, `docs/`). Restart Claude after that first render so the generated CLAUDE.md, agents,

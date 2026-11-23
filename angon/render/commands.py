@@ -253,8 +253,10 @@ def cmd_bootstrap(args):
     dests = [project_dir / ".claude/skills" / name for name in INIT_SKILLS]
     existing = [d for d in dests if d.exists()]
     if existing and not args.force:
-        die(f"{existing[0].relative_to(project_dir)} already exists: reinstall the init skills with --force, or change "
-            f"the answers of the config with --reconfigure")
+        answers = (project_dir / CONFIG_REL).exists() or (project_dir / DRAFT_REL).exists()
+        die(f"{existing[0].relative_to(project_dir)} already exists: "
+            + ("change your answers with install.sh --reconfigure, or reinstall the init skills with --force"
+               if answers else "reinstall the init skills and answer the questions again with install.sh --force"))
     if args.check:  # install.sh: the precondition before the wizard's questions, nothing written
         return
     for name, dest in zip(INIT_SKILLS, dests):

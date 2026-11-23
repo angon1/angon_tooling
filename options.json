@@ -38,7 +38,7 @@
       "why": "Agents run commands with your env loaded (envrun) but never see the values.",
       "choices": [
         {"value": "forbidden", "label": "never"},
-        {"value": "local", "label": "only the gitignored .env.local (Vite/Next.js expose some of it to the browser)"},
+        {"value": "local", "label": "only the gitignored .env.local (not for Vite/Next.js repos: real secrets live there)"},
         {"value": "allowed", "label": "read and edit .env (only for throwaway local values)"}
       ],
       "default": "forbidden"

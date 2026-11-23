@@ -57,7 +57,7 @@ def stack_markers(repo):
         try:
             deps = json.loads(pkg.read_text())
             names = {**deps.get("dependencies", {}), **deps.get("devDependencies", {})}
-            found += [s for s in ("react", "vue", "svelte", "next") if s in names and s not in found]
+            found += [s for s in ("react", "vue", "svelte", "next", "vite") if s in names and s not in found]
         except json.JSONDecodeError:
             pass
     for f in ("pyproject.toml", "requirements.txt"):

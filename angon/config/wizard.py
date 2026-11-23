@@ -22,6 +22,9 @@ HOW = {"question": "How do you want to configure angon?",
        "choices": [{"value": "here", "label": "3 quick questions"},
                    {"value": "claude", "label": "/angon-init walks every option with an explanation "
                                                 "(~10-15 min, uses tokens)"}]}
+NOT_ENFORCED_WHY = ("Rules in CLAUDE.md only: nothing enforces them (guards package off). Project default; a repo "
+                    "can differ later. Merge is always yours.")
+ENV_LOCAL_FRAMEWORKS = {"vite": "Vite", "next": "Next.js"}  # tech tokens of frameworks that keep secrets in .env.local
 OWN_FILES = ("CLAUDE.md", ".claude/settings.json")  # render replaces them when they are not its own
 
 
@@ -32,11 +35,18 @@ def cmd_wizard(args):
     if exists and not args.reconfigure:
         print("config exists: no questions (change answers: install.sh --reconfigure)")
         return
-    if args.reconfigure and not exists:
-        die(f"--reconfigure changes an existing config, and {CONFIG_REL} does not exist: run install.sh without it")
+    if args.reconfigure and not exists and not (project_dir / DRAFT_REL).exists():
+        die(f"--reconfigure changes an existing config or draft, and neither {CONFIG_REL} nor {DRAFT_REL} exists: "
+            f"run install.sh without it")
     if args.preset is None and not sys.stdin.isatty():
         die("no terminal: use --preset recommended")
-    if run_wizard(project_dir, lambda: input("> "), print, args.preset, args.reconfigure) is None:
+    try:
+        draft = run_wizard(project_dir, lambda: input("> "), print, args.preset, args.reconfigure)
+    except (EOFError, KeyboardInterrupt):  # Ctrl-D / Ctrl-C at a prompt: the draft is written only at the end
+        print(flush=True)  # end the prompt line
+        print("angon: aborted, nothing written", file=sys.stderr)
+        sys.exit(1)
+    if draft is None:
         sys.exit(1)
 
 
@@ -48,11 +58,15 @@ def run_wizard(project_dir, ask, say, preset=None, reconfigure=False):
     needs = packages.needs(data, {n: component_meta(n).get("requires", []) for n in available_components()})
     path = project_dir / DRAFT_REL
     existed = path.exists()
-    if existed and preset is None:
+    if existed and preset is None and not reconfigure:
         if yes(ask, say, f"{DRAFT_REL} exists: reuse it? [Y/n]"):
             say(f"kept {DRAFT_REL}")
             return json.loads(path.read_text())
-    if reconfigure:
+    if reconfigure and existed:  # not applied yet (before /angon-init): its answers are the newest
+        base = json.loads(path.read_text())
+        repos = base.setdefault("repos", [])
+        found = []
+    elif reconfigure:
         load_config(project_dir)  # the config must be valid before its answers become defaults
         base = json.loads((project_dir / CONFIG_REL).read_text())
         repos = base["repos"]
@@ -83,7 +97,7 @@ def run_wizard(project_dir, ask, say, preset=None, reconfigure=False):
         if not reconfigure and ask_choice(ask, say, HOW, "here") == "claude":
             return finish(path, existed, skeleton(project_dir, repos, answers["language"]), say)
         if reconfigure:
-            selected = package_names(data, old.get("packages", []))
+            selected = package_names(data, old.get("packages") or options.entry(opts, "packages")["default"])
             marks = {}
         else:
             selected = package_names(data, options.entry(opts, "packages")["default"])
@@ -95,10 +109,15 @@ def run_wizard(project_dir, ask, say, preset=None, reconfigure=False):
         say(f"  {entry['why']}")
         chosen = ask_packages(ask, say, data, needs, selected, marks)
         answers["packages"] = packages_value(data, chosen)
-        answers["conventions.git"] = ask_choice(ask, say, options.entry(opts, "conventions.git"),
-                                                answers["conventions.git"])
+        git_option = options.entry(opts, "conventions.git")
+        if not enforced(components_on(data, answers["packages"], old)):
+            git_option = {**git_option, "why": NOT_ENFORCED_WHY}
+        answers["conventions.git"] = ask_choice(ask, say, git_option, answers["conventions.git"])
         if "env" in components_on(data, answers["packages"], old):
             answers["env.access"] = ask_choice(ask, say, options.entry(opts, "env.access"), answers["env.access"])
+            if answers["env.access"] == "local":
+                for line in env_local_warnings(repos):
+                    say(line)
     on = components_on(data, answers["packages"], old)
     if reconfigure:
         draft = base
@@ -124,6 +143,23 @@ def run_wizard(project_dir, ask, say, preset=None, reconfigure=False):
             say("nothing written")
             return None
     return finish(path, existed, draft, say)
+
+
+def enforced(on):
+    """True when the git rules are enforced: git hooks and Bash guard (git-guard) plus permission rules."""
+    return {"git-guard", "permissions"} <= on
+
+
+def env_local_warnings(repos):
+    """One warning per repo whose framework keeps real local secrets in .env.local (env access `local`)."""
+    out = []
+    for r in repos:
+        name = next((n for t, n in ENV_LOCAL_FRAMEWORKS.items() if t in r.get("tech", [])), None)
+        if name:
+            out.append(f"warning: {r['name']} uses {name}, whose .env.local usually holds real local secrets: `local` "
+                       f"lets the agents read them. Keep {r['name']} at forbidden (repos[].env_access, /angon-init "
+                       f"asks) or choose never.")
+    return out
 
 
 def skeleton(project_dir, repos, language=None):
@@ -313,8 +349,11 @@ def summary(project_dir, draft, data, opts, repos):
     if "env" in on and "env" in draft:
         may.append(f".env: {labels['env.access'][draft['env']['access']]}")
     kept = [r["name"] for r in repos if r.get("git", git) != git]
-    lines.append(f"Agents may:     {'; '.join(may)}" + (f" (own level: {', '.join(kept)})" if kept else ""))
-    lines.append(f"Repos:          {', '.join(r['name'] for r in repos)} (descriptions and test commands: /angon-init)"
+    lines.append(f"Agents may:     {'; '.join(may)}" + (f" (own level: {', '.join(kept)})" if kept else "")
+                 + ("" if enforced(on) else " (CLAUDE.md rules only: nothing enforces them)"))
+    facts = "" if all(r.get("description") and r.get("test_command") for r in repos) else \
+        " (descriptions and test commands: /angon-init)"
+    lines.append(f"Repos:          {', '.join(r['name'] for r in repos)}{facts}"
                  if repos else "Repos:          none yet (/angon-init starts with the project interview)")
     lines.append("Change later:   ./angon_tooling/install.sh --reconfigure      Undo: README \"Uninstall\"")
     return lines
