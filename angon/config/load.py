@@ -205,6 +205,7 @@ def system_env(cfg):
     return raw
 
 
+DEFAULT_ENV_ACCESS = "forbidden"
 ENV_ACCESS = {  # strictest first; the env guard reads the same values (ADR 0007)
     "forbidden": "no env file is open: values only through `envrun`",
     "local": "only the repo's gitignored `.env.local` may be read and written; `.env` stays closed",
@@ -218,7 +219,7 @@ def env_access(cfg):
     allowed = ", ".join(ENV_ACCESS)
     if not isinstance(raw, dict) or set(raw) - {"access"}:
         die(f'env must be a map {{"access": ...}} with one of {allowed}')
-    default = raw.get("access", "forbidden")
+    default = raw.get("access", DEFAULT_ENV_ACCESS)
     if default not in ENV_ACCESS:
         die(f"env.access: {default!r} is not one of {allowed}")
     modes = {}
@@ -354,10 +355,12 @@ def databases(cfg):
 
 
 GIT_LEVELS = ("ask", "commit", "push")  # meaning: GIT_LEVEL_TEXT in angon/render/context.py ("Git rules")
+DEFAULT_GIT_LEVEL = "commit"
+DEFAULT_LANGUAGE = "English"
 
 
 def git_level(repo):
-    return repo.get("git", "commit")
+    return repo.get("git", DEFAULT_GIT_LEVEL)
 
 
 def repo_alias(repo):
