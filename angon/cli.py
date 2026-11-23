@@ -42,6 +42,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("bootstrap", help="install the init-phase skills only")
     b.add_argument("--force", action="store_true")
+    b.add_argument("--check", action="store_true", help="only check that the skills can be installed; write nothing")
     w = sub.add_parser("wizard", help="ask the install choices and write notes/angon.config.draft.json")
     w.add_argument("--preset", help="comma list of packages/presets; defaults for the rest, no questions")
     w.add_argument("--reconfigure", action="store_true", help="change the answers of the existing config")

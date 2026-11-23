@@ -240,7 +240,10 @@ def cmd_bootstrap(args):
     dests = [project_dir / ".claude/skills" / name for name in INIT_SKILLS]
     existing = [d for d in dests if d.exists()]
     if existing and not args.force:
-        die(f"{existing[0]} already exists (use --force to overwrite)")
+        die(f"{existing[0].relative_to(project_dir)} already exists: reinstall the init skills with --force, or change "
+            f"the answers of the config with --reconfigure")
+    if args.check:  # install.sh: the precondition before the wizard's questions, nothing written
+        return
     for name, dest in zip(INIT_SKILLS, dests):
         shutil.copytree(COMPONENTS_DIR / "core/skills" / name, dest, dirs_exist_ok=True)
     # record the files so the first render owns them instead of reporting a conflict
@@ -251,7 +254,5 @@ def cmd_bootstrap(args):
         files = sorted(str(p.relative_to(project_dir)) for d in dests for p in d.rglob("*") if p.is_file())
         manifest.update(files=files)
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
-    rel_tooling = os.path.relpath(TOOLING_ROOT, project_dir)
-    for dest in dests:
-        print(f"installed {dest.relative_to(project_dir)}")
-    print(f"now start `claude` in {project_dir} and run: /angon-init   (tooling at ./{rel_tooling})")
+    print("installed " + ", ".join(str(d.relative_to(project_dir)) for d in dests))
+    print("next: 1) `claude` here  2) /angon-init  3) restart claude  4) /angon-next or /angon-plan-tasks")
