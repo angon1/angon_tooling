@@ -70,6 +70,12 @@ version.
 - config keys `hud.usage_warn_at`, `hud.usage_warn_at_high_context`, `hud.usage_warn_at_weekly` (task #0145).
 - `tasks.py stats`: the "fix within 14 days" outcome metric and its `fix_within_14d` JSON key (task #0145; noisy).
 
+### Fixed
+- Wizard/init UX fixes from the first-install review (task #0154):
+  - the commit-msg hook checks the subject only on task branches (`{type}/{NNNN}-...` with the configured task
+    types): your own commits on the base branch or any other branch keep free-form subjects (ADR 0006 amended);
+    the wizard summary names the commit format.
+
 ## [0.7.0] - 2026-11-23
 M5a Repo layout: modules are components (`components/`, ADR 0011 `component.json`), the instance logic lives in the
 `angon/` library, stack profiles are stacks, `packages.json` groups the components (config schema 3), and a disabled

@@ -8,11 +8,12 @@ import sys
 from pathlib import Path
 
 from angon import options, packages
-from angon.config.base import CONFIG_REL, DRAFT_REL, MANIFEST_REL, die
+from angon.config.base import CONFIG_REL, DEFAULT_COMMIT_FORMAT, DRAFT_REL, MANIFEST_REL, die
 from angon.config.discover import scan_repos
 from angon.config.load import DEFAULT_GIT_LEVEL, SCHEMA_VERSION, load_config
 from angon.render.context import load_stacks
 from angon.render.githooks import hooks_dir, wanted_git_hooks
+from angon.tasks.store import task_types
 from angon.render.overlay import (available_components, component_meta, load_options, load_packages,
     use_local_overlay)
 
@@ -299,8 +300,10 @@ def summary(project_dir, draft, data, opts, repos):
             elif where:
                 hooks.append(r["name"])
         if hooks:
+            fmt = draft.get("conventions", {}).get("commit_format", DEFAULT_COMMIT_FORMAT)
             lines += [f"{pad}{', '.join(hooks)}: git hooks {', '.join(wanted_git_hooks(draft, on))} (existing ones "
-                      f"chained);", f"{pad}they also check your own commits (bypass: --no-verify)"]
+                      f"chained);", f"{pad}they also check your own commits on task branches ({task_types(draft)[0]}/0001-...): "
+                      f"subject \"{fmt}\"; bypass: --no-verify"]
         if skipped:
             lines.append(f"{pad}{', '.join(skipped)}: core.hooksPath set: git hooks not installed")
     labels = {e["key"]: {c["value"]: c["label"] for c in e["choices"]} for e in opts["options"]

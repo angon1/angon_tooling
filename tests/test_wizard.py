@@ -136,7 +136,8 @@ def test_summary_lists_the_repo_hooks_and_an_existing_claude_md(project):
     (project.root / "CLAUDE.md").write_text("mine\n")
     _, out = drive(project.root, [""] * 6)
     assert "svc: git hooks pre-push, commit-msg, pre-commit (existing ones chained);" in out
-    assert "they also check your own commits (bypass: --no-verify)" in out
+    assert ('they also check your own commits on task branches (feature/0001-...): subject '
+            '"[{task_id}] {short description}"; bypass: --no-verify') in out
     assert "existing CLAUDE.md: /angon-init asks, then backs it up to notes/angon_backup/ and replaces it" in out
     assert ".claude/settings.json" not in out.split("existing CLAUDE.md")[1].split("\n")[1]
     assert "Agents may:     commit each green step; push and PR when you ask; never merge; .env: never" in out
