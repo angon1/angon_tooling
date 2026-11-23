@@ -49,6 +49,9 @@ gone. Follow "Migration from 0.7.0" below before the first render.
 - `apply-config` removes `notes/angon.config.draft.json` after installing it. Migration: a draft left by an earlier
   /angon-init is now read as pending changes: delete it if it is stale.
 - `discover` no longer reports `suggested_mode` (init-step owns the mode).
+- angon-start (task #0155) first asks how you start: describe the idea (the interview), hand over materials
+  (plan, docs, files or links: Claude drafts the description and asks only the gaps), or give git remote URLs
+  (Claude clones them and continues with angon-adopt).
 - angon-adopt (task #0155) no longer asks whether to write the project map: its final report offers
   `/angon-update-project-map` after the restart with one sentence on what it writes. Each proposal and question
   says what the answer decides (an alias names the repo's specialist agent and rule file).
