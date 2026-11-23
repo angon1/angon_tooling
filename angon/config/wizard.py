@@ -8,6 +8,7 @@ The picker's state logic (move, toggle, rows) is pure; CursesUI only reads keys 
 import json
 import os
 import sys
+import textwrap
 from pathlib import Path
 
 from angon import options, packages
@@ -423,9 +424,10 @@ class CursesUI:
         def draw(screen, head, rows, cursor, footer):
             height, width = screen.getmaxyx()
             screen.erase()
-            for y, line in enumerate((head + [""])[:height - 1]):
+            lines = [part for line in head for part in textwrap.wrap(line, width - 1, subsequent_indent="  ")]
+            for y, line in enumerate((lines + [""])[:height - 1]):
                 screen.addnstr(y, 0, line, width - 1)
-            first = len(head) + 1
+            first = len(lines) + 1
             room = max(1, height - first - 2)
             top = max(0, cursor - room + 1)
             for j, row in enumerate(rows[top:top + room]):

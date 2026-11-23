@@ -102,12 +102,12 @@ Refs: ADR 0010, ADR 0021 · tasks #0130, #0137
 - **THEN** it exits 1 with `repo 'svc-api': 'profiles' is now 'stacks' (schema 3 ...`
 
 ### Requirement: The install wizard writes the config draft
-`install.sh` SHALL run `angon.py wizard`, which asks the language, how to configure (here or with Claude), the
-packages, the git level and the env access, and writes `notes/angon.config.draft.json` with the answered and
+`install.sh` SHALL run `angon.py wizard`, which asks the language, how to configure (defaults, here or with
+Claude), the packages, the git level and the env access, and writes `notes/angon.config.draft.json` with the answered and
 pre-filled keys only (`project_name`, the discovered repos with name, path, tech, stacks and spec), in a fixed key
 order. It SHALL never write `.claude/angon.config.json`. Every precondition SHALL be checked before the first
 question.
-Refs: ADR 0023 · task #0148
+Refs: ADR 0023 · task #0148 · task #0155
 
 #### Scenario: same preset, same draft
 - **GIVEN** the fixture built twice under the same dir name
@@ -145,8 +145,13 @@ Refs: ADR 0023 · task #0148
 - **WHEN** the user answers `n` to the reuse prompt
 - **THEN** the questions run and the draft is replaced (Enter keeps it)
 
+#### Scenario: defaults
+- **GIVEN** answer 1 (`defaults`, also Enter) to "How do you want to configure angon?"
+- **THEN** no package, git or env question follows; after the summary and the confirm the draft equals the
+  `--preset recommended` draft with the asked language
+
 #### Scenario: configure with Claude
-- **GIVEN** answer 2 to "How do you want to configure angon?"
+- **GIVEN** answer 3 to "How do you want to configure angon?"
 - **THEN** the draft holds only `schema_version`, `project_name`, `language`, `components` and `repos`, and
   `init-step` then lists every other choice as missing
 
@@ -162,14 +167,26 @@ Refs: ADR 0023 · task #0148
 - **THEN** the wizard prints a warning naming that repo (its `.env.local` holds real secrets) and
   `repos[].env_access`
 
+#### Scenario: arrow-key picker on a terminal
+- **GIVEN** a terminal curses can run
+- **WHEN** a choice or the packages question is asked
+- **THEN** it is a list: arrows move, space toggles a package, Enter confirms; a package other selected ones need
+  shows `(needed by: ...)` and space on it is refused with the reason
+
+#### Scenario: numbered fallback
+- **GIVEN** no curses (Windows, `TERM` unset or `dumb`, stdout not a terminal, a curses error)
+- **WHEN** the packages question is asked
+- **THEN** the packages are a numbered list: `9,2` toggles those entries, `+name -name` works too, Enter keeps;
+  choices take a number or a value
+
 #### Scenario: detected database
 - **GIVEN** a repo with `alembic.ini`
 - **WHEN** the user presses Enter on the packages question
 - **THEN** packages are `["recommended", "databases"]`
 
 ### Requirement: Deselecting a needed package is refused
-The packages question SHALL keep a package that another selected package needs and name the packages that need
-it; adding a package without the packages it needs SHALL be refused the same way. `--preset` SHALL stop on a list
+The packages question (picker or text) SHALL keep a package that another selected package needs and name the
+packages that need it; adding a package without the packages it needs SHALL be refused the same way. `--preset` SHALL stop on a list
 that misses a needed package.
 Refs: ADR 0023 · task #0148
 

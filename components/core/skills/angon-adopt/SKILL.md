@@ -75,20 +75,21 @@ For a single small repo (`tracked_files` < 200) you may read it yourself instead
   - `.env` not ignored → flag it (values could get committed).
 - **Remote resources** found in docs or config (QA/staging databases, external APIs): propose `system_env`
   keys and remote `databases` entries, with variable NAMES only.
-- **Proposed tooling:** repo aliases, stacks per repo, extra per-repo rules derived from the findings, `spec`
-  per repo, `system_env`, and the detected conventions. The packages were chosen at install time: propose
-  `+databases` (a database was found; connection data as env var names only) or `+openspec` (an OpenSpec repo
-  whose tasks should run as OpenSpec changes) only when the draft's `packages` lack them.
-- **Proposed contract registry** (only when `contracts` was reported): one table, one row per contract
+- **Proposed tooling:** repo aliases (the short name of the repo's specialist agent and its rule file), stacks
+  per repo, extra per-repo rules derived from the findings, `spec` per repo, `system_env`, and the detected
+  conventions. The packages were chosen at install time: propose `+databases` (a database was found; connection
+  data as env var names only) or `+openspec` (an OpenSpec repo whose tasks should run as OpenSpec changes) only
+  when the draft's `packages` lack them.
+- **Proposed contract registry** (only when `contracts` was reported; it tells the agents which repo owns a
+  shared file and which repos copy it): one table, one row per contract
   (id, type, provider + source, consumers + copy, generate, codegen). Show `contracts_skipped` in one line
   per group. Ids are suggestions: rename them to something short (`api`, `corpus`). Mark the rows the scan
   could not settle (a provider picked by age, a `file` contract that may be a test fixture) as questions.
-- **Project map:** worth writing now (`/angon-update-project-map`, costs some tokens)? Say so and let the user
-  choose. The code index is built in any case (`code_index.py build`, no tokens).
 - **Your project CLAUDE.md** (only when `project_claude_files` lists it): its rules in a short list, each marked
   keep (moves to `CLAUDE.local.md`, which loads next to the generated CLAUDE.md), covered (angon already says
   it) or conflict (with the reason). Propose writing the kept ones to `CLAUDE.local.md`.
-- **Questions:** only what could not be inferred, each with a proposed answer.
+- **Questions:** only what could not be inferred, each with a proposed answer and half a sentence on what the
+  answer decides (as for the aliases above).
 
 Show the user the path and a short summary, and ask for approval or corrections, in one message.
 
@@ -99,8 +100,9 @@ the package additions the user accepted. With the user's yes to the kept CLAUDE.
 `CLAUDE.local.md` in project_dir (append when it exists). Facts first: without them init-step reports `adopt`
 again. Then read
 `.claude/skills/angon-init/SKILL.md` and continue at its step 2 with `notes/project_scan.md` as the source;
-init-step must now say `init` or `complete`. Offer `/angon-update-project-map` in the final report if the user
-agreed (it exists only after a restart).
+init-step must now say `init` or `complete`. The code index is built in any case (`code_index.py build`, no
+tokens). In the final report, offer `/angon-update-project-map` after the restart: it writes `docs/project-map.md`,
+the product, request flow and local run every session loads (costs some tokens).
 
 The `contracts` key goes into the config only as the user confirmed it (rows kept, ids renamed, corrections
 applied); never write the proposal unconfirmed. Without their ok on the registry, leave the key out. After

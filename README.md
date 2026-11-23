@@ -33,10 +33,12 @@ git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
 ./angon_tooling/install.sh                       # the install wizard, then angon-init / angon-start / angon-adopt
 claude                                           # then: /angon-init
 ```
-`install.sh` runs the **install wizard**: the language Claude talks to you in, how to configure (here, or with
-Claude in `/angon-init`), the packages (the preset `recommended`, plus `databases` or `openspec` when your repos
-show them; `+name -name` changes the list), how much git the agents do on their own (`conventions.git`) and
-whether they may read your `.env` files. A summary lists the effects before anything is written. The target is
+`install.sh` runs the **install wizard**: the language Claude talks to you in, how to configure (the defaults
+with no more questions, here, or with Claude in `/angon-init`), the packages (the preset `recommended`, plus
+`databases` or `openspec` when your repos show them), how much git the agents do on their own (`conventions.git`)
+and whether they may read your `.env` files. In a terminal the questions are lists: arrows move, space toggles a
+package, Enter confirms. Where curses cannot run (Windows, `TERM=dumb`) they are numbered: `9,2` toggles those
+packages, `+name -name` works too, Enter keeps. A summary lists the effects before anything is written. The target is
 always the parent dir of the angon_tooling checkout (a symlinked checkout counts as being in the dir that holds
 the link). It writes `notes/angon.config.draft.json` (the answers only, never `.claude/angon.config.json`),
 `.claude/skills/{angon-init,angon-start,angon-adopt}/` and `.claude/angon/manifest.json`, and nothing else.
