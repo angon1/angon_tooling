@@ -24,6 +24,7 @@
 .claude/angon/lib/angon/config/discover.py = angon/config/discover.py
 .claude/angon/lib/angon/config/export_setup.py = angon/config/export_setup.py
 .claude/angon/lib/angon/config/load.py = angon/config/load.py
+.claude/angon/lib/angon/config/wizard.py = angon/config/wizard.py
 .claude/angon/lib/angon/context.py = angon/context.py
 .claude/angon/lib/angon/contracts/__init__.py = angon/contracts/__init__.py
 .claude/angon/lib/angon/contracts/check.py = angon/contracts/check.py
@@ -44,6 +45,7 @@
 .claude/angon/lib/angon/manifest.py = angon/manifest.py
 .claude/angon/lib/angon/maps/__init__.py = angon/maps/__init__.py
 .claude/angon/lib/angon/maps/code_index.py = angon/maps/code_index.py
+.claude/angon/lib/angon/options.py = angon/options.py
 .claude/angon/lib/angon/overlay.py = angon/overlay.py
 .claude/angon/lib/angon/packages.py = angon/packages.py
 .claude/angon/lib/angon/prs.py = angon/prs.py

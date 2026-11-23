@@ -7,7 +7,7 @@ a project map with a code index, and guards. It is rendered into a project direc
 ## Structure
 What is where on one page, and how to add a component or a stack: [developer.md](developer.md).
 
-- `install.sh` — puts the tooling next to a project and prepares the first run.
+- `install.sh` — the install wizard (`angon.py wizard`: the config draft), then the init-phase skills.
 - `scripts/angon.py` — the public CLI command, a launcher (repo root on `sys.path`, then `angon.cli.main`; ADR
   0010 step 2, task #0135). The same CLI runs as `python3 -m angon`. The logic lives in `angon/config/` (`base`:
   shared paths and constants; `load`: config validation and migration; `discover`; `export_setup` with its
@@ -93,5 +93,6 @@ replace upstream files at render.
 - [0018 Specialist report capture: SubagentStop hook, close check `report`](decisions/0018-specialist-report-capture.md) (extended by 0020)
 - [0019 Commit gate: the pre-commit hook requires the green record of ADR 0017](decisions/0019-commit-gate-pre-commit-hook-requires-the-green-record.md)
 - [0020 Report format gate: SubagentStop blocks a specialist report off the format once](decisions/0020-report-format-gate.md)
-- [0021 packages.json and config schema 3: packages, presets, components, stacks, tech](decisions/0021-packages-json-and-config-schema-3.md)
-- [0022 A disabled component leaves nothing: component sections and the `state` key](decisions/0022-disabled-component-leaves-nothing.md)
+- [0021 packages.json and config schema 3: packages, presets, components, stacks, tech](decisions/0021-packages-json-and-config-schema-3.md) (extended by 0023)
+- [0022 A disabled component leaves nothing: component sections and the `state` key](decisions/0022-disabled-component-leaves-nothing.md) (extended by 0023)
+- [0023 The install wizard is the config source; /angon-init checks completeness](decisions/0023-install-wizard-is-the-config-source.md)

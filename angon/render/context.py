@@ -4,8 +4,8 @@ import json
 import re
 
 from angon.config.base import DEFAULT_COMMIT_FORMAT, GENERATED_NOTE, TOOLING_ROOT, WORK_DIRS, die
-from angon.config.load import (DB_COMPONENT_ENVS, GIT_LEVELS, databases, env_access_list, git_level, layout, models,
-    repo_alias)
+from angon.config.load import (DB_COMPONENT_ENVS, DEFAULT_LANGUAGE, GIT_LEVELS, databases, env_access_list,
+    git_level, layout, models, repo_alias)
 from angon.render import overlay
 from angon.render.githooks import wanted_git_hooks
 from angon.render.overlay import component_meta
@@ -49,7 +49,7 @@ def build_context(cfg, enabled):
     ctx = {
         "project_name": cfg["project_name"],
         "project_description": cfg.get("project_description", "").strip() or "_(not described yet)_",
-        "language": cfg.get("language", "English"),
+        "language": cfg.get("language", DEFAULT_LANGUAGE),
         "base_branch": conv.get("base_branch", "main"),
         "task_types": " | ".join(conv.get("task_types", ["feature", "bugfix", "hotfix", "analysis"])),
         "commit_format": conv.get("commit_format", DEFAULT_COMMIT_FORMAT),

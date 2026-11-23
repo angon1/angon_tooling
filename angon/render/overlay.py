@@ -3,13 +3,14 @@ import hashlib
 import json
 from pathlib import Path
 
-from angon import packages
+from angon import options, packages
 from angon.components import ComponentError, load_merged
 from angon.config.base import COMPONENTS_DIR, LOCAL_DIR, TOOLING_ROOT, die
 
 
 LOCAL_ROOT = None          # set by use_local_overlay(); None = no overlay
 PACKAGES_FILE = TOOLING_ROOT / "packages.json"  # ADR 0021: upstream only, never overlaid
+OPTIONS_FILE = TOOLING_ROOT / "options.json"  # ADR 0023: upstream only, never overlaid
 
 
 def use_local_overlay(project_dir):
@@ -120,6 +121,15 @@ def load_packages():
     findings = packages.validate(data, requires)
     if findings:
         die(f"{PACKAGES_FILE.name} is invalid:\n  " + "\n  ".join(findings))
+    return data
+
+
+def load_options(packages_data):
+    """The validated options.json (ADR 0023); every finding in one error."""
+    data = json.loads(OPTIONS_FILE.read_text())
+    findings = options.validate(data, available_components(), packages_data)
+    if findings:
+        die(f"{OPTIONS_FILE.name} is invalid:\n  " + "\n  ".join(findings))
     return data
 
 

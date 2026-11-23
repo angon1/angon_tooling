@@ -303,7 +303,10 @@ def test_discover_deep_infers_conventions(project):
     assert deep["commands"]["npm_scripts"] == {"test": "vitest"}
     assert deep["commands"]["ci_workflows"] == [".github/workflows/ci.yml"]
     assert deep["claude_files"] == ["CLAUDE.md"] and "README.md" in deep["docs"]
-    assert deep["db"] == {"markers": ["alembic.ini"], "compose_services": ["postgres"]}
+    assert "db" not in deep and repos["svc"]["db"] == {"markers": ["alembic.ini"], "compose_services": ["postgres"]}
+    plain = {r["name"]: r for r in json.loads(project.angon("discover").stdout)["repos"]}
+    assert plain["svc"]["db"] == {"markers": ["alembic.ini"], "compose_services": ["postgres"]}  # no --deep needed
+    assert plain["empty"]["db"] == {"markers": [], "compose_services": []}
     assert deep["size"]["tracked_files"] == 11
     assert deep["env"] == {"example": None, "dotenv_ignored": False, "other_files": [], "compose_env_file": [],
                            "matches_default": False}
@@ -603,7 +606,7 @@ def test_discover_finds_the_stack_of_monorepo_subprojects(project):
     cmds = repo["deep"]["commands"]
     assert cmds["subprojects"]["frontend"]["npm_scripts"] == {"dev": "vite", "lint": "eslint ."}  # no test script
     assert cmds["subprojects"]["backend"]["pyproject_tools"] == ["pytest", "ruff"]
-    assert repo["deep"]["db"]["markers"] == ["backend/alembic.ini"]
+    assert repo["db"]["markers"] == ["backend/alembic.ini"]
 
 
 def test_render_warns_once_about_renamed_and_drifted_files(project):

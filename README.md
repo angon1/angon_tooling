@@ -3,12 +3,14 @@
 Lightweight, modular Claude Code tooling for multi-repo projects. You clone it into a *project_dir*
 (a plain, non-git working dir). It then generates a **coordinator instance** there: `CLAUDE.md` plus
 `.claude/` (skills, agents, hooks). Claude runs in project_dir as the coordinator, and delegates work
-per repo. The tooling never writes into your repos.
+per repo. In your repos it adds only git hooks (git-guard: `pre-push`, `commit-msg`, `pre-commit` in each repo
+with task branches; a hook you already have is kept and chained). They check your own commits too; bypass one with
+`git commit --no-verify`.
 
 ```
 project_dir/
   angon_tooling/        # this repo (source)
-  repo-a/  repo-b/      # your repos — untouched
+  repo-a/  repo-b/      # your repos: only git hooks added
   CLAUDE.md  .claude/   # generated instance (from .claude/angon.config.json)
   tasks/                # one dir per task (task.json, memo, scripts/, logs/, tmp/) + generated tasks_map.json, STATUS.md
   notes/                # private notes
@@ -22,20 +24,32 @@ links them from project_dir, so every path in the tooling stays the same.
 Requires Python >= 3.12 (stdlib only, no PyPI packages), `git` and the `claude` CLI. POSIX only (Linux/macOS/WSL).
 Optional: `gh` (agents open PRs, PRs in the session HUD, `prchecks`), `uv` (component `db`: database map and MCP
 server), `make` (the project Makefile of component `ops`).
+Your repos live in a new parent dir (project_dir) next to angon_tooling: clone or move them there.
 ```bash
 mkdir my_project && cd my_project
 git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
-# clone your repos here too (or let angon-init create them)
-./angon_tooling/install.sh                       # installs only angon-init / angon-start / angon-adopt
+# clone or move your repos here (or let angon-init create them)
+./angon_tooling/install.sh                       # the install wizard, then angon-init / angon-start / angon-adopt
 claude                                           # then: /angon-init
 ```
-`install.sh` run without arguments does not print a help screen: it installs right away. The target is always
-the parent dir of the angon_tooling checkout, wherever you run it from (a symlinked checkout counts as being
-in the dir that holds the link). It writes `.claude/skills/{angon-init,angon-start,angon-adopt}/` and
-`.claude/angon/manifest.json` there, and nothing else. If those skills already exist it stops; `--force`
-overwrites them (`--help` lists the options).
+`install.sh` runs the **install wizard**: the language Claude talks to you in, how to configure (here, or with
+Claude in `/angon-init`), the packages (the preset `recommended`, plus `databases` or `openspec` when your repos
+show them; `+name -name` changes the list), how much git the agents do on their own (`conventions.git`) and
+whether they may read your `.env` files. A summary lists the effects before anything is written. The target is
+always the parent dir of the angon_tooling checkout (a symlinked checkout counts as being in the dir that holds
+the link). It writes `notes/angon.config.draft.json` (the answers only, never `.claude/angon.config.json`),
+`.claude/skills/{angon-init,angon-start,angon-adopt}/` and `.claude/angon/manifest.json`, and nothing else.
+```
+./angon_tooling/install.sh [--preset <names>] [--reconfigure] [--force] [--help]
+  --preset a,b    answer every question: these packages/presets, defaults for the rest (no terminal needed)
+  --reconfigure   change the answers of an existing config (pre-filled); /angon-init applies them
+  --force         reinstall the init skills when they exist
+```
+Without a terminal (CI, evals) the wizard needs `--preset`, e.g. `--preset recommended`. With a config in place
+(a teammate's `setup_<project>.sh`) it asks nothing. If the init skills already exist, install.sh stops before
+the first question.
 
-`/angon-init` then writes the config and renders the full instance (`CLAUDE.md`, the rest of `.claude/`,
+`/angon-init` then completes and installs the config and renders the full instance (`CLAUDE.md`, the rest of `.claude/`,
 `tasks/`, `notes/`, `docs/`). Restart Claude after that first render so the generated CLAUDE.md, agents,
 skills and hooks load.
 
@@ -107,7 +121,9 @@ Project knobs (all optional):
   specialist on another model.
 - `repos[].spec: "openspec" | "speckit"` — the repo is spec-driven (discover detects it; session-status flags drift).
   The specialist reads the specs and reports the spec delta; the `openspec` component adds the full change flow.
-- `repos[].git: "ask" | "commit" | "push"` (default `commit`) — how much git the agents do without asking:
+- `conventions.git: "ask" | "commit" | "push"` (default `commit`) — the project's git level, asked by the wizard;
+  `repos[].git` overrides it for one repo.
+- `repos[].git: "ask" | "commit" | "push"` (default `conventions.git`) — how much git the agents do without asking:
   nothing (`ask`: every commit and push is asked); commit green steps on the task branch, push and PR asked
   (`commit`); or also push the task branch and open the PR (`push`). Never merge, never force-push the base
   branch (git-guard). With the `permissions` component the level is enforced by rendered `ask`/`allow` rules for
@@ -151,6 +167,29 @@ version first, or pin the instance to a release tag (`git -C angon_tooling check
 disabled component) are removed. Pre-existing files are never overwritten silently: `render` refuses, and
 `--adopt` backs them up to `notes/angon_backup/` first. Your own overrides go in `.claude/settings.local.json`
 and `CLAUDE.local.md`, which are never touched.
+
+## Uninstall
+Run from project_dir. It deletes every file render generated (the manifest lists them) and removes our git hooks
+from your repos, restoring a hook of yours that ours chained. `tasks/`, `notes/`, `docs/` and your own
+`CLAUDE.local.md`, `.claude/settings.local.json` stay.
+```python
+import json, pathlib, subprocess
+manifest = json.loads(pathlib.Path(".claude/angon/manifest.json").read_text())
+for f in manifest.get("files", []):
+    pathlib.Path(f).unlink(missing_ok=True)
+for repo in manifest.get("git_hooks", []):
+    git_dir = subprocess.run(["git", "-C", repo, "rev-parse", "--git-common-dir"],
+                             capture_output=True, text=True).stdout.strip()
+    for name in ("pre-push", "commit-msg", "pre-commit"):
+        hook = pathlib.Path(repo, git_dir, "hooks", name)
+        orig = hook.with_name(name + ".angon-orig")
+        if hook.exists() and f"# angon-{name}:" in hook.read_text():
+            hook.unlink()
+            if orig.exists():
+                orig.rename(hook)
+```
+Then `rm -r .claude/angon .claude/angon.config.json` and remove the empty dirs left in `.claude/` (and
+`angon_tooling/` when you are done with it).
 
 ## Components
 Each component in `components/<name>/` is self-contained and optional (`core` is always on); the config keys

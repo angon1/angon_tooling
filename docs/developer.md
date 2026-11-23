@@ -10,28 +10,29 @@ Where each thing lives in this repo, and how to add a component or a stack. Layo
 | `components/` | one dir per component: `component.json`, prompts, entry scripts, templates |
 | `stacks/` | knowledge per technology, `<name>.md` ([README](../stacks/README.md)) |
 | `packages.json` | packages (user needs) -> components, and presets (ADR 0021) |
-| `scripts/` | `angon.py` (the public CLI, a launcher into `angon.cli`) and dev-only scripts |
+| `options.json` | wizard questions per config key (ADR 0023) |
+| `scripts/` | `angon.py` (public CLI, launcher into `angon.cli`) and dev-only scripts |
 | `tests/` | the pytest suite, flat; `golden/` holds the recorded render and `tasks.py` snapshots |
 | `evals/` | headless Claude Code scenarios, run by hand ([README](../evals/README.md)) |
 | `fixtures/` | `shop/`, the small multi-repo project for demos and evals ([README](../fixtures/README.md)) |
 | `docs/` | this guide, architecture, ADRs (`decisions/`), features, baselines |
-| `install.sh` | puts the tooling next to a project and prepares the first run |
+| `install.sh` | the install wizard, then the init skills |
 | `README.md` | user guide: install, workflow, components, config |
 | `CHANGELOG.md` | changes per release |
 | `VERSION` | the bare version |
 | `BACKLOG.md` | ideas and planned work |
-| `.github/` | CI workflow (an extra, not the gate) |
-| `.gitignore` | ignores `__pycache__/`, `*.pyc` and `dist/` (matrix results) |
+| `.github/` | CI workflow (not the gate) |
+| `.gitignore` | `__pycache__/`, `*.pyc`, `dist/` |
 
 ### angon/
 - `cli.py`, `__main__.py`: `python3 -m angon` (also `contracts ...`); `__init__.py` stays empty.
-- `config/`: config load and migration, `discover`, `export-setup`.
+- `config/`: config load and migration, `discover`, `wizard`, `export-setup`.
 - `render/`: `render`, `apply-config`, `bootstrap`; overlay of `angon_local/`, settings, git hooks.
 - `tasks/`: the task API (store, graph, close gate, reports, stats, roadmap) behind `tasks.py`.
 - `contracts/`: the contract registry and its checks (ADR 0013).
 - `guards/`: the PreToolUse guards (`git`, `env`, `tmp`, `tooling`).
 - `maps/`: the code index; `db/`: schema maps and the DB MCP launcher; `env/`: `envrun`.
-- Flat modules: `components` and `packages` (validators), `manifest`, `overlay`, hook logic (`status`, `context`,
+- Flat modules: `components`, `packages`, `options` (validators), `manifest`, `overlay`, hook logic (`status`, `context`,
   `hud`, `usage_guard`) and their state (`usage`, `prs`, `sessions`).
 
 A hook imports only its own module, never `angon.render` or `angon.config`.

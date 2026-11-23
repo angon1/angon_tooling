@@ -1,0 +1,47 @@
+{
+  "options": [
+    {
+      "key": "language",
+      "component": "core",
+      "ask": "wizard",
+      "question": "Language Claude talks to you in (files and commits stay English)",
+      "why": "Claude answers you in this language in every session; code, docs, task files and commits stay English.",
+      "default": "English"
+    },
+    {
+      "key": "packages",
+      "component": "core",
+      "ask": "wizard",
+      "question": "Which packages?",
+      "why": "Each package adds a group of components (skills, hooks, agents). The preset recommended fits a typical project; databases and openspec are added when the repos show them.",
+      "choices": "packages.json",
+      "default": ["recommended"]
+    },
+    {
+      "key": "conventions.git",
+      "component": "core",
+      "ask": "wizard",
+      "question": "How much git may the agents do on their own?",
+      "why": "Claude Code permission rules enforce it, also in auto mode. Project default; a repo can differ later. Merge is always yours.",
+      "choices": [
+        {"value": "ask", "label": "every commit and push only when you ask"},
+        {"value": "commit", "label": "commit each green step; push and PR when you ask"},
+        {"value": "push", "label": "commit, push the task branch and open the PR"}
+      ],
+      "default": "commit"
+    },
+    {
+      "key": "env.access",
+      "component": "env",
+      "ask": "wizard",
+      "question": "May the agents read your repos' .env files?",
+      "why": "Agents run commands with your env loaded (envrun) but never see the values.",
+      "choices": [
+        {"value": "forbidden", "label": "never"},
+        {"value": "local", "label": "only the gitignored .env.local (Vite/Next.js expose some of it to the browser)"},
+        {"value": "allowed", "label": "read and edit .env (only for throwaway local values)"}
+      ],
+      "default": "forbidden"
+    }
+  ]
+}

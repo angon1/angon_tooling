@@ -2,6 +2,8 @@
 
 Subcommands:
   bootstrap   install only the init-phase skills (angon-init/start/adopt) into <project_dir>/.claude
+  wizard      ask the few install choices (language, packages, git level, env access) and write the config draft
+              notes/angon.config.draft.json (run by install.sh; --preset answers them without a terminal)
   discover    print JSON describing repos, description files and the suggested init mode (used by angon-init)
   apply-config <draft.json>  validate a config draft (e.g. notes/angon.config.draft.json) and install it as
               .claude/angon.config.json — agents write the draft, so no .claude/ write prompt is needed
@@ -40,6 +42,10 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("bootstrap", help="install the init-phase skills only")
     b.add_argument("--force", action="store_true")
+    b.add_argument("--check", action="store_true", help="only check that the skills can be installed; write nothing")
+    w = sub.add_parser("wizard", help="ask the install choices and write notes/angon.config.draft.json")
+    w.add_argument("--preset", help="comma list of packages/presets; defaults for the rest, no questions")
+    w.add_argument("--reconfigure", action="store_true", help="change the answers of the existing config")
     dsc = sub.add_parser("discover", help="print repos, stacks, components, packages and presets as JSON")
     dsc.add_argument("--deep", action="store_true",
                      help="also infer conventions per repo (commits, branches, commands, docs, DB, size) and propose a "
@@ -56,6 +62,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.cmd == "discover":
         from angon.config.discover import cmd_discover as command
+    elif args.cmd == "wizard":
+        from angon.config.wizard import cmd_wizard as command
     elif args.cmd == "export-setup":
         from angon.config.export_setup import cmd_export_setup as command
     else:  # imported per command, so --version and contracts stay cheap

@@ -1,6 +1,6 @@
 # 0022 — A disabled component leaves nothing: component sections and the `state` key
 
-- **Status:** accepted
+- **Status:** accepted; extended by [0023](0023-install-wizard-is-the-config-source.md)
 - **Date:** 2026-11-22
 - **Decided by:** project owner, 2026-11-22, task #0131 (plan reviewed before acceptance)
 - **Amends:** ADR 0011 (component.json gets the key `state`; the deferred `optional_uses` is replaced by template

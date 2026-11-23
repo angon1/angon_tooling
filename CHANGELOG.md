@@ -6,7 +6,28 @@ version.
 
 ## [Unreleased]
 
+### Added
+- Install wizard (task #0148, ADR 0023): `install.sh` runs `angon.py wizard`, which asks the language, how to
+  configure (here or with Claude), the packages (`+name -name`; a package another one needs is kept and named),
+  the git level and the env access, shows a summary of the effects (files, git hooks per repo, what agents may do,
+  how to change and undo) and writes `notes/angon.config.draft.json`. `--preset <names>` answers everything without
+  a terminal (same fixture, same preset: byte-identical draft); `--reconfigure` re-asks with the config's values as
+  defaults. With a config in place it asks nothing.
+- `options.json` (tooling root): question, explanation, choices and default per asked config key; validated, and
+  tests keep its choices and defaults equal to the code constants.
+- Config key `conventions.git` (`ask` | `commit` | `push`, default `commit`): the project's git level; `repos[].git`
+  overrides it per repo. Optional, no schema bump.
+- `discover` reports each repo's `db` block (migration markers, compose database services) without `--deep`.
+- README: what lands in your repos (the git hooks) and an "Uninstall" section.
+
 ### Changed
+- `install.sh` takes `--preset`, `--reconfigure`, `--force` and `--help`; an unknown argument exits 2 with the usage.
+  Every precondition (python, init skills already installed) is checked before the first question;
+  `angon.py bootstrap --check` checks without writing.
+- `discover --deep`: `deep.db` moved to the repo entry as `db` (angon-adopt reads it there).
+- `packages.json`: package descriptions rewritten in plain language (the wizard and discover show them).
+- `apply-config` installs the draft as written (it used to write the loaded config); export-setup embeds the config
+  file as written.
 - Leaner `CLAUDE.md` (task #0139, ADR 0015 "Carriers on demand"): the env section keeps only the hard rules and the
   access modes in use; the `.env.example` conventions, the missing-variable steps, the mode details and remote
   resources moved to the path-scoped `.claude/rules/angon-env.md` (loads with `.env.example` or `.env.local`), and

@@ -86,3 +86,26 @@ def needs(data, requires):
 
     return {name: sorted(closure(spec["components"]) - set(spec["components"]) - {"core"})
             for name, spec in data["packages"].items()}
+
+
+def owner(data):
+    """{component: the package it is in}."""
+    return {c: name for name, spec in data["packages"].items() for c in spec["components"]}
+
+
+def dependents(data, needs, selected, name):
+    """The selected packages other than `name` that need a component of `name`, in packages.json order."""
+    mine = set(data["packages"][name]["components"])
+    return [p for p in data["packages"] if p in selected and p != name and mine & set(needs[p])]
+
+
+def missing(data, needs, selected):
+    """{selected package: the packages it needs that are not selected, packages.json order}; only non-empty ones."""
+    own = owner(data)
+    out = {}
+    for p in data["packages"]:
+        if p in selected:
+            lack = {own[c] for c in needs[p]} - set(selected)
+            if lack:
+                out[p] = [q for q in data["packages"] if q in lack]
+    return out

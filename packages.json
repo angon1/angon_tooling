@@ -1,43 +1,43 @@
 {
   "packages": {
     "tasks": {
-      "description": "Tasks and planning: queue, task dirs, handoff, session status, tooling feedback",
+      "description": "Task dirs, a work queue, notes that survive a new session",
       "components": ["tasks", "handoff", "session-status", "feedback"]
     },
     "guards": {
-      "description": "Guardrails: git rules and hooks, no system temp, permission rules per git level",
+      "description": "Git hooks in each repo (commit format, tests green before commit; bypass: --no-verify), blocks system temp writes, permission rules from the git level",
       "components": ["git-guard", "tmp-guard", "permissions"]
     },
     "specialists": {
-      "description": "One specialist agent per repo with its stack rules",
+      "description": "One agent per repo that knows its stack",
       "components": ["specialists"]
     },
     "maps": {
-      "description": "Project map and the deterministic code index",
+      "description": "A project overview file and a code search index",
       "components": ["maps"]
     },
     "docs": {
-      "description": "Versioned docs: ADRs, architecture, features, docs templates",
+      "description": "Decision records and feature docs in your repos' docs/",
       "components": ["docs"]
     },
     "environment": {
-      "description": "Secrets and environment: repo .env files, envrun, env guard",
+      "description": "Agents run commands with your .env loaded but never see the values",
       "components": ["env"]
     },
     "services": {
-      "description": "Run the project's services: Makefile, /angon-ops, log reader",
+      "description": "Start/stop/logs for your services through a Makefile",
       "components": ["ops"]
     },
     "databases": {
-      "description": "Databases: db specialist with MCP servers, schema maps (needs a databases map in the config)",
+      "description": "Database helper agent and schema notes",
       "components": ["db"]
     },
     "statusline": {
-      "description": "Status line HUD: task, context, usage, branches and PRs",
+      "description": "Status line: current task, context use, usage, branches and PRs",
       "components": ["hud"]
     },
     "openspec": {
-      "description": "OpenSpec change flow for repos with spec: openspec (needs the openspec CLI)",
+      "description": "OpenSpec change flow (needs the openspec CLI)",
       "components": ["openspec"]
     }
   },

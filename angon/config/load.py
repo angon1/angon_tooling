@@ -77,7 +77,12 @@ def load_config(project_dir, path=None):
         value = cfg.get(key, [])
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             die(f"{key} must be a list of {what}")
+    conv_git = (cfg.get("conventions") or {}).get("git", DEFAULT_GIT_LEVEL)
+    if conv_git not in GIT_LEVELS:
+        die(f"conventions.git must be one of {', '.join(GIT_LEVELS)} (the project's default git level; a repo's "
+            f"own `git` overrides it), not {conv_git!r}")
     for r in cfg["repos"]:
+        r.setdefault("git", conv_git)  # in memory only: apply-config and export-setup write the file as written
         for old, new in RENAMED_REPO_KEYS.items():
             if old in r:
                 die(f"repo '{r['name']}': '{old}' is now '{new}' (schema 3, CHANGELOG \"Migration from 0.6.0\")")
@@ -205,6 +210,7 @@ def system_env(cfg):
     return raw
 
 
+DEFAULT_ENV_ACCESS = "forbidden"
 ENV_ACCESS = {  # strictest first; the env guard reads the same values (ADR 0007)
     "forbidden": "no env file is open: values only through `envrun`",
     "local": "only the repo's gitignored `.env.local` may be read and written; `.env` stays closed",
@@ -218,7 +224,7 @@ def env_access(cfg):
     allowed = ", ".join(ENV_ACCESS)
     if not isinstance(raw, dict) or set(raw) - {"access"}:
         die(f'env must be a map {{"access": ...}} with one of {allowed}')
-    default = raw.get("access", "forbidden")
+    default = raw.get("access", DEFAULT_ENV_ACCESS)
     if default not in ENV_ACCESS:
         die(f"env.access: {default!r} is not one of {allowed}")
     modes = {}
@@ -354,10 +360,12 @@ def databases(cfg):
 
 
 GIT_LEVELS = ("ask", "commit", "push")  # meaning: GIT_LEVEL_TEXT in angon/render/context.py ("Git rules")
+DEFAULT_GIT_LEVEL = "commit"
+DEFAULT_LANGUAGE = "English"
 
 
 def git_level(repo):
-    return repo.get("git", "commit")
+    return repo.get("git", DEFAULT_GIT_LEVEL)
 
 
 def repo_alias(repo):

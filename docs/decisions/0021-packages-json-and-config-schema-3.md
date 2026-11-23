@@ -1,6 +1,6 @@
 # 0021 — packages.json and config schema 3
 
-- **Status:** accepted
+- **Status:** accepted; extended by [0023](0023-install-wizard-is-the-config-source.md)
 - **Date:** 2026-11-22
 - **Decided by:** project owner, 2026-11-22, task #0137 (plan reviewed before acceptance); the Part A choices
   (stacks, tech) by the project owner, 2026-11-22, task #0130

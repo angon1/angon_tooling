@@ -187,16 +187,23 @@ def spec_scan(repo):
     return None
 
 
-def deep_scan(repo):
-    tracked = git_out(repo, "ls-files").splitlines()
-    size = sum((repo / f).stat().st_size for f in tracked if (repo / f).is_file())
-    claude = [p for p in ("CLAUDE.md", "CLAUDE.local.md", ".claude", "AGENTS.md", ".cursorrules") if (repo / p).exists()]
+def db_scan(repo):
+    """Database hints, cheap enough for every discover: migration/schema markers in the repo and its subprojects,
+    database images in its compose files."""
     compose = [p for p in ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml") if (repo / p).exists()]
     db_services = []
     for c in compose:
         text = (repo / c).read_text(errors="ignore")
         db_services += [db for db in ("postgres", "mysql", "mariadb", "mongo", "redis") if f"image: {db}" in text
                         or f"image: \"{db}" in text or f"image: docker.io/library/{db}" in text]
+    return {"markers": [str(Path(d) / m) for d in ["."] + [s.name for s in subprojects(repo)] for m in DB_MARKERS
+                        if (repo / d / m).exists()], "compose_services": sorted(set(db_services))}
+
+
+def deep_scan(repo):
+    tracked = git_out(repo, "ls-files").splitlines()
+    size = sum((repo / f).stat().st_size for f in tracked if (repo / f).is_file())
+    claude = [p for p in ("CLAUDE.md", "CLAUDE.local.md", ".claude", "AGENTS.md", ".cursorrules") if (repo / p).exists()]
     return {
         "commits": infer_commit_convention(git_out(repo, "log", "-50", "--format=%s").splitlines()),
         "branches": infer_branches(repo),
@@ -205,8 +212,6 @@ def deep_scan(repo):
                 + (["docs/"] if (repo / "docs").is_dir() else []),
         "claude_files": claude,  # reported only, never modified
         "env": env_convention(repo),
-        "db": {"markers": [str(Path(d) / m) for d in ["."] + [s.name for s in subprojects(repo)] for m in DB_MARKERS
-                           if (repo / d / m).exists()], "compose_services": sorted(set(db_services))},
         "size": {"tracked_files": len(tracked), "tracked_kb": size // 1024},
     }
 
@@ -330,12 +335,8 @@ def contract_proposal(repos):
 EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
 
 
-def cmd_discover(args):
-    project_dir = Path(args.project_dir).resolve()
-    use_local_overlay(project_dir)
-    stacks = load_stacks()
-    data = load_packages()
-    needs = packages.needs(data, {n: component_meta(n).get("requires", []) for n in available_components()})
+def scan_repos(project_dir, stacks, deep=False):
+    """(repo entries, names of the other dirs) of project_dir's top-level git repos; `deep` adds deep_scan."""
     repos, other = [], []
     for d in sorted(p for p in project_dir.iterdir() if p.is_dir() and not p.name.startswith(".")):
         if d.resolve() == TOOLING_ROOT.resolve() or (d.name in NON_REPO_DIRS and not (d / ".git").exists()):
@@ -348,11 +349,22 @@ def cmd_discover(args):
                           "suggested_stacks": suggest_stacks(stack, stacks),
                           "has_tests_dir": (d / "tests").is_dir() or any((d / n / "tests").is_dir() for n in subs),
                           "spec": spec_scan(d),
+                          "db": db_scan(d) if not is_empty else {"markers": [], "compose_services": []},
                           **({"subprojects": subs} if subs else {})})
-            if args.deep and not is_empty:
+            if deep and not is_empty:
                 repos[-1]["deep"] = deep_scan(d)
         else:
             other.append(d.name)
+    return repos, other
+
+
+def cmd_discover(args):
+    project_dir = Path(args.project_dir).resolve()
+    use_local_overlay(project_dir)
+    stacks = load_stacks()
+    data = load_packages()
+    needs = packages.needs(data, {n: component_meta(n).get("requires", []) for n in available_components()})
+    repos, other = scan_repos(project_dir, stacks, args.deep)
     config_exists = (project_dir / CONFIG_REL).exists()
     descriptions = description_candidates(project_dir)
     proposal = {}
