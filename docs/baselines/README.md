@@ -13,6 +13,7 @@ project and date; never mix two projects in one file. Produced by `tasks.py stat
 | [2026-11-18_map_eval_smoke.md](2026-11-18_map_eval_smoke.md) | map eval smoke (k=1, four map arms) on the shop fixture | v0.3.0 (49f9ce6) | 2.1.327 |
 | [2026-11-19_playground_eval.md](2026-11-19_playground_eval.md) | map eval (k=1, four map arms) on the playground copy (6 repos) | v0.3.0 (f494261..71747e3) | 2.1.327 / 2.1.328 |
 | [2026-11-21_evals.md](2026-11-21_evals.md) | M4 exit: thresholds + S3 vs M1 on the shop fixture | v0.5.0 (3a74b56) | 2.1.330 |
+| [2026-11-23_evals.md](2026-11-23_evals.md) | M5a exit: `red_tests` + `specialist_report_format` vs v0.6.0 on the shop fixture | pre-v0.7.0 (8129689) | 2.1.330 |
 
 How to read the numbers:
 - Closed = status `done`, milestones and roadmaps excluded. Tasks closed before the `closed` field existed are

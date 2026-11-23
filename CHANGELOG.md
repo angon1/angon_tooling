@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; t
 version.
 
 ## [Unreleased]
+
+## [0.7.0] - 2026-11-23
+M5a Repo layout: modules are components (`components/`, ADR 0011 `component.json`), the instance logic lives in the
+`angon/` library, stack profiles are stacks, `packages.json` groups the components (config schema 3), and a disabled
+component leaves nothing behind. Tested with Claude Code 2.1.330. Eval baseline: `docs/baselines/2026-11-23_evals.md`
+(`red_tests` and `specialist_report_format` 3/3, no regression vs v0.6.0).
+
 Breaking: config schema 3 (`packages` and `components` replace `modules`; `stacks` and `tech` replace
 `profiles` and `stack`) and the new `angon_local/` layout (`components/`, `stacks/`, declared `templates/`). Follow
 "Migration from 0.6.0" below before the first render.
@@ -532,7 +539,8 @@ pre-push hook installed by render, L3 server branch protection (ADR 0001, 0003, 
 ## [0.1.0] - 2026-10-17
 Initial release (early beta), commit `9fb3982`.
 
-[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/angon1/angon_tooling/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/angon1/angon_tooling/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/angon1/angon_tooling/compare/v0.3.0...v0.5.0
 [0.3.0]: https://github.com/angon1/angon_tooling/compare/v0.2.0...v0.3.0
