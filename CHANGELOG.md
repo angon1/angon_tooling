@@ -6,6 +6,14 @@ version.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-23
+M5b Onboarding: `install.sh` runs a stdlib install wizard that writes the config draft, `/angon-init` asks only
+the keys still missing (`angon.py init-step`), and `angon.py doctor` checks an instance. Fixes from a first-install
+UX/DX review (task #0154). ADR 0023 "The install wizard is the config source; /angon-init checks completeness".
+
+Breaking: `apply-config` rejects config keys `options.json` does not list, and the `hud.usage_warn_at*` keys are
+gone. Follow "Migration from 0.7.0" below before the first render.
+
 ### Added
 - Install wizard (task #0148, ADR 0023): `install.sh` runs `angon.py wizard`, which asks the language, how to
   configure (here or with Claude), the packages (`+name -name`; a package another one needs is kept and named),
@@ -85,6 +93,21 @@ version.
     its rules to `CLAUDE.local.md` before render replaces it.
   - README Uninstall: the snippet also restores the files render backed up (your `CLAUDE.md`,
     `.claude/settings.json`) and removes the generated `tasks/` views; it names what is left for you.
+
+### Migration from 0.7.0
+1. Move the pinned instance to the tag `v0.8.0` (`git -C angon_tooling fetch --tags`, then
+   `git -C angon_tooling checkout v0.8.0`).
+2. Run `python3 angon_tooling/scripts/angon.py doctor`: it reports the config error `apply-config` would stop on
+   (an unknown key, or one of the removed `hud.usage_warn_at`, `hud.usage_warn_at_high_context`,
+   `hud.usage_warn_at_weekly`). Delete that key from `.claude/angon.config.json` and repeat until doctor reports
+   no config problem.
+3. A `notes/angon.config.draft.json` left by an earlier `/angon-init` is now read as pending changes: delete it
+   unless it holds edits you want applied.
+4. Run `/angon-init`: it asks the keys the config never answered (for example `env.access` or `language`), once,
+   then applies and renders. The render also reinstalls the git hooks (commit-msg now checks task branches only).
+   `/angon-init --regenerate` renders as-is and asks nothing.
+5. Optional: set `conventions.git` as the project's git level and drop the `repos[].git` entries that equal it
+   (`./angon_tooling/install.sh --reconfigure` does this for you).
 
 ## [0.7.0] - 2026-11-23
 M5a Repo layout: modules are components (`components/`, ADR 0011 `component.json`), the instance logic lives in the
