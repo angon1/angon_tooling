@@ -5,6 +5,8 @@ reject a key that is not there. Pure functions over the parsed file, stdlib only
 KEYS = ("key", "component", "ask", "question", "why", "choices", "default")
 ASK = ("wizard", "init", "advanced")
 PACKAGES_CHOICES = "packages.json"  # `choices` built from packages.json, not duplicated
+MISSING = object()
+EMPTY = ("", [], {})
 
 
 def validate(data, components, packages_data):
@@ -82,3 +84,38 @@ def unknown_keys(cfg, data):
         else:
             bad.append(key)
     return bad
+
+
+def get(raw, key):
+    """The value at a dotted key (`a.b`) of a raw config, or MISSING."""
+    for part in key.split("."):
+        if not isinstance(raw, dict) or part not in raw:
+            return MISSING
+        raw = raw[part]
+    return raw
+
+
+def missing(raw, data, enabled, packages_data):
+    """The asked entries (`wizard`, `init`) of the enabled components that the raw config (the JSON as written, not
+    the loaded dict) still lacks, in options.json order. A choice counts as answered when present; a fact when present
+    and not empty (null is an answer). `repos[].x`: one item per repo, with `"repo": name`. The packages item carries
+    its choices expanded from packages.json (presets first)."""
+    repos = raw.get("repos") or []
+    out = []
+    for e in data["options"]:
+        if e["ask"] == "advanced" or e["component"] not in enabled:
+            continue
+        item = dict(e)
+        if e.get("choices") == PACKAGES_CHOICES:
+            item["choices"] = [{"value": n, "label": s["description"]} for kind in ("presets", "packages")
+                               for n, s in packages_data[kind].items()]
+        if e["key"].startswith("repos[]."):
+            sub = e["key"].removeprefix("repos[].")
+            out += [{**item, "repo": r.get("name")} for r in repos if r.get(sub, MISSING) in (MISSING, *EMPTY)]
+            continue
+        value = get(raw, e["key"])
+        if e["key"] == "conventions.git" and repos and all("git" in r for r in repos):
+            continue  # every repo has its own level: no project default is needed
+        if value is MISSING or (e["ask"] == "init" and value in EMPTY):
+            out.append(item)
+    return out

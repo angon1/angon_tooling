@@ -1,9 +1,10 @@
 """conventions.git (ADR 0023): the project's default git level, filled into repos without `git` at load; the
 writers of the config (apply-config, export-setup) keep the file as written."""
 import json
+import sys
 
 from angon.config.load import git_level, load_config
-from conftest import TWO_REPOS, git_repo, run
+from conftest import TOOLING, TWO_REPOS, git_repo, run
 
 
 def test_conventions_git_is_the_default_of_repos_without_git(project):
@@ -46,3 +47,15 @@ def test_export_setup_embeds_the_config_as_written(project, tmp_path):
     project.angon("export-setup", "--tooling-url", "https://example.invalid/t.git")
     script = project.read("setup_demo.sh")
     assert '"git": "push"' in script and script.count('"git"') == 1
+
+
+def test_a_partial_draft_loads_only_when_partial(project):
+    (project.root / "notes").mkdir()
+    draft = project.root / "notes/angon.config.draft.json"
+    draft.write_text(json.dumps({"schema_version": 3, "project_name": "demo", "language": "English",
+                                 "components": [], "repos": []}))
+    assert load_config(project.root, draft, partial=True)["packages"] == []
+    out = run([sys.executable, "-c", f"from angon.config.load import load_config; from pathlib import Path; "
+                                     f"load_config(Path({str(project.root)!r}), Path({str(draft)!r}))"],
+              cwd=TOOLING, check=False)
+    assert out.returncode == 1 and "config is missing 'packages'" in out.stderr
