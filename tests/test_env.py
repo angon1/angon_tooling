@@ -29,10 +29,23 @@ def envrun(proj, *args, check=True, env=None):
     return proc
 
 
-def test_no_envs_dir_and_system_env_in_claude_md(proj):
+def test_no_envs_dir_and_system_env_names_on_demand(proj):
+    """Task #0139: the system env names are listed by `envrun --system`, not in the always-loaded CLAUDE.md."""
     assert not proj.exists("envs")
     claude = proj.read("CLAUDE.md")
-    assert "- `qa_db_url` → `QA_DB_URL`" in claude and "envs/" not in claude
+    assert "QA_DB_URL" not in claude and "envs/" not in claude and "envrun --help" in claude
+    assert "QA_DB_URL: MISSING (system_env.qa_db_url)" in envrun(proj, "--system").stdout
+    rule = proj.read(".claude/rules/angon-env.md")
+    assert "Missing variable" in rule and "envrun --sync" in rule
+
+
+def test_check_says_what_to_do_with_missing_names(proj):
+    (proj.root / "svc-api/.env").write_text("DATABASE_URL=x\n")
+    out = envrun(proj, "--check", "api")
+    assert out.returncode == 1 and "missing ['API_KEY']" in out.stdout
+    assert "run `envrun --sync api`" in out.stdout and "fills in a real secret" in out.stdout
+    (proj.root / "svc-api/.env").write_text("DATABASE_URL=x\nAPI_KEY=y\n")
+    assert "--sync" not in envrun(proj, "--check", "api").stdout
 
 
 def test_sync_creates_repo_dotenv_check_names_and_run(proj):
@@ -206,11 +219,12 @@ def test_env_deny_rules_follow_modes(proj):
 
 def test_env_access_list_rendered(proj):
     claude = proj.read("CLAUDE.md")
-    assert "- Project default (`env.access`): `forbidden`" in claude
+    assert "- Env access: `forbidden` for the project and every repo" in claude and "  - `local`:" not in claude
     set_modes(proj, "A")
     proj.angon("render")
     claude = proj.read("CLAUDE.md")
-    assert "- `svc-api/` (api): `allowed`" in claude and "- `svc-web/` (web): `local`" in claude
+    assert "`svc-api/` `allowed`, `svc-web/` `local`." in claude
+    assert "  - `allowed`: the repo's env files" in claude and "  - `local`: only the repo's" in claude
 
 
 def test_envrun_layers_env_local(proj):

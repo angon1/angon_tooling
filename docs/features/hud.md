@@ -205,8 +205,9 @@ warn once per session, window and `resets_at` (state `.claude/angon/state/usage_
 events), SHALL re-arm a window by its new `resets_at`, and SHALL print nothing on missing, stale or broken data
 (fail open). The levels are fixed constants (`angon/usage.py`); a config that still sets `hud.usage_warn_at`,
 `hud.usage_warn_at_high_context` or `hud.usage_warn_at_weekly` SHALL stop render and `apply-config` with a message to
-delete the key.
-Refs: ADR 0012 · task #0068 · task #0074 · task #0124 · task #0145
+delete the key. The message carries the whole instruction: the `CLAUDE.md` section "Session HUD" holds only the
+memo-Plan line (task #0139).
+Refs: ADR 0012 · task #0068 · task #0074 · task #0124 · task #0145 · task #0139
 
 #### Scenario: at the threshold
 - **GIVEN** a fresh state with the 5h window at 90 %

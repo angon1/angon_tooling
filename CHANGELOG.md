@@ -7,6 +7,13 @@ version.
 ## [Unreleased]
 
 ### Changed
+- Leaner `CLAUDE.md` (task #0139, ADR 0015 "Carriers on demand"): the env section keeps only the hard rules and the
+  access modes in use; the `.env.example` conventions, the missing-variable steps, the mode details and remote
+  resources moved to the path-scoped `.claude/rules/angon-env.md` (loads with `.env.example` or `.env.local`), and
+  `envrun --check` now says what to do about missing names. "Git rules" explains only the git levels the repos use;
+  the Session HUD, Session status, Git guard and No system temp sections shrank to a line or two (the
+  `[angon status]` block's first line now carries its instruction). The template variable `system_env_list` is
+  replaced by `git_levels`; `envrun --system` lists the system env names. Shop fixture 1901 → 1765 words.
 - tmp-guard (task #0144): a system temp root counts only at the start of a word (`tasks/x_*/tmp`, rsync
   `--exclude='/*/tmp/'` pass), `mktemp` only as a command word, and an assignment alone (`x=/tmp/a`) is checked.
   Heredoc bodies are never checked (documented limit; `python3 - <<EOF` code included). The block message names

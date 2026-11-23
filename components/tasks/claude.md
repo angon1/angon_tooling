@@ -1,8 +1,6 @@
 ## Tasks (way of working)
-All work happens inside a task. The user should not need command names:
-- **"What is next?" / "where are we?"** (or a fresh session) → **`/angon-next`**.
-- **"Ok, do it" / "do the next task"** → **`/angon-new-task`** with the proposed task(s) (`next`, or the ids).
-- A new feature or story → **`/angon-plan-tasks`**.
+All work happens inside a task, started and planned with the task skills of the skills table: the user should not
+need command names.
 - Each task has its dir `tasks/NNNN_slug/` (`task.json`, `memo.md`, `scripts/`, `logs/`, `tmp/`). **Every scratch
   artifact lives there**: helper scripts in `scripts/`, output in `logs/`, throwaway files in `tmp/`; work with
   no task in `notes/scratch/`.

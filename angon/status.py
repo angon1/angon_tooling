@@ -27,7 +27,10 @@ def git(repo_dir, *args):
         return None
 
 
-TESTED_CLAUDE_CODE = ("2.1", "2.1")  # (min, max) major.minor the hooks were tested with; the release task bumps the max
+# the block carries its own instruction, so CLAUDE.md only names the block (task #0139)
+STATUS_HEADER = ("[angon status] Mention anything below that needs the user's attention in your first reply. "
+                 "A standing order never widens a repo's git level.")
+TESTED_CLAUDE_CODE =("2.1", "2.1")  # (min, max) major.minor the hooks were tested with; the release task bumps the max
 
 
 def claude_code_version():
@@ -319,7 +322,7 @@ def status(project_dir, session_id=None, source=None):
     if stale:
         lines.append("Tooling instance is stale: " + "; ".join(stale) +
                      " → run `python3 angon_tooling/scripts/angon.py render`, then restart the session.")
-    return "[angon status]\n" + "\n".join(lines)
+    return STATUS_HEADER + "\n" + "\n".join(lines)
 
 
 def main():

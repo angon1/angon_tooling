@@ -107,6 +107,7 @@ def test_session_status(proj):
     proj.tasks("new", "--type", "feature", "--slug", "y", "--repos", "svc-web")
     out = proj.hook("session_status.py", {"source": "startup"}).stdout
     assert out.startswith("[angon status]")
+    assert "first reply" in out.splitlines()[0] and "never widen" in out.splitlines()[0]  # task #0139
     assert "0001_y [in_progress]" in out
     assert "svc-api: feature/x, clean" in out
     assert "svc-web: main" in out and "expects branch feature/0001-y" in out

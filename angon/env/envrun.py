@@ -234,6 +234,9 @@ def main(argv=None, project_dir=None):
         print(f"{repo['alias']}: {len(ex)} names in {os.path.relpath(ex_path, PROJECT_DIR)}; "
               f"{'no .env yet (run --sync); ' if not dotenv(repo).exists() else ''}"
               f"missing {missing or 'none'}; empty {empty or 'none'}; not in example {extra or 'none'}")
+        if missing:
+            print(f"Missing names: run `envrun --sync {argv[1]}` (fills them with the example's local defaults); the "
+                  f"user fills in a real secret in {repo['path']}/.env themselves, never in chat.")
         return 1 if missing else 0
 
     if "--" not in argv:

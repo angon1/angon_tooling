@@ -234,7 +234,7 @@ A `__repo__` in a file path renders that file once per repo, named by the repo a
 `repo_stacks`, `repo_stacks_rules`, `repo_stacks_knowledge`, `repo_extra_rules`, `repo_workflow`, `repo_spec`,
 `repo_spec_line`, `repo_feature_line` (and `specialist_model` with the repo's own `model`).
 Template variables: `project_name`, `project_description`, `language`, `base_branch`, `task_types`,
-`commit_format`, `components`, `repos_table`, `layout_section`, `system_env_list`, `env_access_list`, `docs_hub`, `repos_layout`, `specialists_list`,
+`commit_format`, `components`, `repos_table`, `layout_section`, `git_levels`, `env_access_list`, `docs_hub`, `repos_layout`, `specialists_list`,
 `specialist_model`, `helper_model`, `openspec_command`, `openspec_repos`, `handoff_warn_at`, `rendered_at`, `skills_routing`; with `db` enabled also `db_names`, `db_list`,
 `db_mcp_servers`.
 An unknown variable is an error.

@@ -71,12 +71,8 @@ working around it. A **user-only** row: reply with the exact command for the use
 - Base branch: `main`. A repo marked "trunk" in the Repos table has no task branches: work happens
   directly on the base branch.
 - How much git you do without asking is set **per repo** (column `git` in the Repos table):
-  - `ask`: commit and push **only when the user explicitly asks, every single time**. An earlier "push it" does
-    not carry forward.
   - `commit`: commit each green logical step of a task without asking (green: the repo's test and lint
     commands pass). Push only when the user asks.
-  - `push`: as `commit`, plus push the task branch and open its PR without asking (a trunk repo: push the base
-    branch). Put the PR link in your reply.
   A user's "ask me first" in the conversation wins over the level for as long as they say.
 - Run git from project_dir as `git -C <repo> ...`: the permission rules apply each repo's level to that form.
 - At every level: **never merge a PR** into the base branch, by any means (merging is a human action), and never
@@ -94,10 +90,8 @@ How to change the project's tooling (config keys, `angon_local/` overrides, appl
 Enabled components: core, tasks, handoff, session-status, feedback, git-guard, tmp-guard, permissions, specialists, maps, docs.
 
 ## Tasks (way of working)
-All work happens inside a task. The user should not need command names:
-- **"What is next?" / "where are we?"** (or a fresh session) → **`/angon-next`**.
-- **"Ok, do it" / "do the next task"** → **`/angon-new-task`** with the proposed task(s) (`next`, or the ids).
-- A new feature or story → **`/angon-plan-tasks`**.
+All work happens inside a task, started and planned with the task skills of the skills table: the user should not
+need command names.
 - Each task has its dir `tasks/NNNN_slug/` (`task.json`, `memo.md`, `scripts/`, `logs/`, `tmp/`). **Every scratch
   artifact lives there**: helper scripts in `scripts/`, output in `logs/`, throwaway files in `tmp/`; work with
   no task in `notes/scratch/`.
@@ -116,9 +110,7 @@ A hook warns when the context grows and says what to do (`/angon-handoff`). Also
 boundaries after a long session, and never let the session drift into auto-compaction without having offered one.
 
 ## Session status
-A hook injects an `[angon status]` block at session start (tasks in progress, repo branches, standing orders,
-another active session, stale instance). Standing orders never widen a repo's git level. Mention anything that
-needs the user's attention in your first reply.
+A hook injects an `[angon status]` block at session start; its first line says what to do with it.
 
 ## Tooling feedback
 Whenever a skill, hook, rule, map or agent brief gets in the way, is unclear, wrong or missing something, append
@@ -130,14 +122,12 @@ Also log what worked notably well. A clear project-specific fix may also go to `
 (`→ fixed locally in angon_local/...` in the entry).
 
 ## Git guard
-Hooks block PR merges, moving or pushing the base branch, switching off the git hooks, AI co-author trailers
-and git run from `tasks/` or `notes/`; git rejects a commit off the subject format or without a green
-`tasks.py test` record of its tree. Never work around a block: the user runs a blocked command themselves
-(`! <command>`).
+Hooks and git block what the git rules forbid, and their message says why. Never work around a block: the
+user runs a blocked command themselves (`! <command>`).
 
 ## No system temp
-Writes to `/tmp`, `/var/tmp` and `$TMPDIR` (also a harness scratchpad) are blocked by a hook (tmp-guard): use
-the task's `tmp/`. If it blocks something legitimate, tell the user; don't work around it.
+A hook (tmp-guard) blocks writes to the system temp dirs (`/tmp`, `$TMPDIR`): use the task's `tmp/`. If it blocks
+something legitimate, tell the user; don't work around it.
 
 ## Permissions
 Read-only git, `tasks.py` and each repo's test command run without a prompt; commit/push follow each repo's git

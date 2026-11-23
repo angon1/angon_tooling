@@ -119,6 +119,19 @@ so `test_every_rules_file_is_path_scoped` fails on one. Rejected alternatives: e
 saving), and the rules inside skill bodies (one rule copied into three or four skills, against one source per rule,
 task #0111).
 
+## Carriers on demand (task #0139)
+Added with task #0139 (decided by: project owner, 2026-11-23, task #0139). It sharpens the section above:
+- **Always loaded** is role, routing and the hard rules that fail silently in a turn with no skill active; nothing
+  else.
+- **On-demand text lives in its trigger**: a path-scoped rule on the file the work opens (`angon-env.md` loads with
+  `.env.example`), a script's `--help` or output (`envrun --check` and `--system` say what to do about a missing
+  name), or the hook message that starts the action (`[angon usage]`, the first line of `[angon status]`). Then
+  `CLAUDE.md` only names the carrier.
+- An unscoped rules file is rejected: it loads like `CLAUDE.md` under another name and gains nothing.
+- A section explains only the config values in use (the git levels of the configured repos).
+- A second ratchet in `tests/test_prompt_text.py` covers the `shop` fixture with the recommended preset and the
+  status line, so the env, ops and hud sections are budgeted too; the env section has its own word limit.
+
 ## Options
 1. **A prompt rule per failure** — cheap to write / grows the always-loaded context and fails the same way again.
 2. **A hard check for every failure** — consistent / guard growth against ADR 0004 and KISS for one-off failures.

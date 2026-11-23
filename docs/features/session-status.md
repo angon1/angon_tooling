@@ -7,6 +7,16 @@ retarget, version, stale instance) is documented in `hud.md`, `contracts.md` and
 
 ## Requirements
 
+### Requirement: The block carries its own instruction
+The first line of the block SHALL start with `[angon status]` and say to mention what needs the user's attention in
+the first reply, and that a standing order never widens a repo's git level; `CLAUDE.md` only names the block.
+Refs: ADR 0015 ("Carriers on demand (task #0139)"), task #0139
+
+#### Scenario: first line
+- **GIVEN** any project
+- **WHEN** a session starts
+- **THEN** the first line of the block holds "first reply" and "never widens"
+
 ### Requirement: Concurrent coordinator warning
 The statusLine (`hud`, on every refresh) and session status SHALL touch an empty file
 `.claude/angon/state/sessions/<session_id>` (logic `angon/sessions.py`; files older than one day are deleted then).
