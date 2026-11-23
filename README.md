@@ -174,14 +174,25 @@ disabled component) are removed. Pre-existing files are never overwritten silent
 and `CLAUDE.local.md`, which are never touched.
 
 ## Uninstall
-Run from project_dir. It deletes every file render generated (the manifest lists them) and removes our git hooks
+Run from project_dir. It deletes every file render generated (the manifest lists them) and the generated task
+views (status page, `tasks/tasks_map.json`, `tasks/ROADMAP.html`), restores the files render took over (your
+`CLAUDE.md`, `.claude/settings.json`: the newest copy of each in `notes/angon_backup/`) and removes our git hooks
 from your repos, restoring a hook of yours that ours chained. `tasks/`, `notes/`, `docs/` and your own
 `CLAUDE.local.md`, `.claude/settings.local.json` stay.
 ```python
-import json, pathlib, subprocess
+import json, pathlib, shutil, subprocess
 manifest = json.loads(pathlib.Path(".claude/angon/manifest.json").read_text())
-for f in manifest.get("files", []):
+cfg = json.loads(pathlib.Path(".claude/angon.config.json").read_text())
+status_page = cfg.get("layout", {}).get("status_page", "tasks/STATUS.md")
+for f in manifest.get("files", []) + [status_page, "tasks/tasks_map.json", "tasks/ROADMAP.html"]:
     pathlib.Path(f).unlink(missing_ok=True)
+backups = pathlib.Path("notes/angon_backup")
+for stamp in sorted(d for d in backups.iterdir() if d.is_dir()) if backups.is_dir() else []:
+    for f in sorted(stamp.rglob("*")):  # oldest stamp first: the newest copy of a file wins
+        if f.is_file():
+            target = f.relative_to(stamp)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, target)
 for repo in manifest.get("git_hooks", []):
     git_dir = subprocess.run(["git", "-C", repo, "rev-parse", "--git-common-dir"],
                              capture_output=True, text=True).stdout.strip()
@@ -194,7 +205,8 @@ for repo in manifest.get("git_hooks", []):
                 orig.rename(hook)
 ```
 Then `rm -r .claude/angon .claude/angon.config.json` and remove the empty dirs left in `.claude/` (and
-`angon_tooling/` when you are done with it).
+`angon_tooling/` when you are done with it). Left for you to delete or keep: `notes/angon_backup/`, a `Makefile`
+from `/angon-ops-setup` (its targets call `.claude/angon/bin/envrun`) and `docs/project-map.md`.
 
 ## Components
 Each component in `components/<name>/` is self-contained and optional (`core` is always on); the config keys

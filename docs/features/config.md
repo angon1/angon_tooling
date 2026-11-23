@@ -13,8 +13,10 @@ A repo SHALL list its knowledge files (`stacks/<name>.md`, overlaid by `angon_lo
 and its detected technology tokens in `repos[].tech`. An unknown stack SHALL stop render naming the available ones.
 `discover` reports `tech` and `suggested_stacks` per repo (a stack is suggested when its `tech_tokens` meet the
 repo's tech) and `available_stacks`. It SHALL also report per repo `db` (`markers`: migration and schema files,
-`compose_services`: database images in its compose files) without `--deep`.
-Refs: ADR 0010, ADR 0023 · tasks #0130, #0148
+`compose_services`: database images in its compose files) without `--deep`, and at the top level
+`project_claude_files`: the project_dir `CLAUDE.md` when render did not write it (angon-adopt then proposes moving
+its rules to `CLAUDE.local.md`).
+Refs: ADR 0010, ADR 0023 · tasks #0130, #0148, #0154
 
 #### Scenario: unknown stack
 - **GIVEN** a repo with `"stacks": ["cobol"]`
@@ -30,6 +32,11 @@ Refs: ADR 0010, ADR 0023 · tasks #0130, #0148
 - **GIVEN** a repo with `alembic.ini` and a compose service on image `postgres`
 - **WHEN** `angon.py discover` runs without `--deep`
 - **THEN** the repo has `"db": {"markers": ["alembic.ini"], "compose_services": ["postgres"]}`
+
+#### Scenario: the user's own project CLAUDE.md
+- **GIVEN** a project_dir `CLAUDE.md` that is not in the manifest
+- **WHEN** `angon.py discover` runs
+- **THEN** `"project_claude_files"` is `["CLAUDE.md"]`; after `render --adopt` it is `[]`
 
 ### Requirement: Packages and components select the enabled components as a set
 The config SHALL name its components with `packages` (required, a list that may be empty, of package and preset

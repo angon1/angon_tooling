@@ -268,6 +268,17 @@ def test_discover_lists_description_candidates_without_a_mode(project):
     assert d["description_candidates"] == ["notes/project_description.md"] and "suggested_mode" not in d
 
 
+def test_discover_reports_the_users_project_claude_md(project):
+    """Task #0154 B7: a project_dir CLAUDE.md render did not write is reported, so adopt offers its rules for
+    CLAUDE.local.md; the generated one is not."""
+    assert json.loads(project.angon("discover").stdout)["project_claude_files"] == []
+    (project.root / "CLAUDE.md").write_text("Always answer briefly.\n")
+    assert json.loads(project.angon("discover").stdout)["project_claude_files"] == ["CLAUDE.md"]
+    project.config()
+    project.angon("render", "--adopt")
+    assert json.loads(project.angon("discover").stdout)["project_claude_files"] == []
+
+
 def test_discover_deep_infers_conventions(project):
     from conftest import run
     repo = git_repo(project.root / "svc", {

@@ -81,6 +81,10 @@ version.
   - with the `guards` package off, the git question and the summary say the git rules are not enforced; env
     `local` with a Vite/Next.js repo prints a warning naming it (label reason fixed; discover reports `vite` from
     package.json); the `--reconfigure` summary drops "descriptions and test commands" when the repos have them.
+  - `discover` reports `project_claude_files` (your own project_dir `CLAUDE.md`), and angon-adopt proposes moving
+    its rules to `CLAUDE.local.md` before render replaces it.
+  - README Uninstall: the snippet also restores the files render backed up (your `CLAUDE.md`,
+    `.claude/settings.json`) and removes the generated `tasks/` views; it names what is left for you.
 
 ## [0.7.0] - 2026-11-23
 M5a Repo layout: modules are components (`components/`, ADR 0011 `component.json`), the instance logic lives in the

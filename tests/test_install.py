@@ -102,11 +102,17 @@ def test_the_readme_uninstall_snippet_leaves_no_hooks_and_no_generated_files(tmp
     snippet = readme.split("## Uninstall", 1)[1].split("```python\n", 1)[1].split("```", 1)[0]
     root = make_fixture(tmp_path / "shop")["project_dir"]
     (root / "api/.git/hooks/pre-push").write_text("#!/bin/sh\necho mine\n")  # a hook of the user's, chained
-    run([sys.executable, str(TOOLING / "scripts/angon.py"), "--project-dir", str(root), "render"])
+    (root / "CLAUDE.md").write_text("my rules\n")  # task #0154 B2: backed up by render --adopt, restored
+    run([sys.executable, str(TOOLING / "scripts/angon.py"), "--project-dir", str(root), "render", "--adopt"])
+    run([sys.executable, str(root / ".claude/angon/bin/tasks.py"), "build-map"], cwd=root)
+    views = ["tasks/STATUS.md", "tasks/tasks_map.json", "tasks/ROADMAP.html"]
+    assert all((root / v).exists() for v in views)
     manifest = json.loads((root / ".claude/angon/manifest.json").read_text())
     assert "api" in manifest["git_hooks"] and (root / "api/.git/hooks/pre-push.angon-orig").exists()
     run([sys.executable, "-c", snippet], cwd=root)
-    assert not any((root / f).exists() for f in manifest["files"])
+    left = [f for f in manifest["files"] + views if (root / f).exists()]
+    assert left == ["CLAUDE.md"]  # B3: the generated task views go too; B2: the user's CLAUDE.md is back
+    assert (root / "CLAUDE.md").read_text() == "my rules\n"
     assert (root / "api/.git/hooks/pre-push").read_text() == "#!/bin/sh\necho mine\n"
     for repo in manifest["git_hooks"]:
         left = [h.name for h in (root / repo / ".git/hooks").iterdir() if not h.name.endswith(".sample")]
