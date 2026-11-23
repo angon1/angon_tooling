@@ -21,6 +21,11 @@ gone. Follow "Migration from 0.7.0" below before the first render.
   how to change and undo) and writes `notes/angon.config.draft.json`. `--preset <names>` answers everything without
   a terminal (same fixture, same preset: byte-identical draft); `--reconfigure` re-asks with the config's values as
   defaults. With a config in place it asks nothing.
+- Wizard picker (task #0155): in a terminal the package and choice questions are arrow-key lists (stdlib
+  `curses`: arrows move, space toggles, Enter confirms; a package others need shows `needed by: ...` and stays on).
+  Without curses (Windows, `TERM=dumb`, a curses error) they are numbered (`9,2` toggles, `+name -name` works too).
+  "How do you want to configure angon?" offers `defaults` first (recommended packages and settings, no more
+  questions; same draft as `--preset recommended` plus the language), then here, then with Claude.
 - `options.json` (tooling root): question, explanation, choices and default per asked config key; validated, and
   tests keep its choices and defaults equal to the code constants.
 - Config key `conventions.git` (`ask` | `commit` | `push`, default `commit`): the project's git level; `repos[].git`
@@ -44,6 +49,12 @@ gone. Follow "Migration from 0.7.0" below before the first render.
 - `apply-config` removes `notes/angon.config.draft.json` after installing it. Migration: a draft left by an earlier
   /angon-init is now read as pending changes: delete it if it is stale.
 - `discover` no longer reports `suggested_mode` (init-step owns the mode).
+- angon-start (task #0155) first asks how you start: describe the idea (the interview), hand over materials
+  (plan, docs, files or links: Claude drafts the description and asks only the gaps), or give git remote URLs
+  (Claude clones them and continues with angon-adopt).
+- angon-adopt (task #0155) no longer asks whether to write the project map: its final report offers
+  `/angon-update-project-map` after the restart with one sentence on what it writes. Each proposal and question
+  says what the answer decides (an alias names the repo's specialist agent and rule file).
 - `install.sh` takes `--preset`, `--reconfigure`, `--force` and `--help`; an unknown argument exits 2 with the usage.
   Every precondition (python, init skills already installed) is checked before the first question;
   `angon.py bootstrap --check` checks without writing.

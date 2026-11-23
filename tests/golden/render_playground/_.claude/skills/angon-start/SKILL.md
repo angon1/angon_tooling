@@ -1,6 +1,6 @@
 ---
 name: angon-start
-description: Start a brand-new project from an idea, when there is no written project description and no repos yet — a short staged interview, a proposed stack and repo structure, notes/project_description.md, local repos, then the angon-init draft, apply and render. Use when the user runs /angon-start, or when angon-init dispatches here.
+description: Start a brand-new project from an idea, materials or a git remote, when there is no written project description and no repos yet — a short staged interview, a proposed stack and repo structure, notes/project_description.md, local repos, then the angon-init draft, apply and render. Use when the user runs /angon-start, or when angon-init dispatches here.
 argument-hint: "[one-line idea]"
 ---
 
@@ -12,6 +12,15 @@ Turn an idea into a written project description, local repos and a rendered tool
 Arguments (an optional one-line idea): `$ARGUMENTS`
 
 The tooling source is `angon_tooling/` in project_dir (it holds `scripts/angon.py`).
+
+## 0. How do you start?
+Ask this one question first (skip it when `$ARGUMENTS` already holds the idea):
+1. **Describe the idea**: the interview below, from step 1.
+2. **I have materials** (a plan, docs, an architecture, any files or links): read them, draft what steps 1–3
+   need, ask only the gaps (interview rules below), then continue at step 4.
+3. **It is already on GitHub / a git remote**: ask for the URL(s), run `git clone <url>` in project_dir for each
+   (nothing else), run `python3 angon_tooling/scripts/angon.py init-step` again (now `adopt`), then read
+   `.claude/skills/angon-adopt/SKILL.md` and follow it.
 
 ## Interview rules
 - **2–4 questions per message**, numbered. Never a wall of 20 questions.

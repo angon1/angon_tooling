@@ -2,9 +2,13 @@
 notes/angon.config.draft.json. It never writes .claude/angon.config.json: apply-config (run by /angon-init) does.
 
 The question loop takes injected `ask` (one answer line) and `say` (one output line): the TTY check lives only in
-cmd_wizard, so tests drive run_wizard directly."""
+cmd_wizard, so tests drive run_wizard directly. On a terminal that can run it, `ui` (CursesUI) asks the choice and
+package questions as arrow-key lists (task #0155); without it (or on a curses error) they are numbered text questions.
+The picker's state logic (move, toggle, rows) is pure; CursesUI only reads keys and draws."""
 import json
+import os
 import sys
+import textwrap
 from pathlib import Path
 
 from angon import options, packages
@@ -19,7 +23,8 @@ from angon.render.overlay import (available_components, component_meta, load_opt
 
 WIZARD_KEYS = ("language", "packages", "conventions.git", "env.access")  # options.json `ask: wizard`, in order
 HOW = {"question": "How do you want to configure angon?",
-       "choices": [{"value": "here", "label": "3 quick questions"},
+       "choices": [{"value": "defaults", "label": "recommended packages and settings, no more questions"},
+                   {"value": "here", "label": "3 quick questions"},
                    {"value": "claude", "label": "/angon-init walks every option with an explanation "
                                                 "(~10-15 min, uses tokens)"}]}
 NOT_ENFORCED_WHY = ("Rules in CLAUDE.md only: nothing enforces them (guards package off). Project default; a repo "
@@ -41,7 +46,8 @@ def cmd_wizard(args):
     if args.preset is None and not sys.stdin.isatty():
         die("no terminal: use --preset recommended")
     try:
-        draft = run_wizard(project_dir, lambda: input("> "), print, args.preset, args.reconfigure)
+        draft = run_wizard(project_dir, lambda: input("> "), print, args.preset, args.reconfigure,
+                           ui=None if args.preset is not None else curses_ui())
     except (EOFError, KeyboardInterrupt):  # Ctrl-D / Ctrl-C at a prompt: the draft is written only at the end
         print(flush=True)  # end the prompt line
         print("angon: aborted, nothing written", file=sys.stderr)
@@ -50,8 +56,9 @@ def cmd_wizard(args):
         sys.exit(1)
 
 
-def run_wizard(project_dir, ask, say, preset=None, reconfigure=False):
-    """Ask the questions (or take `preset`), write the draft and return it; None when the user declines."""
+def run_wizard(project_dir, ask, say, preset=None, reconfigure=False, ui=None):
+    """Ask the questions (or take `preset`), write the draft and return it; None when the user declines. `ui`: the
+    curses picker for the choice and package questions, None = numbered text questions."""
     use_local_overlay(project_dir)
     data = load_packages()
     opts = load_options(data)
@@ -94,30 +101,31 @@ def run_wizard(project_dir, ask, say, preset=None, reconfigure=False):
                        + [f"language {answers['language']}"]))
     else:
         answers["language"] = ask_text(ask, say, options.entry(opts, "language"), answers["language"])
-        if not reconfigure and ask_choice(ask, say, HOW, "here") == "claude":
+        how = "here" if reconfigure else ask_choice(ask, say, HOW, "defaults", ui)
+        if how == "claude":
             return finish(path, existed, skeleton(project_dir, repos, answers["language"]), say)
-        if reconfigure:
-            selected = package_names(data, old.get("packages") or options.entry(opts, "packages")["default"])
-            marks = {}
+        if how == "defaults":  # the same draft as --preset recommended, with the asked language
+            answers["packages"] = parse_preset(data, needs, "recommended")
         else:
-            selected = package_names(data, options.entry(opts, "packages")["default"])
-            marks = {p: "detected: " + ", ".join(where) for p, where in detected(found).items()}
-            selected |= set(marks)
-        entry = options.entry(opts, "packages")
-        say("")
-        say(entry["question"])
-        say(f"  {entry['why']}")
-        chosen = ask_packages(ask, say, data, needs, selected, marks)
-        answers["packages"] = packages_value(data, chosen)
-        git_option = options.entry(opts, "conventions.git")
-        if not enforced(components_on(data, answers["packages"], old)):
-            git_option = {**git_option, "why": NOT_ENFORCED_WHY}
-        answers["conventions.git"] = ask_choice(ask, say, git_option, answers["conventions.git"])
-        if "env" in components_on(data, answers["packages"], old):
-            answers["env.access"] = ask_choice(ask, say, options.entry(opts, "env.access"), answers["env.access"])
-            if answers["env.access"] == "local":
-                for line in env_local_warnings(repos):
-                    say(line)
+            if reconfigure:
+                selected = package_names(data, old.get("packages") or options.entry(opts, "packages")["default"])
+                marks = {}
+            else:
+                selected = package_names(data, options.entry(opts, "packages")["default"])
+                marks = {p: "detected: " + ", ".join(where) for p, where in detected(found).items()}
+                selected |= set(marks)
+            chosen = ask_packages(ask, say, options.entry(opts, "packages"), data, needs, selected, marks, ui)
+            answers["packages"] = packages_value(data, chosen)
+            git_option = options.entry(opts, "conventions.git")
+            if not enforced(components_on(data, answers["packages"], old)):
+                git_option = {**git_option, "why": NOT_ENFORCED_WHY}
+            answers["conventions.git"] = ask_choice(ask, say, git_option, answers["conventions.git"], ui)
+            if "env" in components_on(data, answers["packages"], old):
+                answers["env.access"] = ask_choice(ask, say, options.entry(opts, "env.access"), answers["env.access"],
+                                                   ui)
+                if answers["env.access"] == "local":
+                    for line in env_local_warnings(repos):
+                        say(line)
     on = components_on(data, answers["packages"], old)
     if reconfigure:
         draft = base
@@ -231,16 +239,21 @@ def ask_text(ask, say, option, default):
     return ask().strip() or default
 
 
-def ask_choice(ask, say, option, default):
-    """A number or a value; Enter = default; anything else asks again."""
+def ask_choice(ask, say, option, default, ui=None):
+    """The picker when `ui` is set; else a number or a value, Enter = default, anything else asks again."""
     values = options.values(option)
+    head = [option["question"]] + ([f"  {option['why']}"] if option.get("why") else [])
+    rows = choice_rows(option, default)
+    picked = ui.choice(head, rows, values.index(default)) if ui else None
+    if picked is not None:
+        say("")
+        say(f"{option['question']} {values[picked]}")
+        return values[picked]
     say("")
-    say(option["question"])
-    if option.get("why"):
-        say(f"  {option['why']}")
-    width = max(len(v) for v in values)
-    for i, c in enumerate(option["choices"], 1):
-        say(f"  {i}) {c['value']:<{width}}  {c['label']}" + ("   (default)" if c["value"] == default else ""))
+    for line in head:
+        say(line)
+    for i, row in enumerate(rows, 1):
+        say(f"  {i}) {row}")
     while True:
         answer = ask().strip()
         if not answer:
@@ -252,38 +265,183 @@ def ask_choice(ask, say, option, default):
         say(f"answer 1-{len(values)} or one of {', '.join(values)}; Enter keeps {default}")
 
 
-def ask_packages(ask, say, data, needs, selected, marks):
-    """The `+name -name` loop over the package list; returns the selected packages in packages.json order.
-    Removing a package another selected one needs, or adding one without what it needs, is refused."""
+def choice_rows(option, default):
+    width = max(len(v) for v in options.values(option))
+    return [f"{c['value']:<{width}}  {c['label']}" + ("   (default)" if c["value"] == default else "")
+            for c in option["choices"]]
+
+
+def ask_packages(ask, say, entry, data, needs, selected, marks, ui=None):
+    """The package checkboxes: the picker when `ui` is set, else fallback A (numbers toggle, `+name -name`, Enter
+    keeps). Returns the selected packages in packages.json order. Removing a package another selected one needs, or
+    adding one without what it needs, is refused."""
+    head = [entry["question"], f"  {entry['why']}"]
+    picked = ui.packages(head, data, needs, selected, marks) if ui else None
+    if picked is not None:
+        chosen = [p for p in data["packages"] if p in picked]
+        say("")
+        say(f"{entry['question']} {', '.join(chosen)}")
+        return chosen
+    say("")
+    for line in head:
+        say(line)
     selected = set(selected)
-    width = max(len(n) for n in data["packages"])
     while True:
         say("")
-        say("Packages ([x] on; + / - to change, e.g. \"+statusline -services\"; Enter keeps):")
-        for name, spec in data["packages"].items():
-            mark = f"   ({marks[name]})" if name in marks else ""
-            say(f"  [{'x' if name in selected else ' '}] {name:<{width}}  {spec['description']}{mark}")
-        line = ask().split()
-        if not line:
+        say("Packages ([x] on; numbers toggle, e.g. \"9,2\"; +name / -name work too; Enter keeps):")
+        for i, row in enumerate(package_rows(data, needs, selected, marks), 1):
+            say(f"  {i:>2} {row}")
+        line = ask()
+        if not line.split():
             return [p for p in data["packages"] if p in selected]
-        bad = [t for t in line if t[:1] not in "+-" or t[1:] not in data["packages"]]
+        adds, removes, bad = line_changes(data, selected, line)
         if bad:
-            say(f"unknown: {' '.join(bad)} (write +name or -name; packages: {', '.join(data['packages'])})")
+            say(f"unknown: {' '.join(bad)} (write numbers 1-{len(data['packages'])}, +name or -name; packages: "
+                f"{', '.join(data['packages'])})")
             continue
-        adds = {t[1:] for t in line if t[0] == "+"}
-        removes = {t[1:] for t in line if t[0] == "-"}
-        new = (selected | adds) - removes
-        for name in sorted(removes, key=list(data["packages"]).index):
-            users = packages.dependents(data, needs, new, name)
-            if users:
-                say(f"{name} is still needed by: {', '.join(users)} (their components require it). "
-                    f"Remove those too, or keep {name}.")
-                new.add(name)
-        for name, lack in packages.missing(data, needs, new).items():
-            if name in adds:
-                say(f"{name} needs {', '.join(lack)}: add it too.")
-                new.discard(name)
-        selected = new
+        selected, messages = apply_changes(data, needs, selected, adds, removes)
+        for m in messages:
+            say(m)
+
+
+def line_changes(data, selected, line):
+    """(adds, removes, bad tokens) of a fallback-A answer: a number toggles that entry, `+name` / `-name` set it."""
+    names = list(data["packages"])
+    adds, removes, bad = set(), set(), []
+    for token in line.replace(",", " ").split():
+        if token.isdigit() and 1 <= int(token) <= len(names):
+            name = names[int(token) - 1]
+            (removes if name in selected else adds).add(name)
+        elif token[:1] in "+-" and token[1:] in data["packages"]:
+            (adds if token[0] == "+" else removes).add(token[1:])
+        else:
+            bad.append(token)
+    return adds, removes, bad
+
+
+def apply_changes(data, needs, selected, adds, removes):
+    """(new selection, refusal messages): a removal another selected package needs is kept, an addition without
+    what it needs is dropped."""
+    new = (set(selected) | adds) - removes
+    messages = []
+    for name in sorted(removes, key=list(data["packages"]).index):
+        users = packages.dependents(data, needs, new, name)
+        if users:
+            messages.append(f"{name} is still needed by: {', '.join(users)} (their components require it). "
+                            f"Remove those too, or keep {name}.")
+            new.add(name)
+    for name, lack in packages.missing(data, needs, new).items():
+        if name in adds:
+            messages.append(f"{name} needs {', '.join(lack)}: add it too.")
+            new.discard(name)
+    return new, messages
+
+
+def toggle(data, needs, selected, name):
+    """One package on or off: (new selection, the refusal reason or None; a refusal keeps the selection)."""
+    on = name in selected
+    new, messages = apply_changes(data, needs, selected, set() if on else {name}, {name} if on else set())
+    return new, " ".join(messages) or None
+
+
+def move(cursor, delta, count):
+    """The cursor after an arrow key: it stays inside the list."""
+    return min(max(cursor + delta, 0), count - 1)
+
+
+def package_rows(data, needs, selected, marks):
+    """One checkbox row per package; a selected package that others need names them (the reason it cannot go)."""
+    width = max(len(n) for n in data["packages"])
+    rows = []
+    for name, spec in data["packages"].items():
+        users = packages.dependents(data, needs, selected, name) if name in selected else []
+        notes = ([f"needed by: {', '.join(users)}"] if users else []) + ([marks[name]] if name in marks else [])
+        rows.append(f"[{'x' if name in selected else ' '}] {name:<{width}}  {spec['description']}"
+                    + "".join(f"   ({n})" for n in notes))
+    return rows
+
+
+def curses_ui():
+    """The curses picker when this terminal can run it, else None (fallback A): not on Windows, TERM unset or dumb,
+    stdin or stdout not a terminal, no curses module, or a terminal curses does not know."""
+    if os.name == "nt" or os.environ.get("TERM", "") in ("", "dumb"):
+        return None
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return None
+    try:
+        import curses
+    except ImportError:
+        return None
+    try:
+        curses.setupterm()
+    except curses.error:
+        return None
+    return CursesUI()
+
+
+class CursesUI:
+    """Thin curses layer: arrows (or j/k) move, space toggles a package, Enter confirms. Every method returns None
+    on a curses error, and the caller asks the text question instead."""
+    HINT = "arrows move, space toggles, Enter confirms"
+
+    def choice(self, head, rows, cursor):
+        return self._run(head, lambda: rows, cursor, None, "arrows move, Enter confirms")
+
+    def packages(self, head, data, needs, selected, marks):
+        state = {"selected": set(selected)}
+        names = list(data["packages"])
+
+        def space(i):
+            state["selected"], reason = toggle(data, needs, state["selected"], names[i])
+            return reason
+
+        done = self._run(head, lambda: package_rows(data, needs, state["selected"], marks), 0, space, self.HINT)
+        return None if done is None else state["selected"]
+
+    def _run(self, head, rows_of, cursor, space, hint):
+        import curses
+
+        def loop(screen):
+            nonlocal cursor
+            try:
+                curses.curs_set(0)
+            except curses.error:
+                pass
+            message = ""
+            while True:
+                rows = rows_of()
+                draw(screen, head, rows, cursor, message or hint)
+                key = screen.getch()
+                if key in (curses.KEY_UP, ord("k")):
+                    cursor = move(cursor, -1, len(rows))
+                elif key in (curses.KEY_DOWN, ord("j")):
+                    cursor = move(cursor, 1, len(rows))
+                elif key == ord(" ") and space:
+                    message = space(cursor) or ""
+                elif key in (10, 13, curses.KEY_ENTER):
+                    return cursor
+
+        def draw(screen, head, rows, cursor, footer):
+            height, width = screen.getmaxyx()
+            screen.erase()
+            lines = [part for line in head for part in textwrap.wrap(line, width - 1, subsequent_indent="  ")]
+            for y, line in enumerate((lines + [""])[:height - 1]):
+                screen.addnstr(y, 0, line, width - 1)
+            first = len(lines) + 1
+            room = max(1, height - first - 2)
+            top = max(0, cursor - room + 1)
+            for j, row in enumerate(rows[top:top + room]):
+                if first + j < height - 1:
+                    here = top + j == cursor
+                    screen.addnstr(first + j, 0, ("> " if here else "  ") + row, width - 1,
+                                   curses.A_REVERSE if here else 0)
+            screen.addnstr(height - 1, 0, footer, width - 1)
+            screen.refresh()
+
+        try:
+            return curses.wrapper(loop)
+        except curses.error:
+            return None
 
 
 def packages_value(data, selected):
