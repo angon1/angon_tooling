@@ -136,7 +136,8 @@ def test_summary_lists_the_repo_hooks_and_an_existing_claude_md(project):
     (project.root / "CLAUDE.md").write_text("mine\n")
     _, out = drive(project.root, [""] * 6)
     assert "svc: git hooks pre-push, commit-msg, pre-commit (existing ones chained);" in out
-    assert "they also check your own commits (bypass: --no-verify)" in out
+    assert ('they also check your own commits on task branches (feature/0001-...): subject '
+            '"[{task_id}] {short description}"; bypass: --no-verify') in out
     assert "existing CLAUDE.md: /angon-init asks, then backs it up to notes/angon_backup/ and replaces it" in out
     assert ".claude/settings.json" not in out.split("existing CLAUDE.md")[1].split("\n")[1]
     assert "Agents may:     commit each green step; push and PR when you ask; never merge; .env: never" in out
@@ -172,10 +173,41 @@ def test_cmd_wizard_skips_when_a_config_exists(project, monkeypatch, capsys):
     assert "config exists: no questions" in capsys.readouterr().out and not project.exists(DRAFT)
 
 
-def test_cmd_wizard_reconfigure_needs_a_config(project, capsys):
+def test_cmd_wizard_reconfigure_needs_a_config_or_a_draft(project, capsys):
     with pytest.raises(SystemExit):
         wizard.cmd_wizard(args(project.root, reconfigure=True))
-    assert "--reconfigure changes an existing config" in capsys.readouterr().err
+    assert "--reconfigure changes an existing config or draft" in capsys.readouterr().err
+
+
+def test_reconfigure_before_init_starts_from_the_draft(project, monkeypatch):
+    """B4: installed, config not applied yet: --reconfigure pre-fills from the draft, no reuse question."""
+    git_repo(project.root / "svc", {"main.py": ""})
+    drive(project.root, ["Polski", "", "+statusline", "", "push", "local", ""])
+    before = written(project)
+    draft, out = drive(project.root, [""] * 5, reconfigure=True)
+    assert draft == written(project) == before and "reuse it" not in out and "Found" not in out
+    monkeypatch.setattr("sys.stdin", Tty("\n\nask\n\n\n"))
+    wizard.cmd_wizard(args(project.root, reconfigure=True))
+    assert written(project) == {**before, "conventions": {"git": "ask"}}
+
+
+def test_reconfigure_from_a_skeleton_draft_offers_the_default_packages(project):
+    drive(project.root, ["Polish", "2"])
+    draft, _ = drive(project.root, [""] * 5, reconfigure=True)
+    assert draft["language"] == "Polish" and draft["packages"] == ["recommended"]
+
+
+@pytest.mark.parametrize("stop", [EOFError, KeyboardInterrupt])
+def test_ctrl_c_and_ctrl_d_abort_without_a_traceback(project, monkeypatch, capsys, stop):
+    """B8: Ctrl-D (EOFError) and Ctrl-C (KeyboardInterrupt) at any prompt."""
+    monkeypatch.setattr("sys.stdin", Tty(""))
+    def interrupted(prompt=""):
+        raise stop
+    monkeypatch.setattr("builtins.input", interrupted)
+    with pytest.raises(SystemExit) as exc:
+        wizard.cmd_wizard(args(project.root))
+    assert exc.value.code == 1 and "aborted, nothing written" in capsys.readouterr().err
+    assert not project.exists(DRAFT)
 
 
 def test_cmd_wizard_declined_exits_1(project, monkeypatch):
@@ -197,3 +229,47 @@ def test_the_preset_draft_passes_apply_config(project):
     git_repo(project.root / "svc", {"pyproject.toml": "[project]\ndependencies = ['fastapi']\n", "alembic.ini": ""})
     drive(project.root, [], preset="recommended")
     assert "created from notes/angon.config.draft.json" in project.angon("apply-config", str(project.root / DRAFT)).stdout
+
+
+def test_without_guards_nothing_claims_enforcement(project):
+    """Task #0154 B5: with the guards package off, the git question and the summary make no enforcement claims."""
+    git_repo(project.root / "svc", {"main.py": ""})
+    draft, out = drive(project.root, ["", "", "-guards", "", "", "", ""])
+    assert "guards" not in draft["packages"] and "recommended" not in draft["packages"]
+    assert "enforce it" not in out and "git hooks" not in out
+    assert "nothing enforces them (guards package off)" in out
+    assert "Agents may:     commit each green step; push and PR when you ask; never merge; .env: never " \
+           "(CLAUDE.md rules only: nothing enforces them)" in out
+
+
+def test_with_guards_the_git_question_names_the_permission_rules(project):
+    _, out = drive(project.root, [""] * 6)
+    assert "Claude Code permission rules enforce it" in out and "nothing enforces" not in out
+
+
+def test_reconfigure_drops_the_stale_repo_facts_line(project):
+    """B10: the repos of an existing config already have descriptions and test commands."""
+    project.config(packages=["recommended"], components=[], repos=TWO_REPOS)
+    _, out = drive(project.root, [""] * 5, reconfigure=True)
+    assert "Repos:          svc-api, svc-web\n" in out + "\n" and "descriptions and test commands" not in out
+    _, out = drive(project.root, ["n"] + [""] * 6)
+    assert "descriptions and test commands: /angon-init" not in out  # greenfield: no repos at all
+    git_repo(project.root / "svc", {"main.py": ""})
+    (project.root / DRAFT).unlink()
+    _, out = drive(project.root, [""] * 6)
+    assert "Repos:          svc (descriptions and test commands: /angon-init)" in out
+
+
+@pytest.mark.parametrize("deps, name", [('{"devDependencies": {"vite": "5"}}', "Vite"),
+                                        ('{"dependencies": {"next": "14"}}', "Next.js")])
+def test_env_local_with_a_vite_or_next_repo_warns(project, deps, name):
+    """B6: such a repo keeps real local secrets in .env.local; the warning names it."""
+    git_repo(project.root / "web", {"package.json": deps})
+    git_repo(project.root / "api", {"main.py": ""})
+    draft, out = drive(project.root, ["", "", "", "", "local", ""])
+    assert draft["env"] == {"access": "local"}
+    assert f"warning: web uses {name}" in out and "api uses" not in out
+    assert "repos[].env_access" in out
+    (project.root / DRAFT).unlink()
+    _, out = drive(project.root, [""] * 6)
+    assert "warning:" not in out  # forbidden: nothing to warn about

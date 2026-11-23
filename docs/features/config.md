@@ -13,8 +13,10 @@ A repo SHALL list its knowledge files (`stacks/<name>.md`, overlaid by `angon_lo
 and its detected technology tokens in `repos[].tech`. An unknown stack SHALL stop render naming the available ones.
 `discover` reports `tech` and `suggested_stacks` per repo (a stack is suggested when its `tech_tokens` meet the
 repo's tech) and `available_stacks`. It SHALL also report per repo `db` (`markers`: migration and schema files,
-`compose_services`: database images in its compose files) without `--deep`.
-Refs: ADR 0010, ADR 0023 · tasks #0130, #0148
+`compose_services`: database images in its compose files) without `--deep`, and at the top level
+`project_claude_files`: the project_dir `CLAUDE.md` when render did not write it (angon-adopt then proposes moving
+its rules to `CLAUDE.local.md`).
+Refs: ADR 0010, ADR 0023 · tasks #0130, #0148, #0154
 
 #### Scenario: unknown stack
 - **GIVEN** a repo with `"stacks": ["cobol"]`
@@ -30,6 +32,11 @@ Refs: ADR 0010, ADR 0023 · tasks #0130, #0148
 - **GIVEN** a repo with `alembic.ini` and a compose service on image `postgres`
 - **WHEN** `angon.py discover` runs without `--deep`
 - **THEN** the repo has `"db": {"markers": ["alembic.ini"], "compose_services": ["postgres"]}`
+
+#### Scenario: the user's own project CLAUDE.md
+- **GIVEN** a project_dir `CLAUDE.md` that is not in the manifest
+- **WHEN** `angon.py discover` runs
+- **THEN** `"project_claude_files"` is `["CLAUDE.md"]`; after `render --adopt` it is `[]`
 
 ### Requirement: Packages and components select the enabled components as a set
 The config SHALL name its components with `packages` (required, a list that may be empty, of package and preset
@@ -126,7 +133,12 @@ Refs: ADR 0023 · task #0148
 #### Scenario: init skills already installed
 - **GIVEN** `.claude/skills/angon-init` exists
 - **WHEN** `install.sh` runs without `--force` or `--reconfigure`
-- **THEN** it exits 1 naming both flags before any question
+- **THEN** it exits 1 before any question, naming `--reconfigure` (and `--force`) when a config or draft exists,
+  else only `--force`
+
+#### Scenario: Ctrl-C or Ctrl-D at a prompt
+- **WHEN** the user presses Ctrl-C or Ctrl-D at any question
+- **THEN** the wizard prints `aborted, nothing written` with no traceback, exits 1 and writes no draft
 
 #### Scenario: existing draft
 - **GIVEN** a draft
@@ -137,6 +149,18 @@ Refs: ADR 0023 · task #0148
 - **GIVEN** answer 2 to "How do you want to configure angon?"
 - **THEN** the draft holds only `schema_version`, `project_name`, `language`, `components` and `repos`, and
   `init-step` then lists every other choice as missing
+
+#### Scenario: summary follows the chosen packages
+- **GIVEN** repos with task branches and the `guards` package
+- **THEN** the summary names the git hooks and the commit format they check on task branches
+- **GIVEN** the `guards` package removed
+- **THEN** the git question and the summary say the git rules are CLAUDE.md rules only (nothing enforces them)
+
+#### Scenario: env local with a Vite or Next.js repo
+- **GIVEN** a repo whose tech has `vite` or `next`
+- **WHEN** the user answers `local` to the env question
+- **THEN** the wizard prints a warning naming that repo (its `.env.local` holds real secrets) and
+  `repos[].env_access`
 
 #### Scenario: detected database
 - **GIVEN** a repo with `alembic.ini`
@@ -159,10 +183,11 @@ Refs: ADR 0023 · task #0148
 - **THEN** the wizard exits 1 with `--preset: guards needs tasks`
 
 ### Requirement: --reconfigure starts from the config
-`install.sh --reconfigure` SHALL need an existing config, run the wizard with the config's values as defaults,
+`install.sh --reconfigure` SHALL need an existing config or draft, run the wizard with the draft's values (not
+applied yet, so the newest answers) or else the config's values as defaults, with no reuse question,
 keep every key the wizard does not ask, drop each `repos[].git` equal to the git default shown, and not reinstall
 the init skills.
-Refs: ADR 0023 · task #0148
+Refs: ADR 0023 · task #0148 · task #0154
 
 #### Scenario: defaults are the current values
 - **GIVEN** a config with language `Polish` and every repo at `git: push`
@@ -173,6 +198,12 @@ Refs: ADR 0023 · task #0148
 - **GIVEN** a rendered project
 - **WHEN** `install.sh --reconfigure --preset recommended,statusline` runs
 - **THEN** the draft has packages `["recommended", "statusline"]` and bootstrap does not run
+
+#### Scenario: before /angon-init
+- **GIVEN** `install.sh` ran (a draft, no config)
+- **WHEN** `install.sh --reconfigure` runs and the user presses Enter on every question
+- **THEN** the draft is unchanged; the summary's repo line drops "descriptions and test commands" once every repo
+  has both
 
 ### Requirement: options.json matches the code
 `options.json` SHALL hold one entry per user-facing config key (`key`, `component`, `ask`, and for asked keys

@@ -4,8 +4,9 @@ Lightweight, modular Claude Code tooling for multi-repo projects. You clone it i
 (a plain, non-git working dir). It then generates a **coordinator instance** there: `CLAUDE.md` plus
 `.claude/` (skills, agents, hooks). Claude runs in project_dir as the coordinator, and delegates work
 per repo. In your repos it adds only git hooks (git-guard: `pre-push`, `commit-msg`, `pre-commit` in each repo
-with task branches; a hook you already have is kept and chained). They check your own commits too; bypass one with
-`git commit --no-verify`.
+with task branches; a hook you already have is kept and chained). On a task branch (`feature/0001-...`) they check
+your own commits too (subject `[{task_id}] ...`, tests green); bypass one with `git commit --no-verify`. Your commits
+on `main` or any other branch keep their own subjects; pushes to the base branch are always rejected.
 
 ```
 project_dir/
@@ -42,12 +43,13 @@ the link). It writes `notes/angon.config.draft.json` (the answers only, never `.
 ```
 ./angon_tooling/install.sh [--preset <names>] [--reconfigure] [--force] [--help]
   --preset a,b    answer every question: these packages/presets, defaults for the rest (no terminal needed)
-  --reconfigure   change the answers of an existing config (pre-filled); /angon-init applies them
+  --reconfigure   change the answers of the config or the draft (pre-filled); /angon-init applies them
   --force         reinstall the init skills when they exist
 ```
 Without a terminal (CI, evals) the wizard needs `--preset`, e.g. `--preset recommended`. With a config in place
 (a teammate's `setup_<project>.sh`) it asks nothing. If the init skills already exist, install.sh stops before
-the first question.
+the first question and names the flag that works (`--reconfigure` to change your answers). Ctrl-C at a question
+writes nothing.
 
 `/angon-init` then completes and installs the config and renders the full instance (`CLAUDE.md`, the rest of `.claude/`,
 `tasks/`, `notes/`, `docs/`). Restart Claude after that first render so the generated CLAUDE.md, agents,
@@ -172,14 +174,25 @@ disabled component) are removed. Pre-existing files are never overwritten silent
 and `CLAUDE.local.md`, which are never touched.
 
 ## Uninstall
-Run from project_dir. It deletes every file render generated (the manifest lists them) and removes our git hooks
+Run from project_dir. It deletes every file render generated (the manifest lists them) and the generated task
+views (status page, `tasks/tasks_map.json`, `tasks/ROADMAP.html`), restores the files render took over (your
+`CLAUDE.md`, `.claude/settings.json`: the newest copy of each in `notes/angon_backup/`) and removes our git hooks
 from your repos, restoring a hook of yours that ours chained. `tasks/`, `notes/`, `docs/` and your own
 `CLAUDE.local.md`, `.claude/settings.local.json` stay.
 ```python
-import json, pathlib, subprocess
+import json, pathlib, shutil, subprocess
 manifest = json.loads(pathlib.Path(".claude/angon/manifest.json").read_text())
-for f in manifest.get("files", []):
+cfg = json.loads(pathlib.Path(".claude/angon.config.json").read_text())
+status_page = cfg.get("layout", {}).get("status_page", "tasks/STATUS.md")
+for f in manifest.get("files", []) + [status_page, "tasks/tasks_map.json", "tasks/ROADMAP.html"]:
     pathlib.Path(f).unlink(missing_ok=True)
+backups = pathlib.Path("notes/angon_backup")
+for stamp in sorted(d for d in backups.iterdir() if d.is_dir()) if backups.is_dir() else []:
+    for f in sorted(stamp.rglob("*")):  # oldest stamp first: the newest copy of a file wins
+        if f.is_file():
+            target = f.relative_to(stamp)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(f, target)
 for repo in manifest.get("git_hooks", []):
     git_dir = subprocess.run(["git", "-C", repo, "rev-parse", "--git-common-dir"],
                              capture_output=True, text=True).stdout.strip()
@@ -192,7 +205,8 @@ for repo in manifest.get("git_hooks", []):
                 orig.rename(hook)
 ```
 Then `rm -r .claude/angon .claude/angon.config.json` and remove the empty dirs left in `.claude/` (and
-`angon_tooling/` when you are done with it).
+`angon_tooling/` when you are done with it). Left for you to delete or keep: `notes/angon_backup/`, a `Makefile`
+from `/angon-ops-setup` (its targets call `.claude/angon/bin/envrun`) and `docs/project-map.md`.
 
 ## Components
 Each component in `components/<name>/` is self-contained and optional (`core` is always on); the config keys
@@ -206,7 +220,7 @@ Each component in `components/<name>/` is self-contained and optional (`core` is
 | `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported: product, request flow, local run) + `angon-update-project-map` skill; `bin/code_index.py` (deterministic code index: `build`, `query`, `explain`; ADR 0014) |
 | `specialists` | `angon-<alias>-specialist` agent per repo + path-scoped `.claude/rules/angon-repo-<alias>.md`, built from the repo's stacks (`repos[].stacks`): stack rules and `repos[].rules` go only into the repo rule (it loads for any agent that reads the repo's files; the agent points to it), stack knowledge only into the agent |
-| `git-guard` | Git hooks installed by render in every repo with task branches: `pre-push` (L2: rejects pushes that update or delete the base branch) `commit-msg` (rejects a subject that does not match `conventions.commit_format`; merge/revert/fixup subjects pass; a format with no known pattern is not checked) and, with the `tasks` component, `pre-commit` (ADR 0019: on a task branch the commit's tree needs a green `tasks.py test` record of test and lint; off with `git_guard.commit_gate: false`; a commit in a linked worktree (`isolation: "worktree"`) matches no configured repo path and passes, a known limit). All apply to human commits and pushes too, `--no-verify` is the human way out; an existing hook is chained, `core.hooksPath` skips them with a warning, trunk repos get none. Plus a PreToolUse hook: no PR merges (`gh pr merge`, `gh api` REST/GraphQL; plus `permissions.deny` rules for `gh pr merge`), no switching off the pre-push hook (`--no-verify` / `core.hooksPath` on a push that may reach the base, `core.hooksPath` writes, `send-pack`, `http-push`) or the commit hooks (`git commit --no-verify` / `-n`, `-c core.hooksPath` on a commit), no local moves of the base branch (merge, rebase, cherry-pick, commit, reset, `branch -f`; trunk repos exempt), no pushes that update or delete it (trunk repos: no force-push or deletion of it), no Claude co-author trailers and hides Claude Code attribution (both off with `git_guard.hide_attribution: false`); it also looks behind wrappers, `VAR=` prefixes, one level of `sh -c` / `eval` and xargs; plausible mistakes only, what it cannot read passes (ADR 0004) |
+| `git-guard` | Git hooks installed by render in every repo with task branches: `pre-push` (L2: rejects pushes that update or delete the base branch) `commit-msg` (on a task branch `{type}/{NNNN}-...`, rejects a subject that does not match `conventions.commit_format`; merge/revert/fixup subjects pass; a format with no known pattern is not checked) and, with the `tasks` component, `pre-commit` (ADR 0019: on a task branch the commit's tree needs a green `tasks.py test` record of test and lint; off with `git_guard.commit_gate: false`; a commit in a linked worktree (`isolation: "worktree"`) matches no configured repo path and passes, a known limit). All apply to human commits and pushes too, `--no-verify` is the human way out; an existing hook is chained, `core.hooksPath` skips them with a warning, trunk repos get none. Plus a PreToolUse hook: no PR merges (`gh pr merge`, `gh api` REST/GraphQL; plus `permissions.deny` rules for `gh pr merge`), no switching off the pre-push hook (`--no-verify` / `core.hooksPath` on a push that may reach the base, `core.hooksPath` writes, `send-pack`, `http-push`) or the commit hooks (`git commit --no-verify` / `-n`, `-c core.hooksPath` on a commit), no local moves of the base branch (merge, rebase, cherry-pick, commit, reset, `branch -f`; trunk repos exempt), no pushes that update or delete it (trunk repos: no force-push or deletion of it), no Claude co-author trailers and hides Claude Code attribution (both off with `git_guard.hide_attribution: false`); it also looks behind wrappers, `VAR=` prefixes, one level of `sh -c` / `eval` and xargs; plausible mistakes only, what it cannot read passes (ADR 0004) |
 | `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command; the git level as `ask`/`allow` rules for commit, push and `gh pr create` (ADR 0005); plus `permissions.allow/ask/deny` from the config |
 | `session-status` | SessionStart hook: in-progress tasks (+ newest handoff), the queue, standing orders of in-progress milestones, another coordinator session active in the last 10 min, repo branches (trunk repos may be dirty), stale database maps, stale instance |
 | `hud` | opt-in status line (`statusLine` entry + `bin/statusline.py`, ADR 0012): in-progress task(s) with the next unchecked step of the memo's Plan, model, context % (yellow 70, red 85), branch of the task's repos (`*` dirty, `≠` wrong branch), 5h / weekly usage when Claude Code sends it, plus a `UserPromptSubmit` hook that warns before the 5h limit; never fails, fits `COLUMNS`; `hud.max_tasks` sets how many tasks it lists. Needs `tasks` |

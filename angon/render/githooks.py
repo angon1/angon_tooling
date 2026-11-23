@@ -7,6 +7,7 @@ from pathlib import Path
 from angon.components import CODE_DIRS
 from angon.config.base import COMMIT_PATTERNS, DEFAULT_COMMIT_FORMAT
 from angon.render.overlay import component_file
+from angon.tasks.store import task_types
 
 
 GIT_HOOKS = ("pre-push", "commit-msg", "pre-commit")  # git-guard's githooks/<name>: installed into .git/hooks of every repo with task branches
@@ -30,15 +31,21 @@ def wanted_git_hooks(cfg, enabled):
     return tuple(n for n in GIT_HOOKS if n != "pre-commit" or gate)
 
 
+def task_branch_pattern(cfg):
+    """The POSIX ERE of a task branch, `{type}/{NNNN}-...` with the configured task types (store.derive_branch)."""
+    return f"^({'|'.join(task_types(cfg))})/[0-9]+-"
+
+
 def git_hook_text(name, cfg, project_dir):
     """The hook file for this config: components/git-guard/githooks/<name> with @BASE_REF@, and the shell-quoted
-    @SUBJECT_RE@, @COMMIT_FORMAT@ and @TASKS_PY@ (the instance's tasks.py, absolute) filled in."""
+    @SUBJECT_RE@, @COMMIT_FORMAT@, @TASK_BRANCH_RE@ and @TASKS_PY@ (the instance's tasks.py, absolute) filled in."""
     conv = cfg.get("conventions", {})
     fmt = conv.get("commit_format", DEFAULT_COMMIT_FORMAT)
     return (component_file("git-guard", f"githooks/{name}").read_text()
             .replace("@BASE_REF@", f"refs/heads/{conv.get('base_branch', 'main')}")
             .replace("@SUBJECT_RE@", shlex.quote(commit_pattern(fmt)))
             .replace("@COMMIT_FORMAT@", shlex.quote(fmt))
+            .replace("@TASK_BRANCH_RE@", shlex.quote(task_branch_pattern(cfg)))
             .replace("@TASKS_PY@", shlex.quote(str(Path(project_dir).resolve() / CODE_DIRS["bin"] / "tasks.py"))))
 
 

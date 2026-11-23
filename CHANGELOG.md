@@ -70,6 +70,22 @@ version.
 - config keys `hud.usage_warn_at`, `hud.usage_warn_at_high_context`, `hud.usage_warn_at_weekly` (task #0145).
 - `tasks.py stats`: the "fix within 14 days" outcome metric and its `fix_within_14d` JSON key (task #0145; noisy).
 
+### Fixed
+- Wizard/init UX fixes from the first-install review (task #0154):
+  - the commit-msg hook checks the subject only on task branches (`{type}/{NNNN}-...` with the configured task
+    types): your own commits on the base branch or any other branch keep free-form subjects (ADR 0006 amended);
+    the wizard summary names the commit format.
+  - `install.sh --reconfigure` before `/angon-init` (a draft, no config) starts from the draft instead of
+    refusing; the "already exists" error names the flag that works; Ctrl-C / Ctrl-D in the wizard print
+    `aborted, nothing written` instead of a traceback; errors no longer print before earlier stdout lines.
+  - with the `guards` package off, the git question and the summary say the git rules are not enforced; env
+    `local` with a Vite/Next.js repo prints a warning naming it (label reason fixed; discover reports `vite` from
+    package.json); the `--reconfigure` summary drops "descriptions and test commands" when the repos have them.
+  - `discover` reports `project_claude_files` (your own project_dir `CLAUDE.md`), and angon-adopt proposes moving
+    its rules to `CLAUDE.local.md` before render replaces it.
+  - README Uninstall: the snippet also restores the files render backed up (your `CLAUDE.md`,
+    `.claude/settings.json`) and removes the generated `tasks/` views; it names what is left for you.
+
 ## [0.7.0] - 2026-11-23
 M5a Repo layout: modules are components (`components/`, ADR 0011 `component.json`), the instance logic lives in the
 `angon/` library, stack profiles are stacks, `packages.json` groups the components (config schema 3), and a disabled

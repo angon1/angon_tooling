@@ -40,6 +40,7 @@ COMMIT_PATTERNS = {
 
 
 def die(msg):
+    sys.stdout.flush()  # earlier stdout lines first when both streams go to one terminal or pipe
     print(f"angon: error: {msg}", file=sys.stderr)
     sys.exit(1)
 

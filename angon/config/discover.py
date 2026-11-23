@@ -4,7 +4,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from angon.config.base import COMMIT_PATTERNS, CONFIG_REL, ENV_EXAMPLES, LOCAL_DIR, TOOLING_ROOT
+from angon.config.base import COMMIT_PATTERNS, CONFIG_REL, ENV_EXAMPLES, LOCAL_DIR, MANIFEST_REL, TOOLING_ROOT
 from angon.render import overlay
 from angon.render.context import load_stacks, suggest_stacks
 from angon import packages
@@ -57,7 +57,7 @@ def stack_markers(repo):
         try:
             deps = json.loads(pkg.read_text())
             names = {**deps.get("dependencies", {}), **deps.get("devDependencies", {})}
-            found += [s for s in ("react", "vue", "svelte", "next") if s in names and s not in found]
+            found += [s for s in ("react", "vue", "svelte", "next", "vite") if s in names and s not in found]
         except json.JSONDecodeError:
             pass
     for f in ("pyproject.toml", "requirements.txt"):
@@ -78,6 +78,14 @@ def description_candidates(project_dir):
     return sorted(str(p.relative_to(project_dir)) for p in notes.iterdir()
                   if p.is_file() and p.suffix.lower() in (".md", ".txt", "")
                   and any(h in p.name.lower() for h in DESCRIPTION_HINTS))
+
+
+def project_claude_files(project_dir):
+    """The project_dir CLAUDE.md when render did not write it (not in the manifest): the user's own rules, which
+    adopt offers to move into CLAUDE.local.md before render backs the file up and replaces it."""
+    manifest = project_dir / MANIFEST_REL
+    owned = json.loads(manifest.read_text()).get("files", []) if manifest.exists() else []
+    return [f for f in ("CLAUDE.md",) if (project_dir / f).is_file() and f not in owned]
 
 
 def suggest_mode(configured, repos, descriptions):
@@ -377,6 +385,7 @@ def cmd_discover(args):
         "tooling_root": str(TOOLING_ROOT),
         "config_exists": config_exists,
         "description_candidates": descriptions,
+        "project_claude_files": project_claude_files(project_dir),
         "repos": repos,
         "non_repo_dirs": other,
         "available_stacks": {n: s["description"] for n, s in stacks.items()},

@@ -33,6 +33,9 @@ Run `python3 angon_tooling/scripts/angon.py discover --deep`. Per repo with code
 If `$ARGUMENTS` names a description file, or `description_candidates` lists one, read it too: it outranks
 inference for roles and intent.
 
+`project_claude_files` lists the user's own project_dir `CLAUDE.md` (one render did not write). Read it yourself:
+render will back it up to `notes/angon_backup/` and replace it, so its rules are lost unless they move.
+
 Across repos it also reports a **proposed contract registry** (ADR 0013), top-level keys, absent when
 nothing was found:
 - `contracts`: files with the same committed bytes in several repos, in the config's `contracts` shape.
@@ -82,6 +85,9 @@ For a single small repo (`tracked_files` < 200) you may read it yourself instead
   could not settle (a provider picked by age, a `file` contract that may be a test fixture) as questions.
 - **Project map:** worth writing now (`/angon-update-project-map`, costs some tokens)? Say so and let the user
   choose. The code index is built in any case (`code_index.py build`, no tokens).
+- **Your project CLAUDE.md** (only when `project_claude_files` lists it): its rules in a short list, each marked
+  keep (moves to `CLAUDE.local.md`, which loads next to the generated CLAUDE.md), covered (angon already says
+  it) or conflict (with the reason). Propose writing the kept ones to `CLAUDE.local.md`.
 - **Questions:** only what could not be inferred, each with a proposed answer.
 
 Show the user the path and a short summary, and ask for approval or corrections, in one message.
@@ -89,7 +95,9 @@ Show the user the path and a short summary, and ask for approval or corrections,
 ## 4. Init
 After approval, write the approved facts into `notes/angon.config.draft.json`: the project description, per repo
 the description, alias, stacks, test and lint commands, `spec` and rules, the conventions and `system_env`, and
-the package additions the user accepted. Facts first: without them init-step reports `adopt` again. Then read
+the package additions the user accepted. With the user's yes to the kept CLAUDE.md rules, write them to
+`CLAUDE.local.md` in project_dir (append when it exists). Facts first: without them init-step reports `adopt`
+again. Then read
 `.claude/skills/angon-init/SKILL.md` and continue at its step 2 with `notes/project_scan.md` as the source;
 init-step must now say `init` or `complete`. Offer `/angon-update-project-map` in the final report if the user
 agreed (it exists only after a restart).
