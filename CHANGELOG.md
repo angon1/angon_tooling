@@ -19,6 +19,9 @@ version.
   in `angon/usage.py`). A config that still sets one of the removed keys stops render and `apply-config`.
   Migration: delete `hud.usage_warn_at`, `hud.usage_warn_at_high_context` and `hud.usage_warn_at_weekly` from
   `.claude/angon.config.json`.
+- Golden render baselines (dev only, task #0146): normalised text snapshots in `tests/golden/render_<case>/` instead of
+  sha256 per file, so a diff shows the prompt change; verbatim copies are compared with their source. The `EXPECTED`
+  list of `tests/test_golden_render.py` is gone; re-record with `python3 scripts/golden.py record`.
 
 ### Removed
 - config keys `hud.usage_warn_at`, `hud.usage_warn_at_high_context`, `hud.usage_warn_at_weekly` (task #0145).

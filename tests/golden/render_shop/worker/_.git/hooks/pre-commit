@@ -1,0 +1,14 @@
+#!/bin/sh
+# angon-pre-commit: installed by angon_tooling render (git-guard component, ADR 0019).
+# Do not edit: render rewrites it. A hook that was here before is kept as pre-commit.angon-orig and runs after this check.
+tasks=<ROOT>/.claude/angon/bin/tasks.py
+if [ -f "$tasks" ]; then
+  python3 "$tasks" commit-gate "$PWD" || exit 1
+else
+  echo "angon pre-commit: warning: $tasks not found (project moved?): commit not checked. Re-render the project." >&2
+fi
+orig="$(dirname "$0")/pre-commit.angon-orig"
+if [ -x "$orig" ]; then
+  exec "$orig" "$@"
+fi
+exit 0

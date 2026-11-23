@@ -46,8 +46,8 @@ A hook imports only its own module, never `angon.render` or `angon.config`.
 3. Text needed only when another component is on goes in a `{{#other}}…{{/other}}` section.
 4. Add it to exactly one package in `packages.json`; its `requires` must come earlier in the declaration order.
 5. Tests: logic in `tests/test_<area>.py`; update `tests/test_packages.py` (package list, pinned cross-package
-   needs); `tests/test_disabled_component.py` picks it up by itself; add the changed rendered files to `EXPECTED` in
-   `tests/test_golden_render.py`. The README components table gets a row.
+   needs); `tests/test_disabled_component.py` picks it up by itself; re-record the golden (below). The README
+   components table gets a row.
 
 ## Add a stack
 Add `stacks/<name>.md` with frontmatter `description` and `tech_tokens` (matched against the tech that
@@ -57,7 +57,8 @@ Add `stacks/<name>.md` with frontmatter `description` and `tech_tokens` (matched
 - Suite: `uv run --no-project --python 3.13 --with pytest pytest -q tests`. The live-Postgres test of `dbmap`
   runs only with `ANGON_TEST_PG_URI` set to a throwaway database (it drops the `public` schema).
 - Matrix, the release gate (ADR 0002): `python3 scripts/test_matrix.py` (3.12, 3.13, 3.14).
-- Golden: `python3 scripts/golden.py record <shop|playground|tasks>`, re-recorded at milestone close.
+- Golden: `python3 scripts/golden.py record [shop|playground|tasks]` re-records the render text snapshots (default)
+  or the `tasks.py` golden; review the git diff (architecture, `scripts/golden.py`).
 - Fixture: `python3 scripts/make_fixture.py <target> [--render | --bare]`.
 - Evals (real model usage, by hand): `python3 scripts/run_evals.py <scenario> --out DIR`; see
   [evals/README.md](../evals/README.md).
