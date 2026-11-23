@@ -84,6 +84,12 @@ def local_overrides():
     return out
 
 
+def outdated_overrides(old_overrides):
+    """The overlay paths whose upstream file changed since the last render (`old_overrides`: the manifest's
+    `local_overrides`). Needs use_local_overlay first."""
+    return [rel for rel, sha in local_overrides().items() if rel in old_overrides and old_overrides[rel] != sha]
+
+
 def rename_warnings(project_dir, removed, outputs, renames):
     """One line per project-owned top-level file that still names a generated file this render removed.
     Printed only by the render that removes it; project-owned files are never patched."""
