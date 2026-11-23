@@ -46,7 +46,7 @@ Refs: ADR 0005, ADR 0008, task #0023, task #0050
 
 ### Requirement: Config rules pass through
 Render SHALL append `permissions.allow`, `permissions.ask` and `permissions.deny` from the config to the
-rendered rules, and keep the `ask` rules of other modules (db write servers) next to the git level rules.
+rendered rules, and keep the `ask` rules of other components (db write servers) next to the git level rules.
 Refs: task #0023
 
 #### Scenario: project ask rule

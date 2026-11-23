@@ -14,7 +14,8 @@ from angon.config.load import claude_md_words_soft_limit, layout, load_config
 from angon.overlay import overlay_digest
 from angon.render import overlay
 from angon.render.githooks import git_hooks, inside_project
-from angon.render.overlay import component_meta, local_overrides, rename_warnings, use_local_overlay
+from angon.render.overlay import (available_components, component_meta, local_overrides, rename_warnings,
+    use_local_overlay)
 from angon.render.plan import claude_md_soft_limit_warning, expand_repos, plan_outputs
 from angon.render.state import STATE_REL, prune_state
 
@@ -132,7 +133,7 @@ def cmd_render(args):
 
     seeded = [rel for rel in sorted(seeds) if not (project_dir / rel).exists()]
     kept_seeds = []  # seeds of the components this render disables: project-owned, never deleted (ADR 0022)
-    for name in sorted(set(old_enabled or []) - set(enabled)):
+    for name in sorted((set(old_enabled or []) - set(enabled)) & set(available_components())):  # a gone one: no seeds
         for spec in component_meta(name).get("templates", {}).values():
             if spec["kind"] == "seed":
                 kept_seeds += [(dest, name) for dest in expand_repos(spec["dest"], cfg) if (project_dir / dest).exists()]

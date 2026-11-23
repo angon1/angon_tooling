@@ -146,7 +146,8 @@ The instance is regenerated, never patched. Edit `angon_tooling/` (or `.claude/a
 ```bash
 python3 angon_tooling/scripts/angon.py render   # or /angon-init --regenerate
 ```
-Every generated file is recorded in `.claude/angon/manifest.json`. Files no longer produced (e.g. from a
+A new minor version can need config or `angon_local/` edits: read the CHANGELOG "Migration from ..." of the
+version first, or pin the instance to a release tag (`git -C angon_tooling checkout vX.Y.Z`). Every generated file is recorded in `.claude/angon/manifest.json`. Files no longer produced (e.g. from a
 disabled component) are removed. Pre-existing files are never overwritten silently: `render` refuses, and
 `--adopt` backs them up to `notes/angon_backup/` first. Your own overrides go in `.claude/settings.local.json`
 and `CLAUDE.local.md`, which are never touched.
@@ -209,15 +210,19 @@ The one preset, `recommended`, is tasks, guards, specialists, maps, docs, enviro
 Component layout (all parts optional except `component.json`):
 ```
 component.json   {"description": ..., "requires": [...], "skills": {"<skill>": "use it when ..."},
-                  "renamed": {...}, "templates": {"<file>": {"dest": ..., "kind": "managed|seed"}}}
+                  "renamed": {...}, "templates": {"<file>": {"dest": ..., "kind": "managed|seed"}},
+                  "state": ["<file under .claude/angon/state/>"]}
                  (schema: ADR 0011, checked at render; skills → the routing table in CLAUDE.md, every skill needs
-                 an entry, a test checks it; every file under templates/ is declared)
+                 an entry, a test checks it; every file under templates/ is declared; render deletes state files
+                 no enabled component declares, ADR 0022)
 templates/<src>  every file to copy, at its declared "dest" (relative to project_dir, may hold __repo__):
                  managed -> copied byte for byte on every render, manifest-tracked (the exec bit comes along;
                             e.g. .claude/angon/templates/memo.md, angon-get-fresh-main.sh)
                  seed    -> written once if missing (.md rendered), then project-owned; never overwritten
                             (e.g. docs/project-map.md, Makefile)
 claude.md        fragment appended to the generated CLAUDE.md ({{var}} placeholders rendered)
+                 (in every rendered text, {{#<component>}}...{{/<component>}} is kept only when that component is
+                 enabled, ADR 0022)
 skills/<name>/   -> .claude/skills/<name>/   (.md rendered)
 agents/*.md      -> .claude/agents/           (rendered)
 rules/*.md       -> .claude/rules/            (rendered)

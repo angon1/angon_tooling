@@ -6,7 +6,10 @@ import golden
 
 # every intended difference from the baseline (tests/golden/render_<case>.json), re-recorded at each milestone close
 # re-recorded at M5a close, task #0141 (2026-11-23)
-EXPECTED = {}
+EXPECTED = {
+    ".claude/angon/lib/angon/render/commands.py": "changed",  # #0142: render after a vanished component
+    ".claude/angon/lib/angon/config/load.py": "changed",  # #0142: MIGRATE_FROM_2 follows the CHANGELOG order
+}
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
 PER_CASE = {}
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}

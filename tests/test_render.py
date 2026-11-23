@@ -1,5 +1,6 @@
 import json
 import re
+import shutil
 
 import pytest
 
@@ -315,7 +316,7 @@ def test_schema_2_config_stops_with_the_migration_steps(project):
     project.config(**{**cfg, "schema_version": 2})
     out = project.angon("render", check=False)
     assert out.returncode == 1 and "schema_version 2" in out.stderr
-    for step in ('"schema_version": 3', '"modules" -> "packages": [] and "components"', '"profiles" -> "stacks"', '"stack" -> "tech"', "angon_local/profiles/ -> angon_local/stacks/",
+    for step in ('"schema_version": 3', '"modules" -> "packages": [] and "components"', '"profiles" -> "stacks"', '"stack" -> "tech"', "angon_local/ moves it to the new layout first",
                  "apply-config notes/angon.config.draft.json"):
         assert step in out.stderr, step
     assert not project.exists("CLAUDE.md")
@@ -1016,6 +1017,25 @@ def test_render_validates_component_json_of_every_component(project):
     override.write_text("local rule\n")
     project.angon("render")  # a local file at an upstream path is an override, not a second owner
     assert "local rule" in project.read(".claude/rules/angon-tooling.md")
+
+
+def test_render_after_a_rendered_local_component_was_deleted(project):
+    """Opus M5a review S1 (task #0142): a component of the last render that no longer exists has nothing to name."""
+    team = project.root / "angon_local/components/team"
+    (team / "skills/angon-team-release").mkdir(parents=True)
+    (team / "component.json").write_text(json.dumps({"description": "team", "requires": [],
+                                                     "skills": {"angon-team-release": "cut a release"}}))
+    (team / "skills/angon-team-release/SKILL.md").write_text("---\nname: angon-team-release\ndescription: x\n---\nr\n")
+    project.config(components=["core", "team"])
+    project.angon("render")
+    assert project.exists(".claude/skills/angon-team-release/SKILL.md")
+    shutil.rmtree(project.root / "angon_local")
+    project.config(components=["core"])
+    out = project.angon("render").stdout
+    assert "components changed: -team" in out and "- .claude/skills/angon-team-release/SKILL.md" in out
+    assert not project.exists(".claude/skills/angon-team-release")
+    assert json.loads(project.read(".claude/angon/manifest.json"))["components"] == ["core"]
+    project.angon("render")  # the manifest was saved: no conflict with its own files
 
 
 # --- task #0137: config packages + components (ADR 0021) ---------------------------------------------------------
