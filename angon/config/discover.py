@@ -2,6 +2,7 @@
 import json
 import re
 import subprocess
+from collections import Counter
 from pathlib import Path
 
 from angon.config.base import COMMIT_PATTERNS, CONFIG_REL, ENV_EXAMPLES, LOCAL_DIR, MANIFEST_REL, TOOLING_ROOT
@@ -107,11 +108,15 @@ def infer_commit_convention(subjects):
     counts = {name: sum(1 for s in subjects if re.match(rx, s)) for name, (rx, _) in COMMIT_PATTERNS.items()}
     best = max(counts, key=counts.get) if subjects else None
     dominant = best if best and counts[best] >= 0.6 * len(subjects) else None
+    proposed = COMMIT_PATTERNS[dominant][1] if dominant else None
+    if proposed and "{key}" in proposed:  # the project key of the ticket subjects: {ticket} is the number (ADR 0024)
+        keys = Counter(re.match(r"\[?([A-Z][A-Z0-9]+)-", s)[1] for s in subjects if re.match(COMMIT_PATTERNS[dominant][0], s))
+        proposed = proposed.replace("{key}", keys.most_common(1)[0][0])
     return {
         "sampled": len(subjects),
         "matches": {k: v for k, v in counts.items() if v},
         "dominant": dominant,
-        "proposed_commit_format": COMMIT_PATTERNS[dominant][1] if dominant else None,
+        "proposed_commit_format": proposed,
         "examples": subjects[:5],
     }
 

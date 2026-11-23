@@ -8,7 +8,7 @@ import re
 
 from angon.tasks.graph import readiness, work_parents
 from angon.tasks.mapfile import ICON
-from angon.tasks.store import PLANNING_TYPES, TaskError, all_meta, find_task, load_config
+from angon.tasks.store import ID_RE, PLANNING_TYPES, TaskError, all_meta, find_task, id_key, load_config
 
 OPEN = ("in_progress", "blocked", "planned")
 SECTIONS = (("done", "Done"), ("in_progress", "In progress"), ("blocked", "Blocked"), ("planned", "Planned"),
@@ -43,12 +43,12 @@ class Roadmap:
         for t in self.tasks.values():
             self.kids.setdefault(t.get("parent"), []).append(t)
         for v in self.kids.values():
-            v.sort(key=lambda t: t["id"])
+            v.sort(key=lambda t: id_key(t["id"]))
         self.parents = work_parents(self.tasks)
         self.order = self._order()
 
     def _order(self):
-        all_ms = sorted(i for i, t in self.tasks.items() if t.get("type") == "milestone")
+        all_ms = sorted((i for i, t in self.tasks.items() if t.get("type") == "milestone"), key=id_key)
         ms = [i for i in all_ms if self.tasks[i]["status"] != "idea"]
         deps = {i: [d for d in self.tasks[i].get("depends_on") or [] if d in ms and d != i] for i in ms}
         out = []
@@ -116,7 +116,7 @@ class Roadmap:
             seen.add(t["id"])
             out.append(t)
             stack += self.kids.get(t["id"], [])
-        return sorted(out, key=lambda t: t["id"])
+        return sorted(out, key=lambda t: id_key(t["id"]))
 
     def work(self, mid):
         """Descendants that are real work: no planning containers, no ideas."""
@@ -133,7 +133,7 @@ class Roadmap:
     def resolve(self, ref):
         """A milestone id from a task id ('0003') or a label ('M2', 'm2', '2', 'M2.5'); TaskError otherwise."""
         ref = ref.strip()
-        if re.fullmatch(r"\d{4}", ref) and ref in self.tasks:
+        if ID_RE.fullmatch(ref) and ref in self.tasks:
             if self.tasks[ref].get("type") != "milestone":
                 raise TaskError(f"task {ref} is a {self.tasks[ref].get('type') or 'task'}, not a milestone")
             return ref
@@ -173,7 +173,7 @@ def load(project_dir):
 
 
 def backlog_tasks(rm):
-    return [t for t in sorted(rm.tasks.values(), key=lambda t: t["id"])
+    return [t for t in sorted(rm.tasks.values(), key=lambda t: id_key(t["id"]))
             if t["status"] in OPEN and t.get("type") not in PLANNING_TYPES and rm.milestone_of(t["id"]) is None]
 
 
@@ -262,7 +262,7 @@ def view_backlog(rm):
 
 def view_ideas(rm):
     """Doc: every idea, grouped by milestone (roadmap order), then unassigned."""
-    ideas = sorted((t for t in rm.tasks.values() if t["status"] == "idea"), key=lambda t: t["id"])
+    ideas = sorted((t for t in rm.tasks.values() if t["status"] == "idea"), key=lambda t: id_key(t["id"]))
     groups = {}
     for i in ideas:
         groups.setdefault(rm.milestone_of(i["id"]), []).append(i)

@@ -4,7 +4,7 @@ import re
 import shutil
 from pathlib import Path
 
-from angon.tasks.store import CONFIG_REL, FINISHED, TaskError, all_meta, find_task, load_config
+from angon.tasks.store import CONFIG_REL, FINISHED, TaskError, all_meta, find_task, id_key, load_config
 
 LARGE_LOGS = 5 * 1024 * 1024  # logs/ of a finished task above this size is a cleanup candidate
 LOGS_KEEP = "KEEP"  # logs/KEEP (one line: why) marks a large logs/ as kept on purpose: never listed again
@@ -50,7 +50,7 @@ def cleanup_candidates(tasks_root, project_dir):
     if scratch.is_dir():
         out += [(f"notes/scratch/{p.name}", "scratch file: delete, or move it into a task dir")
                 for p in sorted(scratch.iterdir())]
-    for tid, meta in sorted(all_meta(tasks_root).items()) if tasks_root.exists() else []:
+    for tid, meta in sorted(all_meta(tasks_root).items(), key=lambda kv: id_key(kv[0])) if tasks_root.exists() else []:
         if meta.get("status") not in FINISHED:
             continue
         d = find_task(tasks_root, tid)

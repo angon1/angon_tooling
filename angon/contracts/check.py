@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath
 
 from angon.contracts import openapi, registry
 from angon.contracts.registry import ContractError
-from angon.tasks.store import FINISHED, TaskError, all_meta, find_task, load_config, trunk_repos, write_meta
+from angon.tasks.store import FINISHED, TaskError, all_meta, find_task, load_config, task_id_of, trunk_repos, write_meta
 
 STATE_REL = Path(".claude/angon/state/contracts.json")
 ENVRUN_REL = Path(".claude/angon/bin/envrun")
@@ -52,7 +52,7 @@ def frozen_name(contract_id: str, source: str) -> str:
 def frozen_path(project_dir: Path, contract, task: str) -> Path:
     """tasks/<task>_*/contract/<id><source suffix> (ADR 0013 section 2); ContractError naming the expected path
     when the file is missing."""
-    task = task.zfill(4)
+    task = task_id_of(task)
     dirs = sorted((Path(project_dir) / "tasks").glob(f"{task}_*"))
     rel = f"tasks/{dirs[0].name if dirs else task + '_*'}/contract/{frozen_name(contract.id, contract.source)}"
     if not (Path(project_dir) / rel).is_file():

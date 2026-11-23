@@ -53,6 +53,10 @@ def build_context(cfg, enabled):
         "base_branch": conv.get("base_branch", "main"),
         "task_types": " | ".join(conv.get("task_types", ["feature", "bugfix", "hotfix", "analysis"])),
         "commit_format": conv.get("commit_format", DEFAULT_COMMIT_FORMAT),
+        # task #0157: where the {ticket} number comes from, only for a format that has one
+        "commit_ticket": (" `{ticket}`: `external_ref` of `tasks.py show <id>`; none → ask the user for the number, "
+                          "then `tasks.py update <id> --external-ref <n>`."
+                          if "{ticket}" in conv.get("commit_format", "") else ""),
         "components": ", ".join(enabled),
         # (enabled, known) component names for sections; not a variable: the variable regex has no '#'
         "#sections": (frozenset(enabled), frozenset(overlay.available_components())),

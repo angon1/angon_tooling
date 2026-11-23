@@ -300,7 +300,7 @@ def test_discover_deep_infers_conventions(project):
     assert "deep" not in repos["empty"] and "deep" not in json.loads(project.angon("discover").stdout)["repos"][1]
     deep = repos["svc"]["deep"]
     assert deep["commits"]["dominant"] == "ticket-prefix" and deep["commits"]["sampled"] == 5
-    assert deep["commits"]["proposed_commit_format"] == "{ticket}: {short description}"
+    assert deep["commits"]["proposed_commit_format"] == "PROJ-{ticket}: {short description}"  # the key: task #0157
     assert deep["branches"]["base_branch"] == "main"
     assert deep["branches"]["prefixes"] == {"feature": 2, "bugfix": 1}
     assert deep["commands"]["make_targets"] == ["test", "lint"]
@@ -327,6 +327,8 @@ def test_commit_convention_without_a_dominant_pattern():
     assert out["dominant"] == "conventional" and out["matches"] == {"conventional": 3}
     assert infer_commit_convention(["a", "b", "#1: c"])["dominant"] is None
     assert infer_commit_convention([])["dominant"] is None
+    keyed = infer_commit_convention(["[JB-1] a", "[JB-2] b", "[XY-3] c"])
+    assert keyed["dominant"] == "bracket-ticket" and keyed["proposed_commit_format"] == "[JB-{ticket}] {short description}"
     bracket = infer_commit_convention(["[0001] skeleton", "[0002] api"])
     assert bracket["dominant"] == "bracket-id" and bracket["proposed_commit_format"] == "[{task_id}] {short description}"
 
@@ -555,6 +557,17 @@ def test_default_layout_and_commit_format(project):
     assert "**Commits:** format `[{task_id}] {short description}`" in project.read(".claude/rules/angon-tasks.md")
     entries = json.loads(project.read(".claude/angon/manifest.json"))["root_entries"]
     assert {"CLAUDE.md", ".claude", "angon-get-fresh-main.sh"} <= set(entries)
+    assert "external-ref" not in project.read(".claude/skills/angon-new-task/SKILL.md")  # no {ticket}: no ticket step
+
+
+def test_ticket_commit_format_in_new_task_skill(project):
+    """Task #0157: with `{ticket}` in the format the commit step says where the number comes from and asks for it."""
+    project.config(components=["core", "tasks"], repos=[], conventions={"commit_format": "JB#{ticket} {short description}"})
+    project.angon("render")
+    skill = project.read(".claude/skills/angon-new-task/SKILL.md")
+    assert "Message format: `JB#{ticket} {short description}`" in skill
+    step = skill[skill.index("Message format:"):].split("\n- ")[0]
+    assert "external_ref" in step and "ask the user" in step and "tasks.py update <id> --external-ref <n>" in step
 
 
 def test_docs_module(project):

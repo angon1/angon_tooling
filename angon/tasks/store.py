@@ -1,7 +1,9 @@
 """Task files: config and repos, task ids and dirs, task.json read/write, the writer lock, task creation.
 
 Data shapes (plain dicts, no classes):
-- meta (tasks/NNNN_slug/task.json): id, slug, title, type, status, repos, branch, description, touched, parent,
+- id (ADR 0024): a local number `NNNN` (at least 4 digits), a ticket number `<ticket>` (the same form) or a ticket
+  child `<ticket>-N`; ID_RE is the canonical form, task_id_of normalizes input, id_key sorts.
+- meta (tasks/<id>_slug/task.json): id, slug, title, type, status, repos, branch, description, touched, parent,
   depends_on, source, external_ref, created, updated, closed (only while done); optional (ADR 0013, absent unless
   set, no migration): contract {contract id: sha256 | null} (a contract task; the hash once frozen),
   contract_ref {contract id: contract task id | "base"}, close_skipped [{check, reason, at}];
@@ -22,7 +24,9 @@ STATUSES = ("idea", "planned", "in_progress", "blocked", "done", "abandoned")
 NEW_STATUSES = ("idea", "planned", "in_progress")
 PLANNING_TYPES = ("roadmap", "milestone")  # plan containers: never worked on directly, no repos, no branch
 SOURCES = ("chat", "materials", "tracker")  # where the task came from; "tracker" pairs with external_ref
-TASK_DIR_RE = re.compile(r"^(\d{4})_([a-z0-9][a-z0-9_]*)$")
+ID_RE = re.compile(r"\d{4,}(?:-[1-9]\d*)?")  # canonical task id: local or ticket number, optional child suffix
+TASK_DIR_RE = re.compile(rf"^({ID_RE.pattern})_([a-z0-9][a-z0-9_]*)$")
+TICKET_HINT = "a ticket is the number only (3241); the project key goes in conventions.commit_format"
 SUBDIRS = ("scripts", "logs", "tmp")
 FINISHED = ("done", "abandoned")
 DEFAULT_TASK_TYPES = ("feature", "bugfix", "hotfix", "analysis")  # conventions.task_types overrides it
@@ -97,15 +101,34 @@ def derive_branch(meta, cfg):
 
 
 def task_dirs(tasks_root):
-    return sorted(p for p in tasks_root.iterdir() if p.is_dir() and TASK_DIR_RE.match(p.name))
+    """Task dirs in id order (id_key)."""
+    return sorted((p for p in tasks_root.iterdir() if p.is_dir() and TASK_DIR_RE.match(p.name)),
+                  key=lambda p: id_key(dir_id(p)))
+
+
+def dir_id(d):
+    """The task id of a task dir ('3241-1_api_x' -> '3241-1')."""
+    return d.name.split("_")[0]
 
 
 def task_id_of(text):
-    """'7', '0007' or '0007_slug' -> '0007'."""
-    task_id = text.strip().split("_")[0]
-    if not task_id.isdigit():
+    """'7', '0007', '0007_slug' -> '0007'; '3241-1' or '3241-1_slug' -> '3241-1'; '03241' -> '3241'."""
+    m = re.fullmatch(r"(\d+)(?:-([1-9]\d*))?", text.strip().split("_")[0])
+    if not m:
         raise TaskError(f"invalid task id {text!r}")
-    return task_id.zfill(4)
+    return f"{int(m.group(1)):04d}" + (f"-{m.group(2)}" if m.group(2) else "")
+
+
+def id_key(task_id):
+    """Sort key of a canonical id: numeric per part ('3241-2' before '3241-10', '9999' before '10000')."""
+    return tuple(int(x) for x in task_id.split("-"))
+
+
+def ticket_of(meta):
+    """The ticket of a ticket-scheme task (a ticket task or a task under one): its external_ref when that is a number
+    whose canonical form is the root of the task's id; None for a local task."""
+    ref = str(meta.get("external_ref") or "")
+    return ref if ref.isdigit() and task_id_of(ref) == str(meta.get("id", "")).split("-")[0] else None
 
 
 def find_task(tasks_root, task_id):
@@ -123,13 +146,13 @@ def all_meta(tasks_root):
     for d in task_dirs(tasks_root):
         meta = read_meta(d)
         if meta is not None:
-            out[d.name[:4]] = meta
+            out[dir_id(d)] = meta
     return out
 
 
 def resolve_ids(tasks_root, ids):
     """Task ids in any form ('2', '0002'; blanks skipped) -> sorted, normalized ids of existing tasks."""
-    out = sorted({task_id_of(t) for t in ids if t.strip()})
+    out = sorted({task_id_of(t) for t in ids if t.strip()}, key=id_key)
     for t in out:
         find_task(tasks_root, t)
     return out
@@ -199,39 +222,89 @@ def append_to_section(d, heading, lines):
     memo.write_text(body + ("\n" + text[end:] if nxt else ""))
 
 
-def allocate_dir(tasks_root, slug):
-    """Reserve the next task number and create its dir with SUBDIRS; returns (dir, id)."""
-    # Atomic allocation: the NUMBER is reserved via mkdir of tasks/.ids/NNNN (fails if another session took it),
-    # so two sessions can never get the same number even with different slugs.
+def taken_ids(tasks_root):
+    """Every id a new task cannot take: the ids of the task dirs and the local reservations in tasks/.ids/."""
     ids = tasks_root / ".ids"
-    ids.mkdir(exist_ok=True)
-    for _ in range(100):
-        used = [int(TASK_DIR_RE.match(d.name).group(1)) for d in task_dirs(tasks_root)]
-        used += [int(p.name) for p in ids.iterdir() if p.name.isdigit()]
-        number = (max(used) + 1) if used else 1
-        try:
-            (ids / f"{number:04d}").mkdir()
-            break
-        except FileExistsError:
-            continue
-    else:
-        raise TaskError("could not allocate a task number")
-    d = tasks_root / f"{number:04d}_{slug}"
+    return ({dir_id(d) for d in task_dirs(tasks_root)} if tasks_root.exists() else set()) | (
+        {task_id_of(p.name) for p in ids.iterdir() if p.name.isdigit()} if ids.exists() else set())
+
+
+def ticket_task_id(tasks_root, ticket):
+    """The id of a new ticket task ('3241' -> '3241', '42' -> '0042'); TaskError when the ticket is not a number or
+    its id is already taken (by a ticket or a local task: '42' and '0042' are the same id)."""
+    ticket = str(ticket).strip()
+    if not ticket.isdigit() or int(ticket) == 0:
+        raise TaskError(f"invalid ticket {ticket!r}: {TICKET_HINT}")
+    task_id = task_id_of(ticket)
+    if task_id in taken_ids(tasks_root):
+        raise TaskError(f"ticket {ticket}: id {task_id} is already used by another task (or a local reservation)")
+    return task_id
+
+
+def child_task_id(tasks_root, ticket):
+    """The next child id of a ticket: '<ticket>-N' with N one above the highest child of that ticket."""
+    root = task_id_of(ticket)
+    kids = [id_key(i)[1] for i in taken_ids(tasks_root) if "-" in i and i.split("-")[0] == root]
+    return f"{root}-{max(kids, default=0) + 1}"
+
+
+def local_numbers(tasks_root):
+    """Numbers of the local tasks (dirs and tasks/.ids reservations); ticket-scheme tasks (ADR 0024) do not count, so a
+    ticket 3241 never moves local numbering to 3242. A dir without a readable task.json counts as local."""
+    used = [int(p.name) for p in (tasks_root / ".ids").iterdir() if p.name.isdigit()]
+    for d in task_dirs(tasks_root):
+        meta = read_meta(d)
+        if "-" not in dir_id(d) and not (meta and ticket_of(meta)):
+            used.append(int(dir_id(d)))
+    return used
+
+
+def allocate_dir(tasks_root, slug, task_id=None):
+    """Create the task dir with SUBDIRS for `task_id` (a ticket or child id, checked by the caller) or, without one,
+    for the next local number; returns (dir, id)."""
+    if task_id is None:
+        # Atomic allocation: the NUMBER is reserved via mkdir of tasks/.ids/NNNN (fails if another session took it),
+        # so two sessions can never get the same number even with different slugs.
+        ids = tasks_root / ".ids"
+        ids.mkdir(exist_ok=True)
+        for _ in range(100):
+            number, taken = max(local_numbers(tasks_root), default=0) + 1, taken_ids(tasks_root)
+            while f"{number:04d}" in taken:  # an id a ticket task holds
+                number += 1
+            try:
+                (ids / f"{number:04d}").mkdir()
+                break
+            except FileExistsError:
+                continue
+        else:
+            raise TaskError("could not allocate a task number")
+        task_id = f"{number:04d}"
+    d = tasks_root / f"{task_id}_{slug}"
     d.mkdir()
     for sub in SUBDIRS:
         (d / sub).mkdir()
-    return d, f"{number:04d}"
+    return d, task_id
 
 
 def create_task(tasks_root, project_dir, spec):
     """Create one task dir with task.json and memo; returns (dir, meta). The caller holds task_lock.
     spec: slug, title, type, status, repos (list), branch, description, parent, depends_on (normalized ids),
-    source, external_ref, and optionally contract ({id: None}) / contract_ref ({id: id | "base"}, validated), model
+    source, external_ref, and optionally ticket (ADR 0024: the id is the ticket number; a task whose parent is a
+    ticket-scheme task gets '<ticket>-N' and the ticket as external_ref), contract ({id: None}) / contract_ref ({id: id | "base"}, validated), model
     (validated) and goal / acceptance / context for the memo."""
     slug = slugify(spec["slug"])
     cfg = load_config(project_dir)
     repos = normalize_repos(cfg, spec.get("repos") or [])
-    d, task_id = allocate_dir(tasks_root, slug)
+    external_ref, source, task_id = spec.get("external_ref"), spec.get("source"), None
+    parent_ticket = ticket_of(read_meta(find_task(tasks_root, spec["parent"])) or {}) if spec.get("parent") else None
+    if spec.get("ticket") is not None:
+        task_id = ticket_task_id(tasks_root, spec["ticket"])
+        external_ref, source = str(int(spec["ticket"])), source or "tracker"
+    elif parent_ticket:
+        if external_ref not in (None, parent_ticket):
+            raise TaskError(f"a task under ticket {parent_ticket} has external_ref {parent_ticket}, not {external_ref!r}")
+        task_id, external_ref = child_task_id(tasks_root, parent_ticket), parent_ticket
+    d, task_id = allocate_dir(tasks_root, slug, task_id)
     typ = spec.get("type")
     meta = {
         "id": task_id,
@@ -246,8 +319,8 @@ def create_task(tasks_root, project_dir, spec):
         "touched": [],
         "parent": spec.get("parent"),
         "depends_on": spec.get("depends_on") or [],
-        "source": spec.get("source") or "chat",
-        "external_ref": spec.get("external_ref"),  # reserved for a tracker key (Jira/ADO); null for now
+        "source": source or "chat",
+        "external_ref": external_ref,  # a tracker key (Jira/ADO); the ticket number of a ticket-scheme task
     }
     for key in ("contract", "contract_ref"):  # optional: written only when set
         if spec.get(key):

@@ -48,6 +48,8 @@ the tooling renders (CLAUDE.md, specialist descriptions, maps): the config draft
 ## Naming and commits
 - The task dir is `NNNN_slug_with_underscores`; the branch is `{type}/{NNNN}-slug-with-hyphens` (same slug,
   `_` → `-`), where type is one of feature | bugfix | hotfix | analysis. `tasks.py new` derives both.
+- A task from an external ticket: `tasks.py new --ticket 3241` (the number only, no project key) gives
+  `3241_slug`; tasks created under it get `3241-1_slug`, `3241-2_slug`. Local numbering is not affected.
 - **Commits:** format `[{task_id}] {short description}`. Before any commit, `tasks.py test <id>` is green; close requires it.
 - **Fresh base:** `./angon-get-fresh-main.sh [repo ...]` puts repos on an up-to-date base branch (checkout, fetch,
   ff-only pull) and refuses to touch a repo with uncommitted changes. Use it before starting a task, or mid-task

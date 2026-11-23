@@ -3,7 +3,7 @@ import datetime
 import json
 import os
 
-from angon.tasks.store import PLANNING_TYPES, load_config, read_meta, task_dirs
+from angon.tasks.store import PLANNING_TYPES, id_key, load_config, read_meta, task_dirs
 
 ICON = {"done": "✅", "in_progress": "🔄", "planned": "⬜", "idea": "💡", "blocked": "⛔", "abandoned": "✖"}
 DEFAULT_STATUS_PAGE = "tasks/STATUS.md"
@@ -49,7 +49,7 @@ def status_page(tmap, cfg):
     links are shown, not hidden: a missing parent or dependency is marked, and tasks in a parent cycle (never
     reached from a top-level task) get their own section."""
     alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
-    tasks = {k[:4]: {**v, "id": k[:4]} for k, v in tmap.items() if v.get("status")}
+    tasks = {k.split("_")[0]: {**v, "id": k.split("_")[0]} for k, v in tmap.items() if v.get("status")}
     kids = {}
     for t in tasks.values():
         kids.setdefault(t.get("parent"), []).append(t)
@@ -68,14 +68,14 @@ def status_page(tmap, cfg):
     def tree(t, depth, out):
         shown.add(t["id"])
         out.append(line(t, depth))
-        for c in sorted(kids.get(t["id"], []), key=lambda x: x["id"]):
+        for c in sorted(kids.get(t["id"], []), key=lambda x: id_key(x["id"])):
             tree(c, depth + 1, out)
 
     work = [t for t in tasks.values() if t.get("type") not in PLANNING_TYPES]
     counts = [(s, sum(t["status"] == s for t in work)) for s in ICON]
     out = ["# Status", "", "> Generated from the task files by `tasks.py build-map` — do not edit by hand.",
            "> " + (" · ".join(f"{ICON[s]} {s.replace('_', ' ')} {n}" for s, n in counts if n) or "no tasks yet")]
-    top = sorted((t for t in tasks.values() if t.get("parent") not in tasks), key=lambda x: x["id"])
+    top = sorted((t for t in tasks.values() if t.get("parent") not in tasks), key=lambda x: id_key(x["id"]))
     roadmaps = [t for t in top if t.get("type") == "roadmap"]
     if roadmaps:
         out += ["", "## Roadmap"]
@@ -86,7 +86,7 @@ def status_page(tmap, cfg):
         out += ["", "## Other tasks" if roadmaps else "## Tasks"]
         for t in others:
             tree(t, 0, out)
-    cycle = sorted((t for t in tasks.values() if t["id"] not in shown), key=lambda x: x["id"])
+    cycle = sorted((t for t in tasks.values() if t["id"] not in shown), key=lambda x: id_key(x["id"]))
     if cycle:
         out += ["", "## Broken links (parent cycle)"] + [line(t, 0) for t in cycle]
     return "\n".join(out) + "\n"

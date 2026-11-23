@@ -34,6 +34,14 @@ Start and drive a task. Arguments: `$ARGUMENTS`
   the table.
 - **description**: optional free text after the repos (or after `—`).
 
+The description comes in one of three forms:
+- pasted text (as above);
+- a ticket number: create the task with `--ticket <number>`. Fetch its content only through the user's own
+  integration in this session (e.g. a tracker MCP tool); without one, ask the user to paste the description. Never
+  invent ticket content;
+- a folder the user filled by hand (description, screenshots, attachments): read it, then create the task with
+  `--materials <folder>` (moved into `tasks/<id>/materials/`).
+
 If type, slug or repos are missing or ambiguous, ask for all of them in ONE message.
 An `analysis` task may have no repos. It then gets no branch, and findings go into the memo only.
 
@@ -64,7 +72,8 @@ continue with step 4 — the memo already holds the goal and acceptance criteria
 
 **New ad-hoc task:**
 ```
-python3 .claude/angon/bin/tasks.py new --type <type> --slug <slug> --repos <r1,r2> --title "<Title>" --description "<one line>"
+python3 .claude/angon/bin/tasks.py new --type <type> --slug <slug> --repos <r1,r2> --title "<Title>" --description "<one line>" \
+    [--ticket <number>] [--materials <folder>]
 ```
 The script prints the task dir and the branch name. It creates `task.json`, `memo.md`, `scripts/`, `logs/`
 and `tmp/`, and rebuilds `tasks/tasks_map.json`.
@@ -129,7 +138,7 @@ A specialist runs it for its repo itself; do not re-run a green record.
 
 ## 7. Commit, push, PR (per the repo's `git` level)
 What you do without asking follows each repo's `git` level ("Git rules" in CLAUDE.md).
-- Before each commit: `tasks.py test <id>` is green (step 6). Message format: `{{commit_format}}`.
+- Before each commit: `tasks.py test <id>` is green (step 6). Message format: `{{commit_format}}`.{{commit_ticket}}
 - Run them from project_dir as `git -C <repo_path> add|commit|push`: the rendered permission rules match each
   repo's level on that form (`cd <repo> && git push` follows the strictest level of all repos).
 - Stage only files belonging to this task. Never commit tooling files; task dirs, notes and docs only where the

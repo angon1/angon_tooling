@@ -1,11 +1,12 @@
 """The git hooks render installs into the repos (pre-push, commit-msg, pre-commit) and the commit subject pattern they check."""
 import os
+import re
 import shlex
 import subprocess
 from pathlib import Path
 
 from angon.components import CODE_DIRS
-from angon.config.base import COMMIT_PATTERNS, DEFAULT_COMMIT_FORMAT
+from angon.config.base import COMMIT_TYPE_RE, DEFAULT_COMMIT_FORMAT
 from angon.render.overlay import component_file
 from angon.tasks.store import task_types
 
@@ -18,10 +19,19 @@ def git_hook_marker(name):
     return f"# angon-{name}:"
 
 
+# commit_format placeholder -> its POSIX ERE; {task_id} keeps the loose id shape the hook always checked
+SUBJECT_PLACEHOLDERS = {"ticket": "[0-9]+", "task_id": "[0-9]+(-[0-9]+)?", "type": COMMIT_TYPE_RE}
+
+
 def commit_pattern(fmt):
-    """The subject regex (POSIX ERE) of a commit_format from COMMIT_PATTERNS, or "" for a format with no pattern
-    (the commit-msg hook then checks nothing)."""
-    return next((rx for rx, pattern_fmt in COMMIT_PATTERNS.values() if pattern_fmt == fmt), "")
+    """The subject regex (POSIX ERE) of a commit_format: its text up to `{short description}`, literals escaped,
+    placeholders from SUBJECT_PLACEHOLDERS; "" for a format with another placeholder or no prefix (the commit-msg
+    hook then checks nothing)."""
+    parts = re.split(r"\{([^}]*)\}", fmt.split("{short description}")[0])
+    if parts == [""] or any(name not in SUBJECT_PLACEHOLDERS for name in parts[1::2]):
+        return ""
+    return "^" + "".join(SUBJECT_PLACEHOLDERS[p] if i % 2 else re.sub(r"([.\[\]()*+?{}|^$\\])", r"\\\1", p)
+                         for i, p in enumerate(parts))
 
 
 def wanted_git_hooks(cfg, enabled):
