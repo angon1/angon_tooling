@@ -8,8 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from angon.config.base import (COMPONENTS_DIR, CONFIG_REL, LOCAL_DIR, MANIFEST_REL, TOOLING_ROOT, WORK_DIRS, die,
-    tooling_state, tooling_version)
+from angon.config.base import (COMPONENTS_DIR, CONFIG_REL, DRAFT_REL, LOCAL_DIR, MANIFEST_REL, TOOLING_ROOT, WORK_DIRS,
+    die, tooling_state, tooling_version)
 from angon.config.load import claude_md_words_soft_limit, layout, load_config
 from angon import options
 from angon.overlay import overlay_digest
@@ -236,6 +236,9 @@ def cmd_apply_config(args):
     print(f"{CONFIG_REL} {state} from {os.path.relpath(draft, project_dir)} "
           f"(valid: {len(enabled)} components (packages: {', '.join(cfg['packages']) or 'none'}), "
           f"{len(cfg['repos'])} repos, {len(outputs)} files to render)")
+    if draft.resolve() == (project_dir / DRAFT_REL).resolve():  # a kept draft would shadow later config changes
+        draft.unlink()
+        print(f"removed {DRAFT_REL} (applied)")
     print("next: python3 angon_tooling/scripts/angon.py render")
 
 

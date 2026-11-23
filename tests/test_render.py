@@ -368,10 +368,14 @@ def test_apply_config_validates_before_installing(project):
     draft.write_text("{broken")
     assert "not valid JSON" in project.angon("apply-config", str(draft), check=False).stderr
     draft.write_text(json.dumps({**cfg, "packages": [], "components": ["core", "tasks"]}))
+    text = draft.read_text()
     out = project.angon("apply-config", str(draft)).stdout
     assert "created from notes/angon.config.draft.json" in out
+    assert "removed notes/angon.config.draft.json (applied)" in out and not draft.exists()
     assert json.loads(project.read(".claude/angon.config.json"))["components"] == ["core", "tasks"]
-    assert "unchanged" in project.angon("apply-config", str(draft)).stdout
+    other = project.root / "notes/copy.json"
+    other.write_text(text)
+    assert "unchanged" in project.angon("apply-config", str(other)).stdout and other.exists()  # only the draft goes
     assert not project.exists("CLAUDE.md")  # apply-config does not render
 
 
