@@ -235,22 +235,8 @@ Template variables: `project_name`, `project_description`, `language`, `base_bra
 An unknown variable is an error.
 
 ## Development
-Stdlib-only Python (>= 3.12). Tests: `uv run --no-project --python 3.13 --with pytest pytest -q tests`.
-`python3 scripts/test_matrix.py` runs them on every supported Python (3.12, 3.13 and 3.14) and is the release gate;
-CI runs the same matrix as an extra, not as the gate. The live-Postgres test of `dbmap.py` runs only with `ANGON_TEST_PG_URI` set to a throwaway
-database (it drops and recreates the `public` schema).
-
-### Fixture project
-`python3 scripts/make_fixture.py <target> [--render | --bare]` builds a small multi-repo project (`fixtures/shop/`: api, web,
-worker) into an empty dir, with the tooling installed (`--render`: config rendered too). It needs no network and
-is the base for demos and evals; see `fixtures/README.md`.
-`--bare` builds the repos only (no angon): the baseline arm of the evals.
-
-### Evals
-`python3 scripts/run_evals.py <scenario> --out DIR [--runs 3] [--arm angon|bare|both]` runs a scenario from `evals/`
-k times per arm with headless Claude Code (`claude -p`) on a freshly built fixture and writes `result.json` with
-the rate, model ids, Claude Code version and cost (ADR 0009). It costs real model usage, runs by hand only, and
-needs each workspace trusted once; see `evals/README.md`.
+Where each thing lives, how to add a component or a stack, and how to test (suite, local matrix, golden, fixture,
+evals): [docs/developer.md](docs/developer.md).
 
 ### Versions and releases
 - `VERSION` holds the bare version (`0.1.0`); `angon.py --version` and `python3 -m angon --version` print it, and the manifest of a rendered
