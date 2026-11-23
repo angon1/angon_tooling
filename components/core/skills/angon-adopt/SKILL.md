@@ -19,7 +19,7 @@ Run `python3 angon_tooling/scripts/angon.py discover --deep`. Per repo with code
 - `deep.commands`: where commands are declared (CI workflows, Make targets, npm scripts, pyproject tools);
 - `spec`: a spec-driven setup (`openspec`: its capabilities, active changes, a store; `speckit`: features,
   constitution) — report only, the repo keeps its own flow;
-- `deep.docs`, `deep.claude_files` (existing CLAUDE.md/.claude/AGENTS.md — report only), `deep.db`
+- `deep.docs`, `deep.claude_files` (existing CLAUDE.md/.claude/AGENTS.md — report only), `db`
   (migrations dirs, DB services in compose), `deep.size`;
 - `subprojects` (a monorepo: `backend/`, `frontend/`, … with their own manifests): the stack per subproject.
   `tech` and `suggested_stacks` already include them, and `deep.commands.subprojects` lists their
