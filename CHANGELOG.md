@@ -19,8 +19,19 @@ version.
   overrides it per repo. Optional, no schema bump.
 - `discover` reports each repo's `db` block (migration markers, compose database services) without `--deep`.
 - README: what lands in your repos (the git hooks) and an "Uninstall" section.
+- `angon.py init-step` (task #0149, ADR 0023): reads the config draft (else the config) and prints the init mode
+  (`start`, `adopt`, `init`, `complete`) and the keys still missing per enabled component; seeds the draft from an
+  incomplete config as written. A complete config asks nothing.
+- `options.json` lists every config key (`init` facts with an explanation, `advanced` keys by name);
+  `apply-config` rejects keys it does not list (`unknown config keys: ...`).
 
 ### Changed
+- `/angon-init` asks only the keys init-step reports missing, one at a time, writes them into the draft, then
+  applies and renders (task #0149; 2337 → 1058 words). angon-start and angon-adopt no longer propose packages or
+  models: they write the facts into the draft and propose `databases` / `openspec` only as additions.
+- `apply-config` removes `notes/angon.config.draft.json` after installing it. Migration: a draft left by an earlier
+  /angon-init is now read as pending changes: delete it if it is stale.
+- `discover` no longer reports `suggested_mode` (init-step owns the mode).
 - `install.sh` takes `--preset`, `--reconfigure`, `--force` and `--help`; an unknown argument exits 2 with the usage.
   Every precondition (python, init skills already installed) is checked before the first question;
   `angon.py bootstrap --check` checks without writing.
