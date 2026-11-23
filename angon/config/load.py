@@ -35,6 +35,7 @@ MODULES_RENAMED = ("'modules' is now 'packages' and 'components' (schema 3, ADR 
                    "\"components\" with the same list renders the same; or name packages and presets from "
                    "angon_tooling/packages.json (CHANGELOG \"Migration from 0.6.0\")")
 RENAMED_REPO_KEYS = {"profiles": "stacks", "stack": "tech"}  # schema 2 -> 3
+REMOVED_HUD_KEYS = ("usage_warn_at", "usage_warn_at_high_context", "usage_warn_at_weekly")  # task #0145
 
 
 # role -> default model. Aliases make Claude Code use the newest model of that family, so no ID goes stale.
@@ -64,6 +65,10 @@ def load_config(project_dir, path=None):
         die(f"unsupported schema_version {cfg.get('schema_version')!r} (expected {SCHEMA_VERSION})")
     if "modules" in cfg:
         die(MODULES_RENAMED)
+    for key in REMOVED_HUD_KEYS:
+        if key in (cfg.get("hud") or {}):
+            die(f"hud.{key} was removed: the usage warn levels are fixed (5h 90 %, 85 % above 200k context, weekly "
+                f"90 %); delete the key (CHANGELOG, task #0145)")
     for key in ("project_name", "packages", "repos"):
         if key not in cfg:
             die(f"config is missing '{key}'")

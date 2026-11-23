@@ -497,17 +497,10 @@ Refs: task #0031, task #0056
 - **THEN** it counts no closed task; with `--as-of 2026-11-01` the first task counts and the second is ignored
 
 ### Requirement: stats report outcome metrics
-`stats` SHALL report the closed code tasks that got a bugfix or hotfix created within 14 days after their close
-(the fix lists the task in `depends_on`, has it as `parent`, or touches an overlapping path that shares at least
-two path components), listing each fix and its origin in `--json`; and the entries of `notes/angon_feedback.md`
+`stats` SHALL report the entries of `notes/angon_feedback.md`
 (lines `- YYYY-MM-DD [category] ...`, dated at or before `--as-of`, a `a|b` or `a,b` category counted once per part)
 in total and per category, per 10 closed tasks. A missing feedback file SHALL count as zero entries.
-Refs: task #0031
-
-#### Scenario: fix within 14 days
-- **GIVEN** a closed feature task and a bugfix that depends on it, created 1 day after its close
-- **WHEN** `tasks.py stats --json` runs
-- **THEN** `fix_within_14d` lists the pair; a bugfix created 15 days after is not listed
+Refs: task #0031 · task #0145
 
 #### Scenario: feedback per category
 - **GIVEN** a feedback file with entries `[skill]` and `[hook|rule]`

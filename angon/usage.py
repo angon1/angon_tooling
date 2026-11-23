@@ -14,9 +14,9 @@ from pathlib import Path
 
 MAX_AGE = 900
 WINDOWS = ("five_hour", "seven_day")
-DEFAULT_WARN_AT = 90
-DEFAULT_WARN_AT_HIGH = 85
-DEFAULT_WARN_AT_WEEKLY = 90
+WARN_AT = 90  # the 5h warn level in percent
+WARN_AT_HIGH_CONTEXT = 85  # the 5h warn level when the session's context is above HIGH_CONTEXT_TOKENS
+WARN_AT_WEEKLY = 90  # the 7d warn level; the context size does not change it
 HIGH_CONTEXT_TOKENS = 200_000
 TOKEN_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
@@ -103,23 +103,6 @@ def read(project_dir, now=None):
     windows = {k: w for k, w in clean_windows(data.get("rate_limits")).items() if fresh and w["resets_at"] > now}
     context = data.get("context") if isinstance(data.get("context"), dict) else {}
     return {"rate_limits": windows, "context": context}
-
-
-def threshold(cfg, name, default):
-    value = (cfg.get("hud") or {}).get(name, default)
-    return value if number(value) and 0 < value <= 100 else default
-
-
-def warn_at(cfg, high_context):
-    """The 5h warn level in percent: `hud.usage_warn_at` (90), or `hud.usage_warn_at_high_context` (85) in a high context."""
-    if high_context:
-        return threshold(cfg, "usage_warn_at_high_context", DEFAULT_WARN_AT_HIGH)
-    return threshold(cfg, "usage_warn_at", DEFAULT_WARN_AT)
-
-
-def warn_at_weekly(cfg):
-    """The 7d warn level in percent: `hud.usage_warn_at_weekly` (90); the context size does not change it."""
-    return threshold(cfg, "usage_warn_at_weekly", DEFAULT_WARN_AT_WEEKLY)
 
 
 def session_context_tokens(state, session_id):

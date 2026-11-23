@@ -12,6 +12,11 @@ EXPECTED = {
     ".claude/angon/lib/angon/guards/tmp.py": "changed",  # #0144: word-start temp roots, mktemp as a command
     ".claude/angon/lib/angon/guards/tooling.py": "changed",  # #0144: checkout/switch allowed, cd-relative paths
     ".claude/angon/lib/angon/tasks/gate.py": "changed",  # #0144: VERSION is not code for test-paths
+    ".claude/angon/lib/angon/hud.py": "changed",  # #0145: usage warn levels are constants
+    ".claude/angon/lib/angon/usage.py": "changed",  # #0145: usage warn levels are constants
+    ".claude/angon/lib/angon/usage_guard.py": "changed",  # #0145: usage warn levels are constants
+    ".claude/angon/lib/angon/tasks/stats.py": "changed",  # #0145: no fix-within-14-days metric
+    ".claude/angon/lib/angon/tasks/cli.py": "changed",  # #0145: stats help without that metric
 }
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
 PER_CASE = {}

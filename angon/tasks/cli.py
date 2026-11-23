@@ -66,7 +66,7 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
            plan is validated before the first task is created.
   tasks.py stats [--as-of DATE|DATETIME] [--json]
                                   read-only process and outcome metrics (closed/code tasks, tests in memo, plan,
-                                  decisions, user decisions with a quote, fix within 14 days, feedback per 10 tasks)
+                                  decisions, user decisions with a quote, feedback per 10 tasks)
                                   from tasks/ and notes/angon_feedback.md; a date alone means end of that day;
                                   a task is closed at its `closed` timestamp (set by close; `updated`
                                   for older tasks)
