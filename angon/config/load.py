@@ -230,13 +230,17 @@ def env_access(cfg):
 
 
 def env_access_list(cfg):
-    """Markdown lines for the env section of CLAUDE.md: the project default and each repo's mode."""
+    """The access line of the env section of CLAUDE.md: the project default, each repo's mode, and what each mode in
+    use means (task #0139: one line per mode, not per repo)."""
     default, modes = env_access(cfg)
-    lines = [f"- Project default (`env.access`): `{default}` — also the process env (`env`, `printenv`, mapped "
-             f"system names) and env files outside the repos"]
-    lines += [f"- `{r.get('path', r['name'])}/` ({repo_alias(r)}): `{modes[r['name']]}` — "
-              f"{ENV_ACCESS[modes[r['name']]]}" for r in cfg["repos"]]
-    return "\n".join(lines)
+    if all(m == default for m in modes.values()):
+        line = f"- Env access: `{default}` for the project and every repo (also the process env, env files outside repos)."
+    else:
+        repos = ", ".join(f"`{r.get('path', r['name'])}/` `{modes[r['name']]}`" for r in cfg["repos"])
+        line = (f"- Env access: project default `{default}` (also the process env, env files outside repos); "
+                f"{repos}.")
+    used = {default, *modes.values()}
+    return "\n".join([line] + [f"  - `{m}`: {text}" for m, text in ENV_ACCESS.items() if m in used])
 
 
 def env_deny_rules(cfg):
@@ -349,7 +353,7 @@ def databases(cfg):
     return out
 
 
-GIT_LEVELS = ("ask", "commit", "push")  # meaning: "Git rules" in core/claude.md
+GIT_LEVELS = ("ask", "commit", "push")  # meaning: GIT_LEVEL_TEXT in angon/render/context.py ("Git rules")
 
 
 def git_level(repo):

@@ -1,6 +1,9 @@
 """Prompt text hygiene of a rendered instance (tasks #0111, #0112): one source per rule, a word budget for CLAUDE.md,
 path-scoped rules files and pointers that resolve."""
+import json
 import re
+import subprocess
+import sys
 
 import pytest
 
@@ -10,12 +13,33 @@ from angon.render.plan import claude_md_words
 SHINGLE = 15  # words: long enough that shared phrasing ("run the repo's test command") is not a copied rule
 # Tooling regression ratchet on a fixed fixture (`shop`), not a limit on a user's project (F13 target 1908 words,
 # task #0112): lower LIMIT to the measured count whenever a change cuts words; never raise it to fit new text.
-LIMIT = 1902
+LIMIT = 1765
+# The same ratchet on the shop fixture with the recommended preset plus the status line (env, ops, hud), task #0139.
+RECOMMENDED_LIMIT = 2004
+ENV_SECTION_LIMIT = 110  # words of "Environment variables" incl. the access list; the rest loads on demand (#0139)
 
 
 @pytest.fixture(scope="module")
 def shop(tmp_path_factory):
     return golden.render_case("shop", tmp_path_factory.mktemp("shop") / "p")
+
+
+@pytest.fixture(scope="module")
+def recommended(tmp_path_factory):
+    root = golden.render_case("shop", tmp_path_factory.mktemp("recommended") / "p")
+    cfg_path = root / ".claude" / "angon.config.json"
+    cfg = json.loads(cfg_path.read_text())
+    cfg["packages"] = ["recommended", "statusline"]
+    cfg_path.write_text(json.dumps(cfg, indent=2))
+    subprocess.run([sys.executable, str(golden.ROOT / "scripts" / "angon.py"), "--project-dir", str(root), "render"],
+                   cwd=root, check=True, capture_output=True)
+    return root
+
+
+def section_words(text, heading):
+    """Words of the `## <heading>` section of a rendered CLAUDE.md (0 when it is absent)."""
+    m = re.search(rf"^## {re.escape(heading)}\n(.*?)(?=^## |\Z)", text, flags=re.M | re.S)
+    return claude_md_words(m.group(0)) if m else 0
 
 
 @pytest.fixture(scope="module", params=golden.CASES)
@@ -62,6 +86,30 @@ def test_no_rule_block_in_two_rendered_files(shop):
 def test_claude_md_word_budget(shop):
     count = claude_md_words((shop / "CLAUDE.md").read_text())
     assert count <= LIMIT, f"rendered CLAUDE.md has {count} words, budget {LIMIT}"
+
+
+def test_claude_md_word_budget_recommended(recommended):
+    count = claude_md_words((recommended / "CLAUDE.md").read_text())
+    assert count <= RECOMMENDED_LIMIT, f"rendered CLAUDE.md has {count} words, budget {RECOMMENDED_LIMIT}"
+
+
+def test_env_rules_load_on_demand(recommended):
+    """Task #0139: CLAUDE.md keeps the hard env rules; conventions and procedures live in a path-scoped rule."""
+    claude = (recommended / "CLAUDE.md").read_text()
+    env_words = section_words(claude, "Environment variables")
+    assert 0 < env_words <= ENV_SECTION_LIMIT, f"env section has {env_words} words, budget {ENV_SECTION_LIMIT}"
+    rule = (recommended / ".claude" / "rules" / "angon-env.md").read_text()
+    for moved in ("# dev-only", "Missing variable", "own convention"):
+        assert moved in rule and moved not in claude, moved
+    assert '"**/.env.example"' in rule
+    assert "container's env" in claude  # unguarded: it stays always loaded
+
+
+def test_hook_carried_rules_are_one_line_in_claude_md(recommended):
+    """The usage warning and the session status block carry their own instruction (task #0139)."""
+    claude = (recommended / "CLAUDE.md").read_text()
+    assert "[angon usage]" not in claude and "first reply" not in claude
+    assert section_words(claude, "Session HUD") <= 30 and section_words(claude, "Git guard") <= 40
 
 
 def test_every_rules_file_is_path_scoped(rendered):

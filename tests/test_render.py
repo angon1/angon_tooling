@@ -47,6 +47,20 @@ def test_seeds_are_never_overwritten(project):
     assert project.read("docs/project-map.md") == "mine\n"
 
 
+def test_git_rules_explain_only_the_levels_in_use(project):
+    """Task #0139: a level no repo uses is not explained in the always-loaded CLAUDE.md."""
+    project.config(repos=TWO_REPOS)
+    project.angon("render")
+    claude = project.read("CLAUDE.md")
+    assert "  - `commit`: commit each green" in claude
+    assert "  - `ask`:" not in claude and "  - `push`:" not in claude
+    project.config(repos=[{**TWO_REPOS[0], "git": "ask"}, {**TWO_REPOS[1], "git": "push"}])
+    project.angon("render")
+    claude = project.read("CLAUDE.md")
+    assert "  - `ask`: commit and push" in claude and "  - `push`: as `commit`" in claude
+    assert "  - `commit`: commit each green" not in claude
+
+
 def test_template_variables_and_generated_note(project):
     full(project)
     project.angon("render")
