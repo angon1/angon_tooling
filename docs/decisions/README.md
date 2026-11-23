@@ -14,8 +14,8 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0007 | [Env access modes per repo: allowed, local, forbidden](0007-env-access-modes-per-repo.md) | accepted, narrowed by 0008 | 2026-11-16 |
 | 0008 | [Narrowings of ADR 0005, 0006 and 0007 after the v0.2.0 review](0008-narrowings-after-the-v0-2-0-review.md) | accepted | 2026-11-16 |
 | 0009 | [Evals run on an own headless runner, not `claude plugin eval`](0009-evals-run-on-an-own-headless-runner.md) | accepted | 2026-11-16 |
-| 0010 | [Target structure and naming: `angon/` library, components, stacks, packages; M5 move order](0010-target-structure-and-naming.md) | accepted | 2026-11-16 |
-| 0011 | [The component.json schema: requires, templates; validator in `angon/components.py`](0011-component-json-schema.md) | accepted | 2026-11-17 |
+| 0010 | [Target structure and naming: `angon/` library, components, stacks, packages; M5 move order](0010-target-structure-and-naming.md) | accepted, extended by 0021 | 2026-11-16 |
+| 0011 | [The component.json schema: requires, templates; validator in `angon/components.py`](0011-component-json-schema.md) | accepted, amended by 0022 | 2026-11-17 |
 | 0012 | [Session HUD: statusLine module and state files](0012-session-hud-statusline-module-and-state-files.md) | accepted | 2026-11-17 |
 | 0013 | [Contract model: registry of existing files, frozen copy in the task, `next` gate, `tasks.py close`](0013-contract-model.md) | accepted, narrowed by 0014, partly superseded by 0016, amended by 0017 | 2026-11-17 |
 | 0014 | [Map form: deterministic code index plus one short narrative page](0014-map-form.md) | accepted, narrowed by 0015 | 2026-11-19 |
@@ -25,3 +25,5 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0018 | [Specialist report capture: SubagentStop hook, close check `report`](0018-specialist-report-capture.md) | accepted, extended by 0020 | 2026-11-19 |
 | 0019 | [Commit gate: the pre-commit hook requires the green record of ADR 0017](0019-commit-gate-pre-commit-hook-requires-the-green-record.md) | accepted | 2026-11-20 |
 | 0020 | [Report format gate: SubagentStop blocks a specialist report off the format once](0020-report-format-gate.md) | accepted | 2026-11-20 |
+| 0021 | [packages.json and config schema 3: packages, presets, components, stacks, tech](0021-packages-json-and-config-schema-3.md) | accepted | 2026-11-22 |
+| 0022 | [A disabled component leaves nothing: component sections and the `state` key](0022-disabled-component-leaves-nothing.md) | accepted | 2026-11-22 |

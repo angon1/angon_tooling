@@ -1,4 +1,6 @@
 import ast
+import json
+import shutil
 import subprocess
 import sys
 
@@ -31,13 +33,32 @@ def test_init_is_empty_and_imports_are_stdlib():
                      else [node.module] if isinstance(node, ast.ImportFrom) and node.level == 0 else [])
             for name in names:
                 top = name.split(".")[0]
-                assert top in sys.stdlib_module_names or top == "angon", f"{path}: {name}"
+                lazy_psycopg = (top, path.relative_to(TOOLING).as_posix()) == ("psycopg", "angon/db/dbmap.py")
+                assert top in sys.stdlib_module_names or top == "angon" or lazy_psycopg, f"{path}: {name}"
 
 
 def test_unknown_when_no_version_file(tmp_path):
     lib = tmp_path / "lib"
-    (lib / "angon").mkdir(parents=True)
-    for name in ("__init__.py", "__main__.py", "cli.py"):
-        (lib / "angon" / name).write_bytes((TOOLING / "angon" / name).read_bytes())
+    lib.mkdir()
+    shutil.copytree(TOOLING / "angon", lib / "angon", ignore=shutil.ignore_patterns("__pycache__"))
     out = subprocess.run([sys.executable, "-m", "angon", "--version"], cwd=lib, capture_output=True, text=True)
     assert out.returncode == 0 and out.stdout.strip().endswith("unknown")
+
+
+def test_module_run_has_every_command_of_the_launcher(tmp_path):
+    """Task #0135: `python3 -m angon` and `scripts/angon.py` are one CLI: same help, same render."""
+    launcher = [sys.executable, str(TOOLING / "scripts" / "angon.py")]
+    module = [sys.executable, "-m", "angon"]
+    assert run(launcher + ["--help"]).stdout == run(module + ["--help"], cwd=TOOLING).stdout
+    trees = []
+    for name, cmd in (("a", launcher), ("b", module)):
+        root = tmp_path / name
+        (root / ".claude").mkdir(parents=True)
+        (root / ".claude/angon.config.json").write_text(json.dumps({
+            "schema_version": 3, "project_name": "demo", "project_description": "Test project.",
+            "language": "English", "packages": [], "components": ["core", "tasks"], "repos": []}))
+        out = run(cmd + ["--project-dir", str(root), "render"], cwd=TOOLING).stdout
+        files = {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*"))
+                 if p.is_file() and p.name != "manifest.json" and "__pycache__" not in p.parts}
+        trees.append((out.replace(str(root), "<P>"), files))
+    assert trees[0] == trees[1] and len(trees[0][1]) > 10

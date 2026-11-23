@@ -5,6 +5,7 @@ import re
 import pytest
 
 import golden
+from angon.render.plan import claude_md_words
 
 SHINGLE = 15  # words: long enough that shared phrasing ("run the repo's test command") is not a copied rule
 # Tooling regression ratchet on a fixed fixture (`shop`), not a limit on a user's project (F13 target 1908 words,
@@ -31,12 +32,12 @@ def prompt_files(root):
 
 
 def group(root, path):
-    """One group for the specialist agents and repo rules: they render the same repo context on purpose.
-
-    Known exception, kept for now: the profile rules sit in both the agent and the repo rule of a repo.
-    """
+    """Specialist agents form one group and repo rules another: files of one kind render the same template on
+    purpose. An agent and a repo rule are separate, so a rule copied into both fails (task #0132)."""
     rel = path.relative_to(root).as_posix()
-    return "per-repo" if re.fullmatch(r"\.claude/(agents/angon-\w+-specialist|rules/angon-repo-\w+)\.md", rel) else rel
+    if re.fullmatch(r"\.claude/agents/angon-\w+-specialist\.md", rel):
+        return "specialist agents"
+    return "repo rules" if re.fullmatch(r"\.claude/rules/angon-repo-\w+\.md", rel) else rel
 
 
 def words(text):
@@ -59,8 +60,7 @@ def test_no_rule_block_in_two_rendered_files(shop):
 
 
 def test_claude_md_word_budget(shop):
-    lines = (shop / "CLAUDE.md").read_text().splitlines()
-    count = len(" ".join(line for line in lines if not line.lstrip().startswith("@")).split())
+    count = claude_md_words((shop / "CLAUDE.md").read_text())
     assert count <= LIMIT, f"rendered CLAUDE.md has {count} words, budget {LIMIT}"
 
 

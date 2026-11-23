@@ -12,7 +12,7 @@ TASKS_PY = None  # the tasks.py of a rendered instance (it loads the library fro
 def instance(tmp_path_factory):
     global TASKS_PY
     project = Project(tmp_path_factory.mktemp("instance"))
-    project.config(modules=["core", "tasks"])
+    project.config(components=["core", "tasks"])
     project.angon("render")
     TASKS_PY = project.root / ".claude" / "angon" / "bin" / "tasks.py"
 
@@ -132,7 +132,7 @@ def test_closed_prefers_closed_field_over_updated(root):
 def test_close_sets_closed(tmp_path):
     (tmp_path / ".claude").mkdir()
     (tmp_path / ".claude/angon.config.json").write_text(json.dumps(
-        {"schema_version": 2, "project_name": "d", "modules": ["core", "tasks"], "repos": []}))
+        {"schema_version": 3, "project_name": "d", "packages": [], "components": ["core", "tasks"], "repos": []}))
     run([sys.executable, str(TASKS_PY), "--project-dir", str(tmp_path), "new", "--slug", "x"])
     meta = lambda: json.loads((tmp_path / "tasks/0001_x/task.json").read_text())
     assert "closed" not in meta()

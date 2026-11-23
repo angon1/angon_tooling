@@ -407,17 +407,17 @@ Refs: ADR 0013 · task #0081
 
 ### Requirement: Where agents read contracts
 The rendered prose SHALL send agents to `contracts.py show <id>` for the shape of a registered contract; no skill,
-CLAUDE.md fragment, seed or stack profile tells a plan or a task to write shapes into prose, and
+CLAUDE.md fragment, seed template or stack tells a plan or a task to write shapes into prose, and
 `/angon-update-project-map` never reads or writes `tasks/` (F10).
 Refs: ADR 0013, ADR 0014 · task #0085, task #0105
 
 #### Scenario: No contradicting sentence
-- **GIVEN** the prose under `modules/` and `profiles/`
+- **GIVEN** the prose under `components/` and `stacks/`
 - **WHEN** it is searched for the sentences ADR 0013 section 6 replaces
 - **THEN** none is found
 
 #### Scenario: Map refresh leaves a planned contract untouched
-- **GIVEN** the `maps` module
+- **GIVEN** the `maps` component
 - **WHEN** its files are searched for `tasks/`
 - **THEN** every mention forbids touching it
 

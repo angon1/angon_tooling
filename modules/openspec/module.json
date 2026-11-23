@@ -1,7 +1,0 @@
-{
-  "description": "Opt-in OpenSpec flow for repos with \"spec\": \"openspec\": a behavior-changing task is one OpenSpec change (new change → artifacts as the plan → validate → archive on the task branch). Needs the openspec CLI (Node >= 20.19) installed by the user; without the module those repos are only detected and respected.",
-  "requires": ["tasks"],
-  "skills": {
-    "angon-openspec": "a task changes behavior in an OpenSpec repo (start its change, brief, validate, archive), or the user asks about that repo's specs or active changes"
-  }
-}

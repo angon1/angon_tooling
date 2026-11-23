@@ -147,7 +147,7 @@ def test_fixture_registry_is_valid():
 def test_render_rejects_a_broken_registry_with_all_findings(project):
     git_repo(project.root / "svc-api")
     project.config(repos=[{"name": "svc-api", "alias": "api", "path": "svc-api", "description": "API",
-                           "stack": ["python"], "profiles": [], "test_command": "true"}],
+                           "tech": ["python"], "stacks": [], "test_command": "true"}],
                    contracts={"items": {"type": "openapi", "provider": "api", "consumers": [{"repo": "api"}, {"repo": "ghost"}]}})
     out = project.angon("render", check=False)
     assert out.returncode == 1
@@ -159,7 +159,7 @@ def test_render_rejects_a_broken_registry_with_all_findings(project):
 def test_render_accepts_a_valid_registry(project):
     git_repo(project.root / "svc-api")
     git_repo(project.root / "svc-web")
-    repos = [{"name": n, "alias": a, "path": n, "description": a, "stack": ["python"], "profiles": [],
+    repos = [{"name": n, "alias": a, "path": n, "description": a, "tech": ["python"], "stacks": [],
               "test_command": "true"} for n, a in (("svc-api", "api"), ("svc-web", "web"))]
     project.config(repos=repos, contracts={"items": ITEMS})
     project.angon("render")

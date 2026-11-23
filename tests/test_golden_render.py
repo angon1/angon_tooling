@@ -5,15 +5,13 @@ import pytest
 import golden
 
 # every intended difference from the baseline (tests/golden/render_<case>.json), re-recorded at each milestone close
-EXPECTED = {  # task #0114: close gate fixes after the M4 review
-    ".claude/angon/lib/angon/tasks/gate.py": "changed",
-    ".claude/angon/lib/angon/tasks/ops.py": "changed",
-    ".claude/skills/angon-new-task/SKILL.md": "changed",
-    ".claude/angon/hooks/report_capture.py": "changed",
-    ".claude/angon/lib/angon/tasks/reports.py": "changed",
+# re-recorded at M5a close, task #0141 (2026-11-23)
+EXPECTED = {
+    ".claude/angon/lib/angon/render/commands.py": "changed",  # #0142: render after a vanished component
+    ".claude/angon/lib/angon/config/load.py": "changed",  # #0142: MIGRATE_FROM_2 follows the CHANGELOG order
 }
 # intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
-PER_CASE = {"shop": {".claude/angon/bin/tasks.py": "changed"}}  # playground overrides tasks.py in angon_local/
+PER_CASE = {}
 # changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}
 INPUTS = {}
 
@@ -31,3 +29,22 @@ def test_snapshot_does_not_depend_on_the_render_date(tmp_path):
         d.mkdir()
         (d / "map.md").write_text(f"Updated: {day}\n")
     assert golden.snapshot(a, today="2030-01-02") == golden.snapshot(b, today="2031-05-06")
+
+
+def test_shop_renders_the_same_from_packages_or_its_components_reversed(tmp_path):
+    """ADR 0021 (task #0137): the config is a set; packages are sugar for the components they hold."""
+    import subprocess
+    import sys
+    from make_fixture import make_fixture
+    a = golden.render_case("shop", tmp_path / "a")
+    b = make_fixture(tmp_path / "b")["project_dir"]
+    path = b / ".claude/angon.config.json"
+    cfg = json.loads(path.read_text())
+    assert cfg["packages"] == ["tasks", "guards", "specialists", "maps", "docs"] and "components" not in cfg
+    enabled = json.loads((a / ".claude/angon/manifest.json").read_text())["components"]
+    path.write_text(json.dumps({**cfg, "packages": [], "components": enabled[::-1]}))
+    subprocess.run([sys.executable, str(golden.ROOT / "scripts/angon.py"), "--project-dir", str(b), "render"],
+                   check=True, capture_output=True)
+    snap_a, snap_b = golden.snapshot(a), golden.snapshot(b)
+    assert snap_a.pop(".claude/angon.config.json") != snap_b.pop(".claude/angon.config.json")
+    assert snap_a == snap_b

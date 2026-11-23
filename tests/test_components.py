@@ -3,7 +3,7 @@ import shutil
 
 import pytest
 
-from angon.components import Component, ComponentError, load_dir, owned_files, parse_component, validate
+from angon.components import Component, ComponentError, load_dir, load_merged, owned_files, parse_component, validate
 from conftest import TOOLING
 
 
@@ -35,6 +35,13 @@ def test_parse_minimal_and_templates():
     ({"description": "x", "requires": [], "renamed": {"a": ["b"]}}, "renamed must be"),
     ({"description": "x", "requires": [], "templates": {
         "a": {"dest": "d/x.md", "kind": "seed"}, "b": {"dest": "./d/x.md", "kind": "managed"}}}, "declared twice"),
+    ({"description": "x", "requires": [], "state": "a.json"}, "state must be"),
+    ({"description": "x", "requires": [], "state": [1]}, "state must be"),
+    ({"description": "x", "requires": [], "state": [""]}, "state pattern"),
+    ({"description": "x", "requires": [], "state": ["/abs/*"]}, "state pattern"),
+    ({"description": "x", "requires": [], "state": ["../x.json"]}, "state pattern"),
+    ({"description": "x", "requires": [], "state": ["./x.json"]}, "state pattern"),  # render matches it as written
+    ({"description": "x", "requires": [], "state": ["sessions/"]}, "state pattern"),
 ])
 def test_parse_rejects(data, text):
     with pytest.raises(ComponentError, match=text):
@@ -45,6 +52,13 @@ def test_parse_normalizes_dest_and_keeps_skills_and_renamed():
     c = parse_component("a", {"description": "x", "requires": [], "skills": {"s": "when"}, "renamed": {"o": "n"},
                               "templates": {"t": {"dest": "./d//x.md", "kind": "seed"}}})
     assert list(c.files) == ["d/x.md"] and c.skills == {"s": "when"} and c.renamed == {"o": "n"}
+
+
+def test_parse_state_patterns():
+    """ADR 0022: runtime files under .claude/angon/state/, `*` marks a per-session family."""
+    c = parse_component("a", {"description": "x", "requires": [], "state": ["usage.json", "sessions/*"]})
+    assert c.state == ("usage.json", "sessions/*")
+    assert parse_component("a", {"description": "x", "requires": []}).state == ()
 
 
 def test_valid_set_has_no_findings():
@@ -86,7 +100,7 @@ def test_repo_placeholder_dest_collides_only_when_equal():
 def make_tree(tmp_path, comps):
     for name, (data, files) in comps.items():
         d = tmp_path / name
-        d.mkdir()
+        d.mkdir(parents=True)
         (d / "component.json").write_text(json.dumps(data))
         for rel in files:
             (d / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -98,7 +112,7 @@ def test_owned_files_convention_dirs_and_missing_template(tmp_path):
         "t.md": {"dest": "docs/t.md", "kind": "seed"}, "gone.md": {"dest": "docs/g.md", "kind": "seed"}}},
         ["skills/s/SKILL.md", "bin/tool.py", "hooks/h.py", "templates/t.md"])})
     c = parse_component("a", json.loads((tmp_path / "a" / "component.json").read_text()))
-    files, findings = owned_files(tmp_path / "a", c)
+    files, findings = owned_files([tmp_path / "a"], c)
     assert files[".claude/skills/s/SKILL.md"][0] == "managed"
     assert ".claude/angon/bin/tool.py" in files and ".claude/angon/hooks/h.py" in files
     assert files["docs/t.md"] == ("seed", "templates/t.md")
@@ -110,7 +124,7 @@ def test_undeclared_template_file_and_code_dir_clash(tmp_path):
         "t.md": {"dest": ".claude/angon/bin/tool.py", "kind": "managed"}}},
         ["templates/t.md", "templates/extra/u.md", "bin/tool.py"])})
     c = parse_component("a", json.loads((tmp_path / "a" / "component.json").read_text()))
-    _, findings = owned_files(tmp_path / "a", c)
+    _, findings = owned_files([tmp_path / "a"], c)
     assert "a: template file not declared: templates/extra/u.md" in findings
     assert "a: file owned twice: .claude/angon/bin/tool.py" in findings
 
@@ -118,7 +132,7 @@ def test_undeclared_template_file_and_code_dir_clash(tmp_path):
 def test_githooks_is_not_an_owned_dir(tmp_path):
     make_tree(tmp_path, {"a": ({"description": "x", "requires": []}, ["githooks/pre-push"])})
     c = parse_component("a", {"description": "x", "requires": []})
-    assert owned_files(tmp_path / "a", c) == ({}, [])
+    assert owned_files([tmp_path / "a"], c) == ({}, [])
 
 
 def test_load_dir_collects_findings(tmp_path):
@@ -135,45 +149,44 @@ def test_load_dir_ok(tmp_path):
     assert sorted(load_dir(tmp_path)) == ["a", "b"]
 
 
-def component_json(mdir):
-    """Rehearsal of the M5 conversion: today's module.json + dirs as a component.json dict, with
-    templates/ and root/ managed and seed/ seed, dests as render computes them (scripts/angon.py plan_outputs)."""
-    data = json.loads((mdir / "module.json").read_text())
-    data.setdefault("requires", [])
-    templates = {}
-    for entry, dest, kind in (("templates", ".claude/angon/templates/", "managed"), ("root", "", "managed"),
-                              ("seed", "", "seed")):
-        base = mdir / entry
-        for src in sorted(base.rglob("*")) if base.is_dir() else []:
-            if src.is_file() and "__pycache__" not in src.parts:
-                rel = src.relative_to(base).as_posix()
-                assert rel not in templates, f"{mdir.name}: {rel} in two template dirs"
-                templates[rel] = {"dest": dest + rel, "kind": kind}
-    data["templates"] = templates
-    return data
+def test_owned_files_merges_roots_and_a_local_file_overrides(tmp_path):
+    make_tree(tmp_path / "up", {"a": ({"description": "x", "requires": [], "templates": {
+        "t.md": {"dest": ".claude/angon/templates/t.md", "kind": "managed"}}}, ["bin/x.py", "templates/t.md"])})
+    make_tree(tmp_path / "local", {"a": ({"description": "x", "requires": []}, ["bin/x.py", "bin/y.py",
+                                                                                 "templates/t.md", "templates/u.md"])})
+    (tmp_path / "local/a/component.json").unlink()
+    c = parse_component("a", json.loads((tmp_path / "up/a/component.json").read_text()))
+    files, findings = owned_files([tmp_path / "up/a", tmp_path / "local/a"], c)
+    assert {".claude/angon/bin/x.py", ".claude/angon/bin/y.py", ".claude/angon/templates/t.md"} <= set(files)
+    assert findings == ["a: template file not declared: templates/u.md"]  # the override of bin/x.py is no finding
 
 
-def converted_tree(tmp_path, mdir, data):
-    """The module as a component dir: code dirs as they are, templates/root/seed files under templates/."""
-    dst = tmp_path / mdir.name
-    for entry in ("skills", "agents", "rules", "bin", "hooks"):
-        if (mdir / entry).is_dir():
-            shutil.copytree(mdir / entry, dst / entry, ignore=shutil.ignore_patterns("__pycache__"))
-    for rel in data["templates"]:
-        src = next(p for e in ("templates", "root", "seed") if (p := mdir / e / rel).is_file())
-        (dst / "templates" / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(src, dst / "templates" / rel)
-    return dst
+def test_load_merged_local_component_json_replaces_the_upstream_one_whole(tmp_path):
+    make_tree(tmp_path / "up", {"a": ({"description": "up", "requires": [], "skills": {"s": "x"}}, ["skills/s/SKILL.md"]),
+                                "b": ({"description": "b", "requires": []}, [])})
+    make_tree(tmp_path / "local", {"a": ({"description": "local", "requires": ["b"]}, [])})
+    comps = load_merged({"a": [tmp_path / "up/a", tmp_path / "local/a"], "b": [tmp_path / "up/b"]})
+    assert comps["a"].description == "local" and comps["a"].requires == ("b",) and comps["a"].skills == {}
+    assert ".claude/skills/s/SKILL.md" in comps["a"].files
+    with pytest.raises(ComponentError, match="unknown requires 'b'"):
+        load_merged({"a": [tmp_path / "up/a", tmp_path / "local/a"]})
 
 
-def test_every_module_json_converts_cleanly(tmp_path):
-    dirs = sorted(p.parent for p in (TOOLING / "modules").glob("*/module.json"))
-    assert dirs
-    comps = {}
-    for mdir in dirs:
-        data = component_json(mdir)
-        c = parse_component(mdir.name, data)
-        files, findings = owned_files(converted_tree(tmp_path, mdir, data), c)
-        assert findings == []
-        comps[mdir.name] = Component(c.name, c.description, c.requires, c.skills, c.renamed, files)
-    assert validate(comps) == []
+def test_the_components_tree_is_valid():
+    comps = load_dir(TOOLING / "components")
+    assert len(comps) >= 16
+    # task #0130: every copied file is a declared template; no seed/ or root/ convention dir is left
+    assert sorted(p.relative_to(TOOLING).as_posix() for d in ("seed", "root")
+                  for p in (TOOLING / "components").glob(f"*/{d}")) == []
+    seeds = {dest for c in comps.values() for dest, (kind, _) in c.files.items() if kind == "seed"}
+    assert seeds == {"docs/project-map.md", "Makefile"}
+    assert comps["tasks"].files["angon-get-fresh-main.sh"] == ("managed", "templates/angon-get-fresh-main.sh")
+
+
+def test_every_section_in_the_components_tree_names_a_component():
+    """ADR 0022: render dies on an unknown section name only in enabled texts; this catches typos in all of them."""
+    import re
+    names = {p.parent.name for p in (TOOLING / "components").glob("*/component.json")}
+    found = {(str(f.relative_to(TOOLING)), n) for root in ("components", "stacks")
+             for f in (TOOLING / root).rglob("*.md") for n in re.findall(r"\{\{[#/]([a-z0-9-]+)\}\}", f.read_text())}
+    assert found and not [(f, n) for f, n in found if n not in names]

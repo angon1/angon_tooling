@@ -5,15 +5,15 @@ import pytest
 from conftest import TWO_REPOS, Project, git_repo
 from guard_variants import GIT_GUARD_ROWS, check_row
 
-TRUNK_REPO = {"name": "svc-trunk", "alias": "trunk", "path": "svc-trunk", "description": "Trunk", "stack": ["python"],
-              "profiles": ["python-uv"], "test_command": "uv run pytest", "workflow": "trunk"}
+TRUNK_REPO = {"name": "svc-trunk", "alias": "trunk", "path": "svc-trunk", "description": "Trunk", "tech": ["python"],
+              "stacks": ["python-uv"], "test_command": "uv run pytest", "workflow": "trunk"}
 
 
 def guard_project(root):
     project = Project(root)
     for name in ("svc-api", "svc-web", "svc-trunk"):
         git_repo(root / name, {"a.txt": "x\n"})
-    project.config(modules=["core", "git-guard"], repos=TWO_REPOS + [TRUNK_REPO])
+    project.config(components=["core", "git-guard"], repos=TWO_REPOS + [TRUNK_REPO])
     project.angon("render")
     subprocess.run(["git", "-C", str(root / "svc-api"), "checkout", "-qb", "feature/x"], check=True)
     for name in ("svc-api", "svc-web", "svc-trunk"):

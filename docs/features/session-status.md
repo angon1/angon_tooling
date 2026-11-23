@@ -1,7 +1,7 @@
 # session-status
 
 ## Purpose
-The `[angon status]` block the SessionStart hook (`modules/session-status/hooks/session_status.py`) adds to a new
+The `[angon status]` block the SessionStart hook (`components/session-status/hooks/session_status.py`, logic: `angon/status.py`) adds to a new
 session's context. This file covers what task #0109 added; the rest of the block (tasks, queue, repos, contracts, PRs to
 retarget, version, stale instance) is documented in `hud.md`, `contracts.md` and `claude-code-compat.md`.
 
@@ -10,11 +10,12 @@ retarget, version, stale instance) is documented in `hud.md`, `contracts.md` and
 ### Requirement: Concurrent coordinator warning
 The statusLine (`hud`, on every refresh) and session status SHALL touch an empty file
 `.claude/angon/state/sessions/<session_id>` (logic `angon/sessions.py`; files older than one day are deleted then).
+Both `hud` and `session-status` declare `sessions/*` (ADR 0022): render keeps the heartbeats while either is enabled.
 Session status SHALL add one line when another session id was seen within 2 minutes:
 `⚠ Another coordinator session is active in this project_dir (<first 8 chars of its id>, N min ago): two writers in one
 repo collide. Tell the user before writing to a repo.` It SHALL say nothing after `/clear` (event `source` `clear`: the
 previous id is the same session), and a heartbeat failure SHALL never break the status or the HUD.
-Refs: task #0109 (review 7.3)
+Refs: task #0109 (review 7.3) · ADR 0022 · task #0131
 
 #### Scenario: second session
 - **GIVEN** a heartbeat file of session `other-session-42` touched 1 minute ago

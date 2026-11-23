@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from conftest import ALL_MODULES, TWO_REPOS, git_repo
+from conftest import ALL_COMPONENTS, TWO_REPOS, git_repo
 from guard_variants import TMP_GUARD_ROWS, TOOLING_GUARD_ROWS, check_row, guard_event
 
 
@@ -12,7 +12,7 @@ from guard_variants import TMP_GUARD_ROWS, TOOLING_GUARD_ROWS, check_row, guard_
 def proj(project):
     git_repo(project.root / "svc-api", {"app.py": "x\n"})
     git_repo(project.root / "svc-web", {"a.js": "x\n"})
-    project.config(modules=ALL_MODULES, repos=TWO_REPOS, handoff={"warn_at_tokens": [400000, 200000]})
+    project.config(components=ALL_COMPONENTS, repos=TWO_REPOS, handoff={"warn_at_tokens": [400000, 200000]})
     project.angon("render")
     subprocess.run(["git", "-C", str(project.root / "svc-api"), "checkout", "-qb", "feature/x"], check=True)
     return project
@@ -224,7 +224,7 @@ def test_session_status_newest_handoff_by_mtime(proj):
 def test_session_status_trunk_repo(project):
     git_repo(project.root / "svc-api", {"app.py": "x\n"})
     hub = git_repo(project.root / "svc-docs", {"README.md": "docs\n"})
-    project.config(modules=["core", "tasks", "session-status"], repos=[
+    project.config(components=["core", "tasks", "session-status"], repos=[
         TWO_REPOS[0], {"name": "svc-docs", "alias": "docs", "path": "svc-docs", "workflow": "trunk",
                        "test_command": None}])
     project.angon("render")
@@ -272,22 +272,22 @@ def test_local_overlay_overrides_and_extends(project):
     git_repo(project.root / "svc-api")
     git_repo(project.root / "svc-web")
     local = project.root / "angon_local"
-    (local / "profiles").mkdir(parents=True)
-    (local / "profiles/fastapi.md").write_text("---\ndescription: local fastapi\nstack_tokens: fastapi\n---\n"
+    (local / "stacks").mkdir(parents=True)
+    (local / "stacks/fastapi.md").write_text("---\ndescription: local fastapi\ntech_tokens: fastapi\n---\n"
                                                "## Rules\n- LOCAL FASTAPI RULE\n## Knowledge\n- local\n")
-    (local / "profiles/team.md").write_text("---\ndescription: team conventions\n---\n## Rules\n- TEAM RULE\n")
-    skill = local / "modules/tasks/skills/angon-new-task/SKILL.md"
+    (local / "stacks/team.md").write_text("---\ndescription: team conventions\n---\n## Rules\n- TEAM RULE\n")
+    skill = local / "components/tasks/skills/angon-new-task/SKILL.md"
     skill.parent.mkdir(parents=True)
     skill.write_text("---\nname: angon-new-task\ndescription: local version\n---\n# local new-task {{base_branch}}\n")
-    mod = local / "modules/team"
+    mod = local / "components/team"
     (mod / "skills/angon-team-release").mkdir(parents=True)
-    (mod / "module.json").write_text(json.dumps({"description": "team release flow", "requires": ["tasks"],
+    (mod / "component.json").write_text(json.dumps({"description": "team release flow", "requires": ["tasks"],
                                                  "skills": {"angon-team-release": "cut a release"}}))
     (mod / "skills/angon-team-release/SKILL.md").write_text("---\nname: angon-team-release\ndescription: x\n---\nrelease\n")
     (mod / "claude.md").write_text("## Team\nTeam fragment.\n")
     repos = [dict(r) for r in TWO_REPOS]
-    repos[0]["profiles"] = ["python-uv", "fastapi", "team"]
-    project.config(modules=["core", "tasks", "specialists", "team"], repos=repos)
+    repos[0]["stacks"] = ["python-uv", "fastapi", "team"]
+    project.config(components=["core", "tasks", "specialists", "team"], repos=repos)
     out = project.angon("render").stdout
     assert ".claude/skills/angon-team-release/SKILL.md" in out
     assert "# local new-task main" in project.read(".claude/skills/angon-new-task/SKILL.md")
@@ -297,21 +297,21 @@ def test_local_overlay_overrides_and_extends(project):
     claude = project.read("CLAUDE.md")
     assert "Team fragment." in claude and "| `/angon-team-release` | cut a release |" in claude
     m1 = json.loads(project.read(".claude/angon/manifest.json"))["local_overlay_sha256"]
-    (local / "profiles/team.md").write_text("---\ndescription: t\n---\n## Rules\n- TEAM RULE 2\n")
+    (local / "stacks/team.md").write_text("---\ndescription: t\n---\n## Rules\n- TEAM RULE 2\n")
     project.angon("render")
     assert json.loads(project.read(".claude/angon/manifest.json"))["local_overlay_sha256"] != m1
     d = json.loads(project.angon("discover").stdout)
-    assert d["local_overlay"] == "angon_local" and "team" in d["available_modules"]
+    assert d["local_overlay"] == "angon_local" and "team" in d["available_components"]
 
 
 def test_session_status_reports_spec_drift_and_active_changes(project):
     git_repo(project.root / "svc-api", {"openspec/changes/add-login/proposal.md": "p\n"})
     git_repo(project.root / "svc-web", {"app.js": "x\n"})
-    project.config(modules=["core", "session-status"], repos=TWO_REPOS)
+    project.config(components=["core", "session-status"], repos=TWO_REPOS)
     project.angon("render")
     out = project.hook("session_status.py", {}).stdout
     assert "api: has openspec files but the config says spec none" in out and "web:" not in out.split("Specs:")[1]
-    project.config(modules=["core", "session-status"], repos=[{**TWO_REPOS[0], "spec": "openspec"},
+    project.config(components=["core", "session-status"], repos=[{**TWO_REPOS[0], "spec": "openspec"},
                                                               {**TWO_REPOS[1], "spec": "speckit"}])
     out = project.hook("session_status.py", {}).stdout
     assert "api: OpenSpec, active change(s): add-login" in out
@@ -340,7 +340,7 @@ def test_session_status_claude_code_version(proj, version, warned):
         assert lines == []
 
 
-# ---------------------------------------------------------------- report capture (tasks module, ADR 0018)
+# ---------------------------------------------------------------- report capture (tasks component, ADR 0018)
 
 def test_report_capture_is_registered_and_runs_in_the_instance(proj):
     hooks = json.loads(proj.read(".claude/settings.json"))["hooks"]["SubagentStop"]
@@ -365,10 +365,7 @@ def test_guard_crash_blocks(proj, hook, name):
 
 
 def test_git_guard_blocks_when_git_times_out(proj, monkeypatch):
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("git_guard_0110", proj.root / ".claude/angon/hooks/git_guard.py")
-    guard = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(guard)
+    from angon.guards import git as guard
 
     def hang(cmd, **kw):
         raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))

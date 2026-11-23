@@ -12,7 +12,7 @@ from conftest import TOOLING, git_repo, run
 from test_contracts_check import branch
 
 SAMPLES = Path(__file__).parent / "samples"
-HOOK = TOOLING / "modules/tasks/hooks/report_capture.py"
+HOOK = TOOLING / "components/tasks/hooks/report_capture.py"
 REPORT = ("## Changed\n- src/app.py\n\n## Tests\n- 3 passed\n\n## Contract impact\nnone\n\n## Decision impact\nnone\n\n"
           "## Open issues\nnone\n")
 
@@ -39,9 +39,10 @@ def handback_transcript(path, message, stray=None):
 def project(tmp_path):
     """Repos web (alias w) and api; no task yet."""
     cfg = {"repos": [{"name": "web", "alias": "w", "path": "web"}, {"name": "api", "path": "api"}],
-           "conventions": {"base_branch": "main"}, "modules": ["tasks", "specialists"]}
-    (tmp_path / ".claude").mkdir()
+           "conventions": {"base_branch": "main"}}
+    (tmp_path / ".claude/angon").mkdir(parents=True)
     (tmp_path / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    (tmp_path / ".claude/angon/manifest.json").write_text(json.dumps({"components": ["core", "tasks", "specialists"]}))
     git_repo(tmp_path / "web", {"src/app.py": "x = 1\n"})
     git_repo(tmp_path / "api", {"app.py": "x = 1\n"})
     return tmp_path
@@ -204,20 +205,20 @@ BAD = "## Summary\nDone.\n\n## Tests\n- 3 passed\n\n## Changed\n- src/app.py\n\n
 
 
 def test_headings_single_source_matches_the_specialist_template():
-    template = (TOOLING / "modules/specialists/agents/angon-__repo__-specialist.md").read_text()
+    template = (TOOLING / "components/specialists/agents/angon-__repo__-specialist.md").read_text()
     listed = re.findall(r"^  - `## ([^`]+)`|\{\{(repo_feature_line)\}\}", template, re.M)
     names = [a or "Feature impact" for a, _ in listed]
     assert tuple(names) == reports.REPORT_HEADINGS
-    assert "`## Feature impact`" in (TOOLING / "scripts/angon.py").read_text()
+    assert "`## Feature impact`" in (TOOLING / "angon/render/context.py").read_text()
 
 
 def test_required_headings_follow_the_rendered_feature_line(project):
     c = cfg(project)
-    assert reports.required_headings(c, "web") == REQUIRED
-    c["modules"].append("docs")
-    assert reports.required_headings(c, "web") == reports.REPORT_HEADINGS
+    enabled = ["core", "tasks", "specialists"]
+    assert reports.required_headings(c, "web", enabled) == REQUIRED
+    assert reports.required_headings(c, "web", enabled + ["docs"]) == reports.REPORT_HEADINGS
     c["repos"][0]["spec"] = "openspec"
-    assert reports.required_headings(c, "web") == REQUIRED
+    assert reports.required_headings(c, "web", enabled + ["docs"]) == REQUIRED
 
 
 @pytest.mark.parametrize("text, problems", [

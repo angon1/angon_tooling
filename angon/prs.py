@@ -25,7 +25,7 @@ GH_TIMEOUT = 20
 PR_LIMIT = 10
 FIELDS = "number,title,url,isDraft,mergeable,headRefName,baseRefName"
 VIEW_FIELDS = "number,url,state,baseRefName,statusCheckRollup"
-CI_PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED", ""}  # as modules/tasks/bin/prchecks
+CI_PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED", ""}  # as components/tasks/bin/prchecks
 CI_OK = {"SUCCESS", "SKIPPED", "NEUTRAL"}
 
 

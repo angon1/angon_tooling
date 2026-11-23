@@ -432,6 +432,9 @@ GIT_GUARD_ROWS = [
     Row("V20", "svc-api", "git commit -qnm x", "block", "L1", note="short option cluster"),
     Row("V21", "svc-api", 'git commit -m "-n"', "allow", "", note="-n is the message, not an option"),
     Row("V22", "svc-api", "git commit -F msg.txt --amend", "allow", ""),
+    Row("V23", "svc-api", 'git -c core.hooksPath=/dev/null commit -m "[0001] x"', "block", "L1",
+        note="hooks path override skips the commit-msg hook, like --no-verify"),
+    Row("V24", "svc-api", 'git -c user.name=x commit -m "[0001] x"', "allow", "", note="another -c option"),
     # ---- class W: git run from the work dirs tasks/ and notes/ (incident 2026-10-27: tasks/ was a symlink into a
     #      hub repo, and `git add -A; git commit; git push` from a task dir pushed to the hub's main)
     Row("W01", "tasks/0001_x", "git add -A", "block", "L1", note="tasks/ is a symlink into hub/"),
@@ -603,16 +606,16 @@ TMP_GUARD_ROWS = [
 ]
 
 TOOLING_GUARD_ROWS = [
-    GuardRow("TOOL01", "Edit", {"file_path": "PROJECT/angon_tooling/profiles/fastapi.md"}, "block"),
-    GuardRow("TOOL02", "Write", {"file_path": "PROJECT/angon_local/profiles/fastapi.md"}, "allow"),
-    GuardRow("TOOL03", "Read", {"file_path": "PROJECT/angon_tooling/profiles/fastapi.md"}, "allow"),
+    GuardRow("TOOL01", "Edit", {"file_path": "PROJECT/angon_tooling/stacks/fastapi.md"}, "block"),
+    GuardRow("TOOL02", "Write", {"file_path": "PROJECT/angon_local/stacks/fastapi.md"}, "allow"),
+    GuardRow("TOOL03", "Read", {"file_path": "PROJECT/angon_tooling/stacks/fastapi.md"}, "allow"),
     GuardRow("TOOL04", "Bash", {"command": "echo x >> angon_tooling/README.md"}, "block"),
-    GuardRow("TOOL05", "Bash", {"command": "sed -i s/a/b/ angon_tooling/profiles/docker.md"}, "block"),
-    GuardRow("TOOL06", "Bash", {"command": "sed s/a/b/ angon_tooling/profiles/docker.md"}, "allow"),
+    GuardRow("TOOL05", "Bash", {"command": "sed -i s/a/b/ angon_tooling/stacks/docker.md"}, "block"),
+    GuardRow("TOOL06", "Bash", {"command": "sed s/a/b/ angon_tooling/stacks/docker.md"}, "allow"),
     GuardRow("TOOL07", "Bash",
-        {"command": "cp angon_tooling/profiles/docker.md angon_local/profiles/docker.md"}, "allow"),
-    GuardRow("TOOL08", "Bash", {"command": "cp x.md angon_tooling/profiles/x.md"}, "block"),
-    GuardRow("TOOL09", "Bash", {"command": "rm -rf angon_tooling/modules/ops"}, "block"),
+        {"command": "cp angon_tooling/stacks/docker.md angon_local/stacks/docker.md"}, "allow"),
+    GuardRow("TOOL08", "Bash", {"command": "cp x.md angon_tooling/stacks/x.md"}, "block"),
+    GuardRow("TOOL09", "Bash", {"command": "rm -rf angon_tooling/components/ops"}, "block"),
     GuardRow("TOOL10", "Bash", {"command": "git -C angon_tooling log --oneline -3"}, "allow"),
     GuardRow("TOOL11", "Bash", {"command": "git -C angon_tooling commit -am fix"}, "block"),
     GuardRow("TOOL12", "Bash", {"command": "git -C angon_tooling push"}, "block"),

@@ -5,30 +5,52 @@ A layer over a project's repositories for Claude Code: a coordinator, one specia
 a project map with a code index, and guards. It is rendered into a project directory from a config and never writes tracked files into the repos.
 
 ## Structure
+What is where on one page, and how to add a component or a stack: [developer.md](developer.md).
+
 - `install.sh` — puts the tooling next to a project and prepares the first run.
-- `scripts/angon.py` — the CLI: config validation and migration (`apply-config`), `discover`, and `render`,
-  which generates `CLAUDE.md` and `.claude/` of a project from the enabled modules and records what it wrote
+- `scripts/angon.py` — the public CLI command, a launcher (repo root on `sys.path`, then `angon.cli.main`; ADR
+  0010 step 2, task #0135). The same CLI runs as `python3 -m angon`. The logic lives in `angon/config/` (`base`:
+  shared paths and constants; `load`: config validation and migration; `discover`; `export_setup` with its
+  `setup_template.sh`, which is not shipped to instances) and `angon/render/` (`overlay`: components over
+  `angon_local/`; `githooks`; `context`; `settings`; `plan`; `commands`: `render`, `apply-config`, `bootstrap`).
+  `render` generates `CLAUDE.md` and `.claude/` of a project from the enabled components and records what it wrote
   in a manifest (with the tooling commit and the `VERSION`). With git-guard enabled it also installs the git
   `pre-push` hook (L2, ADR 0001 / 0003), the `commit-msg` hook (commit subject format, ADR 0006) and, with the
-  `tasks` module, the `pre-commit` commit gate (green `tasks.py test` record at the committed tree, ADR 0019) into
+  `tasks` component, the `pre-commit` commit gate (green `tasks.py test` record at the committed tree, ADR 0019) into
   `.git/hooks` of every repo that takes task branches; `.git/hooks` is local and untracked.
 - `scripts/test_matrix.py` — runs the tests on every supported Python and writes the result attached to a
   release (the release gate, ADR 0002).
 - `angon/` — the library (ADR 0010): importable stdlib-only Python, new code goes here; `python3 -m angon`
   (`cli.py`). Render copies it whole to `.claude/angon/lib/angon/` in every instance. `angon/tasks/` is the task
-  logic (`store`, `graph`, `mapfile`, `ops`, `gate` (the close gate, ADR 0017), `reports` (subagent report capture and its format gate, ADR 0018, 0020), `stats`, `cleanup`, `roadmap` + `roadmap_render`); `modules/tasks/bin/tasks.py` and
-  `roadmap.py` are thin CLIs over
-  it that finds `lib/` from its own path (ADR 0010). Other code moves in M5; the repo root must come first on
-  `sys.path`, because `scripts/angon.py` is also importable as `angon`.
+  logic (`store`, `graph`, `mapfile`, `ops`, `gate` (the close gate, ADR 0017), `reports` (subagent report capture and its format gate, ADR 0018, 0020), `stats`, `cleanup`, `roadmap` + `roadmap_render`, `cli` (the
+  `tasks.py` and `roadmap.py` commands), `fresh_main`, `prchecks`). Since task #0129 the library holds the logic of
+  every instance script and hook (ADR 0010 step 1): `guards/` (`tooling`, `tmp`, `env`, `git`: the PreToolUse
+  guards; each imports only its own module, so a tool call pays for one small import), `status` (SessionStart),
+  `context` (context monitor), `usage_guard`, `hud` (also the statusLine entry), `overlay` (the `angon_local/`
+  digest), `env/envrun`, `db/` (`mcp`: dbmcp, `dbmap`), `maps/code_index`. The repo root must come first on
+  `sys.path`, because `scripts/angon.py` (the launcher) is also importable as `angon`. Hooks never import
+  `angon.render` or `angon.config` (tested).
 - `angon/contracts/` — the contract registry (ADR 0013): `registry` (config key `contracts`, validation, graph,
   pairing rule of `next`), `openapi` (operation table, additive/breaking classification), `check` (binding check,
-  state file, close checks, freeze), `cli`. `modules/tasks/bin/contracts.py` is its thin CLI; the binding check
+  state file, close checks, freeze), `cli`. `components/tasks/bin/contracts.py` is its thin CLI; the binding check
   writes `.claude/angon/state/contracts.json` in the instance.
-- `modules/maps/bin/code_index.py` — the deterministic code index (ADR 0014): `build` writes
+- `angon/maps/code_index.py` — the deterministic code index (ADR 0014): `build` writes
   `docs/index/code-index.json` from the repos' tracked files and the contract registry, `query` / `explain` read it.
-- `modules/<module>/` — one directory per module: its `CLAUDE.md` fragment, skills, agents, rules, hooks,
-  helper scripts and files to copy.
-- `profiles/` — per-stack knowledge given to repo specialists.
+- `components/<component>/` — one directory per component (ADR 0010): `component.json` (ADR 0011, validated by
+  `angon/components.py` at render), its `CLAUDE.md` fragment, skills, agents, rules, entry scripts in `bin/` and
+  `hooks/`, and every file to copy in `templates/` (declared in `component.json` with its destination and kind:
+  `managed` is overwritten on every render, `seed` is written once and then belongs to the project). An entry script is only the path bootstrap (`../lib` from its own location) and one
+  call into the library (`tests/test_entry_scripts.py` enforces the shape); render copies it to the stable instance
+  path `.claude/angon/bin|hooks/<file>`.
+  `state` lists the runtime files the component's code writes under `.claude/angon/state/`; render deletes every
+  file there that no enabled component declares, and per-session files after 7 days (ADR 0022). Rendered text may
+  hold `{{#<component>}}…{{/<component>}}` sections, kept only when that component is enabled.
+- `packages.json` and `angon/packages.py` — packages (named groups of components) and presets (named groups of
+  packages), validated on every render (ADR 0021). The config's `packages` and `components` resolve to a set of
+  components (`angon/render/overlay.py` adds `requires` and orders it canonically: `core`, `packages.json` order,
+  local components by name). The manifest records the resolved list as `components`; instance code reads it through
+  `angon/manifest.py` (status, close gate, report format gate), never the config's `packages`.
+- `stacks/` — per-technology knowledge (`stacks/<name>.md`) given to repo specialists through `repos[].stacks`.
 - `fixtures/shop/` and `scripts/make_fixture.py` — a dev asset (not rendered into instances): a three-repo sample
   project and the one command that builds it into a dir, for demos and evals.
 - `scripts/run_evals.py` and `evals/` — dev only: runs eval scenarios with headless Claude Code on the fixture,
@@ -59,8 +81,8 @@ replace upstream files at render.
 - [0007 Env access modes per repo: allowed, local, forbidden](decisions/0007-env-access-modes-per-repo.md)
 - [0008 Narrowings of ADR 0005, 0006 and 0007 after the v0.2.0 review](decisions/0008-narrowings-after-the-v0-2-0-review.md)
 - [0009 Evals run on an own headless runner, not `claude plugin eval`](decisions/0009-evals-run-on-an-own-headless-runner.md)
-- [0010 Target structure and naming: `angon/` library, components, stacks, packages; M5 move order](decisions/0010-target-structure-and-naming.md)
-- [0011 The component.json schema: requires, templates](decisions/0011-component-json-schema.md)
+- [0010 Target structure and naming: `angon/` library, components, stacks, packages; M5 move order](decisions/0010-target-structure-and-naming.md) (extended by 0021)
+- [0011 The component.json schema: requires, templates](decisions/0011-component-json-schema.md) (amended by 0022)
 - [0012 Session HUD: statusLine module and state files](decisions/0012-session-hud-statusline-module-and-state-files.md)
 - [0013 Contract model: registry, frozen copy, `next` gate, `tasks.py close`](decisions/0013-contract-model.md) (partly superseded by 0016, amended by 0017)
 - [0014 Map form: deterministic code index plus one short narrative page](decisions/0014-map-form.md)
@@ -70,3 +92,5 @@ replace upstream files at render.
 - [0018 Specialist report capture: SubagentStop hook, close check `report`](decisions/0018-specialist-report-capture.md) (extended by 0020)
 - [0019 Commit gate: the pre-commit hook requires the green record of ADR 0017](decisions/0019-commit-gate-pre-commit-hook-requires-the-green-record.md)
 - [0020 Report format gate: SubagentStop blocks a specialist report off the format once](decisions/0020-report-format-gate.md)
+- [0021 packages.json and config schema 3: packages, presets, components, stacks, tech](decisions/0021-packages-json-and-config-schema-3.md)
+- [0022 A disabled component leaves nothing: component sections and the `state` key](decisions/0022-disabled-component-leaves-nothing.md)

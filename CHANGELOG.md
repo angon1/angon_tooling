@@ -6,6 +6,133 @@ version.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-23
+M5a Repo layout: modules are components (`components/`, ADR 0011 `component.json`), the instance logic lives in the
+`angon/` library, stack profiles are stacks, `packages.json` groups the components (config schema 3), and a disabled
+component leaves nothing behind. Tested with Claude Code 2.1.330. Eval baseline: `docs/baselines/2026-11-23_evals.md`
+(`red_tests` and `specialist_report_format` 3/3, no regression vs v0.6.0).
+
+Breaking: config schema 3 (`packages` and `components` replace `modules`; `stacks` and `tech` replace
+`profiles` and `stack`) and the new `angon_local/` layout (`components/`, `stacks/`, declared `templates/`). Follow
+"Migration from 0.6.0" below before the first render.
+
+### Added
+- `packages.json` (ADR 0021, task #0137): ten packages over the components (`tasks`, `guards`, `specialists`,
+  `maps`, `docs`, `environment`, `services`, `databases`, `statusline`, `openspec`) and one preset, `recommended`.
+  Render and apply-config validate it (every component except `core` in exactly one package, presets name
+  packages, names disjoint, `requires` declared first). `discover` reports `available_components`,
+  `available_packages` (with each package's `needs` from `requires`) and `presets`.
+- A disabled component leaves nothing behind (ADR 0022, task #0131): `{{#<component>}}…{{/<component>}}` sections
+  in rendered text (kept only when the component is enabled; resolved before variables), used where one
+  component's text names another (`tasks.py`, `contracts.py`, `/angon-update-project-map`, `/angon-openspec`, ...);
+  `component.json` key `state` declares the runtime files under `.claude/angon/state/` (hud, session-status,
+  handoff, tasks), and render deletes every file there that no enabled component declares or that is older than 7
+  days (also `*.tmp` of an interrupted write); a removed script's `__pycache__/*.pyc` goes with it; the render that
+  disables a component names its seeds as kept. `tests/test_disabled_component.py` checks every optional component.
+- Config key `core.claude_md_words_soft_limit` (default 3000, task #0132): render prints one warning when the
+  rendered `CLAUDE.md` has more words, with the count and its three largest sections. Warning only; an invalid value
+  stops render and apply-config. No schema change (optional key in schema 3).
+
+### Fixed
+- The `permissions` component no longer allows `tasks.py` and `CLAUDE.md` no longer names the status page when
+  `tasks` is off (task #0131).
+- git-guard blocks `git -c core.hooksPath=... commit` (and `--config-env`), which skipped the commit-msg and
+  pre-commit hooks like `--no-verify` (task #0127, M4 review F8).
+- `tasks.py test`: the temporary index of the tree record is per process (`angon-test.<pid>.index`), so two
+  concurrent runs in one repo do not race on it (task #0127, M4 review F11).
+
+### Changed
+- `docs/developer.md` (task #0133): one page for developers: what is where (every top-level entry, checked against
+  `git ls-files` by `tests/test_developer_doc.py`), the `angon/` subpackages, how to add a component or a stack,
+  how to test. README "Development" links it; its test, fixture and eval notes moved there.
+- `angon --help` names the `contracts` passthrough and describes the manifest accurately (the stale "fully owned by
+  this script" sentence is gone).
+- Stack rules and repo-specific rules (`repos[].rules`) render only in the path-scoped repo rule
+  (`.claude/rules/angon-repo-<alias>.md`); the specialist agent no longer repeats them and points to the file, which
+  loads when the specialist reads a file of its repo (task #0132). `tests/test_prompt_text.py` now treats an agent and
+  a repo rule as separate files, so a copy between them fails.
+- The specialist brief says to run `tasks.py test` with `run_in_background` when the suite may exceed the 120 s Bash
+  limit (task #0127, M4 review F11).
+- README: a commit in a linked worktree matches no configured repo and passes the commit gate (documented limit,
+  M4 review F8). `docs/baselines/2026-11-21_evals.md` records the always-loaded words of a task session (`CLAUDE.md`
+  plus `angon-tasks.md`: 2548) next to the 1902-word `CLAUDE.md` budget (M4 review F9).
+- `modules/<name>/` is now `components/<name>/` and `module.json` is `component.json` (ADR 0010 step 3, task
+  #0128); the project overlay follows: `angon_local/components/<name>/`. Render, apply-config, discover and
+  export-setup stop with a message on the old `angon_local/modules/` dir or a left `module.json`, no fallback.
+- Render validates `component.json` of every component found (upstream merged with `angon_local/`) against the
+  ADR 0011 schema before it writes: unknown keys, `requires` cycles or unknown names, undeclared files under
+  `templates/`, a destination owned twice. `core`, `docs` and `tasks` declare their `templates/` files; the unused
+  `dirs` key is gone. The instance output is unchanged except three texts that name the upstream path
+  (`tooling_guard.py`, `angon-tooling.md`, `/angon-start`). Task #0128.
+- The logic of every instance script and hook lives in the `angon/` library (ADR 0010 step 1, task #0129):
+  `angon/guards/` (tooling, tmp, env, git), `status`, `context`, `usage_guard`, `overlay`, `env/envrun`, `db/`
+  (`mcp`, `dbmap`), `maps/code_index`, `tasks/cli` (`tasks.py`, `roadmap.py`), `tasks/fresh_main`, `tasks/prchecks`.
+  `components/*/bin|hooks/*` are thin entry scripts (path bootstrap plus one call, enforced by a test) at the same
+  instance paths; behaviour, messages and help texts are unchanged. A rendered instance differs only in
+  `.claude/angon/lib/` and these entry scripts. A copy of an entry script in `angon_local/` keeps working; rebase it
+  on the thin script when you next touch it. Hook latency stays within 2 ms (the bigger guards got faster).
+- `scripts/angon.py` is a launcher over `angon.cli` (ADR 0010 step 2, task #0135): its logic moved to
+  `angon/config/` (`base`, `load`, `discover`, `export_setup`) and `angon/render/` (`overlay`, `githooks`, `context`,
+  `settings`, `plan`, `commands`); `scripts/setup_template.sh` is now `angon/config/setup_template.sh`. The command,
+  its help and its output are unchanged. `python3 -m angon` now runs every command (`render`, `discover`, ...), and
+  `scripts/angon.py contracts ...` works too. A rendered instance differs only in `.claude/angon/lib/angon/`.
+- Every file a component copies lives in its `templates/` and is declared in `component.json` with its `dest` and
+  `kind` (ADR 0010 step 3, ADR 0011, task #0130): `seed/` (project map, ops `Makefile`) and `root/`
+  (`angon-get-fresh-main.sh`) are gone. The rendered instance is unchanged.
+- Config schema 3 (ADR 0010 step 4, ADR 0021, tasks #0130 and #0137):
+  - `modules` is replaced by `packages` (required, package and preset names; `[]` for none) and `components`
+    (optional, single components). The config is a set: render adds every `requires` and renders the canonical
+    order (`core`, the `packages.json` order, local components by name), so `CLAUDE.md` fragments and
+    `.claude/settings.json` hooks are reordered once in every instance. Render prints `components: ...` and
+    `components changed: +x, -y` against the previous manifest; the manifest key is `components`; session status,
+    the close gate and the report format gate read it instead of the config.
+  - Stack profiles are now stacks: `profiles/` is `stacks/`, `repos[].profiles` is `repos[].stacks`, and the
+    detected technology tokens `repos[].stack` are `repos[].tech` (the stack files' frontmatter key `stack_tokens`
+    is `tech_tokens`). `discover` reports `tech`, `suggested_stacks` and `available_stacks`; the template variables
+    are `repo_tech`, `repo_stacks`, `repo_stacks_rules`, `repo_stacks_knowledge`. The Repos table in `CLAUDE.md`
+    has a `tech` column, and the specialist agent and repo rule say `Tech:` and `Stacks:`.
+  - A schema 2 config stops every config command with the steps of "Migration from 0.6.0", no fallback.
+- Vocabulary (task #0137): an angon component is never called a module. The generated header says
+  `GENERATED by angon_tooling (component: <name>)`, `CLAUDE.md` says `Enabled components: ...`, the git hooks say
+  `(git-guard component, ...)` (their `# angon-<hook>:` marker is unchanged, so an installed hook is still
+  recognised), and the template variable `{{modules}}` is `{{components}}`. Every generated file changes once.
+
+### Migration from 0.6.0
+Follow the steps in this order. Until step 3 is done, `apply-config` and render stop with a message.
+1. Move the pinned instance to the tag `v0.7.0` (`git -C angon_tooling fetch --tags`, then
+   `git -C angon_tooling checkout v0.7.0`). Do not render yet: the running instance keeps working until step 3.
+   An editable or forked tooling: upstream paths `modules/<name>/...` are now `components/<name>/...`.
+2. A project with `angon_local/` moves it to the new layout (skip this step without one):
+   - `angon_local/modules/` → `angon_local/components/`, and each `module.json` there → `component.json`. A local
+     `component.json` follows ADR 0011: `description` and `requires` are required, unknown keys are an error
+     (`dirs` is gone), and every file under the component's `templates/` is declared in `templates`. A local
+     `component.json` that overrides an upstream one replaces it whole: copy the upstream `templates` and `state`
+     declarations into it (without `templates` render stops with "template file not declared"; without `state`
+     render deletes that component's runtime files under `.claude/angon/state/`).
+   - `angon_local/components/<name>/seed/` or `root/` → move the files into that component's `templates/` and
+     declare each in its `component.json` `templates` (`"kind": "seed"` for a file written once, `"managed"` for
+     one rewritten on every render, `"dest"` relative to project_dir).
+   - `angon_local/profiles/` → `angon_local/stacks/`, and in each file there the frontmatter key `stack_tokens` →
+     `tech_tokens`.
+   - In local overrides, the template variables `{{modules}}` → `{{components}}`, `{{repo_stack}}` →
+     `{{repo_tech}}`, `{{repo_profiles}}`, `{{repo_profiles_rules}}`, `{{repo_profiles_knowledge}}` →
+     `{{repo_stacks}}`, `{{repo_stacks_rules}}`, `{{repo_stacks_knowledge}}` (render stops on an unknown variable).
+     A literal `{{#...}}` or `{{/...}}` in an override is now a section tag (ADR 0022): reword it.
+3. Config schema 3, in one draft: copy `.claude/angon.config.json` to `notes/angon.config.draft.json` and edit it:
+   - `"schema_version": 3`;
+   - replace `"modules": [...]` by `"packages": []` and `"components": [...]` with the same list (renders the same
+     set), or by package and preset names from `angon_tooling/packages.json`, e.g.
+     `"packages": ["recommended", "statusline"]` for the old default plus `hud`;
+   - in every repo: `"profiles"` → `"stacks"` and `"stack"` → `"tech"`.
+
+   Then run `python3 angon_tooling/scripts/angon.py apply-config notes/angon.config.draft.json` and render right
+   away (`python3 angon_tooling/scripts/angon.py render`): until then the old instance library reads the config's
+   `modules`. Every generated file changes once (component vocabulary, canonical order). The first render after
+   step 2 does not report drifted overrides (their recorded paths changed): compare each
+   `angon_local/components/...` override with its upstream file once.
+4. A shared project: re-run `/angon-get-setup-script`. A `setup_<project>.sh` made under 0.6.0 carries the schema 2
+   config, which 0.7.0 refuses.
+
 ## [0.6.0] - 2026-11-21
 M4 Consistency: what depended on model obedience is enforced by scripts (ADR 0015, accepted: every synthesis §7.3,
 Y12 and M4 roadmap entry has a mechanism or a recorded rejection), the always-loaded `CLAUDE.md` is lean (shop
@@ -412,7 +539,8 @@ pre-push hook installed by render, L3 server branch protection (ADR 0001, 0003, 
 ## [0.1.0] - 2026-10-17
 Initial release (early beta), commit `9fb3982`.
 
-[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/angon1/angon_tooling/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/angon1/angon_tooling/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/angon1/angon_tooling/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/angon1/angon_tooling/compare/v0.3.0...v0.5.0
 [0.3.0]: https://github.com/angon1/angon_tooling/compare/v0.2.0...v0.3.0

@@ -11,6 +11,7 @@ from fnmatch import fnmatchcase
 from pathlib import Path
 
 from angon.contracts.check import base_branch, dirty, git, task_branch
+from angon.manifest import enabled_components
 from angon.tasks import reports
 from angon.tasks.store import FINISHED, PLANNING_TYPES, TaskError, all_meta, find_task, load_config, trunk_repos
 
@@ -61,7 +62,7 @@ def require_git(path: Path, repo: str):
 def tree_of(path: Path) -> str:
     """The tree sha of the working tree: HEAD plus every uncommitted and untracked, non-ignored file (a temporary
     index, the real one is untouched)."""
-    index = Path(_git_out(path, "rev-parse", "--git-path", "angon-test.index"))
+    index = Path(_git_out(path, "rev-parse", "--git-path", f"angon-test.{os.getpid()}.index"))
     index = index if index.is_absolute() else Path(path) / index
     env = {**os.environ, "GIT_INDEX_FILE": str(index)}
     try:
@@ -119,7 +120,7 @@ def newest_run(meta: dict, repo: str, check: str) -> dict | None:
 def gate_rows(project_dir: Path, cfg: dict, meta: dict, changed: dict, skip=()) -> list:
     """Rows {repo, check, ok, detail} for every repo with a diff: each required check (test, lint, close_checks whose
     paths match) needs its newest record green at the committed tree; then the companion paths (test-paths, spec)
-    when a code path changed (not a test path, not *.md, not docs/), and with the specialists module the specialist
+    when a code path changed (not a test path, not *.md, not docs/), and with the specialists component the specialist
     report (reports.close_row, ADR 0018). Checks in skip are ok with `skipped`."""
     rows = []
     for repo, paths in changed.items():
@@ -152,7 +153,7 @@ def gate_rows(project_dir: Path, cfg: dict, meta: dict, changed: dict, skip=()) 
             ok = any(fnmatchcase(p, spec) for p in paths)
             rows.append({"repo": repo, "check": "spec", "ok": ok,
                          "detail": f"{spec[:-2]}/ changed" if ok else f"code changed but no {spec[:-2]}/ change"})
-        if code and "specialists" in (cfg.get("modules") or []):
+        if code and "specialists" in enabled_components(project_dir):
             task_dir = find_task(Path(project_dir) / "tasks", meta["id"])
             rows.append(reports.close_row(task_dir, alias(cfg, repo), repo, ref))
     for r in rows:

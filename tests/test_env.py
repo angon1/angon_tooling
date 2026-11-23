@@ -15,7 +15,7 @@ def proj(project):
     git_repo(project.root / "svc-api", {".env.example": "DATABASE_URL=postgresql://localhost/dev\nAPI_KEY=\n",
                                         ".gitignore": ".env\n"})
     git_repo(project.root / "svc-web")
-    project.config(modules=["core", "env"], repos=TWO_REPOS,
+    project.config(components=["core", "env"], repos=TWO_REPOS,
                    system_env={"qa_db_url": "QA_DB_URL", "maps_key": "MAPS_API_KEY"})
     project.angon("render")
     return project

@@ -2,24 +2,24 @@
 
 ## Purpose
 An optional status line for the coordinator session: the in-progress task(s) with the next step, the model, the context
-use, the branch of the task's repos and their open pull requests. The module `hud` (off by default) renders a `statusLine` entry in
+use, the branch of the task's repos and their open pull requests. The component `hud` (off by default) renders a `statusLine` entry in
 `.claude/settings.json` and `.claude/angon/bin/statusline.py`; the logic is `angon/hud.py`, the task data comes from
 `angon/tasks/current.py`, the PR cache is `angon/prs.py`. Decided by: project owner, 2026-11-17, tasks #0066, #0067, #0068. Refs: ADR 0012.
 
 ## Requirements
 
-### Requirement: Optional module
-The `hud` module SHALL be off unless enabled in the config, SHALL require `tasks` and `handoff` (the usage guard tells the agent to offer `/angon-handoff`), and when enabled SHALL render the
+### Requirement: Optional component
+The `hud` component SHALL be off unless enabled in the config, SHALL require `tasks` and `handoff` (the usage guard tells the agent to offer `/angon-handoff`), and when enabled SHALL render the
 `statusLine` settings entry (`refreshInterval` 30) and `.claude/angon/bin/statusline.py`.
 Refs: ADR 0012 · task #0066
 
 #### Scenario: not enabled
-- **GIVEN** a config without `hud` in `modules`
+- **GIVEN** a config whose packages and components do not enable `hud`
 - **WHEN** the project is rendered
 - **THEN** `.claude/settings.json` has no `statusLine` and there is no `statusline.py`
 
 #### Scenario: enabled
-- **GIVEN** `hud` in `modules`
+- **GIVEN** `hud` enabled (package `statusline` or `components`)
 - **WHEN** the project is rendered
 - **THEN** `statusLine` is a `command` entry running `statusline.py` with `refreshInterval` 30
 
@@ -170,11 +170,14 @@ Refs: task #0108
 
 ### Requirement: Usage state
 The status line SHALL write the rate limits and a context block (`session_id`, used %, tokens, window size) atomically to
-the account-level `.claude/angon/state/usage.json` on every run, and SHALL NOT fail when it cannot. When the input has no
+the project's `.claude/angon/state/usage.json` on every run, and SHALL NOT fail when it cannot. When the input has no
 `rate_limits` the earlier windows SHALL stay with the time they were last received. A reader SHALL drop windows whose
 `resets_at` has passed or that were last received more than 900 s ago, and SHALL treat a file written more than 900 s ago, a
 missing file or a broken file as no data. Only the context block is tagged with a session (the last writer wins).
-Refs: ADR 0012 · task #0068
+The `hud` component declares its state files (`usage.json`, `prs.json`, `prs.started`, `usage_warned_*.json`,
+`sessions/*`) in `component.json` `state`: render deletes them when `hud` is disabled, and any of them not modified for
+7 days (ADR 0022).
+Refs: ADR 0012 · ADR 0022 · task #0068 · task #0131
 
 #### Scenario: carried windows age out
 - **GIVEN** rate limits received once, then only status line runs without `rate_limits` for more than 900 s
@@ -192,7 +195,7 @@ Refs: ADR 0012 · task #0068
 - **THEN** only the 7d window is returned
 
 ### Requirement: Stop before the limit
-The `hud` module SHALL register a `UserPromptSubmit` and a `PostToolUse` (all tools) hook (`usage_guard.py`, next to the handoff context monitor on `UserPromptSubmit`) that, when
+The `hud` component SHALL register a `UserPromptSubmit` and a `PostToolUse` (all tools) hook (`usage_guard.py`, next to the handoff context monitor on `UserPromptSubmit`) that, when
 the 5h `used_percentage` is at or above `hud.usage_warn_at` (default 90), or `hud.usage_warn_at_high_context` (default 85)
 when this session's context is above 200k tokens, or the 7d `used_percentage` is at or above `hud.usage_warn_at_weekly`
 (default 90, whatever the context size), injects one message naming each window at its level: start no new subagents, save the task memo now, offer

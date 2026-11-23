@@ -3,7 +3,7 @@
 ## Purpose
 Task bookkeeping in `tasks/`: the dependency and parent graph, the queue (`next`), what closing a task unlocks
 (`after_close`) and the status page. The logic is the `angon.tasks` library (`angon/tasks/`); `tasks.py`
-(`modules/tasks/bin/tasks.py`) is its command line. This file covers the graph rules fixed in task #0025; the rest
+(`components/tasks/bin/tasks.py`, logic: `angon/tasks/cli.py`) is its command line. This file covers the graph rules fixed in task #0025; the rest
 of the capability is documented when a task changes it.
 
 ## Requirements
@@ -345,7 +345,7 @@ Refs: ADR 0017 · task #0106
 - **THEN** it fails with `web spec`; with an `openspec/changes/...` path it closes; `--skip spec --reason` closes it
 
 ### Requirement: Specialist report capture
-With the `tasks` module, a `SubagentStop` event of `angon-<alias>-specialist` SHALL write the agent's final text
+With the `tasks` component, a `SubagentStop` event of `angon-<alias>-specialist` SHALL write the agent's final text
 verbatim to `tasks/NNNN_slug/reports/<alias>_<n>.md` of the single in-progress work task with that repo (n = 1 +
 the highest existing n; a file is never overwritten, except a blocked report by its re-stop). The text is the last `SubagentHandback` message in the
 agent transcript, else `last_assistant_message`. A header written by the hook comes first: agent and agent_id,
@@ -428,7 +428,7 @@ Refs: ADR 0018 · task #0107
 - **THEN** no file is written and nothing is printed
 
 ### Requirement: Close checks the specialist report
-With the `specialists` module, close SHALL require, for every task repo whose diff has a code path (the
+With the `specialists` component, close SHALL require, for every task repo whose diff has a code path (the
 `test-paths` filter), a report `reports/<alias>_<n>.md` whose body has a `## Tests` heading; of these the newest
 one SHALL have the header `branch` equal to the task branch (trunk: the base branch). `head` is information only.
 The check is named `report`; `--skip report --reason "..."` covers a change the coordinator made itself and the
@@ -456,7 +456,7 @@ Refs: ADR 0018 · task #0107
 - **THEN** it fails with `reports/w_1.md was captured on main, not feature/0001-t`
 
 #### Scenario: docs-only diff or specialists off
-- **GIVEN** a diff of `docs/` and `*.md` paths only, or a config without the `specialists` module
+- **GIVEN** a diff of `docs/` and `*.md` paths only, or a config without the `specialists` component
 - **WHEN** `tasks.py close 1` runs
 - **THEN** no `report` row exists
 

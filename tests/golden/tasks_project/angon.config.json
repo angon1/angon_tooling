@@ -1,10 +1,10 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "project_name": "tasksgolden",
   "project_description": "Golden test project for the tasks.py behavior.",
   "language": "English",
-  "modules": [
-    "core",
+  "packages": [],
+  "components": [
     "tasks"
   ],
   "repos": [
@@ -13,8 +13,8 @@
       "alias": "api",
       "path": "svc-api",
       "description": "API",
-      "stack": [],
-      "profiles": [],
+      "tech": [],
+      "stacks": [],
       "test_command": "true"
     },
     {
@@ -22,8 +22,8 @@
       "alias": "web",
       "path": "svc-web",
       "description": "Web",
-      "stack": [],
-      "profiles": [],
+      "tech": [],
+      "stacks": [],
       "test_command": "true"
     },
     {
@@ -31,8 +31,8 @@
       "alias": "docs",
       "path": "svc-docs",
       "description": "Docs",
-      "stack": [],
-      "profiles": [],
+      "tech": [],
+      "stacks": [],
       "test_command": "true",
       "workflow": "trunk"
     }

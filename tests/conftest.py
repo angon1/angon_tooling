@@ -37,11 +37,11 @@ class Project:
 
     def config(self, **overrides):
         cfg = {
-            "schema_version": 2,
+            "schema_version": 3,
             "project_name": "demo",
             "project_description": "Test project.",
             "language": "English",
-            "modules": ["core"],
+            "packages": [], "components": ["core"],
             "repos": [],
         }
         cfg.update(overrides)
@@ -73,16 +73,16 @@ def project(tmp_path):
     return Project(tmp_path)
 
 
-ALL_MODULES = ["core", "tasks", "tmp-guard", "handoff", "maps", "specialists",
+ALL_COMPONENTS = ["core", "tasks", "tmp-guard", "handoff", "maps", "specialists",
                "git-guard", "permissions", "session-status", "feedback", "env"]
 
 TWO_REPOS = [
-    {"name": "svc-api", "alias": "api", "path": "svc-api", "description": "API", "stack": ["python", "fastapi"],
-     "profiles": ["python-uv", "fastapi"], "test_command": "uv run pytest", "rules": ["Routes under /api/v1."]},
-    {"name": "svc-web", "alias": "web", "path": "svc-web", "description": "Web", "stack": ["react"],
-     "profiles": ["react-vite-ts"], "test_command": "npm test"},
+    {"name": "svc-api", "alias": "api", "path": "svc-api", "description": "API", "tech": ["python", "fastapi"],
+     "stacks": ["python-uv", "fastapi"], "test_command": "uv run pytest", "rules": ["Routes under /api/v1."]},
+    {"name": "svc-web", "alias": "web", "path": "svc-web", "description": "Web", "tech": ["react"],
+     "stacks": ["react-vite-ts"], "test_command": "npm test"},
 ]
 
-# the repo root first: `angon` is the library package, not scripts/angon.py (ADR 0010)
+# the repo root first: `angon` is the library package; scripts/angon.py is only its CLI launcher (ADR 0010)
 sys.path.insert(0, str(TOOLING))
 sys.path.insert(1, str(TOOLING / "scripts"))

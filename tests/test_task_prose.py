@@ -1,7 +1,7 @@
 """Skill prose of task #0109: the task's `model` reaches the Agent call (Y13), standing orders (Y9), pr-state."""
 from conftest import TOOLING
 
-SKILLS = TOOLING / "modules/tasks/skills"
+SKILLS = TOOLING / "components/tasks/skills"
 
 
 def flat(path):

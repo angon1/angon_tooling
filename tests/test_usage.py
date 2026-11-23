@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from angon import hud, usage
-from conftest import ALL_MODULES, run
+from conftest import ALL_COMPONENTS, run
 
 NOW = 1_800_000_000
 
@@ -148,7 +148,7 @@ def test_render_without_rate_limits_shows_nothing(tmp_path):
 
 @pytest.fixture
 def rendered(project):
-    project.config(modules=ALL_MODULES + ["hud"], repos=[])
+    project.config(components=ALL_COMPONENTS + ["hud"], repos=[])
     project.angon("render")
     return project
 
@@ -171,7 +171,7 @@ def test_hook_registered_next_to_context_monitor(rendered):
 
 
 def test_hook_not_rendered_without_hud(project):
-    project.config(modules=ALL_MODULES, repos=[])
+    project.config(components=ALL_COMPONENTS, repos=[])
     project.angon("render")
     assert not project.exists(".claude/angon/hooks/usage_guard.py")
     commands = [h["command"] for g in json.loads(project.read(".claude/settings.json"))["hooks"]["UserPromptSubmit"] for h in g["hooks"]]
@@ -315,11 +315,8 @@ def test_post_tool_use_warns_with_additional_context_json(rendered):
 
 
 def usage_message(pct):
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("usage_guard", os.path.join(os.path.dirname(__file__), "..", "modules/hud/hooks/usage_guard.py"))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.message([("five_hour", pct, 90)], None, "")
+    from angon.usage_guard import message
+    return message([("five_hour", pct, 90)], None, "")
 
 
 def test_post_tool_use_below_level_is_silent(rendered):

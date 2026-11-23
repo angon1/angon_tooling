@@ -1,0 +1,13 @@
+{
+  "description": "Project map (one short page: product, request flow, local run; always loaded), the deterministic code index (code_index.py) and the angon-update-project-map skill.",
+  "requires": [],
+  "skills": {
+    "angon-update-project-map": "the cross-service request flow or the local run changed, or the project map is missing"
+  },
+  "templates": {
+    "docs/project-map.md": {
+      "dest": "docs/project-map.md",
+      "kind": "seed"
+    }
+  }
+}

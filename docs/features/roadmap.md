@@ -3,7 +3,7 @@
 ## Purpose
 A read-only view of the plan in `tasks/`: milestones with progress, one milestone's task tree, the backlog and the
 ideas. The model and views are `angon/tasks/roadmap.py`, the text and Markdown renderers
-`angon/tasks/roadmap_render.py`; `roadmap.py` (`modules/tasks/bin/roadmap.py`) is the command line and `make roadmap`
+`angon/tasks/roadmap_render.py`; `roadmap.py` (`components/tasks/bin/roadmap.py`, logic: `angon/tasks/cli.py`) is the command line and `make roadmap`
 the seeded Makefile target. Decided by: project owner, 2026-11-17, task #0064.
 
 ## Requirements
@@ -139,7 +139,7 @@ Refs: ADR 0010 · task #0064
 - **THEN** the project is found from the script's own path
 
 ### Requirement: make target
-The ops module's seeded Makefile SHALL have a `roadmap` target taking `milestone=` and `format=`. An existing
+The ops component's seeded Makefile SHALL have a `roadmap` target taking `milestone=` and `format=`. An existing
 Makefile is project-owned and is not changed by a render.
 Refs: task #0064
 

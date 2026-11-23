@@ -1,4 +1,3 @@
-import importlib.util
 import json
 import os
 import re
@@ -16,22 +15,14 @@ DATABASES = {
              "host_env": "PROD_DB_HOST", "port_env": "PROD_DB_PORT", "name_env": "PROD_DB_NAME",
              "user_env": "PROD_DB_USER", "password_env": "PROD_DB_PASSWORD", "owner_repo": "api"},
 }
-MODULES = ["core", "tasks", "env", "db", "permissions", "session-status"]
-
-
-def load(path, name):
-    from importlib.machinery import SourceFileLoader
-    loader = SourceFileLoader(name, str(path))
-    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
-    loader.exec_module(module)
-    return module
+COMPONENTS = ["core", "tasks", "env", "db", "permissions", "session-status"]
 
 
 @pytest.fixture
 def proj(project):
     git_repo(project.root / "svc-api", {"app/main.py": "x = 1\n"})
     git_repo(project.root / "svc-web")
-    project.config(modules=MODULES, repos=TWO_REPOS, databases=DATABASES)
+    project.config(components=COMPONENTS, repos=TWO_REPOS, databases=DATABASES)
     project.angon("render")
     return project
 
@@ -103,7 +94,7 @@ def test_render_specialist_servers_permissions_and_index(proj):
 
 
 def test_db_without_permissions_module_still_asks_for_writes(project):
-    project.config(modules=["core", "env", "db"], repos=TWO_REPOS, databases=DATABASES)
+    project.config(components=["core", "env", "db"], repos=TWO_REPOS, databases=DATABASES)
     project.angon("render")
     perms = json.loads(project.read(".claude/settings.json"))["permissions"]
     assert perms["ask"] == ["mcp__angon-local_rw__*"]
@@ -126,13 +117,13 @@ def test_db_without_permissions_module_still_asks_for_writes(project):
     ({"x": {"url_env": "U", "map": "docs/db/local/schema.md"}}, "its own map path"),
 ])
 def test_databases_config_validation(project, change, error):
-    project.config(modules=MODULES, repos=TWO_REPOS, databases={**DATABASES, **change})
+    project.config(components=COMPONENTS, repos=TWO_REPOS, databases={**DATABASES, **change})
     out = project.angon("render", check=False)
     assert out.returncode == 1 and error in out.stderr
 
 
 def test_db_module_requires_databases(project):
-    project.config(modules=MODULES, repos=TWO_REPOS)
+    project.config(components=COMPONENTS, repos=TWO_REPOS)
     assert "needs a non-empty 'databases' map" in project.angon("render", check=False).stderr
 
 
@@ -213,7 +204,7 @@ def test_compose_host_and_stopped_server_are_explained(proj, tmp_path, pg_port):
 
 
 def test_looks_local():
-    m = load(TOOLING / "modules/db/bin/dbmcp", "dbmcp")
+    from angon.db import mcp as m
     assert all(m.looks_local(h) for h in ("localhost", "127.0.0.1", "::1", "[::1]", "db", "host.docker.internal"))
     assert not any(m.looks_local(h) for h in ("db.example.com", "10.0.0.5", "", None))
 
@@ -243,7 +234,8 @@ CATALOG = dict(
 
 
 def dbmap():
-    return load(TOOLING / "modules/db/bin/dbmap.py", "dbmap")
+    from angon.db import dbmap as m
+    return m
 
 
 def test_dbmap_model_and_markdown():
@@ -285,8 +277,8 @@ def test_dbmap_diff_summary():
 
 
 def test_dbmap_requires_uri(tmp_path):
-    out = run([sys.executable, str(TOOLING / "modules/db/bin/dbmap.py"), "local", str(tmp_path / "s.md")],
-              env={"DATABASE_URI": ""}, check=False)
+    out = run([sys.executable, str(TOOLING / "components/db/bin/dbmap.py"), "local", str(tmp_path / "s.md")],
+              env={"DATABASE_URI": "", "PYTHONPATH": str(TOOLING)}, check=False)
     assert out.returncode == 2 and "dbmcp map" in out.stderr
 
 
@@ -315,7 +307,7 @@ def test_session_status_flags_db_maps(proj):
 
 
 def test_alembic_heads_branches(tmp_path):
-    m = load(TOOLING / "modules/session-status/hooks/session_status.py", "session_status")
+    from angon import status as m
     assert m.alembic_heads(str(tmp_path)) is None
     migration(tmp_path, "a", None)
     migration(tmp_path, "b", "a")
@@ -350,8 +342,8 @@ CREATE TABLE alembic_version (version_num varchar(32) PRIMARY KEY); INSERT INTO 
              "    c.execute(open(sys.argv[2]).read())\n")
     uv = ["uv", "run", "--no-project", "--quiet", "--with", "psycopg[binary]>=3.2", "python"]
     run(uv + ["-c", setup, uri, str(sql)])
-    out = run(uv + [str(TOOLING / "modules/db/bin/dbmap.py"), "local", str(tmp_path / "db/schema.md")],
-              env={"DATABASE_URI": uri}, cwd=tmp_path)
+    out = run(uv + [str(TOOLING / "components/db/bin/dbmap.py"), "local", str(tmp_path / "db/schema.md")],
+              env={"DATABASE_URI": uri, "PYTHONPATH": str(TOOLING)}, cwd=tmp_path)
     assert "alembic revision rev42" in out.stdout and "first map" in out.stdout
     md = (tmp_path / "db/schema.md").read_text()
     assert "- id bigint ! =identity PK" in md and "CHECK ((char_length(text) <= 500))" in md
@@ -362,6 +354,6 @@ CREATE TABLE alembic_version (version_num varchar(32) PRIMARY KEY); INSERT INTO 
     model = json.loads((tmp_path / "db/schema.json").read_text())
     assert model["alembic_revision"] == "rev42" and "alembic_version" not in model["tables"]
     assert "- id integer ! =serial PK" in md
-    again = run(uv + [str(TOOLING / "modules/db/bin/dbmap.py"), "local", str(tmp_path / "db/schema.md")],
-                env={"DATABASE_URI": uri}, cwd=tmp_path)
+    again = run(uv + [str(TOOLING / "components/db/bin/dbmap.py"), "local", str(tmp_path / "db/schema.md")],
+                env={"DATABASE_URI": uri, "PYTHONPATH": str(TOOLING)}, cwd=tmp_path)
     assert "no schema changes" in again.stdout

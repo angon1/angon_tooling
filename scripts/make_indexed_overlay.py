@@ -9,6 +9,7 @@ docs/index/narrative.md and CLAUDE.local.md are committed by hand and left alone
 playground arm's narrative (scripts/make_playground.py).
 """
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -18,7 +19,7 @@ from pathlib import Path
 import make_fixture as mf
 
 INDEXED = mf.OVERLAYS / "indexed"
-CODE_INDEX = mf.TOOLING / "modules" / "maps" / "bin" / "code_index.py"
+CODE_INDEX = mf.TOOLING / "components" / "maps" / "bin" / "code_index.py"
 SECTIONS = ("Product", "Request flow", "Local run")
 HEADER = """# {name} — narrative
 
@@ -32,7 +33,8 @@ def build_index(work: Path) -> str:
     root = mf.make_fixture(Path(work) / "p")["project_dir"]
     out = Path(work) / "code-index.json"
     subprocess.run([sys.executable, str(CODE_INDEX), "--project-dir", str(root), "build", "--out", str(out)],
-                   check=True, capture_output=True, text=True)
+                   check=True, capture_output=True, text=True,
+                   env={**os.environ, "PYTHONPATH": str(mf.TOOLING)})  # the checkout entry imports angon from the root
     return out.read_text()
 
 

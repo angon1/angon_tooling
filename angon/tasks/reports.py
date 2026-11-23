@@ -9,11 +9,14 @@ is written, then blocked once (ADR 0020, task #0114).
 """
 import datetime as dt
 import json
+import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 from angon.contracts.check import base_branch
+from angon.manifest import enabled_components
 from angon.tasks.store import PLANNING_TYPES, read_meta, repo_names, task_dirs, trunk_repos
 
 # helper and locator agents never write a report worth keeping; `fork` inherits the coordinator's context
@@ -110,11 +113,11 @@ def next_path(folder: Path, prefix: str) -> Path:
 
 # --- format gate (ADR 0020) ---------------------------------------------------------------------------------------
 
-def required_headings(cfg: dict, repo: str) -> tuple[str, ...]:
+def required_headings(cfg: dict, repo: str, enabled: list) -> tuple[str, ...]:
     """The report headings the repo's specialist must use, in order: Feature impact only where the specialist
-    template renders it (the docs module on and no specs of the repo's own, scripts/angon.py `repo_feature_line`)."""
+    template renders it (the docs component on and no specs of the repo's own, scripts/angon.py `repo_feature_line`)."""
     entry = next((r for r in cfg.get("repos", []) if r["name"] == repo), {})
-    feature = "docs" in (cfg.get("modules") or []) and entry.get("spec") in (None, "none")
+    feature = "docs" in enabled and entry.get("spec") in (None, "none")
     return tuple(h for h in REPORT_HEADINGS if feature or h not in OPTIONAL_HEADINGS)
 
 
@@ -183,7 +186,7 @@ def capture(project_dir: Path, event: dict) -> tuple[Path | None, str | None, st
                    ("head", head or "?"), ("dirty", dirty)]
         base = None if repo in trunk_repos(cfg) else base_branch(cfg, repo)
         if code_changed(path, head, dirty, prev and header(prev[0][1]).get("head"), base):
-            required = required_headings(cfg, repo)
+            required = required_headings(cfg, repo, enabled_components(project_dir))
             problems = format_problems(text, required)
             if problems and not event.get("stop_hook_active"):
                 block = block_reason(problems, required)
@@ -223,3 +226,17 @@ def close_row(task_dir: Path, alias: str, repo: str, branch: str) -> dict:
                     else f"reports/{path.name} was captured on {got}, not {branch}{skip}"}
     return {"repo": repo, "check": "report", "ok": False,
             "detail": f"no specialist report with a ## Tests section (reports/{alias}_*.md){skip}"}
+
+
+def hook():
+    """SubagentStop hook entry (report_capture.py): capture the report, print the block or warning JSON; never fails."""
+    try:
+        event = json.load(sys.stdin)
+        project_dir = Path(os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd())
+        _, warning, block = capture(project_dir, event)
+        if block:
+            print(json.dumps({"decision": "block", "reason": block}))
+        elif warning:
+            print(json.dumps({"systemMessage": f"[angon report] {warning}"}))
+    except Exception:
+        pass

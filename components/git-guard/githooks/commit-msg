@@ -1,0 +1,26 @@
+#!/bin/sh
+# angon-commit-msg: installed by angon_tooling render (git-guard component, ADR 0006).
+# Do not edit: render rewrites it. A hook that was here before is kept as commit-msg.angon-orig and runs after this check.
+pattern=@SUBJECT_RE@
+format=@COMMIT_FORMAT@
+if [ -n "$pattern" ]; then
+  case "$pattern" in
+    '^#'*) subject=$(grep -v '^[[:space:]]*$' "$1" | head -n 1) ;;  # the format itself starts with #
+    *) subject=$(grep -v '^#' "$1" | grep -v '^[[:space:]]*$' | head -n 1) ;;
+  esac
+  case "$subject" in
+    "Merge "*|'Revert "'*|"fixup! "*|"squash! "*|"amend! "*) ;;
+    *)
+      if ! printf '%s\n' "$subject" | grep -Eq -- "$pattern"; then
+        echo "angon commit-msg: blocked: subject \"$subject\" does not match the commit format \"$format\" (regex $pattern)." >&2
+        echo "Fix the subject and commit again. Only the user may bypass this with --no-verify." >&2
+        exit 1
+      fi
+      ;;
+  esac
+fi
+orig="$(dirname "$0")/commit-msg.angon-orig"
+if [ -x "$orig" ]; then
+  exec "$orig" "$@"
+fi
+exit 0

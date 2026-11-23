@@ -1,7 +1,7 @@
 # permissions
 
 ## Purpose
-Permission rules that render writes into `.claude/settings.json` when the `permissions` module is on: an
+Permission rules that render writes into `.claude/settings.json` when the `permissions` component is on: an
 allowlist for read-only and bookkeeping commands, and each repo's git level (`repos[].git`) as `ask`/`allow`
 rules that Claude Code enforces in every permission mode (ADR 0005).
 
@@ -16,7 +16,7 @@ included. A repo without a `git` key has level `commit`.
 Refs: ADR 0005, ADR 0008, task #0023, task #0050
 
 #### Scenario: level ask
-- **GIVEN** a repo `svc` with `"git": "ask"` and the permissions module on
+- **GIVEN** a repo `svc` with `"git": "ask"` and the permissions component on
 - **WHEN** the project is rendered
 - **THEN** `Bash(git -C svc commit *)`, `Bash(git -C svc push *)` and `Bash(gh pr create *)` are `ask` rules,
   so Claude Code prompts for every commit and push, also in auto and bypassPermissions mode
@@ -39,14 +39,14 @@ Refs: ADR 0005, ADR 0008, task #0023, task #0050
 - **THEN** `git -C a push` is allowed, `git -C b push` is asked, the cwd form `git push` and `gh pr create`
   are asked (the strictest level wins), and no cwd form is an `allow` rule
 
-#### Scenario: permissions module off
-- **GIVEN** a project without the permissions module
+#### Scenario: permissions component off
+- **GIVEN** a project without the permissions component
 - **WHEN** the project is rendered
 - **THEN** no commit or push rules are written; the level is only text in CLAUDE.md and the agent prompts
 
 ### Requirement: Config rules pass through
 Render SHALL append `permissions.allow`, `permissions.ask` and `permissions.deny` from the config to the
-rendered rules, and keep the `ask` rules of other modules (db write servers) next to the git level rules.
+rendered rules, and keep the `ask` rules of other components (db write servers) next to the git level rules.
 Refs: task #0023
 
 #### Scenario: project ask rule
@@ -55,6 +55,6 @@ Refs: task #0023
 - **THEN** `.claude/settings.json` asks for that rule next to the git level rules
 
 #### Scenario: db write server and git level
-- **GIVEN** the db and permissions modules with a `read_write` database `local`
+- **GIVEN** the db and permissions components with a `read_write` database `local`
 - **WHEN** the project is rendered
 - **THEN** the `ask` list holds both `mcp__angon-local_rw__*` and the git level rules

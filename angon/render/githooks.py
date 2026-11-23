@@ -1,0 +1,152 @@
+"""The git hooks render installs into the repos (pre-push, commit-msg, pre-commit) and the commit subject pattern they check."""
+import os
+import shlex
+import subprocess
+from pathlib import Path
+
+from angon.components import CODE_DIRS
+from angon.config.base import COMMIT_PATTERNS, DEFAULT_COMMIT_FORMAT
+from angon.render.overlay import component_file
+
+
+GIT_HOOKS = ("pre-push", "commit-msg", "pre-commit")  # git-guard's githooks/<name>: installed into .git/hooks of every repo with task branches
+GIT_HOOK_ORIG = ".angon-orig"  # a project's own hook, kept and chained by ours
+
+
+def git_hook_marker(name):
+    return f"# angon-{name}:"
+
+
+def commit_pattern(fmt):
+    """The subject regex (POSIX ERE) of a commit_format from COMMIT_PATTERNS, or "" for a format with no pattern
+    (the commit-msg hook then checks nothing)."""
+    return next((rx for rx, pattern_fmt in COMMIT_PATTERNS.values() if pattern_fmt == fmt), "")
+
+
+def wanted_git_hooks(cfg, enabled):
+    """The git hooks a branch repo gets: pre-push and commit-msg, plus the pre-commit commit gate (ADR 0019) with the
+    tasks component unless `git_guard.commit_gate` is false."""
+    gate = "tasks" in enabled and cfg.get("git_guard", {}).get("commit_gate", True)
+    return tuple(n for n in GIT_HOOKS if n != "pre-commit" or gate)
+
+
+def git_hook_text(name, cfg, project_dir):
+    """The hook file for this config: components/git-guard/githooks/<name> with @BASE_REF@, and the shell-quoted
+    @SUBJECT_RE@, @COMMIT_FORMAT@ and @TASKS_PY@ (the instance's tasks.py, absolute) filled in."""
+    conv = cfg.get("conventions", {})
+    fmt = conv.get("commit_format", DEFAULT_COMMIT_FORMAT)
+    return (component_file("git-guard", f"githooks/{name}").read_text()
+            .replace("@BASE_REF@", f"refs/heads/{conv.get('base_branch', 'main')}")
+            .replace("@SUBJECT_RE@", shlex.quote(commit_pattern(fmt)))
+            .replace("@COMMIT_FORMAT@", shlex.quote(fmt))
+            .replace("@TASKS_PY@", shlex.quote(str(Path(project_dir).resolve() / CODE_DIRS["bin"] / "tasks.py"))))
+
+
+def hooks_dir(repo_dir):
+    """(the repo's own hooks dir, core.hooksPath value or ""), or (None, "") if repo_dir is not a repo's top level."""
+    proc = subprocess.run(["git", "-C", str(repo_dir), "rev-parse", "--show-toplevel", "--git-common-dir"],
+                          capture_output=True, text=True)
+    lines = proc.stdout.splitlines()
+    if proc.returncode != 0 or len(lines) != 2 or Path(lines[0]).resolve() != Path(repo_dir).resolve():
+        return None, ""
+    hooks_path = subprocess.run(["git", "-C", str(repo_dir), "config", "--get", "core.hooksPath"],
+                                capture_output=True, text=True).stdout.strip()
+    return (Path(repo_dir) / lines[1]).resolve() / "hooks", hooks_path
+
+
+def install_git_hook(hooks, name, text, dry_run):
+    """Write our hook, chaining a foreign one. Returns ("changed" | "chained" | None, warning or None)."""
+    target, orig = hooks / name, hooks / (name + GIT_HOOK_ORIG)
+    action = "changed"
+    if target.exists():
+        current = target.read_text(errors="replace")
+        if git_hook_marker(name) not in current:
+            if orig.exists():
+                return None, f"{orig.name} already exists next to a foreign {name} hook: not installed; resolve by hand"
+            action = "chained"
+        elif current == text and os.access(target, os.X_OK):
+            return None, None
+    if not dry_run:
+        hooks.mkdir(parents=True, exist_ok=True)
+        if action == "chained":
+            target.rename(orig)
+        target.write_text(text)
+        target.chmod(0o755)
+    return action, None
+
+
+def uninstall_git_hook(hooks, name, dry_run):
+    """Remove our hook (by its marker) and restore a chained original. Returns "removed" | "restored" | None."""
+    target, orig = hooks / name, hooks / (name + GIT_HOOK_ORIG)
+    if not target.exists() or git_hook_marker(name) not in target.read_text(errors="replace"):
+        return None
+    restored = orig.exists()
+    if not dry_run:
+        target.unlink()
+        if restored:
+            orig.rename(target)
+    return "restored" if restored else "removed"
+
+
+def git_hooks(cfg, enabled, project_dir, previous, dry_run):
+    """Install the git hooks in every configured repo that takes task branches (git-guard enabled), and remove them
+    where they are no longer wanted: a trunk repo, a repo that left the config (`previous`, from the manifest), or
+    git-guard disabled; in a branch repo the pre-commit hook also when wanted_git_hooks drops it. A missing or
+    not-cloned repo dir is skipped quietly.
+    Returns (repo paths that hold our hooks, action lines, warnings)."""
+    wanted, unwanted = [], set(previous)
+    for repo in cfg["repos"]:
+        path = repo.get("path", repo["name"])
+        if "git-guard" in enabled and repo.get("workflow") != "trunk":
+            wanted.append(path)
+        else:
+            unwanted.add(path)
+    unwanted -= set(wanted)
+    names = wanted_git_hooks(cfg, enabled)
+    installed, actions, warnings = [], [], []
+    for path in wanted:
+        hooks, hooks_path = hooks_dir(project_dir / path)
+        if hooks is None:
+            continue
+        if hooks_path:
+            warnings.append(f"{path}: core.hooksPath is set ({hooks_path}), so the angon git hooks "
+                            f"({', '.join(names)}) are not installed: base-branch pushes there are guarded by the "
+                            f"Bash guard only and commit subjects are not checked. Add the checks to your hook "
+                            f"manager yourself.")
+            if any(git_hook_marker(n) in ((hooks / n).read_text(errors="replace") if (hooks / n).exists() else "")
+                   for n in GIT_HOOKS):
+                installed.append(path)  # inert while core.hooksPath is set; still ours to remove later
+            continue
+        rel = os.path.relpath(hooks, project_dir)
+        for name in GIT_HOOKS:
+            if name not in names:
+                done = uninstall_git_hook(hooks, name, dry_run)
+                if done:
+                    note = "; original restored" if done == "restored" else ""
+                    actions.append(f"- {rel}/{name} (git {name} hook{note})")
+                continue
+            action, warning = install_git_hook(hooks, name, git_hook_text(name, cfg, project_dir), dry_run)
+            if warning:
+                warnings.append(f"{path}: {os.path.relpath(hooks, project_dir / path)}/{warning}")
+                continue
+            installed.append(path)
+            if action:
+                note = f"; chained: {name}{GIT_HOOK_ORIG}" if action == "chained" else ""
+                actions.append(f"+ {rel}/{name} (git {name} hook{note})")
+    for path in sorted(unwanted):
+        hooks, _ = hooks_dir(project_dir / path)
+        if hooks is None:
+            continue
+        for name in GIT_HOOKS:
+            done = uninstall_git_hook(hooks, name, dry_run)
+            if done:
+                note = "; original restored" if done == "restored" else ""
+                actions.append(f"- {os.path.relpath(hooks, project_dir)}/{name} (git {name} hook{note})")
+    return sorted(set(installed)), actions, warnings
+
+
+def inside_project(rel):
+    """True for a manifest entry that stays inside project_dir. Lexical on purpose: entries under a layout symlink
+    (docs -> hub repo) are ours even though they resolve elsewhere."""
+    p = Path(rel)
+    return bool(p.parts) and not p.is_absolute() and ".." not in p.parts
