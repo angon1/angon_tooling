@@ -22,16 +22,15 @@ MIGRATE_FROM_1 = """the config is schema_version 1; schema 2 changed the env mod
 
 
 MIGRATE_FROM_2 = """the config is schema_version 2; schema 3 replaced "modules" by packages and components and
-renamed two repo keys (stack profiles are now stacks).
-Edit a copy (notes/angon.config.draft.json), then `angon.py apply-config notes/angon.config.draft.json` and render:
+renamed two repo keys (stack profiles are now stacks). A project with angon_local/ moves it to the new layout first
+(CHANGELOG "Migration from 0.6.0", step 2). Then edit a copy (notes/angon.config.draft.json):
   1. "schema_version": 3
   2. "modules" -> "packages": [] and "components": <the same list> (renders the same set), or name packages
      and presets from angon_tooling/packages.json instead (e.g. "packages": ["recommended"])
   3. in every repo: "profiles" -> "stacks" (the knowledge files, now stacks/<name>.md)
   4. in every repo: "stack" -> "tech" (the detected technology tokens)
-  5. if the project has one: angon_local/profiles/ -> angon_local/stacks/, and in each file there
-     the frontmatter key stack_tokens -> tech_tokens.
-Details: CHANGELOG "Migration from 0.6.0"."""
+and run `angon.py apply-config notes/angon.config.draft.json`, then render right away.
+Details: CHANGELOG "Migration from 0.6.0" (step 3)."""
 MODULES_RENAMED = ("'modules' is now 'packages' and 'components' (schema 3, ADR 0021): \"packages\": [] plus "
                    "\"components\" with the same list renders the same; or name packages and presets from "
                    "angon_tooling/packages.json (CHANGELOG \"Migration from 0.6.0\")")
