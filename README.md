@@ -163,6 +163,7 @@ Your own fork: set `"tooling": {"editable": true}` in the config to edit `angon_
 The instance is regenerated, never patched. Edit `angon_tooling/` (or `.claude/angon.config.json`), then:
 ```bash
 python3 angon_tooling/scripts/angon.py render   # or /angon-init --regenerate
+python3 angon_tooling/scripts/angon.py doctor   # read-only check: each problem with one fix line
 ```
 A new minor version can need config or `angon_local/` edits: read the CHANGELOG "Migration from ..." of the
 version first, or pin the instance to a release tag (`git -C angon_tooling checkout vX.Y.Z`). Every generated file is recorded in `.claude/angon/manifest.json`. Files no longer produced (e.g. from a

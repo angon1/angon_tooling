@@ -24,6 +24,10 @@ version.
   incomplete config as written. A complete config asks nothing.
 - `options.json` lists every config key (`init` facts with an explanation, `advanced` keys by name);
   `apply-config` rejects keys it does not list (`unknown config keys: ...`).
+- `angon.py doctor` (task #0151): read-only check of the instance; each problem with one fix line (Claude Code
+  outside the tested range, a config apply-config would reject (old schema, unknown key), a missing
+  pre-push/commit-msg/pre-commit hook in a repo, an outdated `angon_local` override, a stale instance); exit 1
+  when it finds any.
 
 ### Changed
 - `/angon-init` asks only the keys init-step reports missing, one at a time, writes them into the draft, then

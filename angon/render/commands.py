@@ -16,7 +16,7 @@ from angon.overlay import overlay_digest
 from angon.render import overlay
 from angon.render.githooks import git_hooks, inside_project
 from angon.render.overlay import (available_components, component_meta, load_options, load_packages, local_overrides,
-    rename_warnings, use_local_overlay)
+    outdated_overrides, rename_warnings, use_local_overlay)
 from angon.render.plan import claude_md_soft_limit_warning, expand_repos, plan_outputs
 from angon.render.state import STATE_REL, prune_state
 
@@ -153,8 +153,7 @@ def cmd_render(args):
     old_overrides = (json.loads(manifest_path.read_text()).get("local_overrides") or {}
                      if manifest_path.exists() else {})
     warnings += [f"{LOCAL_DIR}/{rel} overrides an upstream file that changed since the override was made: compare "
-                 f"and merge (or delete the override if upstream now covers it)"
-                 for rel, sha in overrides.items() if rel in old_overrides and old_overrides[rel] != sha]
+                 f"and merge (or delete the override if upstream now covers it)" for rel in outdated_overrides(old_overrides)]
     warnings += [f"{LOCAL_DIR}/{rel}: upstream removed this file, so it now renders as a project file: delete it "
                  f"unless you keep it on purpose" for rel in old_overrides
                  if overlay.LOCAL_ROOT and (overlay.LOCAL_ROOT / rel).is_file() and not (TOOLING_ROOT / rel).is_file()]
@@ -217,16 +216,23 @@ def cmd_render(args):
               "mismatches) into docs/project-map.md, then delete them (hub repo: commit it there)")
 
 
-def cmd_apply_config(args):
-    project_dir = Path(args.project_dir).resolve()
+def validate_config(project_dir, path):
+    """Validate the config at `path` as apply-config does (schema, unknown keys, components, repos, databases,
+    templates); dies with the first error. Returns (cfg, outputs, enabled components). Writes nothing."""
     use_local_overlay(project_dir)
-    draft = Path(args.draft)
-    draft = draft if draft.is_absolute() else Path.cwd() / draft
-    cfg = load_config(project_dir, draft)
-    unknown = options.unknown_keys(json.loads(draft.read_text()), load_options(load_packages()))
+    cfg = load_config(project_dir, path)
+    unknown = options.unknown_keys(json.loads(path.read_text()), load_options(load_packages()))
     if unknown:
         die(f"unknown config keys: {', '.join(unknown)} (the known keys: angon_tooling/options.json)")
-    outputs, _, enabled = plan_outputs(cfg, project_dir)  # full validation: components, repos, databases, templates
+    outputs, _, enabled = plan_outputs(cfg, project_dir)
+    return cfg, outputs, enabled
+
+
+def cmd_apply_config(args):
+    project_dir = Path(args.project_dir).resolve()
+    draft = Path(args.draft)
+    draft = draft if draft.is_absolute() else Path.cwd() / draft
+    cfg, outputs, enabled = validate_config(project_dir, draft)
     target = project_dir / CONFIG_REL
     target.parent.mkdir(parents=True, exist_ok=True)
     old = target.read_text() if target.exists() else None

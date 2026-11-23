@@ -10,6 +10,8 @@ Subcommands:
   apply-config <draft.json>  validate a config draft (e.g. notes/angon.config.draft.json) and install it as
               .claude/angon.config.json — agents write the draft, so no .claude/ write prompt is needed
   render      (re)generate the instance from <project_dir>/.claude/angon.config.json
+  doctor      read-only check of the instance: Claude Code version, config, git hooks, outdated angon_local
+              overrides, stale instance; one fix line per problem, exit 1 when there is any
   export-setup  write setup_<project>.sh: a shareable script that recreates this project_dir elsewhere
               (clones angon_tooling + all repos, installs the config and angon_local/, install.sh)
   contracts   the contract registry: list, show, who-consumes, diff, check (`contracts --help`)
@@ -62,6 +64,7 @@ def main(argv=None):
     r = sub.add_parser("render", help="(re)generate the instance from angon.config.json")
     r.add_argument("--dry-run", action="store_true")
     r.add_argument("--adopt", action="store_true", help="back up and take over pre-existing files")
+    sub.add_parser("doctor", help="check the instance (read-only); one fix line per problem, exit 1 if any")
     args = ap.parse_args(argv)
     if args.cmd == "discover":
         from angon.config.discover import cmd_discover as command
@@ -69,11 +72,12 @@ def main(argv=None):
         from angon.config.init_step import cmd_init_step as command
     elif args.cmd == "wizard":
         from angon.config.wizard import cmd_wizard as command
+    elif args.cmd == "doctor":
+        from angon.doctor import cmd_doctor as command
     elif args.cmd == "export-setup":
         from angon.config.export_setup import cmd_export_setup as command
     else:  # imported per command, so --version and contracts stay cheap
         from angon.render import commands
         command = {"bootstrap": commands.cmd_bootstrap, "render": commands.cmd_render,
                    "apply-config": commands.cmd_apply_config}[args.cmd]
-    command(args)
-    return 0
+    return command(args) or 0

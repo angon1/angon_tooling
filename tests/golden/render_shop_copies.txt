@@ -31,6 +31,7 @@
 .claude/angon/lib/angon/db/__init__.py = angon/db/__init__.py
 .claude/angon/lib/angon/db/dbmap.py = angon/db/dbmap.py
 .claude/angon/lib/angon/db/mcp.py = angon/db/mcp.py
+.claude/angon/lib/angon/doctor.py = angon/doctor.py
 .claude/angon/lib/angon/env/__init__.py = angon/env/__init__.py
 .claude/angon/lib/angon/env/envrun.py = angon/env/envrun.py
 .claude/angon/lib/angon/guards/__init__.py = angon/guards/__init__.py
