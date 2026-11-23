@@ -77,7 +77,7 @@ the matching skill. For example:
 
 The one exception is `/angon-init`: it is user-only (`disable-model-invocation`), so Claude never starts it.
 Asked in plain language to set up, re-init or re-render the tooling, the coordinator only replies with the
-command to type: `/angon-init` (setup, full config interview) or `/angon-init --regenerate` (re-render as-is).
+command to type: `/angon-init` (setup, missing keys only) or `/angon-init --regenerate` (re-render as-is).
 After a change it made itself (a config draft through `apply-config`, a file in `angon_local/`) the coordinator
 still runs `render` on its own.
 

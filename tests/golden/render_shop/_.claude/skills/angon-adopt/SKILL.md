@@ -1,6 +1,6 @@
 ---
 name: angon-adopt
-description: Adopt an existing project — repos that already have code but no angon config — by scanning each repo (stack, commands, docs, existing Claude files, conventions inferred from git history, DB), writing notes/project_scan.md with proposed tooling, then the angon-init config and render. Use when the user runs /angon-adopt, or when angon-init dispatches here.
+description: Adopt an existing project — repos that already have code but no angon config — by scanning each repo (stack, commands, docs, existing Claude files, conventions inferred from git history, DB), writing notes/project_scan.md with proposed tooling, then the angon-init draft, apply and render. Use when the user runs /angon-adopt, or when angon-init dispatches here.
 argument-hint: "[path to an existing description file]"
 ---
 
@@ -74,10 +74,10 @@ For a single small repo (`tracked_files` < 200) you may read it yourself instead
   - `.env` not ignored → flag it (values could get committed).
 - **Remote resources** found in docs or config (QA/staging databases, external APIs): propose `system_env`
   keys and remote `databases` entries, with variable NAMES only.
-- **Proposed tooling:** packages (default the preset `recommended`; `databases` if a database was found —
-  remind that it needs the `env` component and connection data as env var names only), repo aliases, stacks
-  per repo, specialists, extra per-repo rules derived from the findings, the models, `spec` per repo (and the
-  `openspec` package for an OpenSpec repo, if the team wants tasks to run as OpenSpec changes).
+- **Proposed tooling:** repo aliases, stacks per repo, extra per-repo rules derived from the findings, `spec`
+  per repo, `system_env`, and the detected conventions. The packages were chosen at install time: propose
+  `+databases` (a database was found; connection data as env var names only) or `+openspec` (an OpenSpec repo
+  whose tasks should run as OpenSpec changes) only when the draft's `packages` lack them.
 - **Proposed contract registry** (only when `contracts` was reported): one table, one row per contract
   (id, type, provider + source, consumers + copy, generate, codegen). Show `contracts_skipped` in one line
   per group. Ids are suggestions: rename them to something short (`api`, `corpus`). Mark the rows the scan
@@ -89,11 +89,12 @@ For a single small repo (`tracked_files` < 200) you may read it yourself instead
 Show the user the path and a short summary, and ask for approval or corrections, in one message.
 
 ## 4. Init
-After approval, read `.claude/skills/angon-init/SKILL.md` and follow its **Mode: init**, using
-`notes/project_scan.md` as the description file: steps 1–3 then become a confirmation of the scan (ask only
-what is still open), the config uses the approved conventions, and step 6 builds the code index and,
-if the user agreed, offers `/angon-update-project-map` — it exists only after a restart, so offer it in the final
-report.
+After approval, write the approved facts into `notes/angon.config.draft.json`: the project description, per repo
+the description, alias, stacks, test and lint commands, `spec` and rules, the conventions and `system_env`, and
+the package additions the user accepted. Facts first: without them init-step reports `adopt` again. Then read
+`.claude/skills/angon-init/SKILL.md` and continue at its step 2 with `notes/project_scan.md` as the source;
+init-step must now say `init` or `complete`. Offer `/angon-update-project-map` in the final report if the user
+agreed (it exists only after a restart).
 
 The `contracts` key goes into the config only as the user confirmed it (rows kept, ids renamed, corrections
 applied); never write the proposal unconfirmed. Without their ok on the registry, leave the key out. After
