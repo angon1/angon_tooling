@@ -27,13 +27,14 @@ DEFAULT_COMMIT_FORMAT = "[{task_id}] {short description}"  # "#0001" would be au
 ENV_EXAMPLES = (".env.example", ".env.sample", ".env.template")
 
 
-# name -> (regex on the subject, the commit_format to propose). The regexes are POSIX ERE as well as Python re:
-# the commit-msg hook checks subjects with `grep -E`.
+# Commit subject regexes are POSIX ERE as well as Python re: the commit-msg hook checks subjects with `grep -E`.
+COMMIT_TYPE_RE = r"(feat|fix|chore|docs|refactor|test|tests|build|ci|perf|style|revert)(\([^)]*\))?!?"  # {type}
+# name -> (regex discover detects in the history, the commit_format it proposes; {key}: the project key it found).
+# {ticket} is the ticket number only (ADR 0024); the hook regex is derived from the format (render.githooks).
 COMMIT_PATTERNS = {
-    "conventional": (r"^(feat|fix|chore|docs|refactor|test|tests|build|ci|perf|style|revert)(\([^)]*\))?!?: ",
-                     "{type}: {short description}"),
-    "ticket-prefix": (r"^[A-Z][A-Z0-9]+-[0-9]+[: ]", "{ticket}: {short description}"),
-    "bracket-ticket": (r"^\[[A-Z][A-Z0-9]+-[0-9]+\]", "[{ticket}] {short description}"),
+    "conventional": (f"^{COMMIT_TYPE_RE}: ", "{type}: {short description}"),
+    "ticket-prefix": (r"^[A-Z][A-Z0-9]+-[0-9]+[: ]", "{key}-{ticket}: {short description}"),
+    "bracket-ticket": (r"^\[[A-Z][A-Z0-9]+-[0-9]+\]", "[{key}-{ticket}] {short description}"),
     "hash-id": (r"^#[0-9]+(-[0-9]+)?[: ]", "#{task_id}: {short description}"),
     "bracket-id": (r"^\[[0-9]+(-[0-9]+)?\] ", DEFAULT_COMMIT_FORMAT),
 }
