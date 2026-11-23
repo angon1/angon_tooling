@@ -17,7 +17,7 @@ from pathlib import Path
 
 from angon.contracts.check import base_branch
 from angon.manifest import enabled_components
-from angon.tasks.store import PLANNING_TYPES, read_meta, repo_names, task_dirs, trunk_repos
+from angon.tasks.store import PLANNING_TYPES, dir_id, read_meta, repo_names, task_dirs, trunk_repos
 
 # helper and locator agents never write a report worth keeping; `fork` inherits the coordinator's context
 SKIP_TYPES = ("Explore", "angon-code-searcher", "angon-log-reader", "claude-code-guide", "statusline-setup", "fork")
@@ -67,7 +67,7 @@ def in_progress(tasks_root: Path) -> list:
         meta = read_meta(d)
         if meta and meta.get("status") == "in_progress" and meta.get("type") not in PLANNING_TYPES:
             out.append((d, meta))
-    return sorted(out, key=lambda t: t[1].get("id", ""))
+    return out  # task_dirs is in id order
 
 
 def target(tasks_root: Path, cfg: dict, agent_type: str):
@@ -198,7 +198,7 @@ def capture(project_dir: Path, event: dict) -> tuple[Path | None, str | None, st
         path = blocked or next_path(folder, prefix)
         try:
             with open(path, "w" if blocked else "x") as f:
-                f.write(f"# Report {path.stem} — task {task_dir.name[:4]}\n"
+                f.write(f"# Report {path.stem} — task {dir_id(task_dir)}\n"
                         + "".join(f"- {k}: {v}\n" for k, v in fields) + SEPARATOR.lstrip("\n") + text)
             return path, (f"{agent_type}: report format still off ({'; '.join(problems)}); saved as-is to "
                           f"reports/{path.name}" if problems and not block else None), block

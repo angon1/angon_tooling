@@ -489,3 +489,16 @@ def test_commands_run_through_envrun_when_the_instance_ships_it(project):
     (bin_dir / "envrun").write_bytes((TOOLING / "components/env/bin/envrun").read_bytes())
     (project / ".claude/angon/lib").symlink_to(TOOLING)  # the thin envrun imports angon from ../lib
     assert ck.run_command(project, "web", web, command).returncode == 0
+
+
+def test_frozen_path_of_short_and_child_ids(tmp_path):
+    """`--task 7` and a ticket child id `3241-1` (ADR 0024) name the right task dir."""
+    from types import SimpleNamespace
+    c = SimpleNamespace(id="items", source="openapi.json")
+    for tid, dirname in (("7", "0007_x"), ("3241-1", "3241-1_api_x")):
+        (tmp_path / "tasks" / dirname / "contract").mkdir(parents=True)
+        (tmp_path / "tasks" / dirname / "contract/items.json").write_text("{}")
+        assert ck.frozen_path(tmp_path, c, tid) == tmp_path / "tasks" / dirname / "contract/items.json"
+    (tmp_path / "tasks/3241_parent").mkdir()
+    with pytest.raises(ContractError, match="tasks/3241_parent/contract"):
+        ck.frozen_path(tmp_path, c, "3241")

@@ -39,6 +39,19 @@ def test_numbers_continue_after_existing_dirs(proj):
     assert out["id"] == "0008"
 
 
+def test_cli_new_ticket_and_child(proj):
+    out = json.loads(proj.tasks("new", "--ticket", "3241", "--slug", "x", "--type", "feature", "--repos", "api").stdout)
+    assert out["id"] == "3241" and out["task_dir"] == "tasks/3241_x" and out["external_ref"] == "3241"
+    child = json.loads(proj.tasks("new", "--parent", "3241", "--slug", "api x", "--type", "feature",
+                                  "--repos", "api").stdout)
+    assert child["id"] == "3241-1" and child["branch"] == "feature/3241-1-api-x"
+    assert json.loads(proj.tasks("show", "3241-1").stdout)["slug"] == "api_x"
+    proc = proj.tasks("new", "--ticket", "3241", "--slug", "again", check=False)
+    assert proc.returncode == 1 and "already" in proc.stderr
+    proc = proj.tasks("new", "--ticket", "1", "--external-ref", "JB-1", "--slug", "y", check=False)
+    assert proc.returncode == 2 and "not allowed with" in proc.stderr
+
+
 def test_parallel_allocation_is_unique(proj):
     procs = [subprocess.Popen([sys.executable, str(proj.root / ".claude/angon/bin/tasks.py"), "new",
                                "--slug", f"t{i}"], stdout=subprocess.DEVNULL) for i in range(12)]

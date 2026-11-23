@@ -8,10 +8,10 @@ from angon.contracts import check, registry
 from angon.tasks import gate
 from angon.tasks.graph import after_close, ancestors, check_contracts, check_links, queue
 from angon.tasks.mapfile import build_map
-from angon.tasks.store import (FINISHED, PLANNING_TYPES, SOURCES, TaskError, all_meta, append_to_section,
-                               check_model, check_type, create_task, derive_branch, find_task, load_config, normalize_repos, now,
-                               read_meta, refresh_memo_header, resolve_ids, slugify, task_id_of, task_lock,
-                               write_meta)
+from angon.tasks.store import (FINISHED, ID_RE, PLANNING_TYPES, SOURCES, TaskError, all_meta, append_to_section,
+                               check_model, check_type, create_task, derive_branch, find_task, id_key, load_config,
+                               normalize_repos, now, read_meta, refresh_memo_header, resolve_ids, slugify, task_id_of,
+                               task_lock, ticket_of, write_meta)
 
 BATCH_KEYS = {"ref", "slug", "title", "type", "repos", "depends_on", "description", "goal", "acceptance",
               "context", "external_ref", "contract", "contract_ref", "model"}
@@ -38,8 +38,9 @@ def ref_tasks(contract_ref):
 
 def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), branch=None, description=None,
              status="in_progress", parent=None, depends_on=None, insert_before=None, source="chat",
-             external_ref=None, contract=None, contract_ref=None, model=None):
-    """Create one task. repos: names or aliases; depends_on: ids in any form. insert_before: the new task takes
+             external_ref=None, contract=None, contract_ref=None, model=None, ticket=None):
+    """Create one task. ticket: an external ticket number that becomes the id (ADR 0024); a task whose parent is a
+    ticket-scheme task gets the id '<ticket>-N'. repos: names or aliases; depends_on: ids in any form. insert_before: the new task takes
     that task's place in the dependency chain (inherits its depends_on unless given; that task then depends on
     the new one). contract: contract ids this contract task freezes; contract_ref: {contract id: task id |
     "base"}, each referenced task is added to depends_on. model: the specialist's Agent model (store.MODELS)."""
@@ -58,7 +59,7 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
             before = find_task(tasks_root, insert_before)
             if not depends_on:  # take the place of <before> in the chain
                 deps = read_meta(before).get("depends_on", [])
-        deps = sorted(set(deps) | ref_tasks(refs))
+        deps = sorted(set(deps) | ref_tasks(refs), key=id_key)
         if insert_before:
             # <before> will depend on the new task
             check_links(all_meta(tasks_root), task_id_of(before.name), None, deps)
@@ -69,8 +70,8 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
         d, meta = create_task(tasks_root, project_dir, {
             "slug": slug, "title": title, "type": type, "status": status, "repos": list(repos), "branch": branch,
             "description": description, "parent": task_id_of(parent) if parent else None,
-            "depends_on": deps, "source": source, "external_ref": external_ref, "contract": contract,
-            "contract_ref": refs, "model": model})
+            "depends_on": deps, "source": None if ticket is not None and source == "chat" else source,
+            "external_ref": external_ref, "ticket": ticket, "contract": contract, "contract_ref": refs, "model": model})
         out = {"task_dir": str(d.relative_to(project_dir)), **meta}
         started, not_started = start_ancestors(tasks_root, meta)
         if started:
@@ -139,7 +140,7 @@ def _validate_batch(tasks_root, cfg, plan, children):
             if isinstance(dep, int) and not isinstance(dep, bool):
                 if dep not in refs:
                     raise TaskError(f"{where}: depends_on ref {dep} must be an earlier task in the list")
-            elif isinstance(dep, str) and re.fullmatch(r"\d{4}", dep):
+            elif isinstance(dep, str) and ID_RE.fullmatch(dep):
                 find_task(tasks_root, dep)  # an existing task id
             else:
                 raise TaskError(f'{where}: depends_on {dep!r}: use 1 for a batch ref or "0001" for an existing task')
@@ -164,7 +165,7 @@ def _validate_batch_contracts(tasks_root, cfg, t, where, refs, holders):
         if isinstance(ref, int) and not isinstance(ref, bool):
             if ref not in refs:
                 raise TaskError(f"{where}: contract_ref.{cid} ref {ref} must be an earlier task in the list")
-        elif isinstance(ref, str) and re.fullmatch(r"\d{4}", ref):
+        elif isinstance(ref, str) and ID_RE.fullmatch(ref):
             find_task(tasks_root, ref)
         elif ref != "base":
             raise TaskError(f'{where}: contract_ref.{cid} {ref!r}: use 1 for a batch ref, "0001" for an existing '
@@ -201,7 +202,8 @@ def new_batch(tasks_root, project_dir, plan):
         ids, rows = {}, []
         for t in children:
             cref = {cid: ids[r] if isinstance(r, int) else r for cid, r in t.get("contract_ref", {}).items()}
-            deps = sorted({ids[d] if isinstance(d, int) else d for d in t.get("depends_on", [])} | ref_tasks(cref))
+            deps = sorted({ids[d] if isinstance(d, int) else d for d in t.get("depends_on", [])} | ref_tasks(cref),
+                          key=id_key)
             d, meta = create_task(tasks_root, project_dir, {
                 **t, "status": "planned", "parent": parent_id, "depends_on": deps, "source": source,
                 "contract": dict.fromkeys(t.get("contract", [])), "contract_ref": cref})
@@ -258,6 +260,9 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
         if depends_on is not None:
             meta["depends_on"] = resolve_ids(tasks_root, depends_on)
         if external_ref is not None:
+            if ticket_of(meta) and external_ref != ticket_of(meta):
+                raise TaskError(f"task {meta['id']} belongs to ticket {ticket_of(meta)}: its external_ref is the "
+                                "ticket and cannot change (ADR 0024)")
             meta["external_ref"] = external_ref or None
         if model is not None:
             check_model(model or None)

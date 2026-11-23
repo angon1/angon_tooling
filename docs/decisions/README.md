@@ -28,3 +28,4 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0021 | [packages.json and config schema 3: packages, presets, components, stacks, tech](0021-packages-json-and-config-schema-3.md) | accepted, extended by 0023 | 2026-11-22 |
 | 0022 | [A disabled component leaves nothing: component sections and the `state` key](0022-disabled-component-leaves-nothing.md) | accepted, extended by 0023 | 2026-11-22 |
 | 0023 | [The install wizard is the config source; /angon-init checks completeness](0023-install-wizard-is-the-config-source.md) | accepted | 2026-11-23 |
+| 0024 | [Task ID scheme: external ticket prefix, child suffix](0024-task-id-scheme-external-ticket-prefix-child-suffix.md) | accepted | 2026-11-23 |

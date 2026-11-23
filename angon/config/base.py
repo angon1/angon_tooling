@@ -34,8 +34,8 @@ COMMIT_PATTERNS = {
                      "{type}: {short description}"),
     "ticket-prefix": (r"^[A-Z][A-Z0-9]+-[0-9]+[: ]", "{ticket}: {short description}"),
     "bracket-ticket": (r"^\[[A-Z][A-Z0-9]+-[0-9]+\]", "[{ticket}] {short description}"),
-    "hash-id": (r"^#[0-9]+[: ]", "#{task_id}: {short description}"),
-    "bracket-id": (r"^\[[0-9]+\] ", DEFAULT_COMMIT_FORMAT),
+    "hash-id": (r"^#[0-9]+(-[0-9]+)?[: ]", "#{task_id}: {short description}"),
+    "bracket-id": (r"^\[[0-9]+(-[0-9]+)?\] ", DEFAULT_COMMIT_FORMAT),
 }
 
 

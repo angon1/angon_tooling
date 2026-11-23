@@ -363,3 +363,19 @@ def test_cli_format_html(root):
     assert out.stdout == "Roadmap generated in: tasks/ROADMAP.html\n"
     page = (root / "tasks" / "ROADMAP.html").read_text()
     assert page.startswith("<!doctype html>") and "generated at" in page
+
+
+def test_roadmap_resolves_ticket_ids_and_sorts_numerically(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude/angon.config.json").write_text("{}")
+    mk(tmp_path, "3241", "ticket_ms", typ="milestone", status="planned", title="M7 Ticket")
+    mk(tmp_path, "3241-10", "ten", parent="3241")
+    mk(tmp_path, "3241-2", "two", parent="3241")
+    mk(tmp_path, "12345", "big")
+    mk(tmp_path, "0042", "small")
+    rm = rmod.load(tmp_path)
+    assert rm.resolve("3241") == "3241"
+    assert [t["id"] for t in rm.descendants("3241")] == ["3241-2", "3241-10"]
+    assert [t["id"] for t in rmod.backlog_tasks(rm)] == ["0042", "12345"]
+    with pytest.raises(TaskError, match="not a milestone"):
+        rm.resolve("3241-2")

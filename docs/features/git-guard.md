@@ -273,13 +273,19 @@ Render SHALL install a git commit-msg hook next to the pre-push hook (same repos
 `conventions.commit_format`; a commit on any other branch or a detached HEAD SHALL pass unchecked; subjects git writes itself (`Merge `, `Revert "`, `fixup! `, `squash! `, `amend! `)
 SHALL pass; a format with no known pattern SHALL install a hook that checks nothing. The subject is the first line
 that is neither empty nor a `#` comment; for a format whose pattern starts with `#` (`#{task_id}: ...`) it SHALL be
-the first non-empty line. The guard SHALL block `git commit --no-verify` / `-n`, so only a human skips the check.
-Refs: ADR 0006, ADR 0008, task #0024, task #0050, task #0154
+the first non-empty line. The `{task_id}` formats SHALL accept a ticket child id (`[3241-1] ...`, ADR 0024). The guard
+SHALL block `git commit --no-verify` / `-n`, so only a human skips the check.
+Refs: ADR 0006, ADR 0008, ADR 0024, task #0024, task #0050, task #0154, task #0156
 
 #### Scenario: matching subject
 - **GIVEN** a rendered repo that takes task branches, with the default format `[{task_id}] {short description}`,
   on the task branch `feature/0024-hook`
 - **WHEN** anyone commits with the subject `[0024] Add hook` (`-m`, `-F`, an editor or `--amend`)
+- **THEN** the commit is made
+
+#### Scenario: ticket child id
+- **GIVEN** the same repo on the task branch `feature/3241-1-api-x` of a ticket child task
+- **WHEN** anyone commits with the subject `[3241-1] Add endpoint`
 - **THEN** the commit is made
 
 #### Scenario: format that starts with #

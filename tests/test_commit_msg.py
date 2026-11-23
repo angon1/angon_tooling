@@ -41,7 +41,7 @@ def set_format(project, fmt):
     project.angon("render")
 
 
-SUBJECTS = ["[0024] Add hook", "[12]x", "feat: x", "feat(api)!: x", "fix(): y", "ABC-12: x", "ABC-12 x", "AB-x",
+SUBJECTS = ["[0024] Add hook", "[3241-1] x", "#3241-1: x", "[3241-] x", "[12]x", "feat: x", "feat(api)!: x", "fix(): y", "ABC-12: x", "ABC-12 x", "AB-x",
             "[ABC-1] x", "#12: x", "#12 x", "# 12 x", "chore x", "x"]
 
 
@@ -88,10 +88,22 @@ def test_hash_id_commit_end_to_end(cm):
     assert git(api, "log", "-1", "--format=%s").stdout.strip() == "#12: fix login"
 
 
+def test_task_id_patterns_accept_child_ids():
+    """Ticket-child task ids `3241-1` (ADR 0024) pass the `[{task_id}]` and `#{task_id}` formats."""
+    import re
+    bracket, hash_id = COMMIT_PATTERNS["bracket-id"][0], COMMIT_PATTERNS["hash-id"][0]
+    for subject in ("[3241-1] x", "[0042] x", "[10000] x"):
+        assert re.match(bracket, subject), subject
+    for subject in ("#3241-1: x", "#3241-1 x", "#0042: x"):
+        assert re.match(hash_id, subject), subject
+    for subject in ("[3241-] x", "[JB-3241] x", "#-1: x"):
+        assert not re.match(bracket, subject) and not re.match(hash_id, subject), subject
+
+
 def test_commit_pattern_of_format():
     for rx, fmt in COMMIT_PATTERNS.values():
         assert commit_pattern(fmt) == rx
-    assert commit_pattern(DEFAULT_COMMIT_FORMAT) == r"^\[[0-9]+\] "
+    assert commit_pattern(DEFAULT_COMMIT_FORMAT) == r"^\[[0-9]+(-[0-9]+)?\] "
     assert commit_pattern("{whatever} custom") == ""
 
 
@@ -100,7 +112,7 @@ def test_render_installs_commit_msg_with_pattern(cm):
         hook = cm.root / repo / HOOK
         text = hook.read_text()
         assert "# angon-commit-msg:" in text and "@SUBJECT_RE@" not in text and "@COMMIT_FORMAT@" not in text
-        assert r"^\[[0-9]+\] " in text and "[{task_id}] {short description}" in text
+        assert r"^\[[0-9]+(-[0-9]+)?\] " in text and "[{task_id}] {short description}" in text
         assert hook.stat().st_mode & stat.S_IXUSR
     assert not cm.exists(f"svc-trunk/{HOOK}")
 
@@ -108,7 +120,7 @@ def test_render_installs_commit_msg_with_pattern(cm):
 def test_render_rewrites_hook_when_format_changes(cm):
     set_format(cm, "{type}: {short description}")
     text = cm.read(f"svc-api/{HOOK}")
-    assert "(feat|fix" in text and r"^\[[0-9]+\] " not in text
+    assert "(feat|fix" in text and r"^\[[0-9]+(-[0-9]+)?\] " not in text
 
 
 @pytest.mark.parametrize("how", ["-m", "-F"])

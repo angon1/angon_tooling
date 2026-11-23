@@ -1,11 +1,12 @@
 """Task bookkeeping for an angon project_dir.
 
-Each task lives in tasks/NNNN_slug/ and owns a task.json. tasks/tasks_map.json is GENERATED from all
+Each task lives in tasks/<id>_slug/ and owns a task.json. An id is a local number (0007), a ticket number (3241) or
+a ticket child (3241-1) (ADR 0024). tasks/tasks_map.json is GENERATED from all
 task.json files (build-map) — never edit it by hand. Stdlib only.
 
   tasks.py new --slug add-login --title "Add login" --type feature --repos api,web [--description ...]
                [--status planned|idea] [--parent 0001] [--depends-on 0002,0003] [--source materials]
-               [--external-ref PROJ-12] [--insert-before 0012] [--contract items] [--contract-ref items=0007|base]
+               [--external-ref PROJ-12 | --ticket 3241] [--insert-before 0012] [--contract items] [--contract-ref items=0007|base]
                [--model sonnet|opus|haiku]
            (--insert-before: the new task takes 0012's place in the chain — it inherits 0012's depends_on
             unless given, and 0012 then depends on the new task instead of the dependencies it carries;
@@ -13,7 +14,11 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
             --contract: ids of registered contracts this contract task freezes (ADR 0013);
             --contract-ref id=<contract task id | base>: what the task builds against; a task id is also added
             to depends_on; a task never holds both keys for one id;
-            --model: the Agent model the coordinator briefs this task's specialist with; absent = its default)
+            --model: the Agent model the coordinator briefs this task's specialist with; absent = its default;
+            --ticket: an external ticket NUMBER (no project key) becomes the id (tasks/3241_slug, external_ref
+            "3241", source tracker); refused when that id is taken (ticket 42 = local 0042). A task created under a
+            ticket task (--parent 3241, or new-batch parent_id) gets 3241-1, 3241-2, ... and external_ref "3241";
+            tasks under local tasks keep local numbers, which ticket ids never move)
   tasks.py update 0002 [--status in_progress] [--touch api/src/auth.py,web/x.py ... (repeatable)] [--description ...] [--branch ...]
                        [--repos api,web | --repos ""] [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
                        [--contract items | --contract ""] [--contract-ref items=0007,docs=base | --contract-ref ""]
@@ -60,8 +65,8 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                        "contract": ["<contract id>"], "contract_ref": {"<contract id>": <earlier ref> | "<id>" | "base"},
                        "model": "sonnet" | "opus" | "haiku"}]}
            ("parent_id": "0007" instead of "parent" adds children to an existing task)
-           Contract: ref is an int; depends_on is a list of ints (earlier refs) and 4-digit strings (existing
-           ids, "0007"; "7" is rejected); type (optional, no branch without it) is one of conventions.task_types
+           Contract: ref is an int; depends_on is a list of ints (earlier refs) and id strings (existing
+           ids in canonical form, "0007" or "3241-1"; "7" is rejected); type (optional, no branch without it) is one of conventions.task_types
            or roadmap/milestone; contract_ref refs follow the depends_on rule and are added to depends_on. The whole
            plan is validated before the first task is created.
   tasks.py stats [--as-of DATE|DATETIME] [--json]
@@ -133,7 +138,7 @@ def run(args, tasks_root, project_dir):
             tasks_root, project_dir, slug=args.slug, title=args.title, type=args.type,
             repos=[r for r in (args.repos or "").split(",") if r], branch=args.branch, description=args.description,
             status=args.status, parent=args.parent, depends_on=ids(args.depends_on or None),
-            insert_before=args.insert_before, source=args.source, external_ref=args.external_ref,
+            insert_before=args.insert_before, source=args.source, external_ref=args.external_ref, ticket=args.ticket,
             contract=ids(args.contract or None), contract_ref=contract_refs(args.contract_ref), model=args.model))
     elif args.cmd == "new-batch":
         try:
@@ -216,7 +221,9 @@ def tasks_main(argv=None, project_dir=None):
     n.add_argument("--insert-before", help="id: the new task takes that task's place in the dependency chain "
                                            "(inherits its depends_on unless given; that task then depends on it)")
     n.add_argument("--source", choices=SOURCES, default="chat")
-    n.add_argument("--external-ref", help="tracker key (e.g. a Jira/ADO id)")
+    ref = n.add_mutually_exclusive_group()
+    ref.add_argument("--external-ref", help="tracker key (e.g. a Jira/ADO id)")
+    ref.add_argument("--ticket", help="external ticket number (digits only) that becomes the task id (ADR 0024)")
     n.add_argument("--contract", help="comma-separated contract ids this contract task freezes")
     n.add_argument("--contract-ref", help="comma-separated <contract id>=<contract task id | base>")
     n.add_argument("--model", help="the specialist's Agent model for this task: sonnet, opus or haiku")

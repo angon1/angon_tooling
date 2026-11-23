@@ -40,7 +40,7 @@ def in_progress(tasks_root):
         except OSError:
             step = None
         out.append((meta, step))
-    return sorted(out, key=lambda t: t[0].get("id", ""))
+    return out  # task_dirs is in id order
 
 
 def memo_section(memo_text, heading):

@@ -116,7 +116,7 @@ Refs: task #0025
 ### Requirement: A batch is validated whole before anything is created
 `tasks.py new-batch` SHALL check every task of the plan and its parent (slug, `ref`, `depends_on`, `type`,
 repos) before it creates the first task dir; a plan with any error SHALL create nothing. A dependency SHALL be
-an int (an earlier ref) or a 4-digit string (an existing task id).
+an int (an earlier ref) or an existing task id in canonical form (`0007`, `3241`, `3241-1`; ADR 0024).
 Refs: task #0026
 
 #### Scenario: a bad third task
@@ -657,3 +657,46 @@ Refs: task #0109
 - **GIVEN** an in-progress task with a branch and an open PR
 - **WHEN** the user asks "where are we?"
 - **THEN** `angon-next` runs `tasks.py pr-state <id>` and shows its output
+
+### Requirement: Ticket ids: external prefix, child suffix
+A task created with `tasks.py new --ticket <number>` SHALL take the ticket number as its id (dir `<id>_slug`,
+`external_ref` = the number, source `tracker`); the ticket SHALL be digits only (no project key). A task created
+under a ticket task or one of its descendants (`--parent`, or `new-batch` `parent_id`) SHALL get `<ticket>-N`, N one
+above the highest child id of that ticket, and the ticket as `external_ref`; its branch derives as
+`{type}/<ticket>-N-slug`. Tasks under local tasks SHALL keep local numbers, and local numbering SHALL ignore ticket
+ids and skip an id a ticket already holds. Ids have one canonical form (root zero-padded to 4 digits: ticket 42 is
+`0042`); a ticket whose id is already a task id or a local reservation SHALL be refused before anything is written.
+Ids SHALL sort numerically per part in the map, the status page, `next`, the roadmap and the HUD.
+Refs: ADR 0024, task #0156
+
+#### Scenario: ticket task
+- **GIVEN** an empty `tasks/`
+- **WHEN** `tasks.py new --ticket 3241 --slug x --type feature --repos api` runs
+- **THEN** `tasks/3241_x` exists with id `3241`, `external_ref` `"3241"` and branch `feature/3241-x`
+
+#### Scenario: children of a ticket task
+- **GIVEN** ticket task `3241`
+- **WHEN** two tasks are created with `--parent 3241`, then one with `--parent 3241-1`
+- **THEN** their ids are `3241-1`, `3241-2`, `3241-3`, the first branch is `feature/3241-1-<slug>` and all carry
+  `external_ref` `"3241"`
+
+#### Scenario: ticket ids do not move local numbering
+- **GIVEN** local task `0001`, ticket task `3241` and its child `3241-1`
+- **WHEN** a task is created without `--ticket`
+- **THEN** its id is `0002`
+
+#### Scenario: duplicate or malformed ticket
+- **GIVEN** local task `0042`
+- **WHEN** `tasks.py new --ticket 42` or `tasks.py new --ticket JB-42` runs
+- **THEN** it exits 1 with a `tasks: error:` line and no task dir is created
+
+#### Scenario: past 9999
+- **GIVEN** local task `9999`
+- **WHEN** a local task is created
+- **THEN** its id is `10000`, and `next`, the roadmap and `tasks_map.json` list `9999` before `10000`
+
+#### Scenario: existing tasks unchanged
+- **GIVEN** a copy of `tests/golden/tasks_project`
+- **WHEN** a ticket task and its child are added and `build-map` runs
+- **THEN** the map entries and status page lines of the existing tasks are unchanged, and the behavior golden
+  `tests/golden/tasks_cli.json` passes without being re-recorded
