@@ -3,6 +3,8 @@ rebuild), plus the composed reads `next` and `show`. Each returns the dict the C
 TaskError before anything is written."""
 import json
 import re
+import shutil
+from pathlib import Path
 
 from angon.contracts import check, registry
 from angon.tasks import gate
@@ -38,12 +40,13 @@ def ref_tasks(contract_ref):
 
 def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), branch=None, description=None,
              status="in_progress", parent=None, depends_on=None, insert_before=None, source="chat",
-             external_ref=None, contract=None, contract_ref=None, model=None, ticket=None):
+             external_ref=None, contract=None, contract_ref=None, model=None, ticket=None, materials=None):
     """Create one task. ticket: an external ticket number that becomes the id (ADR 0024); a task whose parent is a
     ticket-scheme task gets the id '<ticket>-N'. repos: names or aliases; depends_on: ids in any form. insert_before: the new task takes
     that task's place in the dependency chain (inherits its depends_on unless given; that task then depends on
     the new one). contract: contract ids this contract task freezes; contract_ref: {contract id: task id |
-    "base"}, each referenced task is added to depends_on. model: the specialist's Agent model (store.MODELS)."""
+    "base"}, each referenced task is added to depends_on. model: the specialist's Agent model (store.MODELS).
+    materials: a folder the user filled by hand, moved into <task dir>/materials/ and named in the memo's Context."""
     with task_lock(tasks_root):
         tasks_root.mkdir(exist_ok=True)
         if parent:
@@ -67,11 +70,17 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
         check_model(model)
         if type in PLANNING_TYPES and repos:
             raise TaskError(f"a {type} is a plan container: it has no repos (its tasks do)")
+        src = check_materials(tasks_root, project_dir, cfg, materials) if materials else None
+        if source == "chat" and (src or ticket is not None):
+            source = "materials" if src else None  # a ticket task defaults to source tracker (create_task)
         d, meta = create_task(tasks_root, project_dir, {
             "slug": slug, "title": title, "type": type, "status": status, "repos": list(repos), "branch": branch,
             "description": description, "parent": task_id_of(parent) if parent else None,
-            "depends_on": deps, "source": None if ticket is not None and source == "chat" else source,
-            "external_ref": external_ref, "ticket": ticket, "contract": contract, "contract_ref": refs, "model": model})
+            "depends_on": deps, "source": source,
+            "external_ref": external_ref, "ticket": ticket, "contract": contract, "contract_ref": refs, "model": model,
+            "context": [f"materials/ (moved from {src})"] if src else None})
+        if src:
+            shutil.move(src, d / "materials")
         out = {"task_dir": str(d.relative_to(project_dir)), **meta}
         started, not_started = start_ancestors(tasks_root, meta)
         if started:
@@ -88,6 +97,19 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
                                       "todo": "update the roadmap/plan table rows (order, titles, versions) by hand"}
         build_map(tasks_root, project_dir)
     return out
+
+
+def check_materials(tasks_root, project_dir, cfg, materials):
+    """The resolved materials folder; a missing one, one inside a repo or tasks/, or one holding project_dir is
+    refused (moving it would take tracked or task files along)."""
+    src = Path(materials).resolve()
+    if not src.is_dir():
+        raise TaskError(f"--materials {materials}: not a folder")
+    roots = [tasks_root.resolve(), *(gate.repo_path(project_dir, cfg, r["name"]).resolve() for r in cfg.get("repos", []))]
+    if Path(project_dir).resolve().is_relative_to(src) or any(src.is_relative_to(r) for r in roots):
+        raise TaskError(f"--materials {materials}: inside a repo or tasks/ (or holding project_dir); "
+                        "use a folder of its own")
+    return src
 
 
 def rewrite_plan_refs(tasks_root, ids):
@@ -332,8 +354,11 @@ def next_report(tasks_root, project_dir, parent=None):
         d = find_task(tasks_root, q["first"])
         nxt = {"task_dir": str(d.relative_to(project_dir)), **metas[q["first"]]}
     # ready: dependencies done; parallel: the subset that can start now together (graph.queue); held: why the rest not
-    return {"next": nxt, "ready": q["ready"], "parallel": q["parallel"], "held": q["held"], "waiting": q["waiting"],
-            "needs_planning": q["needs_planning"], "ideas": q["ideas"], "replan": q["replan"]}
+    out = {"next": nxt, "ready": q["ready"], "parallel": q["parallel"], "held": q["held"], "waiting": q["waiting"],
+           "needs_planning": q["needs_planning"], "ideas": q["ideas"], "replan": q["replan"]}
+    if not (q["ready"] or q["waiting"] or q["needs_planning"] or q["replan"]):  # ideas are not queue
+        out["message"] = "backlog done, waiting for new tasks"
+    return out
 
 
 def show_task(tasks_root, project_dir, task):

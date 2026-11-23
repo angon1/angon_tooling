@@ -31,3 +31,16 @@ def test_pr_and_ci_state_come_from_pr_state():
     assert "tasks.py pr-state <id>" in flat(SKILLS / "angon-next/SKILL.md")
     report = flat(SKILLS / "angon-new-task/SKILL.md").split("6. Report to the user", 1)[1]
     assert "tasks.py pr-state <id>" in report
+
+
+def test_new_task_takes_a_description_a_ticket_number_or_a_folder():
+    """Task #0158: three intake forms; a ticket's content only through the user's own integration, else pasted."""
+    skill = flat(SKILLS / "angon-new-task/SKILL.md")
+    assert "--ticket <number>" in skill and "--materials <folder>" in skill
+    assert "the user's own integration" in skill and "ask the user to paste" in skill
+    assert "never invent" in skill.lower()
+
+
+def test_next_relays_the_empty_queue_message():
+    nxt = flat(SKILLS / "angon-next/SKILL.md")
+    assert "`message`" in nxt and "backlog done" in nxt

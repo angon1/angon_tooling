@@ -700,3 +700,39 @@ Refs: ADR 0024, task #0156
 - **WHEN** a ticket task and its child are added and `build-map` runs
 - **THEN** the map entries and status page lines of the existing tasks are unchanged, and the behavior golden
   `tests/golden/tasks_cli.json` passes without being re-recorded
+
+### Requirement: Task intake from a description, a ticket number or a folder
+`angon-new-task` SHALL take an ad-hoc task from pasted text, a ticket number or a folder the user filled by hand. A
+ticket number SHALL become `tasks.py new --ticket <number>`; its content SHALL be fetched only through the user's own
+integration in the session (e.g. a tracker MCP tool), otherwise the skill SHALL ask the user to paste the description
+and never invent it. `tasks.py new --materials <folder>` SHALL move the folder into `tasks/<id>/materials/`, add
+`- materials/ (moved from <absolute path>)` to the memo's Context and default the source to `materials`. A folder that
+does not exist, lies inside a configured repo or `tasks/`, or holds the project_dir SHALL be refused (exit 1) before
+anything is written.
+Refs: task #0158
+
+#### Scenario: hand-filled folder
+- **GIVEN** a folder `inbox/bug-report` with `description.md` and `shots/a.png`
+- **WHEN** `tasks.py new --slug x --materials inbox/bug-report` runs
+- **THEN** `inbox/bug-report` is gone, `tasks/0001_x/materials/` holds both files and the memo's Context names the
+  original path
+
+#### Scenario: folder inside a repo
+- **GIVEN** a configured repo `svc-api` with a folder `svc-api/notes`
+- **WHEN** `tasks.py new --slug x --materials svc-api/notes` runs
+- **THEN** it exits 1 with a `--materials` error, no task dir is created and `svc-api/notes` stays
+
+#### Scenario: ticket number without an integration
+- **GIVEN** no tracker integration in the session
+- **WHEN** the user starts a task from ticket 3241
+- **THEN** the skill asks the user to paste the description and creates the task with `--ticket 3241`
+
+### Requirement: An empty queue says the backlog is done
+`tasks.py next` SHALL add `"message": "backlog done, waiting for new tasks"` when nothing is ready, waiting, to plan
+(`needs_planning`) or to replan; ideas do not count. `angon-next` SHALL relay it in one line.
+Refs: task #0158
+
+#### Scenario: only ideas left
+- **GIVEN** a project whose only open task is an `idea`
+- **WHEN** `tasks.py next` runs
+- **THEN** its output has `message` "backlog done, waiting for new tasks"; after a `planned` task is added it has none

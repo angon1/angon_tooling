@@ -814,3 +814,39 @@ def test_contract_flags_new_update_show(project):
     assert err.returncode == 1 and "use <contract id>=<task id | base>" in err.stderr
     err = project.tasks("update", "1", "--contract-ref", "items=base", check=False)
     assert err.returncode == 1 and "both contract.items and contract_ref.items" in err.stderr
+
+
+def test_new_materials_moves_the_folder_and_records_it(cfg_proj):
+    """Task #0158: a folder the user filled by hand is moved into the task's materials/ and named in the memo."""
+    src = cfg_proj.root / "inbox" / "bug-report"
+    (src / "shots").mkdir(parents=True)
+    (src / "description.md").write_text("it breaks")
+    (src / "shots" / "a.png").write_bytes(b"png")
+    out = json.loads(cfg_proj.tasks("new", "--slug", "x", "--materials", str(src)).stdout)
+    d = cfg_proj.root / out["task_dir"]
+    assert not src.exists()
+    assert (d / "materials/description.md").read_text() == "it breaks" and (d / "materials/shots/a.png").exists()
+    assert f"- materials/ (moved from {src})" in (d / "memo.md").read_text().split("## Context", 1)[1]
+
+
+@pytest.mark.parametrize("where", ["missing", "svc-api/notes", "tasks/stuff", "."])
+def test_new_materials_refuses_and_creates_nothing(cfg_proj, where):
+    """A missing folder, one inside a repo or tasks/, or one holding project_dir is refused before anything exists."""
+    (cfg_proj.root / "tasks").mkdir(exist_ok=True)
+    if where != "missing":
+        (cfg_proj.root / where).mkdir(parents=True, exist_ok=True)
+    proc = cfg_proj.tasks("new", "--slug", "x", "--materials", str(cfg_proj.root / where), check=False)
+    assert proc.returncode == 1 and "--materials" in proc.stderr
+    assert not list((cfg_proj.root / "tasks").glob("0001_*"))
+    if where != "missing":
+        assert (cfg_proj.root / where).is_dir()
+
+
+def test_next_on_an_empty_queue_says_backlog_done(proj):
+    """Task #0158: nothing ready, waiting or to plan → a message; ideas are not queue."""
+    nxt = lambda: json.loads(proj.tasks("next").stdout)
+    assert nxt()["message"] == "backlog done, waiting for new tasks"
+    new(proj, "maybe", "--status", "idea")
+    assert nxt()["message"] == "backlog done, waiting for new tasks"
+    new(proj, "work", "--status", "planned")
+    assert "message" not in nxt()

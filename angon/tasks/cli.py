@@ -7,7 +7,7 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
   tasks.py new --slug add-login --title "Add login" --type feature --repos api,web [--description ...]
                [--status planned|idea] [--parent 0001] [--depends-on 0002,0003] [--source materials]
                [--external-ref PROJ-12 | --ticket 3241] [--insert-before 0012] [--contract items] [--contract-ref items=0007|base]
-               [--model sonnet|opus|haiku]
+               [--model sonnet|opus|haiku] [--materials <folder>]
            (--insert-before: the new task takes 0012's place in the chain — it inherits 0012's depends_on
             unless given, and 0012 then depends on the new task instead of the dependencies it carries;
             e.g. a milestone inserted into a roadmap;
@@ -18,7 +18,9 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
             --ticket: an external ticket NUMBER (no project key) becomes the id (tasks/3241_slug, external_ref
             "3241", source tracker); refused when that id is taken (ticket 42 = local 0042). A task created under a
             ticket task (--parent 3241, or new-batch parent_id) gets 3241-1, 3241-2, ... and external_ref "3241";
-            tasks under local tasks keep local numbers, which ticket ids never move)
+            tasks under local tasks keep local numbers, which ticket ids never move;
+            --materials: a folder the user filled by hand (description, screenshots) is MOVED into
+            tasks/<id>/materials/ and named in the memo's Context; refused when missing, inside a repo or tasks/)
   tasks.py update 0002 [--status in_progress] [--touch api/src/auth.py,web/x.py ... (repeatable)] [--description ...] [--branch ...]
                        [--repos api,web | --repos ""] [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
                        [--contract items | --contract ""] [--contract-ref items=0007,docs=base | --contract-ref ""]
@@ -82,7 +84,8 @@ Writers (new, new-batch, update, test, close) hold an exclusive lock on tasks/.l
                                   shared repo, no contract conflict, ADR 0013), why the other ready tasks wait
                                   (held: {id: reason}), what the rest wait on (waiting),
                                   ready milestones that have no tasks yet (needs_planning), and unfinished tasks
-                                  with an abandoned or missing dependency (replan: remove or repoint it)
+                                  with an abandoned or missing dependency (replan: remove or repoint it); an
+                                  empty queue (none of these; ideas aside) adds message "backlog done, ..."
 Planning hierarchy (all in tasks/): roadmap -> milestone -> tasks (blueprint, angon-plan-tasks --roadmap), or
 story/feature parent -> tasks (one big story). roadmap/milestone are plan containers, never "next".
   tasks.py build-map             tasks/tasks_map.json + the human-readable status page (layout.status_page,
@@ -139,7 +142,8 @@ def run(args, tasks_root, project_dir):
             repos=[r for r in (args.repos or "").split(",") if r], branch=args.branch, description=args.description,
             status=args.status, parent=args.parent, depends_on=ids(args.depends_on or None),
             insert_before=args.insert_before, source=args.source, external_ref=args.external_ref, ticket=args.ticket,
-            contract=ids(args.contract or None), contract_ref=contract_refs(args.contract_ref), model=args.model))
+            contract=ids(args.contract or None), contract_ref=contract_refs(args.contract_ref), model=args.model,
+            materials=args.materials))
     elif args.cmd == "new-batch":
         try:
             plan = json.loads(Path(args.file).read_text())
@@ -227,6 +231,8 @@ def tasks_main(argv=None, project_dir=None):
     n.add_argument("--contract", help="comma-separated contract ids this contract task freezes")
     n.add_argument("--contract-ref", help="comma-separated <contract id>=<contract task id | base>")
     n.add_argument("--model", help="the specialist's Agent model for this task: sonnet, opus or haiku")
+    n.add_argument("--materials", help="a hand-filled folder, moved into the task's materials/ "
+                                       "(not in a repo or tasks/)")
 
     u = sub.add_parser("update")
     u.add_argument("task", help="task id (e.g. 0002 or 2)")
