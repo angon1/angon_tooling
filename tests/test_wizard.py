@@ -1,0 +1,199 @@
+"""The install wizard (ADR 0023, task #0148): questions, packages, the draft it writes, --preset, --reconfigure."""
+import io
+import json
+import types
+
+import pytest
+
+from angon import cli
+from angon.config import wizard
+from conftest import TWO_REPOS, git_repo
+
+DRAFT = "notes/angon.config.draft.json"
+
+
+def drive(root, answers, **kw):
+    """run_wizard with scripted answers; a question too many raises StopIteration."""
+    out = []
+    draft = wizard.run_wizard(root, iter(answers).__next__, out.append, **kw)
+    return draft, "\n".join(out)
+
+
+def written(project):
+    return json.loads(project.read(DRAFT))
+
+
+def greenfield(root, **over):
+    return {"schema_version": 3, "project_name": root.name, "language": "English", "packages": ["recommended"],
+            "components": [], "conventions": {"git": "commit"}, "env": {"access": "forbidden"}, "repos": [], **over}
+
+
+class Tty(io.StringIO):
+    def isatty(self):
+        return True
+
+
+def test_enter_everywhere_without_repos_writes_the_greenfield_draft(project):
+    draft, out = drive(project.root, [""] * 6)
+    assert draft == written(project) == greenfield(project.root)
+    assert list(written(project)) == ["schema_version", "project_name", "language", "packages", "components",
+                                      "conventions", "env", "repos"]
+    assert "No repos yet (greenfield)" in out and f"wrote {DRAFT}" in out
+
+
+def test_a_detected_database_adds_the_databases_package(project):
+    git_repo(project.root / "svc", {"alembic.ini": "", "pyproject.toml": "[project]\n"})
+    draft, out = drive(project.root, [""] * 6)
+    assert draft["packages"] == ["recommended", "databases"]
+    assert "(detected: svc/alembic.ini)" in out and "Found 1 repo: svc (python, alembic)" in out
+
+
+@pytest.mark.parametrize("change, packages", [
+    ("+statusline", ["recommended", "statusline"]),
+    ("-services", ["tasks", "guards", "specialists", "maps", "docs", "environment"]),
+])
+def test_plus_and_minus_change_the_packages(project, change, packages):
+    draft, _ = drive(project.root, ["", "", change, "", "", "", ""])
+    assert draft["packages"] == packages
+
+
+def test_removing_a_needed_package_is_refused(project):
+    draft, out = drive(project.root, ["", "", "-tasks", "", "", "", ""])
+    assert "tasks is still needed by: guards, services (their components require it)" in out
+    assert draft["packages"] == ["recommended"]
+    draft, out = drive(project.root, ["n", "", "", "-environment", "", "", "", ""])
+    assert "environment is still needed by: services" in out and draft["packages"] == ["recommended"]
+
+
+def test_without_environment_the_env_question_is_not_asked(project):
+    draft, out = drive(project.root, ["", "", "-environment -services", "", "", ""])
+    assert draft["packages"] == ["tasks", "guards", "specialists", "maps", "docs"] and "env" not in draft
+    assert ".env files" not in out
+
+
+def test_adding_a_package_without_what_it_needs_is_refused(project):
+    draft, out = drive(project.root, ["", "", "-guards -services -tasks", "+statusline", "", "", "", ""])
+    assert "statusline needs tasks: add it too." in out
+    assert draft["packages"] == ["specialists", "maps", "docs", "environment"]
+
+
+def test_bad_answers_are_asked_again(project):
+    draft, out = drive(project.root, ["", "", "+foo", "", "7", "push", "", ""])
+    assert "unknown: +foo" in out and "answer 1-3 or one of ask, commit, push" in out
+    assert draft["conventions"] == {"git": "push"}
+
+
+def test_configure_with_claude_writes_only_language_and_facts(project):
+    draft, _ = drive(project.root, ["Polish", "2"])
+    assert written(project) == draft == {"schema_version": 3, "project_name": project.root.name,
+                                         "language": "Polish", "components": [], "repos": []}
+
+
+def test_declining_writes_nothing(project):
+    draft, out = drive(project.root, [""] * 5 + ["n"])
+    assert draft is None and "nothing written" in out and not project.exists(DRAFT)
+
+
+def test_an_existing_draft_is_reused_or_replaced(project):
+    (project.root / "notes").mkdir()
+    (project.root / DRAFT).write_text('{"x": 1}\n')
+    draft, out = drive(project.root, [""])
+    assert draft == {"x": 1} and project.read(DRAFT) == '{"x": 1}\n' and "kept" in out
+    draft, out = drive(project.root, ["n"] + [""] * 6)
+    assert written(project) == greenfield(project.root) and f"replaced {DRAFT}" in out
+
+
+def test_reconfigure_starts_from_the_config(project):
+    repos = [dict(r, git="push") for r in TWO_REPOS]
+    cfg = project.config(language="Polish", packages=["recommended", "statusline"], components=[],
+                         models={"specialists": "opus"}, env={"access": "local"}, repos=repos)
+    draft, out = drive(project.root, [""] * 5, reconfigure=True)
+    expected = {**cfg, "conventions": {"git": "push"}, "repos": [dict(r) for r in TWO_REPOS]}
+    assert draft == written(project) == expected
+    assert "Found" not in out and "How do you want to configure" not in out
+    assert "  3) push    commit, push the task branch and open the PR   (default)" in out  # the current level
+
+
+def test_reconfigure_keeps_a_repo_level_that_differs(project):
+    repos = [dict(TWO_REPOS[0], git="ask"), dict(TWO_REPOS[1])]
+    project.config(packages=["recommended"], components=[], repos=repos)
+    draft, out = drive(project.root, ["", "", "3", "", ""], reconfigure=True)
+    assert draft["conventions"] == {"git": "push"} and draft["repos"] == repos
+    assert "(own level: svc-api)" in out
+
+
+def test_repo_copy_keeps_only_the_facts(project):
+    git_repo(project.root / "svc", {"package.json": '{"dependencies": {"react": "19"}}', "openspec/specs/a/x": ""})
+    draft, out = drive(project.root, [""] * 6)
+    (repo,) = draft["repos"]
+    assert repo == {"name": "svc", "path": "svc", "tech": ["node", "react"], "stacks": repo["stacks"],
+                    "spec": "openspec"}
+    assert draft["packages"] == ["recommended", "openspec"] and "(detected: svc)" in out
+
+
+def test_summary_lists_the_repo_hooks_and_an_existing_claude_md(project):
+    git_repo(project.root / "svc", {"main.py": ""})
+    (project.root / "CLAUDE.md").write_text("mine\n")
+    _, out = drive(project.root, [""] * 6)
+    assert "svc: git hooks pre-push, commit-msg, pre-commit (existing ones chained);" in out
+    assert "they also check your own commits (bypass: --no-verify)" in out
+    assert "existing CLAUDE.md: /angon-init asks, then backs it up to notes/angon_backup/ and replaces it" in out
+    assert ".claude/settings.json" not in out.split("existing CLAUDE.md")[1].split("\n")[1]
+    assert "Agents may:     commit each green step; push and PR when you ask; never merge; .env: never" in out
+
+
+def test_preset_answers_everything(project, capsys):
+    draft, out = drive(project.root, [], preset="recommended,databases")
+    assert draft == greenfield(project.root, packages=["recommended", "databases"])
+    assert "packages recommended, databases · git commit · env forbidden · language English" in out
+    with pytest.raises(SystemExit):
+        drive(project.root, [], preset="foo")
+    assert "unknown package or preset 'foo'" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        drive(project.root, [], preset="guards")
+    assert "--preset: guards needs tasks" in capsys.readouterr().err
+
+
+def args(root, preset=None, reconfigure=False):
+    return types.SimpleNamespace(project_dir=str(root), preset=preset, reconfigure=reconfigure)
+
+
+def test_cmd_wizard_needs_a_terminal_without_preset(project, monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    with pytest.raises(SystemExit) as exc:
+        wizard.cmd_wizard(args(project.root))
+    assert exc.value.code == 1 and "no terminal: use --preset recommended" in capsys.readouterr().err
+
+
+def test_cmd_wizard_skips_when_a_config_exists(project, monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    project.config()
+    wizard.cmd_wizard(args(project.root))
+    assert "config exists: no questions" in capsys.readouterr().out and not project.exists(DRAFT)
+
+
+def test_cmd_wizard_reconfigure_needs_a_config(project, capsys):
+    with pytest.raises(SystemExit):
+        wizard.cmd_wizard(args(project.root, reconfigure=True))
+    assert "--reconfigure changes an existing config" in capsys.readouterr().err
+
+
+def test_cmd_wizard_declined_exits_1(project, monkeypatch):
+    monkeypatch.setattr("sys.stdin", Tty("\n" * 5 + "n\n"))
+    with pytest.raises(SystemExit) as exc:
+        wizard.cmd_wizard(args(project.root))
+    assert exc.value.code == 1 and not project.exists(DRAFT)
+
+
+def test_interactive_run_through_stdin(project, monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", Tty("Polish\n1\n+statusline\n\npush\nlocal\ny\n"))
+    assert cli.main(["--project-dir", str(project.root), "wizard"]) == 0
+    assert written(project) == greenfield(project.root, language="Polish", packages=["recommended", "statusline"],
+                                          conventions={"git": "push"}, env={"access": "local"})
+    assert "Write this config? [Y/n]" in capsys.readouterr().out
+
+
+def test_the_preset_draft_passes_apply_config(project):
+    git_repo(project.root / "svc", {"pyproject.toml": "[project]\ndependencies = ['fastapi']\n", "alembic.ini": ""})
+    drive(project.root, [], preset="recommended")
+    assert "created from notes/angon.config.draft.json" in project.angon("apply-config", str(project.root / DRAFT)).stdout
