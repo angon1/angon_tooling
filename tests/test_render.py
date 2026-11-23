@@ -1060,6 +1060,15 @@ def test_modules_key_stops_with_the_rename(project):
     assert '"components" with the same list renders the same' in out.stderr
 
 
+@pytest.mark.parametrize("key", ["usage_warn_at", "usage_warn_at_high_context", "usage_warn_at_weekly"])
+def test_removed_usage_warn_key_stops_with_the_fixed_levels(project, key):
+    """Task #0145: the usage warn levels are constants; a config that still sets one is told to delete it."""
+    project.config(hud={key: 80, "max_tasks": 2})
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and not project.exists("CLAUDE.md")
+    assert f"hud.{key} was removed" in out.stderr and "delete the key" in out.stderr
+
+
 def test_unknown_package_or_preset_lists_the_available_ones(project):
     project.config(packages=["recommended", "workflow"])
     out = project.angon("render", check=False)

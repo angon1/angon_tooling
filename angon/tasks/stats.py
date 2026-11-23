@@ -6,7 +6,6 @@ from pathlib import Path
 from angon.tasks.store import PLANNING_TYPES, TaskError, now, read_meta, task_dirs
 
 CODE_TYPES = ("feature", "bugfix", "hotfix", "refactor")
-FIX_TYPES = ("bugfix", "hotfix")
 FEEDBACK_REL = Path("notes/angon_feedback.md")
 FEEDBACK_RE = re.compile(r"^- (\d{4}-\d\d-\d\d) \[([^\]]+)\]", re.M)
 USER_QUOTE_RE = re.compile(r"User decided[^\n]*[\"“„]")
@@ -39,13 +38,6 @@ def tests_recorded(memo_text):
     return bool(TEST_RESULT_RE.search(memo_section(memo_text, "Tests")))
 
 
-def shared_area(a, b):
-    """Two touched paths overlap: identical or one is a directory prefix of the other, sharing >= 2 components."""
-    pa, pb = Path(a).parts, Path(b).parts
-    n = min(len(pa), len(pb))
-    return n >= 2 and pa[:n] == pb[:n]
-
-
 def collect_stats(project_dir, as_of):
     """Metrics of tasks created and closed up to as_of (ISO), read-only."""
     tasks_root = project_dir / "tasks"
@@ -75,23 +67,6 @@ def collect_stats(project_dir, as_of):
                                      if USER_QUOTE_RE.search(text(d, "decisions.md"))),
     }
 
-    fixes, fixed = [], set()
-    for fid, (fmeta, _, _) in code.items():
-        if fmeta["type"] not in FIX_TYPES:
-            continue
-        born = dt.datetime.fromisoformat(fmeta["created"])
-        for xid, (xmeta, _, when) in code.items():
-            if xid == fid:
-                continue
-            age = born - dt.datetime.fromisoformat(when)
-            if not dt.timedelta(0) <= age <= dt.timedelta(days=14):
-                continue
-            linked = xid in fmeta.get("depends_on", []) or xid == fmeta.get("parent")
-            area = any(shared_area(a, b) for a in fmeta.get("touched", []) for b in xmeta.get("touched", []))
-            if linked or area:
-                fixes.append({"fix": fid, "after": xid})
-                fixed.add(xid)
-
     counts = {}
     entries = 0
     fb = project_dir / FEEDBACK_REL
@@ -103,7 +78,6 @@ def collect_stats(project_dir, as_of):
             counts[cat] = counts.get(cat, 0) + 1
     per10 = lambda n: round(n / len(closed) * 10, 1) if closed else 0
     outcome = {
-        "fix_within_14d": {"count": len(fixed), "of": len(code), "fixes": fixes},
         "feedback": {"entries": entries, "per_10_tasks": per10(entries),
                      "by_category": {c: {"n": n, "per_10": per10(n)}
                                      for c, n in sorted(counts.items(), key=lambda kv: -kv[1])}},
@@ -119,7 +93,7 @@ def format_stats(s):
     """The text report of collect_stats()."""
     p, o = s["process"], s["outcome"]
     pct = lambda n, of, unit: f"{round(n * 100 / of)}% of {unit}" if of else "-"
-    fx, fb = o["fix_within_14d"], o["feedback"]
+    fb = o["feedback"]
     cats = ", ".join(f"{c} {v['per_10']}" for c, v in list(fb["by_category"].items())[:5])
     rows = [
         f"angon stats as of {s['as_of']} (closed = done, containers excluded)",
@@ -131,8 +105,6 @@ def format_stats(s):
         f"  decisions.md                 {p['decisions']:4}   {pct(p['decisions'], p['closed'], 'closed')}",
         f"  user decisions with quote    {p['user_decisions_quoted']:4}   {pct(p['user_decisions_quoted'], p['closed'], 'closed')}",
         "outcome",
-        f"  fix within 14 days           {fx['count']:4}   {pct(fx['count'], fx['of'], 'code tasks')} (closed code tasks that got a "
-        "bugfix/hotfix, linked or same area)",
         f"  feedback per 10 tasks        {fb['per_10_tasks']:4}   {cats}",
         "  close checks green 1st time  not available yet (M3)",
         "  red CI after a push          not available yet (needs CI)",

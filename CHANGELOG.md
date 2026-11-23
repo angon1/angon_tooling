@@ -15,6 +15,14 @@ version.
   tag); paths resolve against the `cd` of the same command, and a symlink as the last path component is not followed
   (`rm` of a scratch copy's `angon_tooling` link passes).
 - close `test-paths` (task #0144): `VERSION` does not count as code, so a release-only diff closes.
+- usage warn levels are fixed (task #0145): 5h 90 %, 85 % when the context is above 200k tokens, weekly 90 % (constants
+  in `angon/usage.py`). A config that still sets one of the removed keys stops render and `apply-config`.
+  Migration: delete `hud.usage_warn_at`, `hud.usage_warn_at_high_context` and `hud.usage_warn_at_weekly` from
+  `.claude/angon.config.json`.
+
+### Removed
+- config keys `hud.usage_warn_at`, `hud.usage_warn_at_high_context`, `hud.usage_warn_at_weekly` (task #0145).
+- `tasks.py stats`: the "fix within 14 days" outcome metric and its `fix_within_14d` JSON key (task #0145; noisy).
 
 ## [0.7.0] - 2026-11-23
 M5a Repo layout: modules are components (`components/`, ADR 0011 `component.json`), the instance logic lives in the
