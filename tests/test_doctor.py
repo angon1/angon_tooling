@@ -1,0 +1,99 @@
+"""`angon.py doctor` (task #0151): read-only diagnosis of an instance, one fix line per problem."""
+import hashlib
+import json
+import os
+import sys
+
+import pytest
+
+from conftest import Project, git_repo, run
+
+REPO = {"name": "svc-api", "alias": "api", "path": "svc-api", "description": "API", "tech": ["python"],
+        "stacks": ["python-uv"], "test_command": "uv run pytest"}
+
+
+def fake_claude(project, version):
+    """PATH holding a `claude` that reports `version`, plus the system dirs."""
+    bin_dir = project.root / "notes" / f"bin_{version}"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    script = bin_dir / "claude"
+    script.write_text(f'#!/bin/sh\necho "{version} (Claude Code)"\n')
+    script.chmod(0o755)
+    return {"PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin"}
+
+
+def doctor(project, version="2.1.400"):
+    return run([sys.executable, str(project.root / "angon_tooling" / "scripts" / "angon.py"),
+                "--project-dir", str(project.root), "doctor"], env=fake_claude(project, version), check=False)
+
+
+@pytest.fixture
+def healthy(tmp_path):
+    project = Project(tmp_path)
+    git_repo(tmp_path / "svc-api", {"a.txt": "x\n"})
+    project.config(components=["core", "git-guard", "tasks"], repos=[REPO])
+    project.angon("render")
+    return project
+
+
+def assert_one_finding(proc, text):
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert proc.stdout.startswith("angon doctor: 1 problem(s)"), proc.stdout
+    assert text in proc.stdout
+    assert proc.stdout.count("\n  fix: ") == 1
+
+
+def test_healthy_instance_has_no_findings(healthy):
+    proc = doctor(healthy)
+    assert (proc.returncode, proc.stdout, proc.stderr) == (0, "angon doctor: no problems found\n", "")
+
+
+def test_doctor_writes_nothing(healthy):
+    before = {p: p.stat().st_mtime_ns for p in healthy.root.rglob("*") if p.is_file() and "notes" not in p.parts}
+    doctor(healthy, "2.2.0")
+    after = {p: p.stat().st_mtime_ns for p in healthy.root.rglob("*") if p.is_file() and "notes" not in p.parts}
+    assert before == after
+
+
+def test_unsupported_claude_code_version(healthy):
+    assert_one_finding(doctor(healthy, "2.2.0"), "Claude Code 2.2.0 is outside the tested range 2.1–2.1")
+
+
+@pytest.mark.parametrize("change,text", [
+    ({"schema_version": 2}, "the config is schema_version 2"),
+    ({"no_such_key": 1}, "unknown config keys: no_such_key"),
+])
+def test_invalid_config_or_old_schema(healthy, change, text):
+    path = healthy.root / ".claude/angon.config.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), **change}))
+    proc = doctor(healthy)
+    assert proc.returncode == 1 and text in proc.stdout
+    assert "apply-config" in proc.stdout
+
+
+@pytest.mark.parametrize("name", ["pre-push", "commit-msg", "pre-commit"])
+def test_missing_git_hook(healthy, name):
+    (healthy.root / "svc-api/.git/hooks" / name).unlink()
+    assert_one_finding(doctor(healthy), f"svc-api: the git {name} hook is not installed")
+
+
+def test_outdated_override(tmp_path):
+    project = Project(tmp_path)
+    rel = "components/core/rules/angon-tooling.md"
+    local = tmp_path / "angon_local" / rel
+    local.parent.mkdir(parents=True)
+    local.write_text("# local copy\n")
+    project.config()
+    project.angon("render")
+    manifest_path = tmp_path / ".claude/angon/manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    assert rel in manifest["local_overrides"]
+    manifest["local_overrides"][rel] = hashlib.sha256(b"the upstream file before").hexdigest()
+    manifest_path.write_text(json.dumps(manifest))
+    assert_one_finding(doctor(project), f"angon_local/{rel} overrides an upstream file that changed")
+
+
+def test_stale_instance(healthy):
+    path = healthy.root / ".claude/angon.config.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "project_description": "Changed."}))
+    assert_one_finding(doctor(healthy), "angon.config.json changed since the last render")

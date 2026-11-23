@@ -35,6 +35,7 @@ MODULES_RENAMED = ("'modules' is now 'packages' and 'components' (schema 3, ADR 
                    "\"components\" with the same list renders the same; or name packages and presets from "
                    "angon_tooling/packages.json (CHANGELOG \"Migration from 0.6.0\")")
 RENAMED_REPO_KEYS = {"profiles": "stacks", "stack": "tech"}  # schema 2 -> 3
+REMOVED_HUD_KEYS = ("usage_warn_at", "usage_warn_at_high_context", "usage_warn_at_weekly")  # task #0145
 
 
 # role -> default model. Aliases make Claude Code use the newest model of that family, so no ID goes stale.
@@ -48,7 +49,9 @@ MODEL_ID_RE = re.compile(r"^claude-[a-z0-9][a-z0-9.-]*(\[1m\])?$")  # a pinned I
 SPEC_FRAMEWORKS = ("openspec", "speckit")  # repos[].spec: the repo's own spec-driven setup, detected by spec_scan()
 
 
-def load_config(project_dir, path=None):
+def load_config(project_dir, path=None, partial=False):
+    """The validated config. `partial` (init-step reading a draft): an absent project_name, packages or repos is
+    not fatal."""
     path = path or project_dir / CONFIG_REL
     if not path.exists():
         die(f"{path} not found — run the angon-init skill first")
@@ -64,15 +67,26 @@ def load_config(project_dir, path=None):
         die(f"unsupported schema_version {cfg.get('schema_version')!r} (expected {SCHEMA_VERSION})")
     if "modules" in cfg:
         die(MODULES_RENAMED)
-    for key in ("project_name", "packages", "repos"):
+    for key in REMOVED_HUD_KEYS:
+        if key in (cfg.get("hud") or {}):
+            die(f"hud.{key} was removed: the usage warn levels are fixed (5h 90 %, 85 % above 200k context, weekly "
+                f"90 %); delete the key (CHANGELOG, task #0145)")
+    for key, empty in (("project_name", ""), ("packages", []), ("repos", [])):
         if key not in cfg:
-            die(f"config is missing '{key}'")
+            if not partial:
+                die(f"config is missing '{key}'")
+            cfg[key] = empty
     for key, what in (("packages", "package or preset names (packages.json; [] for none)"),
                       ("components", "component names")):
         value = cfg.get(key, [])
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             die(f"{key} must be a list of {what}")
+    conv_git = (cfg.get("conventions") or {}).get("git", DEFAULT_GIT_LEVEL)
+    if conv_git not in GIT_LEVELS:
+        die(f"conventions.git must be one of {', '.join(GIT_LEVELS)} (the project's default git level; a repo's "
+            f"own `git` overrides it), not {conv_git!r}")
     for r in cfg["repos"]:
+        r.setdefault("git", conv_git)  # in memory only: apply-config and export-setup write the file as written
         for old, new in RENAMED_REPO_KEYS.items():
             if old in r:
                 die(f"repo '{r['name']}': '{old}' is now '{new}' (schema 3, CHANGELOG \"Migration from 0.6.0\")")
@@ -200,6 +214,7 @@ def system_env(cfg):
     return raw
 
 
+DEFAULT_ENV_ACCESS = "forbidden"
 ENV_ACCESS = {  # strictest first; the env guard reads the same values (ADR 0007)
     "forbidden": "no env file is open: values only through `envrun`",
     "local": "only the repo's gitignored `.env.local` may be read and written; `.env` stays closed",
@@ -213,7 +228,7 @@ def env_access(cfg):
     allowed = ", ".join(ENV_ACCESS)
     if not isinstance(raw, dict) or set(raw) - {"access"}:
         die(f'env must be a map {{"access": ...}} with one of {allowed}')
-    default = raw.get("access", "forbidden")
+    default = raw.get("access", DEFAULT_ENV_ACCESS)
     if default not in ENV_ACCESS:
         die(f"env.access: {default!r} is not one of {allowed}")
     modes = {}
@@ -225,13 +240,17 @@ def env_access(cfg):
 
 
 def env_access_list(cfg):
-    """Markdown lines for the env section of CLAUDE.md: the project default and each repo's mode."""
+    """The access line of the env section of CLAUDE.md: the project default, each repo's mode, and what each mode in
+    use means (task #0139: one line per mode, not per repo)."""
     default, modes = env_access(cfg)
-    lines = [f"- Project default (`env.access`): `{default}` — also the process env (`env`, `printenv`, mapped "
-             f"system names) and env files outside the repos"]
-    lines += [f"- `{r.get('path', r['name'])}/` ({repo_alias(r)}): `{modes[r['name']]}` — "
-              f"{ENV_ACCESS[modes[r['name']]]}" for r in cfg["repos"]]
-    return "\n".join(lines)
+    if all(m == default for m in modes.values()):
+        line = f"- Env access: `{default}` for the project and every repo (also the process env, env files outside repos)."
+    else:
+        repos = ", ".join(f"`{r.get('path', r['name'])}/` `{modes[r['name']]}`" for r in cfg["repos"])
+        line = (f"- Env access: project default `{default}` (also the process env, env files outside repos); "
+                f"{repos}.")
+    used = {default, *modes.values()}
+    return "\n".join([line] + [f"  - `{m}`: {text}" for m, text in ENV_ACCESS.items() if m in used])
 
 
 def env_deny_rules(cfg):
@@ -344,11 +363,13 @@ def databases(cfg):
     return out
 
 
-GIT_LEVELS = ("ask", "commit", "push")  # meaning: "Git rules" in core/claude.md
+GIT_LEVELS = ("ask", "commit", "push")  # meaning: GIT_LEVEL_TEXT in angon/render/context.py ("Git rules")
+DEFAULT_GIT_LEVEL = "commit"
+DEFAULT_LANGUAGE = "English"
 
 
 def git_level(repo):
-    return repo.get("git", "commit")
+    return repo.get("git", DEFAULT_GIT_LEVEL)
 
 
 def repo_alias(repo):

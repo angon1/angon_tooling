@@ -47,12 +47,7 @@ working around it. A **user-only** row: reply with the exact command for the use
 - Base branch: `{{base_branch}}`. A repo marked "trunk" in the Repos table has no task branches: work happens
   directly on the base branch.
 - How much git you do without asking is set **per repo** (column `git` in the Repos table):
-  - `ask`: commit and push **only when the user explicitly asks, every single time**. An earlier "push it" does
-    not carry forward.
-  - `commit`: commit each green logical step of a task without asking (green: the repo's test and lint
-    commands pass). Push only when the user asks.
-  - `push`: as `commit`, plus push the task branch and open its PR without asking (a trunk repo: push the base
-    branch). Put the PR link in your reply.
+{{git_levels}}
   A user's "ask me first" in the conversation wins over the level for as long as they say.
 - Run git from project_dir as `git -C <repo> ...`: the permission rules apply each repo's level to that form.
 - At every level: **never merge a PR** into the base branch, by any means (merging is a human action), and never

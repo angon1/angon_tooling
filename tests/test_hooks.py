@@ -107,6 +107,7 @@ def test_session_status(proj):
     proj.tasks("new", "--type", "feature", "--slug", "y", "--repos", "svc-web")
     out = proj.hook("session_status.py", {"source": "startup"}).stdout
     assert out.startswith("[angon status]")
+    assert "first reply" in out.splitlines()[0] and "never widen" in out.splitlines()[0]  # task #0139
     assert "0001_y [in_progress]" in out
     assert "svc-api: feature/x, clean" in out
     assert "svc-web: main" in out and "expects branch feature/0001-y" in out
@@ -257,6 +258,18 @@ def test_tooling_guard(proj, row):
     proc = check_row(proj, "tooling_guard.py", guard_event(proj.root, row), row.expect, "angon_local/")
     if row.expect == "block":
         assert '"editable": true' in proc.stderr
+
+
+def test_tooling_guard_symlink_in_a_scratch_copy(proj):
+    # removing the link itself is fine; writing through it reaches the instance
+    copy = proj.root / "tasks/0100_x/tmp/p"
+    copy.mkdir(parents=True)
+    (copy / "angon_tooling").symlink_to(proj.root / "angon_tooling")
+    rm = {"tool_name": "Bash", "cwd": str(proj.root), "tool_input": {"command": "rm tasks/0100_x/tmp/p/angon_tooling"}}
+    assert proj.hook("tooling_guard.py", rm).returncode == 0
+    edit = {"tool_name": "Edit", "cwd": str(proj.root),
+            "tool_input": {"file_path": str(copy / "angon_tooling/README.md")}}
+    assert proj.hook("tooling_guard.py", edit).returncode == 2
 
 
 def test_tooling_guard_editable_fork(proj):

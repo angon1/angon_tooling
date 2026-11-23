@@ -1,0 +1,18 @@
+#!/bin/sh
+# angon-pre-push: installed by angon_tooling render (git-guard component, layer L2 of ADR 0001 / 0003).
+# Do not edit: render rewrites it. A hook that was here before is kept as pre-push.angon-orig and runs after this check.
+base=refs/heads/main
+refs=$(cat)
+for remote_ref in $(printf '%s\n' "$refs" | cut -d' ' -f3); do
+  if [ "$remote_ref" = "$base" ]; then
+    echo "angon pre-push: blocked: this push updates or deletes $base on $1. Changes reach it only through a merged PR." >&2
+    echo "If the user wants this push (e.g. the first push of a new repo), they run it themselves with --no-verify." >&2
+    exit 1
+  fi
+done
+orig="$(dirname "$0")/pre-push.angon-orig"
+if [ -x "$orig" ]; then
+  if [ -n "$refs" ]; then printf '%s\n' "$refs"; fi | "$orig" "$@"
+  exit $?
+fi
+exit 0

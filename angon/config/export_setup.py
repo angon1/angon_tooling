@@ -174,7 +174,7 @@ def cmd_export_setup(args):
         "@TOOLING_URL@": tooling_url.replace('"', "").replace("$", ""),
         "@TOOLING_REF@": ref,
         "@REPOS@": "\n".join("  " + shlex.quote("|".join(e)) for e in repos),
-        "@CONFIG@": json.dumps(cfg, indent=2, ensure_ascii=False),
+        "@CONFIG@": json.dumps(json.loads((project_dir / CONFIG_REL).read_text()), indent=2, ensure_ascii=False),
         "@TOOLING_COMMIT@": tooling_state()[0] or "unknown",
         "@CONFIG_SHA@": hashlib.sha256((project_dir / CONFIG_REL).read_bytes()).hexdigest()[:12],
     }.items():

@@ -10,28 +10,29 @@ Where each thing lives in this repo, and how to add a component or a stack. Layo
 | `components/` | one dir per component: `component.json`, prompts, entry scripts, templates |
 | `stacks/` | knowledge per technology, `<name>.md` ([README](../stacks/README.md)) |
 | `packages.json` | packages (user needs) -> components, and presets (ADR 0021) |
-| `scripts/` | `angon.py` (the public CLI, a launcher into `angon.cli`) and dev-only scripts |
+| `options.json` | wizard questions per config key (ADR 0023) |
+| `scripts/` | `angon.py` (public CLI, launcher into `angon.cli`) and dev-only scripts |
 | `tests/` | the pytest suite, flat; `golden/` holds the recorded render and `tasks.py` snapshots |
 | `evals/` | headless Claude Code scenarios, run by hand ([README](../evals/README.md)) |
 | `fixtures/` | `shop/`, the small multi-repo project for demos and evals ([README](../fixtures/README.md)) |
 | `docs/` | this guide, architecture, ADRs (`decisions/`), features, baselines |
-| `install.sh` | puts the tooling next to a project and prepares the first run |
+| `install.sh` | the install wizard, then the init skills |
 | `README.md` | user guide: install, workflow, components, config |
 | `CHANGELOG.md` | changes per release |
 | `VERSION` | the bare version |
 | `BACKLOG.md` | ideas and planned work |
-| `.github/` | CI workflow (an extra, not the gate) |
-| `.gitignore` | ignores `__pycache__/`, `*.pyc` and `dist/` (matrix results) |
+| `.github/` | CI workflow (not the gate) |
+| `.gitignore` | `__pycache__/`, `*.pyc`, `dist/` |
 
 ### angon/
 - `cli.py`, `__main__.py`: `python3 -m angon` (also `contracts ...`); `__init__.py` stays empty.
-- `config/`: config load and migration, `discover`, `export-setup`.
+- `config/`: config load and migration, `discover`, `wizard`, `init_step`, `export-setup`.
 - `render/`: `render`, `apply-config`, `bootstrap`; overlay of `angon_local/`, settings, git hooks.
 - `tasks/`: the task API (store, graph, close gate, reports, stats, roadmap) behind `tasks.py`.
 - `contracts/`: the contract registry and its checks (ADR 0013).
 - `guards/`: the PreToolUse guards (`git`, `env`, `tmp`, `tooling`).
 - `maps/`: the code index; `db/`: schema maps and the DB MCP launcher; `env/`: `envrun`.
-- Flat modules: `components` and `packages` (validators), `manifest`, `overlay`, hook logic (`status`, `context`,
+- Flat modules: `components`, `packages`, `options` (validators), `manifest`, `overlay`, hook logic (`status`, `context`,
   `hud`, `usage_guard`) and their state (`usage`, `prs`, `sessions`).
 
 A hook imports only its own module, never `angon.render` or `angon.config`.
@@ -46,8 +47,8 @@ A hook imports only its own module, never `angon.render` or `angon.config`.
 3. Text needed only when another component is on goes in a `{{#other}}…{{/other}}` section.
 4. Add it to exactly one package in `packages.json`; its `requires` must come earlier in the declaration order.
 5. Tests: logic in `tests/test_<area>.py`; update `tests/test_packages.py` (package list, pinned cross-package
-   needs); `tests/test_disabled_component.py` picks it up by itself; add the changed rendered files to `EXPECTED` in
-   `tests/test_golden_render.py`. The README components table gets a row.
+   needs); `tests/test_disabled_component.py` picks it up by itself; re-record the golden (below). The README
+   components table gets a row.
 
 ## Add a stack
 Add `stacks/<name>.md` with frontmatter `description` and `tech_tokens` (matched against the tech that
@@ -57,7 +58,8 @@ Add `stacks/<name>.md` with frontmatter `description` and `tech_tokens` (matched
 - Suite: `uv run --no-project --python 3.13 --with pytest pytest -q tests`. The live-Postgres test of `dbmap`
   runs only with `ANGON_TEST_PG_URI` set to a throwaway database (it drops the `public` schema).
 - Matrix, the release gate (ADR 0002): `python3 scripts/test_matrix.py` (3.12, 3.13, 3.14).
-- Golden: `python3 scripts/golden.py record <shop|playground|tasks>`, re-recorded at milestone close.
+- Golden: `python3 scripts/golden.py record [shop|playground|tasks]` re-records the render text snapshots (default)
+  or the `tasks.py` golden; review the git diff (architecture, `scripts/golden.py`).
 - Fixture: `python3 scripts/make_fixture.py <target> [--render | --bare]`.
 - Evals (real model usage, by hand): `python3 scripts/run_evals.py <scenario> --out DIR`; see
   [evals/README.md](../evals/README.md).

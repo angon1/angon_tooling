@@ -6,6 +6,120 @@ version.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-23
+M5b Onboarding: `install.sh` runs a stdlib install wizard that writes the config draft, `/angon-init` asks only
+the keys still missing (`angon.py init-step`), and `angon.py doctor` checks an instance. Fixes from a first-install
+UX/DX review (task #0154). ADR 0023 "The install wizard is the config source; /angon-init checks completeness".
+
+Breaking: `apply-config` rejects config keys `options.json` does not list, and the `hud.usage_warn_at*` keys are
+gone. Follow "Migration from 0.7.0" below before the first render.
+
+### Added
+- Install wizard (task #0148, ADR 0023): `install.sh` runs `angon.py wizard`, which asks the language, how to
+  configure (here or with Claude), the packages (`+name -name`; a package another one needs is kept and named),
+  the git level and the env access, shows a summary of the effects (files, git hooks per repo, what agents may do,
+  how to change and undo) and writes `notes/angon.config.draft.json`. `--preset <names>` answers everything without
+  a terminal (same fixture, same preset: byte-identical draft); `--reconfigure` re-asks with the config's values as
+  defaults. With a config in place it asks nothing.
+- Wizard picker (task #0155): in a terminal the package and choice questions are arrow-key lists (stdlib
+  `curses`: arrows move, space toggles, Enter confirms; a package others need shows `needed by: ...` and stays on).
+  Without curses (Windows, `TERM=dumb`, a curses error) they are numbered (`9,2` toggles, `+name -name` works too).
+  "How do you want to configure angon?" offers `defaults` first (recommended packages and settings, no more
+  questions; same draft as `--preset recommended` plus the language), then here, then with Claude.
+- `options.json` (tooling root): question, explanation, choices and default per asked config key; validated, and
+  tests keep its choices and defaults equal to the code constants.
+- Config key `conventions.git` (`ask` | `commit` | `push`, default `commit`): the project's git level; `repos[].git`
+  overrides it per repo. Optional, no schema bump.
+- `discover` reports each repo's `db` block (migration markers, compose database services) without `--deep`.
+- README: what lands in your repos (the git hooks) and an "Uninstall" section.
+- `angon.py init-step` (task #0149, ADR 0023): reads the config draft (else the config) and prints the init mode
+  (`start`, `adopt`, `init`, `complete`) and the keys still missing per enabled component; seeds the draft from an
+  incomplete config as written. A complete config asks nothing.
+- `options.json` lists every config key (`init` facts with an explanation, `advanced` keys by name);
+  `apply-config` rejects keys it does not list (`unknown config keys: ...`).
+- `angon.py doctor` (task #0151): read-only check of the instance; each problem with one fix line (Claude Code
+  outside the tested range, a config apply-config would reject (old schema, unknown key), a missing
+  pre-push/commit-msg/pre-commit hook in a repo, an outdated `angon_local` override, a stale instance); exit 1
+  when it finds any.
+
+### Changed
+- `/angon-init` asks only the keys init-step reports missing, one at a time, writes them into the draft, then
+  applies and renders (task #0149; 2337 → 1058 words). angon-start and angon-adopt no longer propose packages or
+  models: they write the facts into the draft and propose `databases` / `openspec` only as additions.
+- `apply-config` removes `notes/angon.config.draft.json` after installing it. Migration: a draft left by an earlier
+  /angon-init is now read as pending changes: delete it if it is stale.
+- `discover` no longer reports `suggested_mode` (init-step owns the mode).
+- angon-start (task #0155) first asks how you start: describe the idea (the interview), hand over materials
+  (plan, docs, files or links: Claude drafts the description and asks only the gaps), or give git remote URLs
+  (Claude clones them and continues with angon-adopt).
+- angon-adopt (task #0155) no longer asks whether to write the project map: its final report offers
+  `/angon-update-project-map` after the restart with one sentence on what it writes. Each proposal and question
+  says what the answer decides (an alias names the repo's specialist agent and rule file).
+- `install.sh` takes `--preset`, `--reconfigure`, `--force` and `--help`; an unknown argument exits 2 with the usage.
+  Every precondition (python, init skills already installed) is checked before the first question;
+  `angon.py bootstrap --check` checks without writing.
+- `discover --deep`: `deep.db` moved to the repo entry as `db` (angon-adopt reads it there).
+- `packages.json`: package descriptions rewritten in plain language (the wizard and discover show them).
+- `apply-config` installs the draft as written (it used to write the loaded config); export-setup embeds the config
+  file as written.
+- Leaner `CLAUDE.md` (task #0139, ADR 0015 "Carriers on demand"): the env section keeps only the hard rules and the
+  access modes in use; the `.env.example` conventions, the missing-variable steps, the mode details and remote
+  resources moved to the path-scoped `.claude/rules/angon-env.md` (loads with `.env.example` or `.env.local`), and
+  `envrun --check` now says what to do about missing names. "Git rules" explains only the git levels the repos use;
+  the Session HUD, Session status, Git guard and No system temp sections shrank to a line or two (the
+  `[angon status]` block's first line now carries its instruction). The template variable `system_env_list` is
+  replaced by `git_levels`; `envrun --system` lists the system env names. Shop fixture 1901 → 1765 words.
+- tmp-guard (task #0144): a system temp root counts only at the start of a word (`tasks/x_*/tmp`, rsync
+  `--exclude='/*/tmp/'` pass), `mktemp` only as a command word, and an assignment alone (`x=/tmp/a`) is checked.
+  Heredoc bodies are never checked (documented limit; `python3 - <<EOF` code included). The block message names
+  the Read tool for reading a file in system temp.
+- tooling-guard (task #0144): `git -C angon_tooling fetch/checkout/switch` are allowed (pin the instance to a release
+  tag); paths resolve against the `cd` of the same command, and a symlink as the last path component is not followed
+  (`rm` of a scratch copy's `angon_tooling` link passes).
+- close `test-paths` (task #0144): `VERSION` does not count as code, so a release-only diff closes.
+- usage warn levels are fixed (task #0145): 5h 90 %, 85 % when the context is above 200k tokens, weekly 90 % (constants
+  in `angon/usage.py`). A config that still sets one of the removed keys stops render and `apply-config`.
+  Migration: delete `hud.usage_warn_at`, `hud.usage_warn_at_high_context` and `hud.usage_warn_at_weekly` from
+  `.claude/angon.config.json`.
+- Golden render baselines (dev only, task #0146): normalised text snapshots in `tests/golden/render_<case>/` instead of
+  sha256 per file, so a diff shows the prompt change; verbatim copies are compared with their source. The `EXPECTED`
+  list of `tests/test_golden_render.py` is gone; re-record with `python3 scripts/golden.py record`.
+
+### Removed
+- config keys `hud.usage_warn_at`, `hud.usage_warn_at_high_context`, `hud.usage_warn_at_weekly` (task #0145).
+- `tasks.py stats`: the "fix within 14 days" outcome metric and its `fix_within_14d` JSON key (task #0145; noisy).
+
+### Fixed
+- Wizard/init UX fixes from the first-install review (task #0154):
+  - the commit-msg hook checks the subject only on task branches (`{type}/{NNNN}-...` with the configured task
+    types): your own commits on the base branch or any other branch keep free-form subjects (ADR 0006 amended);
+    the wizard summary names the commit format.
+  - `install.sh --reconfigure` before `/angon-init` (a draft, no config) starts from the draft instead of
+    refusing; the "already exists" error names the flag that works; Ctrl-C / Ctrl-D in the wizard print
+    `aborted, nothing written` instead of a traceback; errors no longer print before earlier stdout lines.
+  - with the `guards` package off, the git question and the summary say the git rules are not enforced; env
+    `local` with a Vite/Next.js repo prints a warning naming it (label reason fixed; discover reports `vite` from
+    package.json); the `--reconfigure` summary drops "descriptions and test commands" when the repos have them.
+  - `discover` reports `project_claude_files` (your own project_dir `CLAUDE.md`), and angon-adopt proposes moving
+    its rules to `CLAUDE.local.md` before render replaces it.
+  - README Uninstall: the snippet also restores the files render backed up (your `CLAUDE.md`,
+    `.claude/settings.json`) and removes the generated `tasks/` views; it names what is left for you.
+
+### Migration from 0.7.0
+1. Move the pinned instance to the tag `v0.8.0` (`git -C angon_tooling fetch --tags`, then
+   `git -C angon_tooling checkout v0.8.0`).
+2. Run `python3 angon_tooling/scripts/angon.py doctor`: it reports the config error `apply-config` would stop on
+   (an unknown key, or one of the removed `hud.usage_warn_at`, `hud.usage_warn_at_high_context`,
+   `hud.usage_warn_at_weekly`). Delete that key from `.claude/angon.config.json` and repeat until doctor reports
+   no config problem.
+3. A `notes/angon.config.draft.json` left by an earlier `/angon-init` is now read as pending changes: delete it
+   unless it holds edits you want applied.
+4. Run `/angon-init`: it asks the keys the config never answered (for example `env.access` or `language`), once,
+   then applies and renders. The render also reinstalls the git hooks (commit-msg now checks task branches only).
+   `/angon-init --regenerate` renders as-is and asks nothing.
+5. Optional: set `conventions.git` as the project's git level and drop the `repos[].git` entries that equal it
+   (`./angon_tooling/install.sh --reconfigure` does this for you).
+
 ## [0.7.0] - 2026-11-23
 M5a Repo layout: modules are components (`components/`, ADR 0011 `component.json`), the instance logic lives in the
 `angon/` library, stack profiles are stacks, `packages.json` groups the components (config schema 3), and a disabled

@@ -153,9 +153,9 @@ files (with the `__pycache__/<stem>.*.pyc` of a removed script), none of its git
 no text in `CLAUDE.md`, `.claude/settings.json` or any other generated file that names its skills, agents, rules,
 scripts, hooks or managed files (core's setup skills `angon-init`, `angon-adopt`, `angon-start`,
 `angon-get-setup-script` name every package on purpose). Seeds stay (project-owned); the render that disables
-their component prints `kept (project-owned): <path> — seeded by <component>` once. Init questions stay prose in
-`angon-init`, gated by the package choice; `--regenerate` asks none.
-Refs: ADR 0022 · task #0131
+their component prints `kept (project-owned): <path> — seeded by <component>` once. Init questions come from
+`options.json` through `init-step`, gated by the enabled components; `--regenerate` asks none.
+Refs: ADR 0022 · task #0131 · task #0149
 
 #### Scenario: an optional component disabled
 - **GIVEN** a project rendered with every upstream component
@@ -284,10 +284,26 @@ Refs: task #0132
 - **THEN** it exits 1 with `core.claude_md_words_soft_limit must be a positive integer`
 
 ### Requirement: Always-loaded CLAUDE.md holds role, routing and hard rules
-Workflow rules of the tasks, docs and core components SHALL render into path-scoped rules files
-(`.claude/rules/angon-tasks.md`, `angon-docs.md`, `angon-tooling.md`), read by the skill step that needs them.
-Every rendered `.claude/rules/*.md` SHALL have a valid, non-empty `paths:` list.
-Refs: ADR 0015 ("Where the remaining prompt rules live"), task #0112
+Workflow rules of the tasks, docs, core and env components SHALL render into path-scoped rules files
+(`.claude/rules/angon-tasks.md`, `angon-docs.md`, `angon-tooling.md`, `angon-env.md`), read by the skill step that
+needs them or loaded with the file they cover. Every rendered `.claude/rules/*.md` SHALL have a valid, non-empty
+`paths:` list. A rule a hook message or a script's output carries SHALL be at most a line in `CLAUDE.md`, and
+"Git rules" SHALL explain only the git levels the configured repos use. The word budget of `tests/test_prompt_text.py`
+covers the `shop` fixture and the same fixture with the recommended preset plus the status line; the
+"Environment variables" section is at most 110 words.
+Refs: ADR 0015 ("Where the remaining prompt rules live", "Carriers on demand (task #0139)"), tasks #0112, #0139
+
+#### Scenario: env rules on demand
+- **GIVEN** the env component enabled
+- **WHEN** render runs
+- **THEN** `CLAUDE.md` has the env hard rules (no values in context or files, no container env dump, the access
+  modes in use, `envrun`) and `.claude/rules/angon-env.md`, path-scoped on `**/.env.example` and `**/.env.local`,
+  has the `.env.example` conventions ("# dev-only"), "Missing variable" and the repos' own conventions
+
+#### Scenario: git levels in use
+- **GIVEN** every repo at git level `commit`
+- **WHEN** render runs
+- **THEN** "Git rules" explains `commit` and neither `ask` nor `push`
 
 #### Scenario: ADR rules on demand
 - **GIVEN** the docs component enabled

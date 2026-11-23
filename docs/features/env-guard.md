@@ -137,6 +137,18 @@ Refs: ADR 0007, task #0048
 - **WHEN** the agent runs `envrun api -- <command>`
 - **THEN** the command sees `X=local`
 
+### Requirement: envrun says what to do about missing names
+`envrun --check <repo>` SHALL, when names of `.env.example` are missing from `.env`, add a line naming
+`envrun --sync <repo>` and that the user fills in a real secret themselves; `envrun --system` SHALL say for a
+missing system env name that the user exports it in `~/.bashrc` and restarts Claude Code. The always-loaded
+`CLAUDE.md` does not repeat these steps.
+Refs: ADR 0015 ("Carriers on demand (task #0139)"), task #0139
+
+#### Scenario: missing name
+- **GIVEN** `svc-api/.env.example` lists `API_KEY` and `svc-api/.env` does not
+- **WHEN** the agent runs `envrun --check api`
+- **THEN** it exits 1 and names `envrun --sync api` and the user filling in a real secret
+
 ### Requirement: Invalid env access is rejected
 `apply-config` and `render` SHALL reject an `env.access` or `repos[].env_access` value other than `allowed`,
 `local`, `forbidden`, and an `env` that is not a map with only `access`.

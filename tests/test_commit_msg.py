@@ -14,9 +14,15 @@ HOOK = ".git/hooks/commit-msg"
 BLOCKED = "angon commit-msg: blocked"
 
 
+TASK_BRANCH = "feature/0001-x"
+
+
 @pytest.fixture
 def cm(tmp_path):
-    return l2_project(tmp_path)[0]
+    """l2_project with svc-api on a task branch: the hook checks subjects only there (task #0154)."""
+    project = l2_project(tmp_path)[0]
+    git(project.root / "svc-api", "checkout", "-qb", TASK_BRANCH)
+    return project
 
 
 def head(repo):
@@ -63,12 +69,14 @@ def test_rendered_hook_accepts_matching_subject_per_pattern(tmp_path, name):
     hook = tmp_path / "commit-msg"
     cfg = {"conventions": {"commit_format": COMMIT_PATTERNS[name][1]}}
     hook.write_text(git_hook_text("commit-msg", cfg, tmp_path))
+    git_repo_dir = tmp_path / "repo"
+    run(["git", "init", "-q", "-b", "feature/0001-x", str(git_repo_dir)])
     msg = tmp_path / "msg"
     msg.write_text(f"{HOOK_SUBJECTS[name]}\n\nBody.\n")
-    proc = run(["sh", str(hook), str(msg)], env=GIT_ENV, check=False)
+    proc = run(["sh", str(hook), str(msg)], cwd=git_repo_dir, env=GIT_ENV, check=False)
     assert proc.returncode == 0, proc.stderr
     msg.write_text("x\n")
-    proc = run(["sh", str(hook), str(msg)], env=GIT_ENV, check=False)
+    proc = run(["sh", str(hook), str(msg)], cwd=git_repo_dir, env=GIT_ENV, check=False)
     assert proc.returncode != 0 and BLOCKED in proc.stderr
 
 
@@ -152,7 +160,7 @@ def test_git_generated_subjects_pass(cm):
     api = cm.root / "svc-api"
     git(api, "checkout", "-qb", "side")
     assert try_commit(api, "-m", "[1] side work").returncode == 0
-    git(api, "checkout", "-q", "feature/x")
+    git(api, "checkout", "-q", TASK_BRANCH)
     (api / "g.txt").write_text("g\n")
     git(api, "add", "g.txt")
     git(api, "commit", "-qm", "[1] other work")
@@ -173,13 +181,14 @@ def test_cherry_pick_is_a_documented_limit(cm):
     git(api, "checkout", "-qb", "side")
     assert try_commit(api, "--no-verify", "-m", "bad subject").returncode == 0
     picked = head(api)
-    git(api, "checkout", "-q", "feature/x")
+    git(api, "checkout", "-q", TASK_BRANCH)
     proc = git(api, "cherry-pick", picked, check=False)
     assert proc.returncode == 0 or BLOCKED in proc.stderr
 
 
 def test_existing_commit_msg_hook_is_chained(tmp_path):
     project, _ = l2_project(tmp_path, render=False)
+    git(project.root / "svc-api", "checkout", "-qb", TASK_BRANCH)
     log = tmp_path / "hook.log"
     hooks = project.root / "svc-api/.git/hooks"
     hooks.mkdir(exist_ok=True)
@@ -201,3 +210,42 @@ def test_hook_needs_no_python(cm):
     assert text.startswith("#!/bin/sh\n") and "python" not in text
     proc = run(["sh", "-n", str(cm.root / "svc-api" / HOOK)], env=GIT_ENV)
     assert proc.returncode == 0
+
+
+@pytest.mark.parametrize("branch", ["main", "wip", "feature/x", "feature/12x", "chore/0001-x"])
+def test_subject_is_free_off_task_branches(cm, branch):
+    """Task #0154: a human's own commits on the base or any non-task branch keep their free-form subjects."""
+    api = cm.root / "svc-api"
+    git(api, "checkout", "-q", "-B", branch)
+    proc = try_commit(api, "-m", "fix typo")
+    assert proc.returncode == 0, proc.stderr
+
+
+def test_detached_head_is_not_checked(cm):
+    api = cm.root / "svc-api"
+    git(api, "checkout", "-q", "--detach")
+    assert try_commit(api, "-m", "fix typo").returncode == 0
+
+
+def test_task_branch_pattern_follows_the_task_types(cm):
+    cfg = json.loads(cm.read(".claude/angon.config.json"))
+    cm.config(**{**cfg, "conventions": {"task_types": ["story", "chore"]}})
+    cm.angon("render")
+    api = cm.root / "svc-api"
+    assert try_commit(api, "-m", "fix typo").returncode == 0  # feature/ is no task type any more
+    git(api, "checkout", "-qb", "chore/0002-y")
+    proc = try_commit(api, "-m", "fix typo")
+    assert proc.returncode != 0 and BLOCKED in proc.stderr and "task branch chore/0002-y" in proc.stderr
+
+
+def test_human_commit_on_main_passes_both_commit_hooks(tmp_path):
+    """The tester's p4 repro: with the tasks component (pre-commit gate) a free-form commit on main passes."""
+    project, _ = l2_project(tmp_path, render=False)
+    cfg = json.loads(project.read(".claude/angon.config.json"))
+    project.config(**{**cfg, "components": ["core", "tasks", "git-guard"]})
+    project.angon("render")
+    api = project.root / "svc-api"
+    assert (api / ".git/hooks/pre-commit").exists()
+    git(api, "checkout", "-q", "-B", "main")
+    proc = try_commit(api, "-m", "fix typo")
+    assert proc.returncode == 0, proc.stderr

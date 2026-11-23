@@ -7,7 +7,7 @@ Labels, separators (` · `, ` - `) and the 5h reset time are dim; the content is
                                        default 2), then "+N more"
     Opus · ctx 34%                     model bold green; context value green, yellow from 70, bold red from 85
     Opus · ctx 34% · 5h 72% ↻14:30 · 7d 31%   usage from angon.usage (only when Claude Code sent rate_limits): 5h value
-                                       green, 7d value dim, both yellow from 70, bold red from hud.usage_warn_at / _weekly (default 90)
+                                       green, 7d value dim, both yellow from 70, bold red from the warn level (90)
     contract drift: items → web drift  only when the contracts state file (angon.contracts.check, not stale) has drift
                                        or missing; label dim, each row bold red
     src feature/0066-x*                branch green (* yellow = uncommitted changes) of the task's repos, max 2;
@@ -243,7 +243,7 @@ def render(data, project_dir, columns=DEFAULT_COLUMNS, color=True):
     sessions.touch(project_dir, data.get("session_id"))  # heartbeat for the concurrent-session warning (task #0109)
     state = usage.read(project_dir)
     cfg = load_config(project_dir)
-    warn_at = {"five_hour": usage.warn_at(cfg, False), "seven_day": usage.warn_at_weekly(cfg)}
+    warn_at = {"five_hour": usage.WARN_AT, "seven_day": usage.WARN_AT_WEEKLY}
     lines.append(model_ctx_line(data, color, usage_text(state, warn_at, color)))
     drift = contract_line(project_dir, cfg, color)
     if drift:

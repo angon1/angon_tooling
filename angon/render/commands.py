@@ -8,14 +8,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-from angon.config.base import (COMPONENTS_DIR, CONFIG_REL, LOCAL_DIR, MANIFEST_REL, TOOLING_ROOT, WORK_DIRS, die,
-    tooling_state, tooling_version)
+from angon.config.base import (COMPONENTS_DIR, CONFIG_REL, DRAFT_REL, LOCAL_DIR, MANIFEST_REL, TOOLING_ROOT, WORK_DIRS,
+    die, tooling_state, tooling_version)
 from angon.config.load import claude_md_words_soft_limit, layout, load_config
+from angon import options
 from angon.overlay import overlay_digest
 from angon.render import overlay
 from angon.render.githooks import git_hooks, inside_project
-from angon.render.overlay import (available_components, component_meta, local_overrides, rename_warnings,
-    use_local_overlay)
+from angon.render.overlay import (available_components, component_meta, load_options, load_packages, local_overrides,
+    outdated_overrides, rename_warnings, use_local_overlay)
 from angon.render.plan import claude_md_soft_limit_warning, expand_repos, plan_outputs
 from angon.render.state import STATE_REL, prune_state
 
@@ -152,8 +153,7 @@ def cmd_render(args):
     old_overrides = (json.loads(manifest_path.read_text()).get("local_overrides") or {}
                      if manifest_path.exists() else {})
     warnings += [f"{LOCAL_DIR}/{rel} overrides an upstream file that changed since the override was made: compare "
-                 f"and merge (or delete the override if upstream now covers it)"
-                 for rel, sha in overrides.items() if rel in old_overrides and old_overrides[rel] != sha]
+                 f"and merge (or delete the override if upstream now covers it)" for rel in outdated_overrides(old_overrides)]
     warnings += [f"{LOCAL_DIR}/{rel}: upstream removed this file, so it now renders as a project file: delete it "
                  f"unless you keep it on purpose" for rel in old_overrides
                  if overlay.LOCAL_ROOT and (overlay.LOCAL_ROOT / rel).is_file() and not (TOOLING_ROOT / rel).is_file()]
@@ -216,22 +216,35 @@ def cmd_render(args):
               "mismatches) into docs/project-map.md, then delete them (hub repo: commit it there)")
 
 
+def validate_config(project_dir, path):
+    """Validate the config at `path` as apply-config does (schema, unknown keys, components, repos, databases,
+    templates); dies with the first error. Returns (cfg, outputs, enabled components). Writes nothing."""
+    use_local_overlay(project_dir)
+    cfg = load_config(project_dir, path)
+    unknown = options.unknown_keys(json.loads(path.read_text()), load_options(load_packages()))
+    if unknown:
+        die(f"unknown config keys: {', '.join(unknown)} (the known keys: angon_tooling/options.json)")
+    outputs, _, enabled = plan_outputs(cfg, project_dir)
+    return cfg, outputs, enabled
+
+
 def cmd_apply_config(args):
     project_dir = Path(args.project_dir).resolve()
-    use_local_overlay(project_dir)
     draft = Path(args.draft)
     draft = draft if draft.is_absolute() else Path.cwd() / draft
-    cfg = load_config(project_dir, draft)
-    outputs, _, enabled = plan_outputs(cfg, project_dir)  # full validation: components, repos, databases, templates
+    cfg, outputs, enabled = validate_config(project_dir, draft)
     target = project_dir / CONFIG_REL
     target.parent.mkdir(parents=True, exist_ok=True)
     old = target.read_text() if target.exists() else None
-    new = json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
+    new = json.dumps(json.loads(draft.read_text()), indent=2, ensure_ascii=False) + "\n"  # as written, no defaults
     target.write_text(new)
     state = "unchanged" if old == new else ("updated" if old else "created")
     print(f"{CONFIG_REL} {state} from {os.path.relpath(draft, project_dir)} "
           f"(valid: {len(enabled)} components (packages: {', '.join(cfg['packages']) or 'none'}), "
           f"{len(cfg['repos'])} repos, {len(outputs)} files to render)")
+    if draft.resolve() == (project_dir / DRAFT_REL).resolve():  # a kept draft would shadow later config changes
+        draft.unlink()
+        print(f"removed {DRAFT_REL} (applied)")
     print("next: python3 angon_tooling/scripts/angon.py render")
 
 
@@ -240,7 +253,12 @@ def cmd_bootstrap(args):
     dests = [project_dir / ".claude/skills" / name for name in INIT_SKILLS]
     existing = [d for d in dests if d.exists()]
     if existing and not args.force:
-        die(f"{existing[0]} already exists (use --force to overwrite)")
+        answers = (project_dir / CONFIG_REL).exists() or (project_dir / DRAFT_REL).exists()
+        die(f"{existing[0].relative_to(project_dir)} already exists: "
+            + ("change your answers with install.sh --reconfigure, or reinstall the init skills with --force"
+               if answers else "reinstall the init skills and answer the questions again with install.sh --force"))
+    if args.check:  # install.sh: the precondition before the wizard's questions, nothing written
+        return
     for name, dest in zip(INIT_SKILLS, dests):
         shutil.copytree(COMPONENTS_DIR / "core/skills" / name, dest, dirs_exist_ok=True)
     # record the files so the first render owns them instead of reporting a conflict
@@ -251,7 +269,5 @@ def cmd_bootstrap(args):
         files = sorted(str(p.relative_to(project_dir)) for d in dests for p in d.rglob("*") if p.is_file())
         manifest.update(files=files)
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
-    rel_tooling = os.path.relpath(TOOLING_ROOT, project_dir)
-    for dest in dests:
-        print(f"installed {dest.relative_to(project_dir)}")
-    print(f"now start `claude` in {project_dir} and run: /angon-init   (tooling at ./{rel_tooling})")
+    print("installed " + ", ".join(str(d.relative_to(project_dir)) for d in dests))
+    print("next: 1) `claude` here  2) /angon-init  3) restart claude  4) /angon-next or /angon-plan-tasks")

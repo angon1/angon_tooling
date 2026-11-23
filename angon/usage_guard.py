@@ -2,8 +2,8 @@
 weekly window task #0124).
 
 Hooks get no rate_limits; the statusLine writes them to .claude/angon/state/usage.json (angon/usage.py). The 5h level is
-hud.usage_warn_at (90 %), or hud.usage_warn_at_high_context (85 %) when this session's context is above 200k tokens; the
-7d level is hud.usage_warn_at_weekly (90 %). One message per (session, window, resets_at), naming every window at its
+90 %, or 85 % when this session's context is above 200k tokens; the 7d level is 90 % (constants in angon/usage.py,
+task #0145). One message per (session, window, resets_at), naming every window at its
 level; state in state/usage_warned_<session_id>.json ({window: {resets_at, used_percentage}}), shared by both events:
 whichever fires first warns. UserPromptSubmit prints plain text; PostToolUse (all tools, so a long turn is
 covered, task #0074) prints hookSpecificOutput.additionalContext JSON, since plain stdout does not reach the model there.
@@ -30,16 +30,14 @@ def message(hits, tokens, how):
 
 def check(event, project_dir):
     from angon import usage
-    from angon.tasks.store import load_config
     session_id = event.get("session_id") or "unknown"
     state = usage.read(project_dir)
     windows = (state or {}).get("rate_limits") or {}
     if not windows:
         return None
-    cfg = load_config(project_dir)
     tokens, how = usage.session_context_tokens(state, session_id)
-    levels = {"five_hour": usage.warn_at(cfg, tokens is not None and tokens > usage.HIGH_CONTEXT_TOKENS),
-              "seven_day": usage.warn_at_weekly(cfg)}
+    high = tokens is not None and tokens > usage.HIGH_CONTEXT_TOKENS
+    levels = {"five_hour": usage.WARN_AT_HIGH_CONTEXT if high else usage.WARN_AT, "seven_day": usage.WARN_AT_WEEKLY}
     path = usage.warned_path(project_dir, session_id)
     try:
         warned = json.loads(path.read_text())

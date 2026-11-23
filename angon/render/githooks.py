@@ -7,6 +7,7 @@ from pathlib import Path
 from angon.components import CODE_DIRS
 from angon.config.base import COMMIT_PATTERNS, DEFAULT_COMMIT_FORMAT
 from angon.render.overlay import component_file
+from angon.tasks.store import task_types
 
 
 GIT_HOOKS = ("pre-push", "commit-msg", "pre-commit")  # git-guard's githooks/<name>: installed into .git/hooks of every repo with task branches
@@ -30,15 +31,21 @@ def wanted_git_hooks(cfg, enabled):
     return tuple(n for n in GIT_HOOKS if n != "pre-commit" or gate)
 
 
+def task_branch_pattern(cfg):
+    """The POSIX ERE of a task branch, `{type}/{NNNN}-...` with the configured task types (store.derive_branch)."""
+    return f"^({'|'.join(task_types(cfg))})/[0-9]+-"
+
+
 def git_hook_text(name, cfg, project_dir):
     """The hook file for this config: components/git-guard/githooks/<name> with @BASE_REF@, and the shell-quoted
-    @SUBJECT_RE@, @COMMIT_FORMAT@ and @TASKS_PY@ (the instance's tasks.py, absolute) filled in."""
+    @SUBJECT_RE@, @COMMIT_FORMAT@, @TASK_BRANCH_RE@ and @TASKS_PY@ (the instance's tasks.py, absolute) filled in."""
     conv = cfg.get("conventions", {})
     fmt = conv.get("commit_format", DEFAULT_COMMIT_FORMAT)
     return (component_file("git-guard", f"githooks/{name}").read_text()
             .replace("@BASE_REF@", f"refs/heads/{conv.get('base_branch', 'main')}")
             .replace("@SUBJECT_RE@", shlex.quote(commit_pattern(fmt)))
             .replace("@COMMIT_FORMAT@", shlex.quote(fmt))
+            .replace("@TASK_BRANCH_RE@", shlex.quote(task_branch_pattern(cfg)))
             .replace("@TASKS_PY@", shlex.quote(str(Path(project_dir).resolve() / CODE_DIRS["bin"] / "tasks.py"))))
 
 
@@ -88,20 +95,42 @@ def uninstall_git_hook(hooks, name, dry_run):
     return "restored" if restored else "removed"
 
 
+def branch_repo_paths(cfg, enabled):
+    """The repo paths that get the git hooks: every repo with task branches, when git-guard is enabled."""
+    if "git-guard" not in enabled:
+        return []
+    return [r.get("path", r["name"]) for r in cfg["repos"] if r.get("workflow") != "trunk"]
+
+
+def missing_git_hooks(cfg, enabled, project_dir):
+    """[(repo path, hook name or None)] of the wanted git hooks that are not active: absent, not ours (no marker) or
+    not executable; None when core.hooksPath is set (git ignores the repo's hooks dir). A dir that is not a repo's
+    top level is skipped (session status reports it)."""
+    out = []
+    names = wanted_git_hooks(cfg, enabled)
+    for path in branch_repo_paths(cfg, enabled):
+        hooks, hooks_path = hooks_dir(Path(project_dir) / path)
+        if hooks is None:
+            continue
+        if hooks_path:
+            out.append((path, None))
+            continue
+        for name in names:
+            target = hooks / name
+            if not (target.is_file() and git_hook_marker(name) in target.read_text(errors="replace")
+                    and os.access(target, os.X_OK)):
+                out.append((path, name))
+    return out
+
+
 def git_hooks(cfg, enabled, project_dir, previous, dry_run):
     """Install the git hooks in every configured repo that takes task branches (git-guard enabled), and remove them
     where they are no longer wanted: a trunk repo, a repo that left the config (`previous`, from the manifest), or
     git-guard disabled; in a branch repo the pre-commit hook also when wanted_git_hooks drops it. A missing or
     not-cloned repo dir is skipped quietly.
     Returns (repo paths that hold our hooks, action lines, warnings)."""
-    wanted, unwanted = [], set(previous)
-    for repo in cfg["repos"]:
-        path = repo.get("path", repo["name"])
-        if "git-guard" in enabled and repo.get("workflow") != "trunk":
-            wanted.append(path)
-        else:
-            unwanted.add(path)
-    unwanted -= set(wanted)
+    wanted = branch_repo_paths(cfg, enabled)
+    unwanted = (set(previous) | {r.get("path", r["name"]) for r in cfg["repos"]}) - set(wanted)
     names = wanted_git_hooks(cfg, enabled)
     installed, actions, warnings = [], [], []
     for path in wanted:

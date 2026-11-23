@@ -47,6 +47,20 @@ def test_seeds_are_never_overwritten(project):
     assert project.read("docs/project-map.md") == "mine\n"
 
 
+def test_git_rules_explain_only_the_levels_in_use(project):
+    """Task #0139: a level no repo uses is not explained in the always-loaded CLAUDE.md."""
+    project.config(repos=TWO_REPOS)
+    project.angon("render")
+    claude = project.read("CLAUDE.md")
+    assert "  - `commit`: commit each green" in claude
+    assert "  - `ask`:" not in claude and "  - `push`:" not in claude
+    project.config(repos=[{**TWO_REPOS[0], "git": "ask"}, {**TWO_REPOS[1], "git": "push"}])
+    project.angon("render")
+    claude = project.read("CLAUDE.md")
+    assert "  - `ask`: commit and push" in claude and "  - `push`: as `commit`" in claude
+    assert "  - `commit`: commit each green" not in claude
+
+
 def test_template_variables_and_generated_note(project):
     full(project)
     project.angon("render")
@@ -189,6 +203,7 @@ def test_settings_merge(project):
     assert "Bash(make lint)" in allow and "Bash(rm -rf *)" in s["permissions"]["deny"]
     assert not any("git -C * " in a for a in allow)
     assert "Bash(python3 angon_tooling/scripts/angon.py export-setup *)" in allow
+    assert "Bash(python3 angon_tooling/scripts/angon.py init-step)" in allow
     assert not any("angon.py render" in a or "apply-config" in a for a in allow)
 
 
@@ -245,20 +260,23 @@ def test_user_visible_skills_and_agents_have_angon_prefix(project):
         assert f"\nname: {name}\n" in path.read_text(), path
 
 
-def test_discover_suggested_mode(project):
-    mode = lambda: json.loads(project.angon("discover").stdout)["suggested_mode"]
-    assert mode() == "start"
-    git_repo(project.root / "empty-repo")
-    assert mode() == "start"
+def test_discover_lists_description_candidates_without_a_mode(project):
     (project.root / "notes").mkdir()
     (project.root / "notes/project_description.md").write_text("x")
     (project.root / "notes/todo.md").write_text("x")
     d = json.loads(project.angon("discover").stdout)
-    assert d["suggested_mode"] == "init" and d["description_candidates"] == ["notes/project_description.md"]
-    git_repo(project.root / "svc", {"main.py": "x = 1\n"})
-    assert mode() == "adopt"
+    assert d["description_candidates"] == ["notes/project_description.md"] and "suggested_mode" not in d
+
+
+def test_discover_reports_the_users_project_claude_md(project):
+    """Task #0154 B7: a project_dir CLAUDE.md render did not write is reported, so adopt offers its rules for
+    CLAUDE.local.md; the generated one is not."""
+    assert json.loads(project.angon("discover").stdout)["project_claude_files"] == []
+    (project.root / "CLAUDE.md").write_text("Always answer briefly.\n")
+    assert json.loads(project.angon("discover").stdout)["project_claude_files"] == ["CLAUDE.md"]
     project.config()
-    assert mode() == "init"
+    project.angon("render", "--adopt")
+    assert json.loads(project.angon("discover").stdout)["project_claude_files"] == []
 
 
 def test_discover_deep_infers_conventions(project):
@@ -289,7 +307,10 @@ def test_discover_deep_infers_conventions(project):
     assert deep["commands"]["npm_scripts"] == {"test": "vitest"}
     assert deep["commands"]["ci_workflows"] == [".github/workflows/ci.yml"]
     assert deep["claude_files"] == ["CLAUDE.md"] and "README.md" in deep["docs"]
-    assert deep["db"] == {"markers": ["alembic.ini"], "compose_services": ["postgres"]}
+    assert "db" not in deep and repos["svc"]["db"] == {"markers": ["alembic.ini"], "compose_services": ["postgres"]}
+    plain = {r["name"]: r for r in json.loads(project.angon("discover").stdout)["repos"]}
+    assert plain["svc"]["db"] == {"markers": ["alembic.ini"], "compose_services": ["postgres"]}  # no --deep needed
+    assert plain["empty"]["db"] == {"markers": [], "compose_services": []}
     assert deep["size"]["tracked_files"] == 11
     assert deep["env"] == {"example": None, "dotenv_ignored": False, "other_files": [], "compose_env_file": [],
                            "matches_default": False}
@@ -358,11 +379,25 @@ def test_apply_config_validates_before_installing(project):
     draft.write_text("{broken")
     assert "not valid JSON" in project.angon("apply-config", str(draft), check=False).stderr
     draft.write_text(json.dumps({**cfg, "packages": [], "components": ["core", "tasks"]}))
+    text = draft.read_text()
     out = project.angon("apply-config", str(draft)).stdout
     assert "created from notes/angon.config.draft.json" in out
+    assert "removed notes/angon.config.draft.json (applied)" in out and not draft.exists()
     assert json.loads(project.read(".claude/angon.config.json"))["components"] == ["core", "tasks"]
-    assert "unchanged" in project.angon("apply-config", str(draft)).stdout
+    other = project.root / "notes/copy.json"
+    other.write_text(text)
+    assert "unchanged" in project.angon("apply-config", str(other)).stdout and other.exists()  # only the draft goes
     assert not project.exists("CLAUDE.md")  # apply-config does not render
+
+
+def test_apply_config_rejects_unknown_keys(project):
+    (project.root / "notes").mkdir()
+    draft = project.root / "notes/angon.config.draft.json"
+    draft.write_text(json.dumps({"schema_version": 3, "project_name": "demo", "packages": [], "components": ["core"],
+                                 "convetions": {"git": "push"}, "repos": [{"name": "svc-api", "tset_command": "x"}]}))
+    out = project.angon("apply-config", str(draft), check=False)
+    assert out.returncode == 1 and "unknown config keys: convetions, repos[svc-api].tset_command" in out.stderr
+    assert "options.json" in out.stderr and not project.exists(".claude/angon.config.json")
 
 
 def test_ops_module_seeds_makefile_and_allowlist(project):
@@ -589,7 +624,7 @@ def test_discover_finds_the_stack_of_monorepo_subprojects(project):
     cmds = repo["deep"]["commands"]
     assert cmds["subprojects"]["frontend"]["npm_scripts"] == {"dev": "vite", "lint": "eslint ."}  # no test script
     assert cmds["subprojects"]["backend"]["pyproject_tools"] == ["pytest", "ruff"]
-    assert repo["deep"]["db"]["markers"] == ["backend/alembic.ini"]
+    assert repo["db"]["markers"] == ["backend/alembic.ini"]
 
 
 def test_render_warns_once_about_renamed_and_drifted_files(project):
@@ -1058,6 +1093,15 @@ def test_modules_key_stops_with_the_rename(project):
     assert out.returncode == 1 and not project.exists("CLAUDE.md")
     assert "'modules' is now 'packages' and 'components' (schema 3" in out.stderr
     assert '"components" with the same list renders the same' in out.stderr
+
+
+@pytest.mark.parametrize("key", ["usage_warn_at", "usage_warn_at_high_context", "usage_warn_at_weekly"])
+def test_removed_usage_warn_key_stops_with_the_fixed_levels(project, key):
+    """Task #0145: the usage warn levels are constants; a config that still sets one is told to delete it."""
+    project.config(hud={key: 80, "max_tasks": 2})
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and not project.exists("CLAUDE.md")
+    assert f"hud.{key} was removed" in out.stderr and "delete the key" in out.stderr
 
 
 def test_unknown_package_or_preset_lists_the_available_ones(project):

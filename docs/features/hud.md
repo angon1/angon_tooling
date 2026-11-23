@@ -65,8 +65,7 @@ Refs: ADR 0012 · task #0066 · task #0076
 ### Requirement: Usage line
 The HUD SHALL append the usage of the 5h and the weekly window to the model/context line as `5h 72% ↻14:30 · 7d 31%`
 (`↻` is the local time the 5h window resets), from the `rate_limits` of the statusLine input. Each window's value SHALL be
-coloured yellow from 70 % and bold red from its warn level (5h: `hud.usage_warn_at`, 7d: `hud.usage_warn_at_weekly`, both
-default 90); below 70 % the 5h value is green and the 7d
+coloured yellow from 70 % and bold red from its warn level (90 % for both windows; fixed, task #0145); below 70 % the 5h value is green and the 7d
 value dim; no colour with `NO_COLOR`. It SHALL show nothing
 for a window that is absent (API-key users, before the first API response) or whose `resets_at` has passed.
 Refs: ADR 0012 · task #0068 · task #0124
@@ -196,22 +195,29 @@ Refs: ADR 0012 · ADR 0022 · task #0068 · task #0131
 
 ### Requirement: Stop before the limit
 The `hud` component SHALL register a `UserPromptSubmit` and a `PostToolUse` (all tools) hook (`usage_guard.py`, next to the handoff context monitor on `UserPromptSubmit`) that, when
-the 5h `used_percentage` is at or above `hud.usage_warn_at` (default 90), or `hud.usage_warn_at_high_context` (default 85)
-when this session's context is above 200k tokens, or the 7d `used_percentage` is at or above `hud.usage_warn_at_weekly`
-(default 90, whatever the context size), injects one message naming each window at its level: start no new subagents, save the task memo now, offer
+the 5h `used_percentage` is at or above 90 %, or 85 % when this session's context is above 200k tokens, or the 7d
+`used_percentage` is at or above 90 % (whatever the context size), injects one message naming each window at its level: start no new subagents, save the task memo now, offer
 `/angon-handoff`. The message names how the context size was found (tokens from the statusLine, derived from used % and window
 size, or unknown). On `UserPromptSubmit` the message is plain stdout; on `PostToolUse` it is a JSON `hookSpecificOutput.additionalContext`
 (plain stdout does not reach the model there), so a long turn is warned mid-turn. A `PostToolUse` event with `agent_id` (a
 tool call inside a subagent) SHALL print nothing and write no state; the main agent is warned on its next tool call. It SHALL
 warn once per session, window and `resets_at` (state `.claude/angon/state/usage_warned_<session_id>.json`, shared by both
 events), SHALL re-arm a window by its new `resets_at`, and SHALL print nothing on missing, stale or broken data
-(fail open).
-Refs: ADR 0012 · task #0068 · task #0074 · task #0124
+(fail open). The levels are fixed constants (`angon/usage.py`); a config that still sets `hud.usage_warn_at`,
+`hud.usage_warn_at_high_context` or `hud.usage_warn_at_weekly` SHALL stop render and `apply-config` with a message to
+delete the key. The message carries the whole instruction: the `CLAUDE.md` section "Session HUD" holds only the
+memo-Plan line (task #0139).
+Refs: ADR 0012 · task #0068 · task #0074 · task #0124 · task #0145 · task #0139
 
 #### Scenario: at the threshold
 - **GIVEN** a fresh state with the 5h window at 90 %
 - **WHEN** the user submits a prompt
 - **THEN** the hook prints one `[angon usage]` message; below 90 % it prints nothing
+
+#### Scenario: a removed level key stops render
+- **GIVEN** a config with `"hud": {"usage_warn_at": 80}`
+- **WHEN** render runs
+- **THEN** it exits 1 naming `hud.usage_warn_at` as removed and telling to delete the key
 
 #### Scenario: high context
 - **GIVEN** the 5h window at 87 % and this session's context at 250k tokens

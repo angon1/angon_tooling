@@ -1,9 +1,12 @@
 #!/bin/sh
 # angon-commit-msg: installed by angon_tooling render (git-guard component, ADR 0006).
 # Do not edit: render rewrites it. A hook that was here before is kept as commit-msg.angon-orig and runs after this check.
+# Only commits on a task branch are checked (task #0154): your own commits elsewhere keep their own subjects.
 pattern=@SUBJECT_RE@
 format=@COMMIT_FORMAT@
-if [ -n "$pattern" ]; then
+task_branch=@TASK_BRANCH_RE@
+branch=$(git symbolic-ref -q --short HEAD)
+if [ -n "$pattern" ] && printf '%s\n' "$branch" | grep -Eq -- "$task_branch"; then
   case "$pattern" in
     '^#'*) subject=$(grep -v '^[[:space:]]*$' "$1" | head -n 1) ;;  # the format itself starts with #
     *) subject=$(grep -v '^#' "$1" | grep -v '^[[:space:]]*$' | head -n 1) ;;
@@ -12,7 +15,7 @@ if [ -n "$pattern" ]; then
     "Merge "*|'Revert "'*|"fixup! "*|"squash! "*|"amend! "*) ;;
     *)
       if ! printf '%s\n' "$subject" | grep -Eq -- "$pattern"; then
-        echo "angon commit-msg: blocked: subject \"$subject\" does not match the commit format \"$format\" (regex $pattern)." >&2
+        echo "angon commit-msg: blocked: on task branch $branch the subject \"$subject\" does not match the commit format \"$format\" (regex $pattern)." >&2
         echo "Fix the subject and commit again. Only the user may bypass this with --no-verify." >&2
         exit 1
       fi

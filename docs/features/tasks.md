@@ -326,18 +326,24 @@ Refs: ADR 0017 · task #0106
 - **THEN** the task is done and no `e2e` row exists
 
 ### Requirement: companion paths
-When a repo's diff has a code path (not a test path, not `*.md`, not under `docs/`), close SHALL require a changed
-path matching `repos[].test_paths` in a repo with a test command (check `test-paths`; default globs cover
-`tests/`, `test/`, `test_*`, `*_test.*`, `*.test.*`, `*.spec.*`, `__tests__/`; `[]` turns it off), and in a
-`repos[].spec: "openspec"` repo a changed `openspec/` path (`speckit`: `specs/`; check `spec`). Both are skipped
-by name with a reason.
-Refs: ADR 0017 · task #0106
+When a repo's diff has a code path (not a test path, not `*.md`, not under `docs/`, not `VERSION`), close SHALL
+require a changed path matching `repos[].test_paths` in a repo with a test command (check `test-paths`; default
+globs cover `tests/`, `test/`, `test_*`, `*_test.*`, `*.test.*`, `*.spec.*`, `__tests__/`; `[]` turns it off), and
+in a `repos[].spec: "openspec"` repo a changed `openspec/` path (`speckit`: `specs/`; check `spec`). Both are
+skipped by name with a reason.
+Refs: ADR 0017 · task #0106 · task #0144
 
 #### Scenario: code without tests
 - **GIVEN** a branch that changes `src/app.py` only, with a green test record
 - **WHEN** `tasks.py close 1` runs
 - **THEN** it fails with `web test-paths`; with `tests/test_app.py` also changed it closes; `--skip test-paths
   --reason "config only"` closes it too
+
+#### Scenario: release-only diff
+- **GIVEN** a branch that changes only `VERSION` and `CHANGELOG.md`, with a green test record
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it closes with the `test` row only (no `test-paths` row)
+Refs: task #0144
 
 #### Scenario: OpenSpec not updated
 - **GIVEN** a repo with `spec: "openspec"` whose branch changes code and tests but nothing under `openspec/`
@@ -491,17 +497,10 @@ Refs: task #0031, task #0056
 - **THEN** it counts no closed task; with `--as-of 2026-11-01` the first task counts and the second is ignored
 
 ### Requirement: stats report outcome metrics
-`stats` SHALL report the closed code tasks that got a bugfix or hotfix created within 14 days after their close
-(the fix lists the task in `depends_on`, has it as `parent`, or touches an overlapping path that shares at least
-two path components), listing each fix and its origin in `--json`; and the entries of `notes/angon_feedback.md`
+`stats` SHALL report the entries of `notes/angon_feedback.md`
 (lines `- YYYY-MM-DD [category] ...`, dated at or before `--as-of`, a `a|b` or `a,b` category counted once per part)
 in total and per category, per 10 closed tasks. A missing feedback file SHALL count as zero entries.
-Refs: task #0031
-
-#### Scenario: fix within 14 days
-- **GIVEN** a closed feature task and a bugfix that depends on it, created 1 day after its close
-- **WHEN** `tasks.py stats --json` runs
-- **THEN** `fix_within_14d` lists the pair; a bugfix created 15 days after is not listed
+Refs: task #0031 · task #0145
 
 #### Scenario: feedback per category
 - **GIVEN** a feedback file with entries `[skill]` and `[hook|rule]`

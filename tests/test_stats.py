@@ -71,18 +71,10 @@ def test_closed_excludes_containers_and_open(root):
     assert out["process"]["closed"] == 5  # 0001 0002 0003 0006 0007; milestone and in_progress excluded
 
 
-def test_fix_within_14_days_link_and_area(root):
-    f = js(root)["outcome"]["fix_within_14d"]
-    assert f["of"] == 4
-    assert {(x["fix"], x["after"]) for x in f["fixes"]} == {("0006", "0001"), ("0007", "0001")}
-    assert f["count"] == 1  # distinct closed tasks that got a fix: only 0001
-
-
-def test_fix_after_more_than_14_days_not_counted(root):
-    mk(root, "0008", "late", typ="bugfix", created="2026-11-30T09:00:00", closed="2026-12-01T09:00:00",
-       depends_on=["0001"])
-    out = json.loads(stats(root, "--json", "--as-of", "2026-12-02").stdout)
-    assert {x["fix"] for x in out["outcome"]["fix_within_14d"]["fixes"]} == {"0006", "0007"}
+def test_no_fix_within_14_days_metric(root):
+    """Task #0145: the metric was dropped (noisy); outcome holds feedback and the two unavailable ones."""
+    assert set(js(root)["outcome"]) == {"feedback", "close_checks_green_first_time", "red_ci_after_push"}
+    assert "fix within" not in stats(root, "--as-of", "2026-11-10").stdout
 
 
 def test_feedback_categories_per_10(root):
@@ -117,7 +109,7 @@ def test_json_shape_and_not_available(root):
 
 def test_text_output(root):
     txt = stats(root, "--as-of", "2026-11-10").stdout
-    assert "closed tasks" in txt and "tests in memo" in txt and "fix within 14 days" in txt
+    assert "closed tasks" in txt and "tests in memo" in txt and "feedback per 10 tasks" in txt
     assert txt.count("not available yet") == 2
 
 

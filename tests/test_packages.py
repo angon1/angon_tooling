@@ -92,3 +92,28 @@ def test_needs_is_transitive_and_outside_the_package():
     pkgs = {"one": {"description": "x", "components": ["a"]}, "two": {"description": "y", "components": ["b", "c"]},
             "three": {"description": "w", "components": ["d"]}}
     assert packages.needs({"packages": pkgs, "presets": {}}, REQ) == {"one": [], "two": ["a"], "three": ["a", "b"]}
+
+
+RECOMMENDED = REAL["presets"]["recommended"]["packages"]
+
+
+def real_needs():
+    return packages.needs(REAL, upstream_requires())
+
+
+def test_owner_maps_each_component_to_its_package():
+    owner = packages.owner(REAL)
+    assert owner["handoff"] == "tasks" and owner["env"] == "environment" and owner["hud"] == "statusline"
+
+
+def test_dependents_are_the_selected_packages_that_need_it():
+    assert packages.dependents(REAL, real_needs(), RECOMMENDED, "tasks") == ["guards", "services"]
+    assert packages.dependents(REAL, real_needs(), RECOMMENDED, "environment") == ["services"]
+    without_services = [p for p in RECOMMENDED if p != "services"]
+    assert packages.dependents(REAL, real_needs(), without_services, "environment") == []
+
+
+def test_missing_lists_needed_packages_that_are_not_selected():
+    assert packages.missing(REAL, real_needs(), ["guards"]) == {"guards": ["tasks"]}
+    assert packages.missing(REAL, real_needs(), ["statusline"]) == {"statusline": ["tasks"]}
+    assert packages.missing(REAL, real_needs(), RECOMMENDED) == {}

@@ -3,13 +3,14 @@ import hashlib
 import json
 from pathlib import Path
 
-from angon import packages
+from angon import options, packages
 from angon.components import ComponentError, load_merged
 from angon.config.base import COMPONENTS_DIR, LOCAL_DIR, TOOLING_ROOT, die
 
 
 LOCAL_ROOT = None          # set by use_local_overlay(); None = no overlay
 PACKAGES_FILE = TOOLING_ROOT / "packages.json"  # ADR 0021: upstream only, never overlaid
+OPTIONS_FILE = TOOLING_ROOT / "options.json"  # ADR 0023: upstream only, never overlaid
 
 
 def use_local_overlay(project_dir):
@@ -83,6 +84,12 @@ def local_overrides():
     return out
 
 
+def outdated_overrides(old_overrides):
+    """The overlay paths whose upstream file changed since the last render (`old_overrides`: the manifest's
+    `local_overrides`). Needs use_local_overlay first."""
+    return [rel for rel, sha in local_overrides().items() if rel in old_overrides and old_overrides[rel] != sha]
+
+
 def rename_warnings(project_dir, removed, outputs, renames):
     """One line per project-owned top-level file that still names a generated file this render removed.
     Printed only by the render that removes it; project-owned files are never patched."""
@@ -120,6 +127,15 @@ def load_packages():
     findings = packages.validate(data, requires)
     if findings:
         die(f"{PACKAGES_FILE.name} is invalid:\n  " + "\n  ".join(findings))
+    return data
+
+
+def load_options(packages_data):
+    """The validated options.json (ADR 0023); every finding in one error."""
+    data = json.loads(OPTIONS_FILE.read_text())
+    findings = options.validate(data, available_components(), packages_data)
+    if findings:
+        die(f"{OPTIONS_FILE.name} is invalid:\n  " + "\n  ".join(findings))
     return data
 
 

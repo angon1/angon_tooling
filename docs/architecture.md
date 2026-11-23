@@ -7,11 +7,11 @@ a project map with a code index, and guards. It is rendered into a project direc
 ## Structure
 What is where on one page, and how to add a component or a stack: [developer.md](developer.md).
 
-- `install.sh` — puts the tooling next to a project and prepares the first run.
+- `install.sh` — the install wizard (`angon.py wizard`: the config draft), then the init-phase skills.
 - `scripts/angon.py` — the public CLI command, a launcher (repo root on `sys.path`, then `angon.cli.main`; ADR
   0010 step 2, task #0135). The same CLI runs as `python3 -m angon`. The logic lives in `angon/config/` (`base`:
-  shared paths and constants; `load`: config validation and migration; `discover`; `export_setup` with its
-  `setup_template.sh`, which is not shipped to instances) and `angon/render/` (`overlay`: components over
+  shared paths and constants; `load`: config validation and migration; `discover`; `wizard`; `init_step`: the
+  init mode and the missing keys; `export_setup` with its `setup_template.sh`, which is not shipped to instances) and `angon/render/` (`overlay`: components over
   `angon_local/`; `githooks`; `context`; `settings`; `plan`; `commands`: `render`, `apply-config`, `bootstrap`).
   `render` generates `CLAUDE.md` and `.claude/` of a project from the enabled components and records what it wrote
   in a manifest (with the tooling commit and the `VERSION`). With git-guard enabled it also installs the git
@@ -56,10 +56,11 @@ What is where on one page, and how to add a component or a stack: [developer.md]
 - `scripts/run_evals.py` and `evals/` — dev only: runs eval scenarios with headless Claude Code on the fixture,
   k runs per arm, and writes rates, models, versions and cost (ADR 0009). `scripts/make_playground.py` builds the
   same map arms from a pristine copy of a real project (`pg_*` scenarios: throwaway postgres, supervisor loop).
-- `scripts/golden.py` and `tests/golden/` — dev only: baselines (path to sha256 of every rendered file) of the
-  shop fixture and a playground-shaped project (`tests/golden/playground/`), recorded before M2.
-  `tests/test_golden_render.py` asserts that a fresh render differs from them exactly by its `EXPECTED` list; a
-  task that changes rendered files adds them there, and the baseline is re-recorded when M2 closes.
+- `scripts/golden.py` and `tests/golden/` — dev only: text snapshots of the rendered shop fixture and a
+  playground-shaped project (`tests/golden/playground/`): `render_<case>/` holds every rendered file as normalised text,
+  `render_<case>_copies.txt` lists the files that are verbatim copies of a tooling source (library, entry scripts,
+  managed templates, fixture repo files). `tests/test_golden_render.py` fails on a missing, extra or changed file with
+  a unified diff; an intended change is re-recorded and reviewed in the git diff.
   `scripts/golden.py record tasks` is the behavior golden of `tasks.py`: `TASK_STEPS` on a copy of
   `tests/golden/tasks_project/` (a synthetic project shaped like a real task graph), recorded in
   `tests/golden/tasks_cli.json` and compared by `tests/test_tasks_golden.py`.
@@ -92,5 +93,6 @@ replace upstream files at render.
 - [0018 Specialist report capture: SubagentStop hook, close check `report`](decisions/0018-specialist-report-capture.md) (extended by 0020)
 - [0019 Commit gate: the pre-commit hook requires the green record of ADR 0017](decisions/0019-commit-gate-pre-commit-hook-requires-the-green-record.md)
 - [0020 Report format gate: SubagentStop blocks a specialist report off the format once](decisions/0020-report-format-gate.md)
-- [0021 packages.json and config schema 3: packages, presets, components, stacks, tech](decisions/0021-packages-json-and-config-schema-3.md)
-- [0022 A disabled component leaves nothing: component sections and the `state` key](decisions/0022-disabled-component-leaves-nothing.md)
+- [0021 packages.json and config schema 3: packages, presets, components, stacks, tech](decisions/0021-packages-json-and-config-schema-3.md) (extended by 0023)
+- [0022 A disabled component leaves nothing: component sections and the `state` key](decisions/0022-disabled-component-leaves-nothing.md) (extended by 0023)
+- [0023 The install wizard is the config source; /angon-init checks completeness](decisions/0023-install-wizard-is-the-config-source.md)

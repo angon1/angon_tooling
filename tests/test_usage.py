@@ -88,13 +88,9 @@ def test_malformed_windows_ignored(tmp_path):
 
 # ---- thresholds
 
-def test_warn_at_defaults_and_config():
-    assert usage.warn_at({}, False) == 90 and usage.warn_at({}, True) == 85
-    cfg = {"hud": {"usage_warn_at": 80, "usage_warn_at_high_context": 70}}
-    assert usage.warn_at(cfg, False) == 80 and usage.warn_at(cfg, True) == 70
-    assert usage.warn_at({"hud": {"usage_warn_at": "x", "usage_warn_at_high_context": 0}}, True) == 85
-    assert usage.warn_at_weekly({}) == 90 and usage.warn_at_weekly({"hud": {"usage_warn_at_weekly": 75}}) == 75
-    assert usage.warn_at_weekly({"hud": {"usage_warn_at_weekly": 101}}) == 90
+def test_warn_levels_are_constants():
+    assert (usage.WARN_AT, usage.WARN_AT_HIGH_CONTEXT, usage.WARN_AT_WEEKLY) == (90, 85, 90)
+    assert not hasattr(usage, "warn_at") and not hasattr(usage, "threshold")
 
 
 def test_session_context_tokens(tmp_path):
@@ -210,14 +206,6 @@ def test_hook_other_sessions_context_does_not_lower_threshold(rendered):
     assert prompt(rendered, "s1").stdout == ""
 
 
-def test_hook_config_threshold(rendered):
-    cfg = json.loads(rendered.read(".claude/angon.config.json"))
-    cfg["hud"] = {"usage_warn_at": 50}
-    (rendered.root / ".claude/angon.config.json").write_text(json.dumps(cfg))
-    write_state(rendered, 55)
-    assert "warn level 50%" in prompt(rendered).stdout
-
-
 def test_hook_missing_or_stale_state_is_silent(rendered):
     assert prompt(rendered).stdout == ""
     write_state(rendered, 99, age=usage.MAX_AGE + 5)
@@ -249,13 +237,10 @@ def test_hook_weekly_level_ignores_high_context(rendered):
     assert prompt(rendered).stdout == ""
 
 
-def test_hook_weekly_config_threshold(rendered):
-    cfg = json.loads(rendered.read(".claude/angon.config.json"))
-    cfg["hud"] = {"usage_warn_at_weekly": 60}
-    (rendered.root / ".claude/angon.config.json").write_text(json.dumps(cfg))
-    write_weekly(rendered, 65, five=95)
+def test_hook_names_both_windows_at_their_levels(rendered):
+    write_weekly(rendered, 92, five=95)
     out = prompt(rendered).stdout
-    assert "The 5h usage window is at 95% (warn level 90%) and the weekly usage window is at 65% (warn level 60%)" in out
+    assert "The 5h usage window is at 95% (warn level 90%) and the weekly usage window is at 92% (warn level 90%)" in out
 
 
 def test_hook_weekly_once_per_window_independent_of_five_hour(rendered):

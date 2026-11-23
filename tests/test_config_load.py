@@ -1,0 +1,61 @@
+"""conventions.git (ADR 0023): the project's default git level, filled into repos without `git` at load; the
+writers of the config (apply-config, export-setup) keep the file as written."""
+import json
+import sys
+
+from angon.config.load import git_level, load_config
+from conftest import TOOLING, TWO_REPOS, git_repo, run
+
+
+def test_conventions_git_is_the_default_of_repos_without_git(project):
+    repos = [dict(r) for r in TWO_REPOS]
+    repos[0]["git"] = "ask"
+    project.config(conventions={"git": "push"}, repos=repos)
+    cfg = load_config(project.root)
+    assert [git_level(r) for r in cfg["repos"]] == ["ask", "push"]
+
+
+def test_render_shows_the_project_default_level(project):
+    project.config(components=["core", "tasks", "specialists", "permissions"], conventions={"git": "push"},
+                   repos=[dict(r) for r in TWO_REPOS])
+    project.angon("render")
+    assert "| `npm test` | — | task branches | push |" in project.read("CLAUDE.md")
+
+
+def test_an_unknown_conventions_git_stops(project):
+    project.config(conventions={"git": "merge"}, repos=[dict(r) for r in TWO_REPOS])
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and "conventions.git must be one of ask, commit, push" in out.stderr
+
+
+def test_apply_config_installs_the_draft_as_written(project):
+    (project.root / "notes").mkdir()
+    draft = project.root / "notes/angon.config.draft.json"
+    cfg = {"schema_version": 3, "project_name": "demo", "packages": [], "components": ["core"],
+           "conventions": {"git": "push"}, "repos": [dict(r) for r in TWO_REPOS]}
+    draft.write_text(json.dumps(cfg))
+    project.angon("apply-config", str(draft))
+    installed = json.loads(project.read(".claude/angon.config.json"))
+    assert installed == cfg and not any("git" in r for r in installed["repos"])
+
+
+def test_export_setup_embeds_the_config_as_written(project, tmp_path):
+    remote = git_repo(tmp_path / "remote_api", {"README.md": "x"})
+    run(["git", "clone", "-q", str(remote), str(project.root / "svc-api")])
+    project.config(components=["core"], conventions={"git": "push"}, repos=[{"name": "svc-api", "path": "svc-api"}])
+    project.angon("render")
+    project.angon("export-setup", "--tooling-url", "https://example.invalid/t.git")
+    script = project.read("setup_demo.sh")
+    assert '"git": "push"' in script and script.count('"git"') == 1
+
+
+def test_a_partial_draft_loads_only_when_partial(project):
+    (project.root / "notes").mkdir()
+    draft = project.root / "notes/angon.config.draft.json"
+    draft.write_text(json.dumps({"schema_version": 3, "project_name": "demo", "language": "English",
+                                 "components": [], "repos": []}))
+    assert load_config(project.root, draft, partial=True)["packages"] == []
+    out = run([sys.executable, "-c", f"from angon.config.load import load_config; from pathlib import Path; "
+                                     f"load_config(Path({str(project.root)!r}), Path({str(draft)!r}))"],
+              cwd=TOOLING, check=False)
+    assert out.returncode == 1 and "config is missing 'packages'" in out.stderr

@@ -4,23 +4,45 @@ import pytest
 
 import golden
 
-# every intended difference from the baseline (tests/golden/render_<case>.json), re-recorded at each milestone close
-# re-recorded at M5a close, task #0141 (2026-11-23)
-EXPECTED = {
-    ".claude/angon/lib/angon/render/commands.py": "changed",  # #0142: render after a vanished component
-    ".claude/angon/lib/angon/config/load.py": "changed",  # #0142: MIGRATE_FROM_2 follows the CHANGELOG order
-}
-# intended render differences whose paths depend on the case, e.g. {"shop": {".claude/agents/angon-api-specialist.md": "changed"}}
-PER_CASE = {}
-# changed inputs of one case (not render output), e.g. {"playground": {"angon_local/...": "changed"}}
-INPUTS = {}
-
 
 @pytest.mark.parametrize("case", golden.CASES)
-def test_render_differs_from_baseline_only_as_expected(case, tmp_path):
-    baseline = json.loads((golden.GOLDEN / f"render_{case}.json").read_text())
-    now = golden.snapshot(golden.render_case(case, tmp_path / "p"))
-    assert golden.diff(baseline, now) == {**EXPECTED, **PER_CASE.get(case, {}), **INPUTS.get(case, {})}
+def test_render_matches_the_text_snapshot(case, tmp_path):
+    """Re-record after an intended change: python3 scripts/golden.py record (docs/developer.md, "Test")."""
+    problems = golden.compare_render(golden.render_case(case, tmp_path / "p"), golden.snapshot_dir(case),
+                                     golden.copies_file(case))
+    assert not problems, "\n".join(problems)
+
+
+def _project(root, files):
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    return root
+
+
+def test_a_changed_line_fails_with_a_text_diff(tmp_path):
+    snap, copies = tmp_path / "snap", tmp_path / "copies.txt"
+    old = {"CLAUDE.md": "golden one\ngolden two\n", ".claude/x.md": "golden x\n"}
+    new = {"CLAUDE.md": "golden one\ngolden TWO\n", ".claude/y.md": "golden y\n"}
+    golden.record_render(_project(tmp_path / "a", old), snap, copies)
+    assert (snap / "_CLAUDE.md").read_text() == "golden one\ngolden two\n" and (snap / "_.claude/x.md").is_file()
+    problems = golden.compare_render(_project(tmp_path / "b", new), snap, copies)
+    text = "\n".join(problems)
+    assert "changed: CLAUDE.md" in text and "-golden two" in text and "+golden TWO" in text
+    assert "missing: .claude/x.md" in text and "extra: .claude/y.md" in text
+
+
+def test_verbatim_copies_are_listed_and_compared_with_their_source(tmp_path):
+    src = golden.ROOT / "angon" / "usage.py"
+    rel = ".claude/angon/lib/angon/usage.py"
+    project = _project(tmp_path / "p", {rel: src.read_text(), "own.md": "golden rendered\n"})
+    snap, copies = tmp_path / "snap", tmp_path / "copies.txt"
+    golden.record_render(project, snap, copies)
+    assert copies.read_text() == f"{rel} = angon/usage.py\n"
+    assert sorted(p.name for p in snap.rglob("*") if p.is_file()) == ["own.md"]
+    assert golden.compare_render(project, snap, copies) == []
+    (project / rel).write_text("changed\n")
+    assert golden.compare_render(project, snap, copies)[0].startswith(f"changed: {rel} (copy of angon/usage.py)")
 
 
 def test_snapshot_does_not_depend_on_the_render_date(tmp_path):

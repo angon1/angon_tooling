@@ -4,8 +4,8 @@ import json
 import re
 
 from angon.config.base import DEFAULT_COMMIT_FORMAT, GENERATED_NOTE, TOOLING_ROOT, WORK_DIRS, die
-from angon.config.load import (DB_COMPONENT_ENVS, GIT_LEVELS, databases, env_access_list, git_level, layout, models,
-    repo_alias, system_env)
+from angon.config.load import (DB_COMPONENT_ENVS, DEFAULT_LANGUAGE, GIT_LEVELS, databases, env_access_list,
+    git_level, layout, models, repo_alias)
 from angon.render import overlay
 from angon.render.githooks import wanted_git_hooks
 from angon.render.overlay import component_meta
@@ -33,13 +33,23 @@ def md_table(headers, rows):
     return "\n".join(out)
 
 
+GIT_LEVEL_TEXT = {  # one entry per GIT_LEVELS; only the levels the repos use render into "Git rules" (task #0139)
+    "ask": "commit and push **only when the user explicitly asks, every single time**. An earlier \"push it\" does\n"
+           "    not carry forward.",
+    "commit": "commit each green logical step of a task without asking (green: the repo's test and lint\n"
+              "    commands pass). Push only when the user asks.",
+    "push": "as `commit`, plus push the task branch and open its PR without asking (a trunk repo: push the base\n"
+            "    branch). Put the PR link in your reply.",
+}
+
+
 def build_context(cfg, enabled):
     repos = cfg["repos"]
     conv = cfg.get("conventions", {})
     ctx = {
         "project_name": cfg["project_name"],
         "project_description": cfg.get("project_description", "").strip() or "_(not described yet)_",
-        "language": cfg.get("language", "English"),
+        "language": cfg.get("language", DEFAULT_LANGUAGE),
         "base_branch": conv.get("base_branch", "main"),
         "task_types": " | ".join(conv.get("task_types", ["feature", "bugfix", "hotfix", "analysis"])),
         "commit_format": conv.get("commit_format", DEFAULT_COMMIT_FORMAT),
@@ -68,8 +78,9 @@ def build_context(cfg, enabled):
             + (f", migrations in `{spec['owner_repo']}`" if spec.get("owner_repo") else "")
             + (f"; MCP `angon-{name}_ro`" + (f" + `angon-{name}_rw` (writes ask the user)" if spec["access"] == "read_write" else ""))
             for name, spec in dbs)
-    sys_env = system_env(cfg)
-    ctx["system_env_list"] = "\n".join(f"- `{k}` → `{n}`" for k, n in sys_env.items()) or "- _(none configured)_"
+    used = {git_level(r) for r in repos}
+    ctx["git_levels"] = "\n".join(f"  - `{lvl}`: {text}" for lvl, text in GIT_LEVEL_TEXT.items() if lvl in used) \
+        or "  - _(no repos yet)_"
     ctx["env_access_list"] = env_access_list(cfg)
     ctx["layout_section"] = layout_section(cfg, enabled)
     lay = layout(cfg)

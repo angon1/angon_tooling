@@ -27,7 +27,10 @@ def git(repo_dir, *args):
         return None
 
 
-TESTED_CLAUDE_CODE = ("2.1", "2.1")  # (min, max) major.minor the hooks were tested with; the release task bumps the max
+# the block carries its own instruction, so CLAUDE.md only names the block (task #0139)
+STATUS_HEADER = ("[angon status] Mention anything below that needs the user's attention in your first reply. "
+                 "A standing order never widens a repo's git level.")
+TESTED_CLAUDE_CODE =("2.1", "2.1")  # (min, max) major.minor the hooks were tested with; the release task bumps the max
 
 
 def claude_code_version():
@@ -40,14 +43,21 @@ def claude_code_version():
     return m.group(1) if m else None
 
 
-def version_warning():
+def untested_claude_code():
+    """The installed Claude Code version when it is outside TESTED_CLAUDE_CODE; None inside it or when unreadable."""
     version = claude_code_version()
     if version is None:
         return None
     as_tuple = lambda v: tuple(int(x) for x in v.split(".")[:2])
     low, high = TESTED_CLAUDE_CODE
-    if as_tuple(low) <= as_tuple(version) <= as_tuple(high):
+    return None if as_tuple(low) <= as_tuple(version) <= as_tuple(high) else version
+
+
+def version_warning():
+    version = untested_claude_code()
+    if version is None:
         return None
+    low, high = TESTED_CLAUDE_CODE
     return (f"Claude Code {version} is outside the tested range {low}–{high}: hooks may misbehave; "
             "mention it to the user.")
 
@@ -222,6 +232,29 @@ def standing_order_lines(project_dir):
     return out
 
 
+def stale_reasons(project_dir, manifest):
+    """Why the instance no longer matches its sources: the tooling moved, the config or angon_local/ changed since
+    the last render ([] when it matches)."""
+    stale = []
+    tooling_root = manifest.get("tooling_root")
+    rendered = manifest.get("tooling_commit")
+    if tooling_root and rendered:
+        now = git(tooling_root, "rev-parse", "--short", "HEAD")
+        if now and now != rendered:
+            n = git(tooling_root, "rev-list", "--count", f"{rendered}..HEAD")
+            stale.append(f"angon_tooling moved {rendered} → {now}" + (f" ({n} commit(s))" if n else ""))
+    try:
+        with open(os.path.join(project_dir, ".claude/angon.config.json"), "rb") as f:
+            if manifest.get("config_sha256") and hashlib.sha256(f.read()).hexdigest() != manifest["config_sha256"]:
+                stale.append("angon.config.json changed since the last render")
+    except OSError:
+        pass
+    local = os.path.join(project_dir, "angon_local")
+    if "local_overlay_sha256" in manifest and overlay_digest(local) != manifest["local_overlay_sha256"]:
+        stale.append("angon_local/ changed since the last render")
+    return stale
+
+
 def status(project_dir, session_id=None, source=None):
     cfg = load_json(os.path.join(project_dir, ".claude/angon.config.json")) or {}
     lines = []
@@ -292,24 +325,7 @@ def status(project_dir, session_id=None, source=None):
         lines.append("Stale maps:")
         lines += map_lines
 
-    manifest = load_json(os.path.join(project_dir, ".claude/angon/manifest.json")) or {}
-    stale = []
-    tooling_root = manifest.get("tooling_root")
-    rendered = manifest.get("tooling_commit")
-    if tooling_root and rendered:
-        now = git(tooling_root, "rev-parse", "--short", "HEAD")
-        if now and now != rendered:
-            n = git(tooling_root, "rev-list", "--count", f"{rendered}..HEAD")
-            stale.append(f"angon_tooling moved {rendered} → {now}" + (f" ({n} commit(s))" if n else ""))
-    try:
-        with open(os.path.join(project_dir, ".claude/angon.config.json"), "rb") as f:
-            if manifest.get("config_sha256") and hashlib.sha256(f.read()).hexdigest() != manifest["config_sha256"]:
-                stale.append("angon.config.json changed since the last render")
-    except OSError:
-        pass
-    local = os.path.join(project_dir, "angon_local")
-    if "local_overlay_sha256" in manifest and overlay_digest(local) != manifest["local_overlay_sha256"]:
-        stale.append("angon_local/ changed since the last render")
+    stale = stale_reasons(project_dir, load_json(os.path.join(project_dir, ".claude/angon/manifest.json")) or {})
     if os.path.isdir(os.path.join(project_dir, "envs")):
         lines.append("envs/ is left over from the old env model: the values belong in each repo's gitignored .env "
                      "(the user moves them; never read them), then envs/ can go.")
@@ -319,7 +335,7 @@ def status(project_dir, session_id=None, source=None):
     if stale:
         lines.append("Tooling instance is stale: " + "; ".join(stale) +
                      " → run `python3 angon_tooling/scripts/angon.py render`, then restart the session.")
-    return "[angon status]\n" + "\n".join(lines)
+    return STATUS_HEADER + "\n" + "\n".join(lines)
 
 
 def main():

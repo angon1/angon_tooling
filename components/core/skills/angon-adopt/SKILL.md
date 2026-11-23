@@ -1,6 +1,6 @@
 ---
 name: angon-adopt
-description: Adopt an existing project — repos that already have code but no angon config — by scanning each repo (stack, commands, docs, existing Claude files, conventions inferred from git history, DB), writing notes/project_scan.md with proposed tooling, then the angon-init config and render. Use when the user runs /angon-adopt, or when angon-init dispatches here.
+description: Adopt an existing project — repos that already have code but no angon config — by scanning each repo (stack, commands, docs, existing Claude files, conventions inferred from git history, DB), writing notes/project_scan.md with proposed tooling, then the angon-init draft, apply and render. Use when the user runs /angon-adopt, or when angon-init dispatches here.
 argument-hint: "[path to an existing description file]"
 ---
 
@@ -19,7 +19,7 @@ Run `python3 angon_tooling/scripts/angon.py discover --deep`. Per repo with code
 - `deep.commands`: where commands are declared (CI workflows, Make targets, npm scripts, pyproject tools);
 - `spec`: a spec-driven setup (`openspec`: its capabilities, active changes, a store; `speckit`: features,
   constitution) — report only, the repo keeps its own flow;
-- `deep.docs`, `deep.claude_files` (existing CLAUDE.md/.claude/AGENTS.md — report only), `deep.db`
+- `deep.docs`, `deep.claude_files` (existing CLAUDE.md/.claude/AGENTS.md — report only), `db`
   (migrations dirs, DB services in compose), `deep.size`;
 - `subprojects` (a monorepo: `backend/`, `frontend/`, … with their own manifests): the stack per subproject.
   `tech` and `suggested_stacks` already include them, and `deep.commands.subprojects` lists their
@@ -32,6 +32,9 @@ Run `python3 angon_tooling/scripts/angon.py discover --deep`. Per repo with code
 
 If `$ARGUMENTS` names a description file, or `description_candidates` lists one, read it too: it outranks
 inference for roles and intent.
+
+`project_claude_files` lists the user's own project_dir `CLAUDE.md` (one render did not write). Read it yourself:
+render will back it up to `notes/angon_backup/` and replace it, so its rules are lost unless they move.
 
 Across repos it also reports a **proposed contract registry** (ADR 0013), top-level keys, absent when
 nothing was found:
@@ -72,26 +75,34 @@ For a single small repo (`tracked_files` < 200) you may read it yourself instead
   - `.env` not ignored → flag it (values could get committed).
 - **Remote resources** found in docs or config (QA/staging databases, external APIs): propose `system_env`
   keys and remote `databases` entries, with variable NAMES only.
-- **Proposed tooling:** packages (default the preset `recommended`; `databases` if a database was found —
-  remind that it needs the `env` component and connection data as env var names only), repo aliases, stacks
-  per repo, specialists, extra per-repo rules derived from the findings, the models, `spec` per repo (and the
-  `openspec` package for an OpenSpec repo, if the team wants tasks to run as OpenSpec changes).
-- **Proposed contract registry** (only when `contracts` was reported): one table, one row per contract
+- **Proposed tooling:** repo aliases (the short name of the repo's specialist agent and its rule file), stacks
+  per repo, extra per-repo rules derived from the findings, `spec` per repo, `system_env`, and the detected
+  conventions. The packages were chosen at install time: propose `+databases` (a database was found; connection
+  data as env var names only) or `+openspec` (an OpenSpec repo whose tasks should run as OpenSpec changes) only
+  when the draft's `packages` lack them.
+- **Proposed contract registry** (only when `contracts` was reported; it tells the agents which repo owns a
+  shared file and which repos copy it): one table, one row per contract
   (id, type, provider + source, consumers + copy, generate, codegen). Show `contracts_skipped` in one line
   per group. Ids are suggestions: rename them to something short (`api`, `corpus`). Mark the rows the scan
   could not settle (a provider picked by age, a `file` contract that may be a test fixture) as questions.
-- **Project map:** worth writing now (`/angon-update-project-map`, costs some tokens)? Say so and let the user
-  choose. The code index is built in any case (`code_index.py build`, no tokens).
-- **Questions:** only what could not be inferred, each with a proposed answer.
+- **Your project CLAUDE.md** (only when `project_claude_files` lists it): its rules in a short list, each marked
+  keep (moves to `CLAUDE.local.md`, which loads next to the generated CLAUDE.md), covered (angon already says
+  it) or conflict (with the reason). Propose writing the kept ones to `CLAUDE.local.md`.
+- **Questions:** only what could not be inferred, each with a proposed answer and half a sentence on what the
+  answer decides (as for the aliases above).
 
 Show the user the path and a short summary, and ask for approval or corrections, in one message.
 
 ## 4. Init
-After approval, read `.claude/skills/angon-init/SKILL.md` and follow its **Mode: init**, using
-`notes/project_scan.md` as the description file: steps 1–3 then become a confirmation of the scan (ask only
-what is still open), the config uses the approved conventions, and step 6 builds the code index and,
-if the user agreed, offers `/angon-update-project-map` — it exists only after a restart, so offer it in the final
-report.
+After approval, write the approved facts into `notes/angon.config.draft.json`: the project description, per repo
+the description, alias, stacks, test and lint commands, `spec` and rules, the conventions and `system_env`, and
+the package additions the user accepted. With the user's yes to the kept CLAUDE.md rules, write them to
+`CLAUDE.local.md` in project_dir (append when it exists). Facts first: without them init-step reports `adopt`
+again. Then read
+`.claude/skills/angon-init/SKILL.md` and continue at its step 2 with `notes/project_scan.md` as the source;
+init-step must now say `init` or `complete`. The code index is built in any case (`code_index.py build`, no
+tokens). In the final report, offer `/angon-update-project-map` after the restart: it writes `docs/project-map.md`,
+the product, request flow and local run every session loads (costs some tokens).
 
 The `contracts` key goes into the config only as the user confirmed it (rows kept, ids renamed, corrections
 applied); never write the proposal unconfirmed. Without their ok on the registry, leave the key out. After

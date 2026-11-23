@@ -1,6 +1,7 @@
 # 0006 — The commit subject format is enforced by a commit-msg hook
 
 - **Status:** accepted; narrowed by [0008](0008-narrowings-after-the-v0-2-0-review.md) (subject of a format that starts with `#`)
+  and by the amendment below (task #0154: task branches only)
 - **Date:** 2026-11-15
 - **Decided by:** project owner, 2026-11-15, task #0024
 - **Relates to:** [0001](0001-three-layers-of-base-branch-protection.md), [0003](0003-pre-push-hook-covers-git-push-only.md), [0004](0004-l1-covers-plausible-mistakes-only.md) (supersedes none)
@@ -39,3 +40,14 @@ Option 2.
   (`git cherry-pick`, `git revert`) does not run commit-msg (observed with git 2.34), so a picked subject is not
   checked; a repo with `core.hooksPath` gets a warning and no hook; L1 sees only a literal `--no-verify` / `-n`.
 - Revisit when: trunk repos need the check, or a custom `commit_format` should get its own pattern.
+
+## Amendment (task #0154): task branches only
+- **Decided by:** agent decision under the project owner's standing order, 2026-11-23, task #0154
+- A first-install review found the check too broad: in an adopted repo with free-form history, the owner's own
+  `fix typo` on `main` or a `wip` branch was blocked by a format they never chose.
+- The hook now checks the subject only when the current branch is a task branch: `^(<task types>)/[0-9]+-`, the
+  types from `conventions.task_types` (default feature | bugfix | hotfix | analysis) plus the planning types, as
+  `tasks.py` derives branch names. Render fills it in (`@TASK_BRANCH_RE@`). The base branch, any other branch and
+  a detached HEAD (also a rebase in progress) pass. The rest of the decision stands; the agent works on task
+  branches, so its commits stay checked. A task with a custom `--branch` outside that pattern is not checked.
+- This narrows the decision (same mechanism, smaller scope), so it is an amendment, not a new ADR.
