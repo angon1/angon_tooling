@@ -6,7 +6,7 @@ from conftest import TOOLING
 
 ALLOWED = (  # history, recorded data, the migration error and its tests
     "CHANGELOG.md", "docs/decisions/", "docs/baselines/", "docs/features/render.md", "tests/golden/tasks_project/",
-    "tests/golden/render_playground.json", "tests/golden/render_shop.json", "tests/evals_samples/",
+    "tests/golden/render_", "tests/evals_samples/",
     "tests/test_golden_render.py", "tests/test_render.py", "tests/test_layout_names.py", "angon/render/overlay.py",
 )
 SKIP_DIRS = {".git", "__pycache__", "dist", ".pytest_cache"}

@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Dev only: golden render snapshots (path -> sha256 of every rendered file) of two throwaway projects.
+"""Dev only: golden render snapshots (the normalised text of every rendered file) of two throwaway projects.
 
-Usage: python3 scripts/golden.py record <shop|playground|tasks> [--out PATH]
-Default path: tests/golden/render_<case>.json. The baseline is recorded once from the tree before a
-refactoring; tests/test_golden_render.py compares a fresh render with it and lists the expected differences.
+Usage: python3 scripts/golden.py record [shop|playground|tasks ...]   (default: shop playground)
+A render case goes to tests/golden/render_<case>/ (one text file per rendered file, path-mirrored, see stored_path);
+rendered files equal to a tooling source (the angon library, bin/hooks entry scripts, fixture repo files) are only
+listed in tests/golden/render_<case>_copies.txt and compared with their source. tests/test_golden_render.py compares
+a fresh render with the snapshot; after an intended change, re-record and review the git diff.
 `tasks` is the behavior golden of the instance tasks.py: TASK_STEPS run on a copy of tests/golden/tasks_project
 (stdout, stderr, exit code and the files each step changed) -> tests/golden/tasks_cli.json, compared by
 tests/test_tasks_golden.py.
 """
 import argparse
 import datetime
+import difflib
 import hashlib
 import json
 import os
@@ -26,6 +29,7 @@ CASES = ("shop", "playground")
 # files whose content holds timestamps, commits or the machine's paths: only their presence is compared
 VOLATILE = {".claude/angon/manifest.json"}
 VOLATILE_NAMES = {"ROADMAP.html"}  # holds a generated-at stamp, wherever the tasks dir lives
+DIFF_LINES = 40  # of each changed file in a failure message
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
 
 
@@ -58,8 +62,8 @@ def render_case(case, target):
 
 
 def snapshot(project_dir, today=None):
-    """{relative path: sha256} of the rendered project: files outside .git (and .git/hooks); the project path and
-    the render date (today, ISO, as render writes it) normalised."""
+    """{relative path: normalised bytes} of the rendered project: files outside .git (and .git/hooks but git's own
+    samples); the project path and the render date (today, ISO, as render writes it) normalised."""
     project_dir = Path(project_dir)
     today = (today or datetime.date.today().isoformat()).encode()
     out = {}
@@ -71,20 +75,108 @@ def snapshot(project_dir, today=None):
         dirnames[:] = [d for d in dirnames if d not in ("__pycache__", "angon_tooling")]
         for name in filenames:
             rel = (rel_dir / name).as_posix()
+            if name.endswith(".sample"):
+                continue
             data = (project_dir / rel).read_bytes()
             if rel in VOLATILE or name in VOLATILE_NAMES:
                 data = b""
-            data = data.replace(str(project_dir).encode(), b"<ROOT>").replace(today, b"<TODAY>")
-            out[rel] = hashlib.sha256(data).hexdigest()
+            out[rel] = data.replace(str(project_dir).encode(), b"<ROOT>").replace(today, b"<TODAY>")
     return dict(sorted(out.items()))
 
 
-def diff(baseline, now):
-    """{path: "added" | "changed" | "removed"} between two snapshots."""
-    result = {p: "added" for p in now.keys() - baseline.keys()}
-    result.update({p: "removed" for p in baseline.keys() - now.keys()})
-    result.update({p: "changed" for p in baseline.keys() & now.keys() if baseline[p] != now[p]})
-    return dict(sorted(result.items()))
+def snapshot_dir(case):
+    return GOLDEN / f"render_{case}"
+
+
+def copies_file(case):
+    return GOLDEN / f"render_{case}_copies.txt"
+
+
+def stored_path(rel):
+    """Path of a rendered file inside the snapshot dir: a leading dot and CLAUDE* get a `_` prefix, so git and Claude
+    Code do not take the snapshot for a nested repo, ignore list, .claude dir or project instructions."""
+    return "/".join("_" + part if part.startswith((".", "CLAUDE")) else part for part in rel.split("/"))
+
+
+def rendered_path(stored):
+    """The inverse of stored_path."""
+    return "/".join(part[1:] if part.startswith(("_.", "_CLAUDE")) else part for part in stored.split("/"))
+
+
+def _sources():
+    """{bytes: [paths]} of the tooling tree (the sources a render copies verbatim), recorded snapshots excluded."""
+    out = {}
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        rel_dir = Path(dirpath).relative_to(ROOT)
+        dirnames[:] = sorted(d for d in dirnames if d not in (".git", "__pycache__", "dist", ".pytest_cache")
+                             and not (rel_dir == Path("tests/golden") and d.startswith("render_")))
+        for name in sorted(filenames):
+            path = Path(dirpath) / name
+            if path.is_file():
+                out.setdefault(path.read_bytes(), []).append((rel_dir / name).as_posix())
+    return out
+
+
+def _common_tail(a, b):
+    """How many trailing path parts `a` and `b` share (picks the source of a copy among equal files)."""
+    n = 0
+    for x, y in zip(reversed(a.split("/")), reversed(b.split("/"))):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def record_render(project_dir, out_dir, copies_path):
+    """Write the snapshot of `project_dir`: a rendered file equal to a tooling source goes to `copies_path` as
+    `<path> = <source>`, every other one as text into `out_dir` (cleared first) at its stored_path."""
+    sources = _sources()
+    copies, texts = {}, {}
+    for rel, data in snapshot(project_dir).items():
+        found = None if rel in VOLATILE or Path(rel).name in VOLATILE_NAMES else sources.get(data)
+        if found:
+            copies[rel] = max(found, key=lambda src: _common_tail(src, rel))
+        else:
+            texts[stored_path(rel)] = data
+    if len(texts) != len({k.lower() for k in texts}):
+        raise SystemExit("two rendered paths map to one snapshot path")
+    shutil.rmtree(out_dir, ignore_errors=True)
+    for rel, data in texts.items():
+        (Path(out_dir) / rel).parent.mkdir(parents=True, exist_ok=True)
+        (Path(out_dir) / rel).write_bytes(data)
+    Path(copies_path).write_text("".join(f"{rel} = {src}\n" for rel, src in copies.items()))
+    return len(texts), len(copies)
+
+
+def _diff(rel, old, new, label=""):
+    lines = list(difflib.unified_diff(old.decode(errors="replace").splitlines(),
+                                      new.decode(errors="replace").splitlines(), "snapshot", "render", lineterm=""))
+    more = [f"... {len(lines) - DIFF_LINES} more lines"] if len(lines) > DIFF_LINES else []
+    return "\n".join([f"changed: {rel}{label}", *lines[:DIFF_LINES], *more])
+
+
+def compare_render(project_dir, out_dir, copies_path):
+    """Problems of `project_dir` against its snapshot: missing, extra and changed files (with a unified diff)."""
+    now = snapshot(project_dir)
+    problems = []
+    for line in Path(copies_path).read_text().splitlines():
+        rel, src = line.split(" = ")
+        data = now.pop(rel, None)
+        if data is None:
+            problems.append(f"missing: {rel}")
+        elif data != (ROOT / src).read_bytes():
+            problems.append(_diff(rel, (ROOT / src).read_bytes(), data, f" (copy of {src})"))
+    out_dir = Path(out_dir)
+    stored = {p.relative_to(out_dir).as_posix(): p for p in out_dir.rglob("*") if p.is_file()}
+    rendered = {stored_path(rel): (rel, data) for rel, data in now.items()}
+    for key in sorted(stored.keys() | rendered.keys()):
+        if key not in rendered:
+            problems.append(f"missing: {rendered_path(key)}")
+        elif key not in stored:
+            problems.append(f"extra: {rendered[key][0]}")
+        elif stored[key].read_bytes() != rendered[key][1]:
+            problems.append(_diff(rendered[key][0], stored[key].read_bytes(), rendered[key][1]))
+    return problems
 
 
 TASKS_FIXTURE = GOLDEN / "tasks_project"
@@ -190,22 +282,19 @@ def run_task_steps(project_dir):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("action", choices=["record"])
-    ap.add_argument("case", choices=CASES + ("tasks",))
-    ap.add_argument("--out")
+    ap.add_argument("cases", nargs="*", metavar="case", help=f"{', '.join(CASES)} or tasks (default: {', '.join(CASES)})")
     args = ap.parse_args(argv)
-    if args.case == "tasks":
-        out = Path(args.out) if args.out else GOLDEN / "tasks_cli.json"
+    for case in args.cases or CASES:
+        if case not in CASES + ("tasks",):
+            ap.error(f"unknown case: {case}")
         with tempfile.TemporaryDirectory(dir=os.environ.get("GOLDEN_TMP")) as tmp:
-            snap = run_task_steps(tasks_case(Path(tmp) / "p"))
-        what = "steps"
-    else:
-        out = Path(args.out) if args.out else GOLDEN / f"render_{args.case}.json"
-        with tempfile.TemporaryDirectory(dir=os.environ.get("GOLDEN_TMP")) as tmp:
-            snap = snapshot(render_case(args.case, Path(tmp) / "p"))
-        what = "files"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(snap, indent=1, ensure_ascii=False) + "\n")
-    print(f"{out}: {len(snap)} {what}")
+            if case == "tasks":
+                steps = run_task_steps(tasks_case(Path(tmp) / "p"))
+                (GOLDEN / "tasks_cli.json").write_text(json.dumps(steps, indent=1, ensure_ascii=False) + "\n")
+                print(f"{GOLDEN / 'tasks_cli.json'}: {len(steps)} steps")
+            else:
+                texts, copies = record_render(render_case(case, Path(tmp) / "p"), snapshot_dir(case), copies_file(case))
+                print(f"{snapshot_dir(case)}: {texts} files, {copies_file(case)}: {copies} verbatim copies")
     return 0
 
 

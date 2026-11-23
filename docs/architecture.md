@@ -56,10 +56,11 @@ What is where on one page, and how to add a component or a stack: [developer.md]
 - `scripts/run_evals.py` and `evals/` — dev only: runs eval scenarios with headless Claude Code on the fixture,
   k runs per arm, and writes rates, models, versions and cost (ADR 0009). `scripts/make_playground.py` builds the
   same map arms from a pristine copy of a real project (`pg_*` scenarios: throwaway postgres, supervisor loop).
-- `scripts/golden.py` and `tests/golden/` — dev only: baselines (path to sha256 of every rendered file) of the
-  shop fixture and a playground-shaped project (`tests/golden/playground/`), recorded before M2.
-  `tests/test_golden_render.py` asserts that a fresh render differs from them exactly by its `EXPECTED` list; a
-  task that changes rendered files adds them there, and the baseline is re-recorded when M2 closes.
+- `scripts/golden.py` and `tests/golden/` — dev only: text snapshots of the rendered shop fixture and a
+  playground-shaped project (`tests/golden/playground/`): `render_<case>/` holds every rendered file as normalised text,
+  `render_<case>_copies.txt` lists the files that are verbatim copies of a tooling source (library, entry scripts,
+  managed templates, fixture repo files). `tests/test_golden_render.py` fails on a missing, extra or changed file with
+  a unified diff; an intended change is re-recorded and reviewed in the git diff.
   `scripts/golden.py record tasks` is the behavior golden of `tasks.py`: `TASK_STEPS` on a copy of
   `tests/golden/tasks_project/` (a synthetic project shaped like a real task graph), recorded in
   `tests/golden/tasks_cli.json` and compared by `tests/test_tasks_golden.py`.
