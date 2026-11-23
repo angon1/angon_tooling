@@ -382,6 +382,16 @@ def test_apply_config_validates_before_installing(project):
     assert not project.exists("CLAUDE.md")  # apply-config does not render
 
 
+def test_apply_config_rejects_unknown_keys(project):
+    (project.root / "notes").mkdir()
+    draft = project.root / "notes/angon.config.draft.json"
+    draft.write_text(json.dumps({"schema_version": 3, "project_name": "demo", "packages": [], "components": ["core"],
+                                 "convetions": {"git": "push"}, "repos": [{"name": "svc-api", "tset_command": "x"}]}))
+    out = project.angon("apply-config", str(draft), check=False)
+    assert out.returncode == 1 and "unknown config keys: convetions, repos[svc-api].tset_command" in out.stderr
+    assert "options.json" in out.stderr and not project.exists(".claude/angon.config.json")
+
+
 def test_ops_module_seeds_makefile_and_allowlist(project):
     from conftest import run
     full(project)

@@ -1,5 +1,6 @@
-"""options.json (ADR 0023): one entry per user-facing config key with its question, explanation, choices and
-default. File order is question order. Pure functions over the parsed file, stdlib only."""
+"""options.json (ADR 0023): one entry per user-facing config key. `wizard` and `init` entries are asked (question,
+explanation, choices, default; file order is question order); `advanced` ones are only listed, so apply-config can
+reject a key that is not there. Pure functions over the parsed file, stdlib only."""
 
 KEYS = ("key", "component", "ask", "question", "why", "choices", "default")
 ASK = ("wizard", "init", "advanced")
@@ -31,9 +32,9 @@ def validate(data, components, packages_data):
             bad += [f"{where}: an advanced entry has no {k}: the code default is the answer"
                     for k in ("question", "why", "default", "choices") if k in entry]
             continue
-        else:
+        else:  # an init entry is a fact Claude asks in its own words: `question` is optional
             bad += [f"{where}: {k} must be a non-empty string" for k in ("question", "why")
-                    if not isinstance(entry.get(k), str) or not entry[k].strip()]
+                    if (ask == "wizard" or k == "why" or k in entry) and (not isinstance(entry.get(k), str) or not entry[k].strip())]
         choices = entry.get("choices")
         if choices == PACKAGES_CHOICES:
             names = set(packages_data["packages"]) | set(packages_data["presets"])
@@ -63,3 +64,21 @@ def entry(data, key):
 def values(option):
     """The choice values of an entry with a choice list."""
     return [c["value"] for c in option["choices"]]
+
+
+def unknown_keys(cfg, data):
+    """The keys of a config that options.json does not list: `x`, `x.sub`, `repos[<name>].x`. A listed key takes any
+    value (map-like ones: models, databases, system_env, contracts); a key with listed `key.sub` entries needs each
+    sub-key listed."""
+    listed = {e["key"] for e in data["options"]}
+    bad = []
+    for key, value in cfg.items():
+        if key == "repos":
+            bad += [f"repos[{r.get('name')}].{k}" for r in value for k in r if f"repos[].{k}" not in listed]
+        elif key in listed:
+            continue
+        elif any(k.startswith(key + ".") for k in listed) and isinstance(value, dict):
+            bad += [f"{key}.{sub}" for sub in value if f"{key}.{sub}" not in listed]
+        else:
+            bad.append(key)
+    return bad

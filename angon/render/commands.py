@@ -11,11 +11,12 @@ from pathlib import Path
 from angon.config.base import (COMPONENTS_DIR, CONFIG_REL, LOCAL_DIR, MANIFEST_REL, TOOLING_ROOT, WORK_DIRS, die,
     tooling_state, tooling_version)
 from angon.config.load import claude_md_words_soft_limit, layout, load_config
+from angon import options
 from angon.overlay import overlay_digest
 from angon.render import overlay
 from angon.render.githooks import git_hooks, inside_project
-from angon.render.overlay import (available_components, component_meta, local_overrides, rename_warnings,
-    use_local_overlay)
+from angon.render.overlay import (available_components, component_meta, load_options, load_packages, local_overrides,
+    rename_warnings, use_local_overlay)
 from angon.render.plan import claude_md_soft_limit_warning, expand_repos, plan_outputs
 from angon.render.state import STATE_REL, prune_state
 
@@ -222,6 +223,9 @@ def cmd_apply_config(args):
     draft = Path(args.draft)
     draft = draft if draft.is_absolute() else Path.cwd() / draft
     cfg = load_config(project_dir, draft)
+    unknown = options.unknown_keys(json.loads(draft.read_text()), load_options(load_packages()))
+    if unknown:
+        die(f"unknown config keys: {', '.join(unknown)} (the known keys: angon_tooling/options.json)")
     outputs, _, enabled = plan_outputs(cfg, project_dir)  # full validation: components, repos, databases, templates
     target = project_dir / CONFIG_REL
     target.parent.mkdir(parents=True, exist_ok=True)

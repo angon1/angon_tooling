@@ -40,6 +40,7 @@ def git(opts):
      "option 'hud.max_tasks': an advanced entry has no why"),
     (lambda o: o[0].pop("why"), "option 'language': why must be a non-empty string"),
     (lambda o: o[0].pop("question"), "option 'language': question must be a non-empty string"),
+    (lambda o: options.entry({"options": o}, "repos").pop("why"), "option 'repos': why must be a non-empty string"),
     (lambda o: git(o).update(default="merge"), "option 'conventions.git': default 'merge' is not one of the choices"),
     (lambda o: git(o)["choices"].append({"value": "ask", "label": "again"}),
      "option 'conventions.git': a choice value is listed twice"),
@@ -77,3 +78,23 @@ def test_wizard_keys_have_texts_in_file_order():
     asked = [e for e in REAL["options"] if e["ask"] == "wizard"]
     assert tuple(e["key"] for e in asked) == wizard.WIZARD_KEYS
     assert all(e["question"].strip() and e["why"].strip() for e in asked)
+
+
+def test_an_init_entry_needs_no_question():
+    data = planted(lambda o: options.entry({"options": o}, "repos").pop("question", None))
+    assert options.validate(data, COMPONENTS, PACKAGES) == []
+
+
+@pytest.mark.parametrize("rel", ["fixtures/shop/angon.config.json", "tests/golden/playground/angon.config.json",
+                                 "tests/golden/tasks_project/angon.config.json"])
+def test_the_fixture_configs_have_no_unknown_key(rel):
+    """Drift guard: a new config key the code reads needs an options.json entry."""
+    assert options.unknown_keys(json.loads((TOOLING / rel).read_text()), REAL) == []
+
+
+def test_unknown_keys_are_named():
+    cfg = {"schema_version": 3, "project_name": "p", "packages": [], "convetions": {"git": "push"},
+           "conventions": {"git": "push", "gti": 1}, "models": {"whatever": "opus"}, "specialists": {"model": "opus"},
+           "repos": [{"name": "api", "tset_command": "x", "test_command": None}, {"name": "web"}]}
+    assert options.unknown_keys(cfg, REAL) == ["convetions", "conventions.gti", "specialists",
+                                               "repos[api].tset_command"]
