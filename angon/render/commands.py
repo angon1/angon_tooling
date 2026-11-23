@@ -226,7 +226,7 @@ def cmd_apply_config(args):
     target = project_dir / CONFIG_REL
     target.parent.mkdir(parents=True, exist_ok=True)
     old = target.read_text() if target.exists() else None
-    new = json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
+    new = json.dumps(json.loads(draft.read_text()), indent=2, ensure_ascii=False) + "\n"  # as written, no defaults
     target.write_text(new)
     state = "unchanged" if old == new else ("updated" if old else "created")
     print(f"{CONFIG_REL} {state} from {os.path.relpath(draft, project_dir)} "

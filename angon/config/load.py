@@ -77,7 +77,12 @@ def load_config(project_dir, path=None):
         value = cfg.get(key, [])
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             die(f"{key} must be a list of {what}")
+    conv_git = (cfg.get("conventions") or {}).get("git", DEFAULT_GIT_LEVEL)
+    if conv_git not in GIT_LEVELS:
+        die(f"conventions.git must be one of {', '.join(GIT_LEVELS)} (the project's default git level; a repo's "
+            f"own `git` overrides it), not {conv_git!r}")
     for r in cfg["repos"]:
+        r.setdefault("git", conv_git)  # in memory only: apply-config and export-setup write the file as written
         for old, new in RENAMED_REPO_KEYS.items():
             if old in r:
                 die(f"repo '{r['name']}': '{old}' is now '{new}' (schema 3, CHANGELOG \"Migration from 0.6.0\")")
