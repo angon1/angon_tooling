@@ -80,9 +80,10 @@ def description_candidates(project_dir):
                   and any(h in p.name.lower() for h in DESCRIPTION_HINTS))
 
 
-def suggest_mode(config_exists, repos, descriptions):
-    """The angon-init dispatcher rule: init (config or description) / adopt (code, no config) / start (nothing)."""
-    if config_exists:
+def suggest_mode(configured, repos, descriptions):
+    """The init-step mode rule: init (a config, a draft with facts, or a description) / adopt (code, nothing
+    configured) / start (nothing)."""
+    if configured:
         return "init"
     if any(not r["empty"] for r in repos):
         return "adopt"
@@ -375,7 +376,6 @@ def cmd_discover(args):
         "project_dir": str(project_dir),
         "tooling_root": str(TOOLING_ROOT),
         "config_exists": config_exists,
-        "suggested_mode": suggest_mode(config_exists, repos, descriptions),
         "description_candidates": descriptions,
         "repos": repos,
         "non_repo_dirs": other,

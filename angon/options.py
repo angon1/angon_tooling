@@ -35,8 +35,9 @@ def validate(data, components, packages_data):
                     for k in ("question", "why", "default", "choices") if k in entry]
             continue
         else:  # an init entry is a fact Claude asks in its own words: `question` is optional
-            bad += [f"{where}: {k} must be a non-empty string" for k in ("question", "why")
-                    if (ask == "wizard" or k == "why" or k in entry) and (not isinstance(entry.get(k), str) or not entry[k].strip())]
+            asked = ("question", "why") if ask == "wizard" else ("why",) + (("question",) if "question" in entry else ())
+            bad += [f"{where}: {k} must be a non-empty string" for k in asked
+                    if not isinstance(entry.get(k), str) or not entry[k].strip()]
         choices = entry.get("choices")
         if choices == PACKAGES_CHOICES:
             names = set(packages_data["packages"]) | set(packages_data["presets"])

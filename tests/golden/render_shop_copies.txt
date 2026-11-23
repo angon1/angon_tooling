@@ -19,6 +19,7 @@
 .claude/angon/lib/angon/config/base.py = angon/config/base.py
 .claude/angon/lib/angon/config/discover.py = angon/config/discover.py
 .claude/angon/lib/angon/config/export_setup.py = angon/config/export_setup.py
+.claude/angon/lib/angon/config/init_step.py = angon/config/init_step.py
 .claude/angon/lib/angon/config/load.py = angon/config/load.py
 .claude/angon/lib/angon/config/wizard.py = angon/config/wizard.py
 .claude/angon/lib/angon/context.py = angon/context.py

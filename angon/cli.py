@@ -4,7 +4,9 @@ Subcommands:
   bootstrap   install only the init-phase skills (angon-init/start/adopt) into <project_dir>/.claude
   wizard      ask the few install choices (language, packages, git level, env access) and write the config draft
               notes/angon.config.draft.json (run by install.sh; --preset answers them without a terminal)
-  discover    print JSON describing repos, description files and the suggested init mode (used by angon-init)
+  init-step   print JSON: the init mode and the config keys still missing; seeds notes/angon.config.draft.json
+              (used by angon-init)
+  discover    print JSON describing repos, stacks, components, packages and description files (used by angon-adopt)
   apply-config <draft.json>  validate a config draft (e.g. notes/angon.config.draft.json) and install it as
               .claude/angon.config.json — agents write the draft, so no .claude/ write prompt is needed
   render      (re)generate the instance from <project_dir>/.claude/angon.config.json
@@ -46,6 +48,7 @@ def main(argv=None):
     w = sub.add_parser("wizard", help="ask the install choices and write notes/angon.config.draft.json")
     w.add_argument("--preset", help="comma list of packages/presets; defaults for the rest, no questions")
     w.add_argument("--reconfigure", action="store_true", help="change the answers of the existing config")
+    sub.add_parser("init-step", help="print the init mode and the missing config keys as JSON; seed the draft")
     dsc = sub.add_parser("discover", help="print repos, stacks, components, packages and presets as JSON")
     dsc.add_argument("--deep", action="store_true",
                      help="also infer conventions per repo (commits, branches, commands, docs, DB, size) and propose a "
@@ -62,6 +65,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if args.cmd == "discover":
         from angon.config.discover import cmd_discover as command
+    elif args.cmd == "init-step":
+        from angon.config.init_step import cmd_init_step as command
     elif args.cmd == "wizard":
         from angon.config.wizard import cmd_wizard as command
     elif args.cmd == "export-setup":
