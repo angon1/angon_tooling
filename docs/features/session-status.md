@@ -63,9 +63,15 @@ Refs: task #0109 (review Y9, ADR 0005)
 - **THEN** its orders are not shown
 
 ### Requirement: At most one pattern line
-With the component `patterns` the block SHALL hold at most one `Pattern:` line (`patterns.md`); a broken patterns or
-decisions file SHALL never hide the rest of the block.
-Refs: ADR 0025 · task #0165 · `tests/test_patterns.py`
+With the component `patterns` the block SHALL hold at most one `Pattern:` line (`patterns.md`), only at session
+startup (source `startup` or none; not after `/compact`, `/clear` or a resume); a broken patterns or decisions file
+SHALL never hide the rest of the block.
+Refs: ADR 0025 · tasks #0165, #0167 · `tests/test_patterns.py`
+
+#### Scenario: not after compact
+- **GIVEN** a key over threshold and no decision
+- **WHEN** the status is built with source `compact`, `clear` or `resume`
+- **THEN** it has no `Pattern:` line
 
 #### Scenario: invalid decisions file
 - **GIVEN** invalid JSON in `notes/angon_patterns.json`
