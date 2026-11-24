@@ -315,3 +315,20 @@ Refs: ADR 0015 ("Where the remaining prompt rules live", "Carriers on demand (ta
 - **GIVEN** a rendered `.claude/rules/*.md` whose frontmatter has no `paths:` list, or an empty one
 - **WHEN** `tests/test_prompt_text.py` runs
 - **THEN** it fails and names the file
+
+### Requirement: An own skill lives in a local component
+A skill of the project SHALL live in a whole component `angon_local/components/<name>/` with a `skills` map in its
+`component.json`, enabled by its name in `components`. Render SHALL generate the skill and its routing row in the
+CLAUDE.md skills table, and the next render after the dir and the key are removed SHALL remove both. A name that
+clashes with a file of another component stops render. How to: `docs/how-to/own-skill.md`.
+Refs: task #0163
+
+#### Scenario: a local component with a skill
+- **GIVEN** `angon_local/components/team/` with a `skills` map and `team` in `components`
+- **WHEN** render runs
+- **THEN** the skill is rendered and gets a routing row (`test_local_overlay_overrides_and_extends`)
+
+#### Scenario: the component is removed
+- **GIVEN** that rendered project
+- **WHEN** the dir and the key are removed and render runs
+- **THEN** the skill file is removed (`test_render_after_a_rendered_local_component_was_deleted`)

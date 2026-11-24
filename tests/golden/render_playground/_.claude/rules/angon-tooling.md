@@ -22,6 +22,7 @@ Who owns what is in "Changing the tooling" in CLAUDE.md. How to change it:
   same path: copy the upstream file first, then edit the copy, then run
   `python3 angon_tooling/scripts/angon.py render`. `angon_local/` is shared by `/angon-get-setup-script`. When an
   overridden upstream file changes later, render prints one warning: compare and merge the override.
+- Your own skill (a local component with a routing row): `docs/how-to/own-skill.md` and `recipes/` in angon_tooling.
 - Ideas that would help every project go to `notes/angon_feedback.md` (for upstream).
 - Working on your own fork of angon_tooling? `"tooling": {"editable": true}` in the config lifts the guard.
 - Personal overrides go in `.claude/settings.local.json` and `CLAUDE.local.md`, which angon never touches.
