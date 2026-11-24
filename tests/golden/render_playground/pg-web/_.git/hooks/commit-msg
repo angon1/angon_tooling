@@ -2,7 +2,7 @@
 # angon-commit-msg: installed by angon_tooling render (git-guard component, ADR 0006).
 # Do not edit: render rewrites it. A hook that was here before is kept as commit-msg.angon-orig and runs after this check.
 # Only commits on a task branch are checked (task #0154): your own commits elsewhere keep their own subjects.
-pattern='^\[[0-9]+\] '
+pattern='^\[[0-9]+(-[0-9]+)?\] '
 format='[{task_id}] {short description}'
 task_branch='^(feature|bugfix|hotfix|analysis|roadmap|milestone)/[0-9]+-'
 branch=$(git symbolic-ref -q --short HEAD)

@@ -24,7 +24,7 @@ Refs: ADR 0012 · task #0066
 - **THEN** `statusLine` is a `command` entry running `statusline.py` with `refreshInterval` 30
 
 ### Requirement: Task lines
-The HUD SHALL print one line per in-progress task, lowest id first, as `NNNN · title · next: step`, where the step is
+The HUD SHALL print one line per in-progress task, lowest id first, as `NNNN · title · next: step` (`NNNN` is the task id, a ticket id like `3241-1` included), where the step is
 the first unchecked item under `## Plan` of the task's memo (the `- [ ] ...` placeholder and a missing step are left
 out). Plan containers (types `roadmap` and `milestone`) SHALL never be listed. It SHALL list at most `hud.max_tasks` tasks (positive integer, default 2) and then `+N more`.
 Refs: task #0066

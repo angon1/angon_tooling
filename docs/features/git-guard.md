@@ -271,10 +271,14 @@ Render SHALL install a git commit-msg hook next to the pre-push hook (same repos
 `core.hooksPath` rules) that rejects a commit on a task branch (`^(<task types>)/[0-9]+-`, the types of
 `conventions.task_types` plus the planning types) whose subject does not match the regex of
 `conventions.commit_format`; a commit on any other branch or a detached HEAD SHALL pass unchecked; subjects git writes itself (`Merge `, `Revert "`, `fixup! `, `squash! `, `amend! `)
-SHALL pass; a format with no known pattern SHALL install a hook that checks nothing. The subject is the first line
+SHALL pass. The regex SHALL be derived from the format's text before `{short description}`: literals match
+themselves, `{task_id}` a task id (`[0-9]+(-[0-9]+)?`), `{ticket}` a ticket number (`[0-9]+`, the task's
+`external_ref`; the project key is a literal of the format, ADR 0024), `{type}` a conventional-commit type with an
+optional scope and `!`; a format with any other placeholder SHALL install a hook that checks nothing. The subject is the first line
 that is neither empty nor a `#` comment; for a format whose pattern starts with `#` (`#{task_id}: ...`) it SHALL be
-the first non-empty line. The guard SHALL block `git commit --no-verify` / `-n`, so only a human skips the check.
-Refs: ADR 0006, ADR 0008, task #0024, task #0050, task #0154
+the first non-empty line. The `{task_id}` formats SHALL accept a ticket child id (`[3241-1] ...`, ADR 0024). The guard
+SHALL block `git commit --no-verify` / `-n`, so only a human skips the check.
+Refs: ADR 0006, ADR 0008, ADR 0024, task #0024, task #0050, task #0154, task #0156, task #0157
 
 #### Scenario: matching subject
 - **GIVEN** a rendered repo that takes task branches, with the default format `[{task_id}] {short description}`,
@@ -282,10 +286,27 @@ Refs: ADR 0006, ADR 0008, task #0024, task #0050, task #0154
 - **WHEN** anyone commits with the subject `[0024] Add hook` (`-m`, `-F`, an editor or `--amend`)
 - **THEN** the commit is made
 
+#### Scenario: ticket child id
+- **GIVEN** the same repo on the task branch `feature/3241-1-api-x` of a ticket child task
+- **WHEN** anyone commits with the subject `[3241-1] Add endpoint`
+- **THEN** the commit is made
+
 #### Scenario: format that starts with #
 - **GIVEN** a repo whose `conventions.commit_format` is `#{task_id}: {short description}`
 - **WHEN** anyone runs `git commit -m "#12: fix login"`
 - **THEN** the commit is made with that subject
+
+#### Scenario: ticket format
+- **GIVEN** a repo whose `conventions.commit_format` is `JB#{ticket} {short description}`, on the task branch
+  `feature/3241-1-api-x` of the ticket child task 3241-1 (its `external_ref` is the parent's `3241`)
+- **WHEN** anyone commits with the subject `JB#3241 Add endpoint`, then with `[3241-1] Add endpoint`
+- **THEN** the first commit is made and the second is rejected
+
+#### Scenario: ticket format, task without a ticket
+- **GIVEN** a `{ticket}` format and a task with no `external_ref`
+- **WHEN** the agent reaches the commit step of angon-new-task
+- **THEN** it asks the user for the ticket number and stores it with `tasks.py update <id> --external-ref <n>`
+  before it commits
 
 #### Scenario: subject off the format
 - **GIVEN** the same repo
@@ -309,7 +330,7 @@ Refs: ADR 0006, ADR 0008, task #0024, task #0050, task #0154
 - **THEN** the commit is made
 
 #### Scenario: format without a pattern
-- **GIVEN** a project whose `conventions.commit_format` matches none of the known patterns
+- **GIVEN** a project whose `conventions.commit_format` has a placeholder other than `{task_id}`, `{ticket}`, `{type}`
 - **WHEN** render runs and anyone commits
 - **THEN** the hook is installed (and still chains a project hook) but checks no subject
 

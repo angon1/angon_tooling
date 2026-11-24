@@ -41,7 +41,7 @@ def set_format(project, fmt):
     project.angon("render")
 
 
-SUBJECTS = ["[0024] Add hook", "[12]x", "feat: x", "feat(api)!: x", "fix(): y", "ABC-12: x", "ABC-12 x", "AB-x",
+SUBJECTS = ["[0024] Add hook", "[3241-1] x", "#3241-1: x", "[3241-] x", "[12]x", "feat: x", "feat(api)!: x", "fix(): y", "ABC-12: x", "ABC-12 x", "AB-x",
             "[ABC-1] x", "#12: x", "#12 x", "# 12 x", "chore x", "x"]
 
 
@@ -59,6 +59,11 @@ HOOK_SUBJECTS = {"conventional": "feat(api): x", "ticket-prefix": "ABC-12: x", "
                  "hash-id": "#12: fix login", "bracket-id": "[12] x"}
 
 
+def proposed_format(name):
+    """The commit_format discover proposes for a known pattern, its project key filled in (ABC)."""
+    return COMMIT_PATTERNS[name][1].replace("{key}", "ABC")
+
+
 def test_every_pattern_has_a_hook_subject():
     assert set(HOOK_SUBJECTS) == set(COMMIT_PATTERNS)
 
@@ -67,7 +72,7 @@ def test_every_pattern_has_a_hook_subject():
 def test_rendered_hook_accepts_matching_subject_per_pattern(tmp_path, name):
     """The rendered hook itself (not only the regex) on a message file, for every known format."""
     hook = tmp_path / "commit-msg"
-    cfg = {"conventions": {"commit_format": COMMIT_PATTERNS[name][1]}}
+    cfg = {"conventions": {"commit_format": proposed_format(name)}}
     hook.write_text(git_hook_text("commit-msg", cfg, tmp_path))
     git_repo_dir = tmp_path / "repo"
     run(["git", "init", "-q", "-b", "feature/0001-x", str(git_repo_dir)])
@@ -88,11 +93,76 @@ def test_hash_id_commit_end_to_end(cm):
     assert git(api, "log", "-1", "--format=%s").stdout.strip() == "#12: fix login"
 
 
+def test_task_id_patterns_accept_child_ids():
+    """Ticket-child task ids `3241-1` (ADR 0024) pass the `[{task_id}]` and `#{task_id}` formats."""
+    import re
+    bracket, hash_id = COMMIT_PATTERNS["bracket-id"][0], COMMIT_PATTERNS["hash-id"][0]
+    for subject in ("[3241-1] x", "[0042] x", "[10000] x"):
+        assert re.match(bracket, subject), subject
+    for subject in ("#3241-1: x", "#3241-1 x", "#0042: x"):
+        assert re.match(hash_id, subject), subject
+    for subject in ("[3241-] x", "[JB-3241] x", "#-1: x"):
+        assert not re.match(bracket, subject) and not re.match(hash_id, subject), subject
+
+
+def grep_matches(rx, subject):
+    return subprocess.run(["grep", "-Eq", "--", rx], input=subject + "\n", text=True).returncode == 0
+
+
+@pytest.mark.parametrize("name", list(COMMIT_PATTERNS))
+def test_commit_pattern_derived_from_every_proposed_format(name):
+    """Task #0157: the hook regex comes from the format itself; it accepts the pattern's subject, rejects "x", and
+    grep -E and Python re agree on it."""
+    import re
+    rx = commit_pattern(proposed_format(name))
+    for subject, want in ((HOOK_SUBJECTS[name], True), ("x", False)):
+        assert bool(re.match(rx, subject)) == grep_matches(rx, subject) == want, (rx, subject)
+
+
 def test_commit_pattern_of_format():
-    for rx, fmt in COMMIT_PATTERNS.values():
-        assert commit_pattern(fmt) == rx
-    assert commit_pattern(DEFAULT_COMMIT_FORMAT) == r"^\[[0-9]+\] "
+    assert commit_pattern(DEFAULT_COMMIT_FORMAT) == r"^\[[0-9]+(-[0-9]+)?\] "  # unchanged: goldens stay as they are
+    assert commit_pattern("{type}: {short description}") == COMMIT_PATTERNS["conventional"][0]
+    assert commit_pattern("#{task_id}: {short description}") == r"^#[0-9]+(-[0-9]+)?: "
+    assert commit_pattern("JB#{ticket} {short description}") == r"^JB#[0-9]+ "
+    assert commit_pattern("PROJ-{ticket}: {short description}") == r"^PROJ-[0-9]+: "
+    assert commit_pattern("(v1.{ticket}) {short description}") == r"^\(v1\.[0-9]+\) "
     assert commit_pattern("{whatever} custom") == ""
+    assert commit_pattern("{short description}") == ""
+
+
+TICKET_SUBJECTS = [("JB#3241 Add endpoint", True), ("JB#3241: x", False), ("[3241-1] Add endpoint", False),
+                   ("JB#3241-1 x", False), ("JB# x", False), ("Add endpoint", False), ("jb#3241 x", False)]
+
+
+@pytest.mark.parametrize("subject, ok", TICKET_SUBJECTS)
+def test_ticket_format_regex(subject, ok):
+    import re
+    rx = commit_pattern("JB#{ticket} {short description}")
+    assert bool(re.match(rx, subject)) == grep_matches(rx, subject) == ok
+
+
+def test_ticket_child_subject_passes_the_rendered_hook(tmp_path):
+    """Task #0157 acceptance: format `JB#{ticket} {short description}`, ticket child 3241-1 (no own --ticket):
+    its ticket is the parent's, the subject built from it passes the rendered hook, one without the ticket does not."""
+    from angon.tasks import ops, store
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude/angon.config.json").write_text(json.dumps({"repos": [{"name": "svc-api", "alias": "api"}]}))
+    new = lambda slug, **kw: ops.new_task(tmp_path / "tasks", tmp_path, slug=slug, type="feature", repos=["api"], **kw)
+    new("parent", ticket="3241")
+    child = new("api_x", parent="3241", status="planned")
+    assert child["id"] == "3241-1" and store.ticket_of(child) == "3241"
+    fmt = "JB#{ticket} {short description}"
+    subject = fmt.replace("{ticket}", store.ticket_of(child)).replace("{short description}", "Add endpoint")
+    assert subject == "JB#3241 Add endpoint"
+    hook = tmp_path / "commit-msg"
+    hook.write_text(git_hook_text("commit-msg", {"conventions": {"commit_format": fmt}}, tmp_path))
+    repo = tmp_path / "repo"
+    run(["git", "init", "-q", "-b", "feature/3241-1-api-x", str(repo)])
+    msg = tmp_path / "msg"
+    for text, ok in ((subject, True), ("[3241-1] Add endpoint", False), ("Add endpoint", False)):
+        msg.write_text(text + "\n")
+        proc = run(["sh", str(hook), str(msg)], cwd=repo, env=GIT_ENV, check=False)
+        assert (proc.returncode == 0) == ok, (text, proc.stderr)
 
 
 def test_render_installs_commit_msg_with_pattern(cm):
@@ -100,7 +170,7 @@ def test_render_installs_commit_msg_with_pattern(cm):
         hook = cm.root / repo / HOOK
         text = hook.read_text()
         assert "# angon-commit-msg:" in text and "@SUBJECT_RE@" not in text and "@COMMIT_FORMAT@" not in text
-        assert r"^\[[0-9]+\] " in text and "[{task_id}] {short description}" in text
+        assert r"^\[[0-9]+(-[0-9]+)?\] " in text and "[{task_id}] {short description}" in text
         assert hook.stat().st_mode & stat.S_IXUSR
     assert not cm.exists(f"svc-trunk/{HOOK}")
 
@@ -108,7 +178,7 @@ def test_render_installs_commit_msg_with_pattern(cm):
 def test_render_rewrites_hook_when_format_changes(cm):
     set_format(cm, "{type}: {short description}")
     text = cm.read(f"svc-api/{HOOK}")
-    assert "(feat|fix" in text and r"^\[[0-9]+\] " not in text
+    assert "(feat|fix" in text and r"^\[[0-9]+(-[0-9]+)?\] " not in text
 
 
 @pytest.mark.parametrize("how", ["-m", "-F"])

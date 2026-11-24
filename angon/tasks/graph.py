@@ -5,7 +5,7 @@ waiting: {id: [dep]}, needs_planning: [{id, title}], ideas: [{id, title}], repla
 reads or writes files.
 """
 from angon.contracts import registry
-from angon.tasks.store import FINISHED, PLANNING_TYPES, TaskError
+from angon.tasks.store import FINISHED, PLANNING_TYPES, TaskError, id_key
 
 
 def ancestors(metas, tid):
@@ -25,7 +25,7 @@ def pending_deps(metas, tid):
     deps = []
     for t in [tid] + ancestors(metas, tid):
         deps += [d for d in metas.get(t, {}).get("depends_on", []) if metas.get(d, {}).get("status") != "done"]
-    return sorted(set(deps))
+    return sorted(set(deps), key=id_key)
 
 
 def check_links(metas, task_id, parent, depends_on):
@@ -131,7 +131,7 @@ def queue(metas, scope=None, cfg=None):
         except registry.ContractError as exc:
             raise TaskError("contracts: the registry is invalid:\n  " + str(exc).replace("\n", "\n  ")) from None
     waiting, needs_planning, ready, ideas, replan = {}, [], [], [], {}
-    for tid, meta in sorted(metas.items()):
+    for tid, meta in sorted(metas.items(), key=lambda kv: id_key(kv[0])):
         if scope and scope not in ancestors(metas, tid):
             continue
         state, deps = readiness(metas, tid, parents)
@@ -150,7 +150,7 @@ def queue(metas, scope=None, cfg=None):
             why = (f"dependencies done ({', '.join(own)})" if own else "no dependencies") + \
                   (f"; repos {', '.join(alias.get(r, r) for r in repos)}" if repos else "; no repo (coordinator work)")
             ready.append({**entry, "type": meta.get("type"), "repos": repos, "why": why})
-    running = [m for tid, m in sorted(metas.items()) if m.get("status") == "in_progress"
+    running = [m for tid, m in sorted(metas.items(), key=lambda kv: id_key(kv[0])) if m.get("status") == "in_progress"
                and m.get("type") not in PLANNING_TYPES and tid not in parents]
     parallel, held, picked = [], {}, []
     for t in ready:
