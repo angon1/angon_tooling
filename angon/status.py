@@ -14,6 +14,7 @@ from angon import prs, sessions
 from angon.contracts import check as contracts_check
 from angon.manifest import enabled_components
 from angon.overlay import overlay_digest
+from angon.patterns import pattern_lines
 from angon.tasks.current import standing_orders
 from angon.tasks.graph import queue
 from angon.tasks.store import all_meta, load_config, read_meta, task_dirs
@@ -288,6 +289,11 @@ def status(project_dir, session_id=None, source=None):
         lines += contract_lines(project_dir, cfg)
     except Exception as exc:  # a broken registry or git must not hide the rest of the status
         lines.append(f"Contracts unavailable: {exc}")
+    if "patterns" in enabled_components(project_dir):
+        try:
+            lines += pattern_lines(project_dir)
+        except Exception as exc:  # a broken decisions file must not hide the rest of the status (ADR 0025)
+            lines.append(f"Patterns unavailable: {exc}")
 
     repo_lines, spec_lines = [], []
     for repo in cfg.get("repos", []):

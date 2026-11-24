@@ -52,6 +52,9 @@ def dynamic_settings(cfg, enabled):
         if "session-status" in enabled:  # /angon-next re-reads the status
             allow += ["Bash(python3 .claude/angon/hooks/session_status.py)",
                       "Bash(python3 .claude/angon/hooks/session_status.py *)"]
+        if "patterns" in enabled:  # decide writes only notes/angon_patterns.json and the disposable counters (ADR 0025)
+            allow += ["Bash(python3 .claude/angon/bin/patterns.py show)",
+                      "Bash(python3 .claude/angon/bin/patterns.py decide *)"]
         allow += [f"Bash(git {sub} *)" for sub in READONLY_GIT]
         for repo in cfg["repos"]:
             # literal repo path: a `*` before the git subcommand would trigger a Claude Code startup warning

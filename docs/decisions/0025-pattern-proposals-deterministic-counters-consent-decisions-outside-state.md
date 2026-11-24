@@ -64,7 +64,9 @@ output, full session ids.
 - `mcp__angon-*` (angon's database servers).
 
 **Thresholds** (constants): a Bash key ≥ 3 sessions and ≥ 10 calls; an MCP key ≥ 3 sessions; a feedback category
-≥ 5 entries in the last 30 days.
+≥ 5 entries in the last 30 days. A Bash or MCP key counts only while its `last` day is within the last 30 days
+(clarified in task #0165: the hook rewrites the state file on every call, so the per-file 7-day prune never drops an
+idle key).
 
 **Two files.**
 - Counters: `.claude/angon/state/patterns.json`, declared in `component.json` `state` (disposable; pruned with the

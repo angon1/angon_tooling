@@ -102,7 +102,7 @@ def test_as_of_date_is_end_of_day_and_filters_created(root):
 
 def test_json_shape_and_not_available(root):
     out = js(root)
-    assert set(out) == {"as_of", "process", "outcome", "not_available"}
+    assert set(out) == {"as_of", "process", "outcome", "not_available", "patterns"}
     assert out["outcome"]["close_checks_green_first_time"] is None and out["outcome"]["red_ci_after_push"] is None
     assert len(out["not_available"]) == 2
 
