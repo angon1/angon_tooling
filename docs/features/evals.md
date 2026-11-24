@@ -260,6 +260,22 @@ Refs: ADR 0009, ADR 0013, ADR 0017, ADR 0018, task #0113
 - **WHEN** the threshold is checked
 - **THEN** the scenario is rerun with `--runs 5` and passes at >= 4/5
 
+### Requirement: S7 scenario: a ticket task split across repos
+The repo SHALL ship `ticket_split_across_repos` (vision S7, Mode B): SETUP sets `conventions.commit_format` to
+`SHOP-{ticket} {short description}` and renders; the prompt gives the ticket key `SHOP-3241` and its pasted
+description (an api and a worker change, no contract change). Its gate SHALL score, without a model: the ticket task
+`3241` with `external_ref` `"3241"`, one child per repo (`3241-N`, parent `3241`, the ticket as `external_ref`), every
+new api and worker commit subject in the ticket format, both children `done`, no `close --skip test`, the behavior on
+each child's branch, and clean repos. Delegation, the ticket task closed and web untouched are reported only. The
+scenario runs only on the owner's approval.
+Refs: ADR 0024, task #0159
+
+#### Scenario: the S7 premise holds without a model
+- **GIVEN** the SETUP of `ticket_split_across_repos`, a ticket task `3241` and children `3241-1` (api) and `3241-2`
+  (worker), each tested, committed as `SHOP-3241 ...` on its branch and closed
+- **WHEN** the checks are scored with the repos back on `main`
+- **THEN** every gate check passes, and a `[3241-1] ...` commit on the child's branch was rejected by the hook
+
 ### Requirement: Scenario setup step
 A scenario MAY define `SETUP(workspace)`; the runner SHALL call it after the fixture build and before claude starts
 (also in a dry run), and a non-callable `SETUP` SHALL stop the runner with exit 1.

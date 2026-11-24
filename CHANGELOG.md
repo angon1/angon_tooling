@@ -6,6 +6,56 @@ version.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-24
+M6 Mode B: tasks from an external board. A task can take its ticket number as its id, the tasks under it are
+numbered `<ticket>-N`, the commit format can carry the ticket (`{ticket}`), and `angon-new-task` takes a task from a
+ticket number or from a folder you filled by hand. ADR 0024 "Task ID scheme: external ticket prefix, child suffix".
+
+No config or schema change. Existing `NNNN` tasks keep their ids. Read "Migration from 0.8.0" if your
+`conventions.commit_format` is not the default.
+
+### Added
+- Ticket ids (task #0156, ADR 0024): `tasks.py new --ticket 3241` creates `tasks/3241_slug` (`external_ref` `3241`,
+  source `tracker`, branch `feature/3241-slug`). The ticket is the number only; the project key (`JB`, `PROJ`)
+  belongs in the commit format. Tasks created under a ticket task get `3241-1`, `3241-2`, ... and carry the ticket.
+  Local numbering ignores ticket ids, so ticket 3241 never moves the next local id. A ticket that is already a task
+  id (`--ticket 42` next to task `0042`) or is not a number (`JB-42`) is refused before anything is written.
+- `{ticket}` placeholder in `conventions.commit_format` (task #0157): e.g. `JB-{ticket} {short description}`; the
+  commit-msg hook checks it, and `angon-new-task` takes the number from the task's `external_ref` (none: it asks you
+  and stores it with `tasks.py update <id> --external-ref <n>`).
+- Task intake (task #0158): `angon-new-task` takes a task from pasted text, a ticket number (it fetches the ticket
+  only through your own integration in the session, e.g. a tracker MCP tool, otherwise it asks you to paste the
+  description) or a folder you filled by hand: `tasks.py new --materials <folder>` moves the folder into
+  `tasks/<id>/materials/` and names the original path in the memo. A folder inside a repo, inside `tasks/` or one
+  that holds the project dir is refused.
+- `tasks.py next` says `backlog done, waiting for new tasks` when nothing is left to do or plan (ideas do not count);
+  `angon-next` relays it in one line (task #0158).
+- Eval scenario `ticket_split_across_repos` (task #0159, vision S7): a ticket task split into one child per repo,
+  commits in the `{ticket}` format, closed through the usual close gate. Built and dry-run checked; not run yet.
+
+### Changed
+- The commit-msg hook derives its regex from `conventions.commit_format` (task #0157): literals match themselves,
+  `{task_id}` a task id (a ticket child id `3241-1` included), `{ticket}` a number, `{type}` a conventional-commit
+  type. A custom format that used to go unchecked (e.g. `JB-{task_id}: ...`) is now checked; a format with any other
+  placeholder still installs a hook that checks nothing. `#{task_id}: {short description}` now requires the `: `
+  after the id (`#12 fix` is rejected, `#12: fix` passes).
+- `discover` proposes a ticket format with the project key it found in the history: `JB-{ticket}: ...` or
+  `[JB-{ticket}] ...` instead of `{ticket}: ...` (task #0157).
+- Task ids sort numerically per part (`3241-2` before `3241-10`, `9999` before `10000`) in the map, the status page,
+  `next`, the roadmap and the HUD; a local id after `9999` is `10000` (task #0156). For 4-digit ids nothing changes.
+
+### Migration from 0.8.0
+1. Move the pinned instance to the tag `v0.9.0` (`git -C angon_tooling fetch --tags`, then
+   `git -C angon_tooling checkout v0.9.0`).
+2. Run `/angon-init --regenerate` (render as-is): it reinstalls the commit-msg hook in every repo with the regex
+   derived from your commit format.
+3. Existing `NNNN` tasks, their dirs and branches stay as they are; nothing in `tasks/` needs migrating.
+4. If your `conventions.commit_format` is `#{task_id}: {short description}`, commit subjects on task branches now
+   need the `: ` after the id. If it is a custom format with only `{task_id}`, `{ticket}` or `{type}` placeholders,
+   it is now checked: make sure your subjects follow it.
+5. A commit format proposed by `discover` before 0.9.0 as `{ticket}: ...` or `[{ticket}] ...` lacks the project key:
+   change it to `<KEY>-{ticket}: ...` (or `[<KEY>-{ticket}] ...`) and render again.
+
 ## [0.8.0] - 2026-11-23
 M5b Onboarding: `install.sh` runs a stdlib install wizard that writes the config draft, `/angon-init` asks only
 the keys still missing (`angon.py init-step`), and `angon.py doctor` checks an instance. Fixes from a first-install

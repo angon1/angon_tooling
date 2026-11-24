@@ -317,4 +317,5 @@ Not done yet, by design:
 - **Task archive.** Done task dirs stay, because dependencies and the status page resolve them. `cleanup`
   prunes their `tmp/` instead.
 - **Several people writing tasks.** Sequential `NNNN` ids and the generated map would conflict in git once
-  several people create tasks in a shared `tasks/`. Before that, ids need a per-author or date-based form.
+  several people create tasks in a shared `tasks/`. Ticket ids (`tasks.py new --ticket 3241`, children `3241-1`) avoid
+  it for work that comes from a board; local ids still need a per-author or date-based form.
