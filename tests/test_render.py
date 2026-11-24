@@ -1139,8 +1139,8 @@ def rendered(project):
 
 @pytest.mark.parametrize("a, b", [
     ({"packages": ["recommended"]},
-     {"components": ["ops", "env", "docs", "maps", "specialists", "permissions", "tmp-guard", "git-guard", "feedback",
-                     "session-status", "handoff", "tasks"]}),  # the same set, reversed
+     {"components": ["patterns", "ops", "env", "docs", "maps", "specialists", "permissions", "tmp-guard", "git-guard",
+                     "feedback", "session-status", "handoff", "tasks"]}),  # the same set, reversed
     ({"packages": ["guards", "tasks"]}, {"packages": ["tasks"], "components": ["permissions", "git-guard", "tmp-guard"]}),
     ({"components": ["hud", "tmp-guard"]}, {"components": ["tmp-guard", "handoff", "hud", "tasks", "core"]}),
 ])
@@ -1158,7 +1158,7 @@ def test_recommended_is_core_plus_its_packages_in_packages_json_order(project):
     project.config(packages=["recommended"], repos=TWO_REPOS)
     out = project.angon("render").stdout
     assert ("components: core, tasks, handoff, session-status, feedback, git-guard, tmp-guard, permissions, "
-            "specialists, maps, docs, env, ops\n") in out
+            "specialists, maps, docs, env, ops, patterns\n") in out
     assert json.loads(project.read(".claude/angon/manifest.json"))["components"][:2] == ["core", "tasks"]
 
 

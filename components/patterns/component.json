@@ -1,0 +1,5 @@
+{
+  "description": "PostToolUse hook that counts repeated Bash command prefixes and MCP servers under argument-free keys in .claude/angon/state/patterns.json (ADR 0025).",
+  "requires": ["session-status"],
+  "state": ["patterns.json"]
+}

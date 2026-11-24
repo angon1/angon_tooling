@@ -50,7 +50,7 @@ def test_a_detected_database_adds_the_databases_package(project):
 
 @pytest.mark.parametrize("change, packages", [
     ("+statusline", ["recommended", "statusline"]),
-    ("-services", ["tasks", "guards", "specialists", "maps", "docs", "environment"]),
+    ("-services", ["tasks", "guards", "specialists", "maps", "docs", "environment", "adaptation"]),
 ])
 def test_plus_and_minus_change_the_packages(project, change, packages):
     draft, _ = drive(project.root, ["", "2", change, "", "", "", ""])
@@ -59,7 +59,7 @@ def test_plus_and_minus_change_the_packages(project, change, packages):
 
 def test_removing_a_needed_package_is_refused(project):
     draft, out = drive(project.root, ["", "2", "-tasks", "", "", "", ""])
-    assert "tasks is still needed by: guards, services (their components require it)" in out
+    assert "tasks is still needed by: guards, services, adaptation (their components require it)" in out
     assert draft["packages"] == ["recommended"]
     draft, out = drive(project.root, ["n", "", "2", "-environment", "", "", "", ""])
     assert "environment is still needed by: services" in out and draft["packages"] == ["recommended"]
@@ -67,12 +67,12 @@ def test_removing_a_needed_package_is_refused(project):
 
 def test_without_environment_the_env_question_is_not_asked(project):
     draft, out = drive(project.root, ["", "2", "-environment -services", "", "", ""])
-    assert draft["packages"] == ["tasks", "guards", "specialists", "maps", "docs"] and "env" not in draft
+    assert draft["packages"] == ["tasks", "guards", "specialists", "maps", "docs", "adaptation"] and "env" not in draft
     assert ".env files" not in out
 
 
 def test_adding_a_package_without_what_it_needs_is_refused(project):
-    draft, out = drive(project.root, ["", "2", "-guards -services -tasks", "+statusline", "", "", "", ""])
+    draft, out = drive(project.root, ["", "2", "-guards -services -adaptation -tasks", "+statusline", "", "", "", ""])
     assert "statusline needs tasks: add it too." in out
     assert draft["packages"] == ["specialists", "maps", "docs", "environment"]
 
@@ -288,16 +288,17 @@ def test_q0_defaults_writes_the_recommended_preset_with_the_asked_language(proje
 
 def test_numbers_toggle_packages(project):
     draft, out = drive(project.root, ["", "2", "9,7", "", "", "", ""])
-    assert draft["packages"] == ["tasks", "guards", "specialists", "maps", "docs", "environment", "statusline"]
+    assert draft["packages"] == ["tasks", "guards", "specialists", "maps", "docs", "environment", "statusline",
+                                 "adaptation"]
     assert "   1 [x] tasks" in out and "   9 [ ] statusline" in out and "   9 [x] statusline" in out
     draft, out = drive(project.root, ["n", "", "2", "1 +statusline", "", "", "", ""])
-    assert "tasks is still needed by: guards, services" in out
+    assert "tasks is still needed by: guards, services, statusline, adaptation" in out
     assert draft["packages"] == ["recommended", "statusline"]
 
 
 def test_the_list_names_what_keeps_a_package(project):
     _, out = drive(project.root, ["", "2", "", "", "", ""])
-    assert "(needed by: guards, services)" in out and "(needed by: services)" in out
+    assert "(needed by: guards, services, adaptation)" in out and "(needed by: services)" in out
 
 
 def test_move_stays_in_the_list():

@@ -47,7 +47,7 @@ list of names, or an unknown package or preset SHALL stop render.
 Refs: ADR 0021 · task #0137
 
 #### Scenario: a preset and the same components spelled out
-- **GIVEN** one config with `"packages": ["recommended"]` and one with `"components"` listing its 12 components in
+- **GIVEN** one config with `"packages": ["recommended"]` and one with `"components"` listing its 13 components in
   reverse order
 - **WHEN** `angon.py render` runs for each
 - **THEN** `CLAUDE.md` and `.claude/settings.json` are byte-identical
@@ -78,6 +78,16 @@ Refs: ADR 0021 · task #0137
 - **GIVEN** a `packages.json` that lists `tmp-guard` in two packages
 - **WHEN** it is validated
 - **THEN** the findings hold `component 'tmp-guard' is in 2 packages: ...`
+
+### Requirement: Package `adaptation`
+`packages.json` SHALL have the package `adaptation` (component `patterns`, `patterns.md`), part of preset
+`recommended`; like every package it is the component's only off switch (no config key).
+Refs: ADR 0021, 0025 · task #0164 · `tests/test_patterns.py::test_recommended_enables_patterns`
+
+#### Scenario: package adaptation
+- **GIVEN** `packages: ["recommended"]`
+- **WHEN** render runs
+- **THEN** component `patterns` is enabled
 
 ### Requirement: An outdated config stops with the migration steps
 A config with `schema_version` 2 SHALL stop every config command with the numbered edits to schema 3 (`modules` ->

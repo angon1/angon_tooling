@@ -21,17 +21,18 @@ def test_real_packages_json_is_valid():
 
 def test_real_packages_and_the_one_preset():
     assert list(REAL["packages"]) == ["tasks", "guards", "specialists", "maps", "docs", "environment", "services",
-                                      "databases", "statusline", "openspec"]
+                                      "databases", "statusline", "openspec", "adaptation"]
     assert list(REAL["presets"]) == ["recommended"]
     assert REAL["presets"]["recommended"]["packages"] == ["tasks", "guards", "specialists", "maps", "docs",
-                                                          "environment", "services"]
+                                                          "environment", "services", "adaptation"]
 
 
 def test_cross_package_requires_are_pinned():
     """A new edge between packages is a conscious change (ADR 0021: packages are sugar, components decide)."""
     assert packages.needs(REAL, upstream_requires()) == {
         "tasks": [], "guards": ["tasks"], "specialists": [], "maps": [], "docs": [], "environment": [],
-        "services": ["env", "tasks"], "databases": ["env"], "statusline": ["handoff", "tasks"], "openspec": ["tasks"]}
+        "services": ["env", "tasks"], "databases": ["env"], "statusline": ["handoff", "tasks"], "openspec": ["tasks"],
+        "adaptation": ["session-status", "tasks"]}
 
 
 REQ = {"core": [], "a": [], "b": ["a"], "c": [], "d": ["b"]}
@@ -107,7 +108,7 @@ def test_owner_maps_each_component_to_its_package():
 
 
 def test_dependents_are_the_selected_packages_that_need_it():
-    assert packages.dependents(REAL, real_needs(), RECOMMENDED, "tasks") == ["guards", "services"]
+    assert packages.dependents(REAL, real_needs(), RECOMMENDED, "tasks") == ["guards", "services", "adaptation"]
     assert packages.dependents(REAL, real_needs(), RECOMMENDED, "environment") == ["services"]
     without_services = [p for p in RECOMMENDED if p != "services"]
     assert packages.dependents(REAL, real_needs(), without_services, "environment") == []

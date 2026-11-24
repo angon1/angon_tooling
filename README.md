@@ -231,6 +231,7 @@ Each component in `components/<name>/` is self-contained and optional (`core` is
 | `ops` | project-owned `Makefile` in project_dir (up/down/restart/logs/ps/status/test/fresh-main, written by `/angon-ops-setup`), `/angon-ops` for day-to-day service control, `make roadmap`, `angon-log-reader` (helper model) summarizes logs. Needs `env` + `tasks` |
 | `env` | local values only in each repo's gitignored `.env` (from `.env.example`); remote resources as `system_env` key → system env var NAME (exported by the user); `envrun <repo> -- <cmd>` (loads `.env`, then an optional `.env.local`), `--names/--check/--sync/--prune <repo>`, `--system`; guard hook keeps values out of the agent's context and files, per repo env access mode (`env.access`, `repos[].env_access`: forbidden / local / allowed) |
 | `openspec` | opt-in, for repos with `"spec": "openspec"`: a behavior-changing task is one OpenSpec change (`new change` → artifacts as the plan → `validate --strict` → `archive` on the task branch), `/angon-openspec`, read-only CLI calls allowlisted. Needs the user-installed `openspec` CLI (`openspec.command`). Without it, spec repos are still detected (discover, session-status drift + active changes) and respected (specialist reads the specs, reports the spec delta) |
+| `patterns` | PostToolUse hook (`Bash\|mcp__.*`, `hooks/pattern_count.py`, ADR 0025): counts repeated Bash command prefixes (`npm run`, `make test-api`) and MCP servers (`mcp__playwright`) with their distinct sessions in `.claude/angon/state/patterns.json`; argument-free keys only (no arguments, paths, env values, output); shell basics, git, angon's own and the repos' test/lint commands are not counted; never prints. Needs `session-status` |
 | `docs` | versioned docs convention: per-repo `docs/` (README, architecture, ADRs), project-wide hub (`layout.home`), ADR/docs templates, when a decision needs an ADR (written in the task, checked at close), features (`docs/features/<capability>.md`: requirements + GIVEN/WHEN/THEN scenarios in OpenSpec format; planning drafts the delta, the delivering task writes it, specialists report "Feature impact"), no user quotes in tracked docs; the full rules in path-scoped `.claude/rules/angon-docs.md` |
 
 Stacks live in `stacks/` (see its README): a repo lists its stacks in `repos[].stacks`; `repos[].tech` holds the
@@ -249,8 +250,9 @@ asks for approval on every agent write under `.claude/`.
 | `services` | ops |
 | `databases` | db (needs a `databases` map in the config) |
 | `statusline` | hud |
+| `adaptation` | patterns |
 
-The one preset, `recommended`, is tasks, guards, specialists, maps, docs, environment and services. In the config:
+The one preset, `recommended`, is tasks, guards, specialists, maps, docs, environment, services and adaptation. In the config:
 ```json
 "packages": ["recommended", "databases"],
 "components": ["journeys"]
