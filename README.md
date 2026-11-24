@@ -163,6 +163,13 @@ whole) and validates the merged tree (ADR 0011); `session-status` flags a change
 `export-setup` ships it to teammates. Ideas for everyone go to `notes/angon_feedback.md`.
 Your own fork: set `"tooling": {"editable": true}` in the config to edit `angon_tooling/` directly.
 
+## Your own skills
+A repeated command or an MCP server you use a lot can become a project skill: build it in `angon_local/` (a local
+component), no fork needed. The how-to is [docs/how-to/own-skill.md](docs/how-to/own-skill.md); ready skeletons are
+in [recipes/](recipes/README.md) (`command-skill`, `mcp-skill`). The package `adaptation` (in `recommended`) notices
+repeated commands, MCP use and tooling feedback and proposes a skill at session start; you answer yes, no or mute,
+and nothing is built without your yes.
+
 ## Updating
 The instance is regenerated, never patched. Edit `angon_tooling/` (or `.claude/angon.config.json`), then:
 ```bash
