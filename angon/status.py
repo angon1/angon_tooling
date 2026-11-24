@@ -289,7 +289,7 @@ def status(project_dir, session_id=None, source=None):
         lines += contract_lines(project_dir, cfg)
     except Exception as exc:  # a broken registry or git must not hide the rest of the status
         lines.append(f"Contracts unavailable: {exc}")
-    if "patterns" in enabled_components(project_dir):
+    if "patterns" in enabled_components(project_dir) and source in (None, "startup"):  # not again after /compact
         try:
             lines += pattern_lines(project_dir)
         except Exception as exc:  # a broken decisions file must not hide the rest of the status (ADR 0025)

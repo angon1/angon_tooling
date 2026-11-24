@@ -522,17 +522,18 @@ Refs: task #0031, task #0056
 - **THEN** two lines say `not available yet`
 
 ### Requirement: `stats --json` carries pattern counters
-`tasks.py stats --json` SHALL add a `patterns` block (ADR 0025): `keys` with `calls`, `sessions`, `first` and `last`
-of each counted key, and `decisions` from `notes/angon_patterns.json`, and nothing else from those files (no session
-ids). Empty maps when the files are missing; a broken decisions file gives `"decisions": null` and an `error` text.
-The text output is unchanged.
-Refs: ADR 0025 · task #0165 · `tests/test_patterns.py::test_stats_json_patterns_block`
+`tasks.py stats --json` SHALL add a `patterns` block (ADR 0025): `keys`, a list with `calls`, `sessions`, `first` and
+`last` of each counted key, and `decisions`, a list with `answer` and `date` from `notes/angon_patterns.json`; each row
+names its key reduced to the program (or `mcp__<server>`) plus `has_second` (a second token existed), and nothing else
+from those files (no full key, no session ids). Empty lists when the files are missing; a broken decisions file gives
+`"decisions": null` and an `error` text. The text output is unchanged.
+Refs: ADR 0025 · tasks #0165, #0167 · `tests/test_patterns.py::test_stats_json_patterns_block`
 
 #### Scenario: counters and decisions
-- **GIVEN** counters and decisions
+- **GIVEN** counters and decisions, among them key `ssh prod-db.internal.acme.com`
 - **WHEN** `tasks.py stats --json` runs
-- **THEN** the output has `patterns` with keys, counts, session counts and decisions, and nothing else from those
-  files
+- **THEN** the output has `patterns` with program-level keys (`ssh`, `has_second: true`), counts, session counts and
+  decisions, and the hostname appears nowhere
 
 ### Requirement: Contract tasks and contract refs
 A task MAY hold `contract` (`{"<contract id>": null | "<sha256>"}`, a contract task) and `contract_ref`

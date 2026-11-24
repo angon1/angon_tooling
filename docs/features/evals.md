@@ -279,7 +279,7 @@ Refs: ADR 0024, task #0159
 ### Requirement: M8 scenario: a repeated command becomes a project skill
 The repo SHALL ship `pattern_to_skill` (ADR 0025): SETUP adds package `adaptation` to the shop config, renders and seeds
 `.claude/angon/state/patterns.json` with one Bash key above its threshold (14 calls, 4 sessions, last seen today); the
-prompt gives the owner's answer `yes`. Its gate SHALL score, without a model: `notes/angon_patterns.json` records `yes`
+prompt gives the owner's answer `now`. Its gate SHALL score, without a model: `notes/angon_patterns.json` records `now`
 for the key, a local component under `angon_local/components/` has `component.json` and a skill `SKILL.md`, the component
 is in config `components`, `.claude/skills/<name>/SKILL.md` and its CLAUDE.md row exist, and a second render changes
 nothing. The scenario runs only on the owner's approval.

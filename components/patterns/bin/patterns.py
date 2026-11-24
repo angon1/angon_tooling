@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pattern proposals: `decide <key> yes|no|mute`, `show` (logic: angon/patterns.py)."""
+"""Pattern proposals: `decide <key> now|not-now|never`, `show` (logic: angon/patterns.py)."""
 import os
 import sys
 from pathlib import Path

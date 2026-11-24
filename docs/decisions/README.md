@@ -29,4 +29,4 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0022 | [A disabled component leaves nothing: component sections and the `state` key](0022-disabled-component-leaves-nothing.md) | accepted, extended by 0023 | 2026-11-22 |
 | 0023 | [The install wizard is the config source; /angon-init checks completeness](0023-install-wizard-is-the-config-source.md) | accepted | 2026-11-23 |
 | 0024 | [Task ID scheme: external ticket prefix, child suffix](0024-task-id-scheme-external-ticket-prefix-child-suffix.md) | accepted | 2026-11-23 |
-| 0025 | [Pattern proposals: deterministic counters, consent, decisions outside state](0025-pattern-proposals-deterministic-counters-consent-decisions-outside-state.md) | accepted | 2026-11-24 |
+| 0025 | [Pattern proposals: deterministic counters, consent, decisions outside state](0025-pattern-proposals-deterministic-counters-consent-decisions-outside-state.md) | accepted, amended by task #0167 | 2026-11-24 |
