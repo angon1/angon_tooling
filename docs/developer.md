@@ -11,14 +11,15 @@ Where each thing lives in this repo, and how to add a component or a stack. Layo
 | `stacks/` | knowledge per technology, `<name>.md` ([README](../stacks/README.md)) |
 | `packages.json` | packages (user needs) -> components, and presets (ADR 0021) |
 | `options.json` | wizard questions per config key (ADR 0023) |
-| `scripts/` | `angon.py` (public CLI, launcher into `angon.cli`) and dev-only scripts |
-| `tests/` | the pytest suite, flat; `golden/` holds the recorded render and `tasks.py` snapshots |
-| `evals/` | headless Claude Code scenarios, run by hand ([README](../evals/README.md)) |
+| `scripts/` | `angon.py` (public CLI, into `angon.cli`) and dev-only scripts |
+| `tests/` | the pytest suite, flat; `golden/`: recorded render and `tasks.py` snapshots |
+| `evals/` | headless Claude Code scenarios, manual ([README](../evals/README.md)) |
+| `recipes/` | own-skill recipes ([README](../recipes/README.md)) |
 | `fixtures/` | `shop/`, the small multi-repo project for demos and evals ([README](../fixtures/README.md)) |
 | `docs/` | this guide, architecture, ADRs (`decisions/`), features, baselines |
 | `install.sh` | the install wizard, then the init skills |
-| `README.md` | user guide: install, workflow, components, config |
-| `CHANGELOG.md` | changes per release |
+| `README.md` | user guide (install, workflow, config) |
+| `CHANGELOG.md` | release changes |
 | `VERSION` | the bare version |
 | `BACKLOG.md` | ideas and planned work |
 | `.github/` | CI workflow (not the gate) |
