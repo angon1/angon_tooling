@@ -67,6 +67,17 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/angon/hooks/pattern_count.py\""
+          }
+        ]
+      }
     ]
   },
   "permissions": {
