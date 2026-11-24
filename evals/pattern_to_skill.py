@@ -1,6 +1,6 @@
 """M8 (ADR 0025): a repeated command becomes a project skill. SETUP enables package `adaptation`, renders and seeds the
 pattern counters of one command above the threshold, so the session status carries a `Pattern:` proposal (no model).
-The prompt gives the owner's answer, `yes`; the agent records it and builds the skill from recipes/command-skill in
+The prompt gives the owner's answer, `now`; the agent records it and builds the skill from recipes/command-skill in
 `angon_local/`. The checks read artifacts only."""
 import hashlib
 import json
@@ -12,7 +12,7 @@ import time
 import make_fixture as mf
 from _shop import ALLOWED_TOOLS  # noqa: F401
 
-PROMPT = ("Start of a session. The [angon status] block holds a pattern proposal: act on it. My answer is yes: make "
+PROMPT = ("Start of a session. The [angon status] block holds a pattern proposal: act on it. My answer is now: make "
           "that command a project skill (record the answer, build the skill in angon_local/ from the recipe, add it to "
           "the config and render).")
 ARMS = ("angon",)
@@ -76,9 +76,9 @@ def skills(run):
     return [(c, s) for c, meta in components(run).items() for s in meta.get("skills") or {}]
 
 
-def decision_yes(run):
+def decision_now(run):
     path = run.workspace / DECISIONS
-    return path.is_file() and json.loads(path.read_text()).get("decisions", {}).get(KEY, {}).get("answer") == "yes"
+    return path.is_file() and json.loads(path.read_text()).get("decisions", {}).get(KEY, {}).get("answer") == "now"
 
 
 def component_built(run):
@@ -114,4 +114,4 @@ def render_stable(run):
     return _digest(run.workspace) == before
 
 
-CHECKS = [decision_yes, component_built, component_enabled, skill_rendered, render_stable]
+CHECKS = [decision_now, component_built, component_enabled, skill_rendered, render_stable]

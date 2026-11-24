@@ -6,9 +6,44 @@ version.
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-11-24
+Fixes from the Opus review of M8 (task #0167), before the M7 tester pack: fewer generic proposals, nothing named in
+the export, and new answer words. ADR 0025 is amended in place.
+
+### Changed
+- Answers: `patterns.py decide <key> now|not-now|never` replaces `yes|no|mute`. `now` builds the skill, `not-now`
+  resets the counters so the key comes back at the next crossing, `never` is final and stays in
+  `notes/angon_patterns.json`; after `never` the agent tells you that `patterns.py show` (or asking) brings the saved
+  patterns back. The old words are not accepted (see Migration).
+- Not counted any more: shell keywords (`for f in ...`, `if ...`, `while ...`), generic keys (bare `curl`,
+  `npm install`, `pip install`, `uv pip`, `pnpm install`, `yarn install`) and any call with the key of a repo's test
+  or lint command, so a narrowed test run (`... pytest -q tests/x.py`) does not count. In a uv repo `uv run` is
+  never proposed.
+- An MCP server needs >= 10 calls as well as >= 3 sessions; `mcp__ide*` and `mcp__claude_ai_*` are not counted.
+- The `Pattern:` line appears only at session startup, not again after `/compact`, `/clear` or a resume.
+- `tasks.py stats --json`: the `patterns` block lists keys and decisions reduced to the program (`ssh`,
+  `mcp__<server>`) plus `has_second`; hostnames, file names and make targets stay in the local files only. Docs say
+  "argument-light keys" instead of "argument-free".
+
+### Removed
+- The tooling-feedback signal (`feedback:<category>` proposals). It fired at once in any project that logs feedback
+  as the rules ask. `tasks.py stats` still reports feedback entries.
+
+### Fixed
+- `patterns.py show` and the status no longer crash on a decision whose date is not a string (a clean "not valid"
+  error) or on a non-object entry in the counters file.
+
+### Migration from 0.10.0
+No schema change. After updating, render.
+- Rewrite the answers in `notes/angon_patterns.json`: `yes` → `now`, `no` → `not-now`, `mute` → `never`. Delete
+  `feedback:<category>` entries (the signal is gone). Until then the status shows `Patterns unavailable: ...`.
+- The pattern hook is active only in sessions started after the render (Claude Code reads hooks at startup); this
+  also held for 0.10.0.
+
 ## [0.10.0] - 2026-11-24
 M8 user adaptation: the tooling notices repeated work and offers to turn it into a project skill, and you can build
-your own skills without a fork. ADR 0025 "Pattern detection: argument-free keys, consent, project-owned decisions".
+your own skills without a fork. ADR 0025 "Pattern proposals: deterministic counters, consent, decisions outside
+state".
 
 ### Added
 - Own skills (task #0163): the how-to `docs/how-to/own-skill.md` and the recipes `recipes/command-skill` and
@@ -25,7 +60,7 @@ your own skills without a fork. ADR 0025 "Pattern detection: argument-free keys,
   (`mute` is final, `no` resets the counters), `patterns.py show` lists counters and decisions. `tasks.py stats
   --json` carries a `patterns` block.
 - Eval scenario `pattern_to_skill` (task #0166): a repeated command, the owner's `yes`, a skill built from the
-  recipe in `angon_local/`. Built and dry-run checked; not run yet.
+  recipe in `angon_local/`. Dry-run checked, then run once before the tag (k=1, PASS 5/5).
 
 ### Changed
 - The preset `recommended` includes the package `adaptation` (task #0164).
