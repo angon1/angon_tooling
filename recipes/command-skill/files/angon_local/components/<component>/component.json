@@ -1,0 +1,7 @@
+{
+  "description": "<description>",
+  "requires": [],
+  "skills": {
+    "<skill-name>": "<routing-row>"
+  }
+}

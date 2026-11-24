@@ -39,12 +39,16 @@
     "openspec": {
       "description": "OpenSpec change flow (needs the openspec CLI)",
       "components": ["openspec"]
+    },
+    "adaptation": {
+      "description": "Notices repeated commands and MCP use and offers to turn them into a project skill",
+      "components": ["patterns"]
     }
   },
   "presets": {
     "recommended": {
       "description": "Everything a typical project needs",
-      "packages": ["tasks", "guards", "specialists", "maps", "docs", "environment", "services"]
+      "packages": ["tasks", "guards", "specialists", "maps", "docs", "environment", "services", "adaptation"]
     }
   }
 }

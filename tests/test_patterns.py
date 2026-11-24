@@ -1,0 +1,378 @@
+"""Pattern counters: the argument-free key rule and the PostToolUse hook that counts it (ADR 0025, task #0164)."""
+import json
+
+import pytest
+
+from angon import patterns
+from conftest import git_repo
+
+HOOK = "pattern_count.py"
+TEST_CMD = "uv run --no-project --python 3.13 --with pytest pytest -q tests"
+SKIPS = [TEST_CMD, "uv run pytest"]
+
+
+@pytest.mark.parametrize("command, key", [
+    ("make test-api", "make test-api"),
+    ("FOO=1 npm run e2e --watch", "npm run"),
+    ("cd web && pnpm build", "pnpm build"),
+    ("cd web; npm run lint -- --fix", "npm run"),
+    ("npm run e2e 2>&1 | tail -20", "npm run"),
+    ("curl https://u@host/x", "curl"),
+    ("docker compose up -d api", "docker compose"),
+    ("/usr/local/bin/terraform plan -out x", "terraform plan"),
+    ("TOKEN=abc ./scripts/deploy.sh staging", "deploy.sh staging"),
+    ("npx playwright@1.4 test", "npx"),
+    ("python3 manage.py migrate", "python3 manage.py"),
+    ('python3 -c "print(1)"', None),
+    ("python3 - <<'EOF'\nprint(1)\nEOF", None),
+    ("git status", None),
+    ("gh pr view 12", None),
+    ("ls -la | head", None),
+    ("sudo apt install x", None),
+    ("python3 .claude/angon/bin/tasks.py next", None),
+    ("python3 angon_tooling/scripts/angon.py render", None),
+    ("make up", None),
+    ("make logs s=api n=50", None),
+    (TEST_CMD + " -k x", None),
+    (TEST_CMD, None),
+    ("uv run --no-project --python 3.12 --with pytest pytest -q tests", "uv run"),
+    (".claude/angon/bin/envrun api -- npm run dev", "npm run"),
+    (".claude/angon/bin/envrun api -- FOO=1 uv run pytest", None),
+    ("uv run pytestx", "uv run"),
+    ('"$HOME/bin/tool" x', None),
+    ("(cd x && make)", None),
+    ("Rscript a.R", None),
+    ("", None),
+    ("   \n", None),
+    ("kubectl deploy-prod-key123", "kubectl deploy-prod-key123"),  # the documented gap of ADR 0025
+])
+def test_bash_key_table(command, key):
+    assert patterns.bash_key(command, SKIPS) == key
+
+
+@pytest.mark.parametrize("tool, key", [
+    ("mcp__playwright__browser_click", "mcp__playwright"),
+    ("mcp__claude_ai_Claude_Docs__batch", "mcp__claude_ai_Claude_Docs"),
+    ("mcp__angon-shop_ro__query", None),
+    ("mcp__", None),
+    ("Read", None),
+    ("Edit", None),
+])
+def test_mcp_and_other_tools(tmp_path, tool, key):
+    assert patterns.key_of({"tool_name": tool, "tool_input": {}}, str(tmp_path)) == key
+
+
+def test_bash_key_of_reads_the_repo_commands_from_the_config(tmp_path):
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude/angon.config.json").write_text(json.dumps(
+        {"repos": [{"name": "a", "test_command": "npm test", "lint_command": None}, {"name": "b"}]}))
+    event = {"tool_name": "Bash", "tool_input": {"command": "npm test -- --watch"}}
+    assert patterns.key_of(event, str(tmp_path)) is None
+    event["tool_input"]["command"] = "npm testx"
+    assert patterns.key_of(event, str(tmp_path)) == "npm testx"
+
+
+def test_record_counts_calls_and_distinct_sessions(tmp_path):
+    path = tmp_path / "state" / "patterns.json"
+    for sid, day in [("s1", "2026-11-20"), ("s1", "2026-11-20"), ("s2", "2026-11-21"), ("s1", "2026-11-22"),
+                     ("s3", "2026-11-24")]:
+        patterns.record(str(path), "npm run", sid, day)
+    data = json.loads(path.read_text())
+    entry = data["keys"]["npm run"]
+    assert data["version"] == 1
+    assert (entry["calls"], entry["sessions"], entry["first"], entry["last"]) == (5, 3, "2026-11-20", "2026-11-24")
+    assert len(entry["recent"]) <= patterns.RING
+    patterns.record(str(path), "npm run", "s4", "2026-11-24")
+    patterns.record(str(path), "npm run", "s1", "2026-11-24")  # fell out of the ring: counted again (approximate)
+    entry = json.loads(path.read_text())["keys"]["npm run"]
+    assert entry["sessions"] == 5 and len(entry["recent"]) == patterns.RING
+    assert not list(path.parent.glob("*.tmp"))
+
+
+def test_session_ids_are_stored_short(tmp_path):
+    path = tmp_path / "patterns.json"
+    patterns.record(str(path), "make x", "0123456789abcdef-long-session-id", "2026-11-24")
+    assert "long-session-id" not in path.read_text()
+
+
+def test_record_caps_keys(tmp_path, monkeypatch):
+    monkeypatch.setattr(patterns, "MAX_KEYS", 3)
+    path = str(tmp_path / "patterns.json")
+    for key, day in [("a", "2026-11-22"), ("b", "2026-11-20"), ("c", "2026-11-23"), ("d", "2026-11-24")]:
+        patterns.record(path, key, "s1", day)
+    assert sorted(json.loads(open(path).read())["keys"]) == ["a", "c", "d"]
+
+
+def render(project):
+    git_repo(project.root / "svc-api")
+    project.config(packages=["adaptation"], repos=[
+        {"name": "svc-api", "alias": "api", "path": "svc-api", "description": "API", "tech": ["python"],
+         "stacks": [], "test_command": "uv run pytest"}])
+    project.angon("render")
+
+
+def bash(command, sid="s1", **extra):
+    return {"hook_event_name": "PostToolUse", "session_id": sid, "tool_name": "Bash",
+            "tool_input": {"command": command}, **extra}
+
+
+def state(project):
+    return json.loads(project.read(".claude/angon/state/patterns.json"))["keys"]
+
+
+def test_hook_end_to_end(project):
+    render(project)
+    settings = json.loads(project.read(".claude/settings.json"))
+    assert {"matcher": "Bash|mcp__.*", "hooks": [{"type": "command", "command":
+            'python3 "$CLAUDE_PROJECT_DIR/.claude/angon/hooks/pattern_count.py"'}]} in settings["hooks"]["PostToolUse"]
+    events = [bash("FOO=1 npm run e2e --watch"), bash("npm run build", "s2"),
+              bash("npm run e2e", "s2", agent_id="sub1"),  # subagent calls count under the parent's session
+              bash("uv run pytest -x"), bash("git status"), bash("python3 .claude/angon/bin/tasks.py next"),
+              {"session_id": "s1", "tool_name": "mcp__playwright__browser_click", "tool_input": {"x": 1}},
+              {"session_id": "s1", "tool_name": "mcp__angon-shop_ro__query", "tool_input": {}}]
+    for event in events:
+        out = project.hook(HOOK, event)
+        assert (out.returncode, out.stdout, out.stderr) == (0, "", "")
+    keys = state(project)
+    assert sorted(keys) == ["mcp__playwright", "npm run"]
+    assert (keys["npm run"]["calls"], keys["npm run"]["sessions"]) == (3, 2)
+    text = project.read(".claude/angon/state/patterns.json")
+    assert not [w for w in ("e2e", "watch", "FOO", "build", "click") if w in text]
+
+
+@pytest.mark.parametrize("content", [None, "{", "[]", '{"version": 9, "keys": {"x": 1}}', '{"version": 1, "keys": []}'])
+def test_hook_missing_or_corrupt_state(project, content):
+    render(project)
+    path = project.root / ".claude/angon/state/patterns.json"
+    if content is not None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+    out = project.hook(HOOK, bash("make test-api"))
+    assert (out.returncode, out.stdout, out.stderr) == (0, "", "")
+    assert list(state(project)) == ["make test-api"]
+
+
+@pytest.mark.parametrize("stdin", ["not json", "[]", '{"tool_name": "Bash"}', '{"tool_name": "Bash", "tool_input": 3}'])
+def test_hook_bad_event(project, stdin):
+    from conftest import run
+    render(project)
+    out = run(["python3", str(project.root / ".claude/angon/hooks" / HOOK)], stdin=stdin,
+              env={"CLAUDE_PROJECT_DIR": str(project.root)}, check=False)
+    assert (out.returncode, out.stdout, out.stderr) == (0, "", "")
+    assert not project.exists(".claude/angon/state/patterns.json")
+
+
+def test_recommended_enables_patterns(project):
+    project.config(packages=["recommended"])
+    project.angon("render")
+    assert "patterns" in json.loads(project.read(".claude/angon/manifest.json"))["components"]
+
+
+# ---------------------------------------------------------------- proposals, decisions, export (task #0165)
+
+TODAY = "2026-11-25"
+BASH_LINE = ("Pattern: `make test-api` ran 12 times in 3 sessions. Ask the user once whether to make it a project "
+             "skill (recipe: angon_tooling/recipes/command-skill/README.md); record the answer: "
+             "`python3 .claude/angon/bin/patterns.py decide \"make test-api\" yes|no|mute` (no = not now, mute = never).")
+MCP_LINE = ("Pattern: MCP server `playwright` was used 7 times in 3 sessions. Ask the user once whether to make a "
+            "project skill around it (recipe: angon_tooling/recipes/mcp-skill/README.md); record the answer: "
+            "`python3 .claude/angon/bin/patterns.py decide \"mcp__playwright\" yes|no|mute` (no = not now, "
+            "mute = never).")
+FEEDBACK_LINE = ("Pattern: 6 tooling feedback entries [hook] in 30 days. Ask the user once whether to fix it with a "
+                 "local override (angon_local/, see .claude/rules/angon-tooling.md; own skills: "
+                 "angon_tooling/docs/how-to/own-skill.md) or report it upstream; record the answer: "
+                 "`python3 .claude/angon/bin/patterns.py decide \"feedback:hook\" yes|no|mute` (no = not now, "
+                 "mute = never).")
+
+
+def entry(calls, sessions, last=TODAY, first="2026-11-20"):
+    return {"calls": calls, "sessions": sessions, "recent": ["a"], "first": first, "last": last}
+
+
+def seed(root, keys=None, decisions=None, feedback=None):
+    if keys is not None:
+        (root / ".claude/angon/state").mkdir(parents=True, exist_ok=True)
+        (root / patterns.STATE_REL).write_text(json.dumps({"version": 1, "keys": keys}))
+    if decisions is not None:
+        (root / "notes").mkdir(exist_ok=True)
+        text = decisions if isinstance(decisions, str) else json.dumps({"version": 1, "decisions": decisions})
+        (root / patterns.DECISIONS_REL).write_text(text)
+    if feedback is not None:
+        (root / "notes").mkdir(exist_ok=True)
+        (root / "notes/angon_feedback.md").write_text("# Feedback\n" + "".join(
+            f"- {day} [{cat}] something happened → a fix\n" for day, cat in feedback))
+
+
+def lines(root):
+    return patterns.pattern_lines(str(root), TODAY)
+
+
+@pytest.mark.parametrize("keys, expected", [
+    ({"make test-api": entry(12, 3)}, [BASH_LINE]),
+    ({"make test-api": entry(9, 3)}, []),
+    ({"make test-api": entry(12, 2)}, []),
+    ({"mcp__playwright": entry(7, 3)}, [MCP_LINE]),
+    ({"mcp__playwright": entry(3, 2)}, []),
+    ({"make test-api": entry(12, 3, last="2026-10-25")}, []),  # idle for more than 30 days: the hook keeps the file young
+    ({"make test-api": entry(12, 3, last="2026-10-26")}, [BASH_LINE]),
+])
+def test_pick_thresholds(tmp_path, keys, expected):
+    seed(tmp_path, keys)
+    assert lines(tmp_path) == expected
+
+
+def test_pick_more_sessions_wins(tmp_path):
+    seed(tmp_path, {"npm run": entry(40, 3), "make test-api": entry(12, 4), "uv run": entry(50, 4)})
+    assert lines(tmp_path)[0].startswith("Pattern: `uv run` ran 50 times in 4 sessions.")
+    seed(tmp_path, {"b x": entry(12, 3), "a x": entry(12, 3)})
+    assert lines(tmp_path)[0].startswith("Pattern: `a x`")
+
+
+def test_decided_keys(tmp_path):
+    keys = {"make test-api": entry(12, 3), "npm run": entry(11, 3)}
+    seed(tmp_path, keys, {"make test-api": {"answer": "mute", "date": TODAY}, "npm run": {"answer": "yes", "date": TODAY}})
+    assert lines(tmp_path) == []
+    seed(tmp_path, keys, {"make test-api": {"answer": "no", "date": TODAY}, "npm run": {"answer": "yes", "date": TODAY}})
+    assert lines(tmp_path) == [BASH_LINE]
+
+
+def test_feedback_signal(tmp_path):
+    recent = [("2026-11-2%d" % i, "hook") for i in range(6)]
+    seed(tmp_path, {}, feedback=recent + [("2026-11-01", "skill")] * 4 + [("2026-09-01", "rule")] * 9)
+    assert lines(tmp_path) == [FEEDBACK_LINE]
+    seed(tmp_path, {"make test-api": entry(12, 3)})
+    assert lines(tmp_path) == [BASH_LINE]  # a pending Bash/MCP proposal wins
+    seed(tmp_path, {}, {"feedback:hook": {"answer": "no", "date": "2026-11-22"}})
+    assert lines(tmp_path) == []  # only 3 entries after the `no`
+    seed(tmp_path, {}, {}, feedback=[("2026-11-24", "other")] * 5)
+    assert lines(tmp_path)[0].startswith("Pattern: 5 tooling feedback entries [other] in 30 days.")
+    seed(tmp_path, {}, {}, feedback=[("2026-11-24", "other")] * 4 + [("2026-10-25", "other")])
+    assert lines(tmp_path) == []
+
+
+def test_broken_decisions_file_raises(tmp_path):
+    seed(tmp_path, {"make test-api": entry(12, 3)}, "{nope")
+    with pytest.raises(ValueError, match="notes/angon_patterns.json is not valid"):
+        lines(tmp_path)
+
+
+def cli(root, *args):
+    from conftest import run
+    return run(["python3", str(root / ".claude/angon/bin/patterns.py"), *args], cwd=root,
+               env={"CLAUDE_PROJECT_DIR": str(root)}, check=False)
+
+
+def files(root):
+    return {p.relative_to(root).as_posix(): p.stat().st_mtime_ns for p in root.rglob("*") if p.is_file()}
+
+
+def test_decide_cli(project):
+    render(project)
+    seed(project.root, {"make test-api": entry(12, 3), "npm run": entry(3, 1)})
+    before = files(project.root)
+    out = cli(project.root, "decide", "make test-api", "mute")
+    assert out.returncode == 0 and out.stdout == "recorded: make test-api → mute\n"
+    out = cli(project.root, "decide", "npm run", "no")
+    assert out.stdout == "recorded: npm run → no; counters reset\n"
+    out = cli(project.root, "decide", "pnpm x", "yes")
+    assert out.stdout == "recorded: pnpm x → yes; note: no counters for pnpm x\n"
+    assert cli(project.root, "decide", "feedback:hook", "yes").stdout == "recorded: feedback:hook → yes\n"
+    data = json.loads(project.read(patterns.DECISIONS_REL))
+    assert data["version"] == 1 and data["decisions"]["make test-api"]["answer"] == "mute"
+    assert {k: v["answer"] for k, v in data["decisions"].items()} == {
+        "make test-api": "mute", "npm run": "no", "pnpm x": "yes", "feedback:hook": "yes"}
+    assert list(state(project)) == ["make test-api"]
+    after = files(project.root)
+    assert {r for r in after if after[r] != before.get(r)} == {patterns.DECISIONS_REL, patterns.STATE_REL}
+    assert cli(project.root, "decide", "x", "maybe").returncode == 2
+    (project.root / patterns.DECISIONS_REL).write_text("{nope")
+    out = cli(project.root, "decide", "x", "mute")
+    assert out.returncode == 1 and "notes/angon_patterns.json is not valid" in out.stderr
+    assert project.read(patterns.DECISIONS_REL) == "{nope"
+
+
+def test_show_cli(project):
+    render(project)
+    seed(project.root, {"make test-api": entry(12, 3), "npm run": entry(3, 1)},
+         {"npm run": {"answer": "no", "date": TODAY}})
+    out = cli(project.root, "show")
+    assert out.returncode == 0
+    assert "* make test-api" in out.stdout and "npm run" in out.stdout and "no" in out.stdout
+
+
+def status_out(project, sid="s9"):
+    return project.hook("session_status.py", {"session_id": sid, "source": "startup"}).stdout
+
+
+def use(project, command, sessions=("s1", "s2", "s3"), calls=12):
+    for i in range(calls):
+        project.hook(HOOK, bash(command, sessions[i % len(sessions)]))
+
+
+def pattern_count(out):
+    return [ln for ln in out.splitlines() if ln.startswith("Pattern:")]
+
+
+def test_one_proposal_and_mute_is_final(project):
+    import os
+    render(project)
+    use(project, "make test-api", calls=9)
+    assert pattern_count(status_out(project)) == []  # below the threshold
+    use(project, "make test-api", calls=3)
+    found = pattern_count(status_out(project))
+    assert len(found) == 1 and found[0].startswith("Pattern: `make test-api` ran 12 times in 3 sessions.")
+    assert cli(project.root, "decide", "make test-api", "mute").returncode == 0
+    assert pattern_count(status_out(project)) == []
+    path = project.root / patterns.STATE_REL
+    old = path.stat().st_mtime - 8 * 86400
+    os.utime(path, (old, old))
+    project.angon("render")
+    assert not path.exists()  # pruned
+    use(project, "make test-api")
+    assert pattern_count(status_out(project)) == []
+
+
+def test_no_returns_after_crossing_again(project):
+    render(project)
+    use(project, "make test-api")
+    assert len(pattern_count(status_out(project))) == 1
+    cli(project.root, "decide", "make test-api", "no")
+    assert pattern_count(status_out(project)) == []
+    use(project, "make test-api")
+    assert len(pattern_count(status_out(project))) == 1
+
+
+def test_status_with_a_broken_decisions_file(project):
+    render(project)
+    use(project, "make test-api")
+    seed(project.root, decisions="{nope")
+    out = status_out(project)
+    assert out.startswith("[angon status]") and "Tasks in progress" in out and "Repos:" in out
+    assert [ln for ln in out.splitlines() if ln.startswith("Patterns unavailable: ")] and not pattern_count(out)
+
+
+def test_package_off_no_line(project):
+    project.config(packages=["tasks"])
+    project.angon("render")
+    seed(project.root, {"make test-api": entry(12, 3)})
+    assert pattern_count(status_out(project)) == []
+
+
+def test_permissions_allow_the_cli(project):
+    project.config(packages=["guards", "adaptation"])
+    project.angon("render")
+    allow = json.loads(project.read(".claude/settings.json"))["permissions"]["allow"]
+    assert "Bash(python3 .claude/angon/bin/patterns.py show)" in allow
+    assert "Bash(python3 .claude/angon/bin/patterns.py decide *)" in allow
+
+
+def test_stats_json_patterns_block(project):
+    render(project)
+    seed(project.root, {"npm run": entry(12, 3)}, {"make test-api": {"answer": "mute", "date": TODAY}})
+    out = project.tasks("stats", "--json")
+    assert json.loads(out.stdout)["patterns"] == {
+        "keys": {"npm run": {"calls": 12, "sessions": 3, "first": "2026-11-20", "last": TODAY}},
+        "decisions": {"make test-api": {"answer": "mute", "date": TODAY}}}
+    seed(project.root, decisions="{nope")
+    block = json.loads(project.tasks("stats", "--json").stdout)["patterns"]
+    assert block["decisions"] is None and "not valid" in block["error"]

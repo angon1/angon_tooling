@@ -5,12 +5,14 @@
 .claude/angon/bin/dbmcp = components/db/bin/dbmcp
 .claude/angon/bin/envrun = components/env/bin/envrun
 .claude/angon/bin/fresh_main.py = components/tasks/bin/fresh_main.py
+.claude/angon/bin/patterns.py = components/patterns/bin/patterns.py
 .claude/angon/bin/prchecks = components/tasks/bin/prchecks
 .claude/angon/bin/roadmap.py = components/tasks/bin/roadmap.py
 .claude/angon/bin/tasks.py = tests/golden/playground/angon_local/components/tasks/bin/tasks.py
 .claude/angon/hooks/context_monitor.py = components/handoff/hooks/context_monitor.py
 .claude/angon/hooks/env_guard.py = components/env/hooks/env_guard.py
 .claude/angon/hooks/git_guard.py = components/git-guard/hooks/git_guard.py
+.claude/angon/hooks/pattern_count.py = components/patterns/hooks/pattern_count.py
 .claude/angon/hooks/report_capture.py = components/tasks/hooks/report_capture.py
 .claude/angon/hooks/session_status.py = components/session-status/hooks/session_status.py
 .claude/angon/hooks/tmp_guard.py = components/tmp-guard/hooks/tmp_guard.py
@@ -50,6 +52,7 @@
 .claude/angon/lib/angon/options.py = angon/options.py
 .claude/angon/lib/angon/overlay.py = angon/overlay.py
 .claude/angon/lib/angon/packages.py = angon/packages.py
+.claude/angon/lib/angon/patterns.py = angon/patterns.py
 .claude/angon/lib/angon/prs.py = angon/prs.py
 .claude/angon/lib/angon/render/__init__.py = angon/render/__init__.py
 .claude/angon/lib/angon/render/commands.py = angon/render/commands.py

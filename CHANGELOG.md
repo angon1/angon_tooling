@@ -6,6 +6,38 @@ version.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-24
+M8 user adaptation: the tooling notices repeated work and offers to turn it into a project skill, and you can build
+your own skills without a fork. ADR 0025 "Pattern detection: argument-free keys, consent, project-owned decisions".
+
+### Added
+- Own skills (task #0163): the how-to `docs/how-to/own-skill.md` and the recipes `recipes/command-skill` and
+  `recipes/mcp-skill` (a skeleton for `angon_local/components/<component>/`, rendered on the shop fixture by
+  `tests/test_recipes.py`). README section "Your own skills".
+- Component `patterns` in the new package `adaptation` (task #0164, ADR 0025): a PostToolUse hook counts Bash
+  commands and MCP servers under argument-free keys (`npm run`, `mcp__playwright`) in
+  `.claude/angon/state/patterns.json` (calls, distinct sessions, first and last day; no argument, path or env
+  value). Shell basics, git, angon's own commands and the repos' test and lint commands are not counted. The
+  package is off without the component and leaves nothing behind.
+- Proposals (task #0165): at session start `[angon status]` carries at most one `Pattern:` line, a key with >= 3
+  sessions and >= 10 calls (an MCP server: >= 3 sessions) seen in the last 30 days, else a feedback category with
+  >= 5 entries in 30 days. `patterns.py decide <key> yes|no|mute` records the answer in `notes/angon_patterns.json`
+  (`mute` is final, `no` resets the counters), `patterns.py show` lists counters and decisions. `tasks.py stats
+  --json` carries a `patterns` block.
+- Eval scenario `pattern_to_skill` (task #0166): a repeated command, the owner's `yes`, a skill built from the
+  recipe in `angon_local/`. Built and dry-run checked; not run yet.
+
+### Changed
+- The preset `recommended` includes the package `adaptation` (task #0164).
+
+### Migration from 0.9.x
+No schema change. After updating, render.
+- A config that uses the preset `recommended` gets `adaptation` on the next render.
+- A config with an explicit package list opts in by adding `"adaptation"` to `packages`.
+- Nothing needs moving. `notes/angon_patterns.json` is project-owned: render never prunes it.
+- In a project with many feedback entries (>= 5 in one category within 30 days) a feedback proposal appears at once
+  at the next session start; answer `mute` to end it for good.
+
 ## [0.9.1] - 2026-11-24
 Fixes from the Opus review of M6 (task #0162). No config or schema change.
 

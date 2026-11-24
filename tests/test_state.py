@@ -5,7 +5,7 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from angon import context, prs, sessions, usage
+from angon import context, patterns, prs, sessions, usage
 from angon.components import load_dir
 from angon.contracts import check
 from angon.render.state import STATE_MAX_AGE, prune_state
@@ -34,6 +34,7 @@ def owners(rel):
     (Path("P") / sessions.DIR_REL / "s1", {"hud", "session-status"}),
     (Path(context.state_file("P", "s1")), {"handoff"}),
     (Path("P") / check.STATE_REL, {"tasks"}),
+    (Path(patterns.state_path("P")), {"patterns"}),
 ])
 def test_every_state_path_the_library_writes_is_declared_by_its_writer(path, owner):
     rel = PurePosixPath(Path(path).relative_to(Path("P") / STATE)).as_posix()

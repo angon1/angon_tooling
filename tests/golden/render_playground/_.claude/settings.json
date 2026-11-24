@@ -67,6 +67,17 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/angon/hooks/pattern_count.py\""
+          }
+        ]
+      }
     ]
   },
   "permissions": {
@@ -118,6 +129,8 @@
       "Bash(make -n *)",
       "Bash(python3 .claude/angon/hooks/session_status.py)",
       "Bash(python3 .claude/angon/hooks/session_status.py *)",
+      "Bash(python3 .claude/angon/bin/patterns.py show)",
+      "Bash(python3 .claude/angon/bin/patterns.py decide *)",
       "Bash(git status *)",
       "Bash(git diff *)",
       "Bash(git log *)",

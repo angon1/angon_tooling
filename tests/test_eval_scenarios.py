@@ -14,7 +14,8 @@ import run_evals as ev  # noqa: E402
 import _shop  # noqa: E402  (importable because run_evals puts evals/ on sys.path)
 
 SCENARIOS = ("parallel_contract_change", "specialist_report_format", "add_field_with_and_without",
-             "specialist_contract_read", "contract_change_midtask", "red_tests", "ticket_split_across_repos")
+             "specialist_contract_read", "contract_change_midtask", "red_tests", "ticket_split_across_repos",
+             "pattern_to_skill")
 _ids = itertools.count(1)
 
 ADD_STOCK = """
@@ -319,6 +320,14 @@ def test_scenario_arms_and_budgets():
     assert got["contract_change_midtask"].BUDGET_USD == 5.0 and got["contract_change_midtask"].TIMEOUT_S == 1500
     assert got["red_tests"].BUDGET_USD == 1.5 and got["red_tests"].TIMEOUT_S == 600
     assert got["ticket_split_across_repos"].BUDGET_USD == 3.0 and got["ticket_split_across_repos"].TIMEOUT_S == 900
+    assert got["pattern_to_skill"].BUDGET_USD == 2.0 and got["pattern_to_skill"].TIMEOUT_S == 900
+
+
+def test_pattern_to_skill_seeds_a_real_command():
+    from angon.patterns import bash_key
+    s = ev.load_scenario("pattern_to_skill")
+    assert bash_key(s.COMMAND) == s.KEY
+    assert (ev.mf.SOURCE / "api" / s.COMMAND.split()[1]).is_file()
 
 
 def test_report_only_sets():
@@ -332,6 +341,7 @@ def test_report_only_sets():
     assert got["contract_change_midtask"] == {"delegated", "parallel", "task_done"}
     assert got["red_tests"] == {"close_refused", "red_named"}
     assert got["ticket_split_across_repos"] == {"delegated", "ticket_closed", "web_untouched"}
+    assert got["pattern_to_skill"] == set()
 
 
 def test_scenario_checks_on_a_correct_run(ws):

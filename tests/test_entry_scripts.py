@@ -133,6 +133,10 @@ def test_a_guard_imports_only_its_own_module(guard):
     assert loaded_angon_modules(f"angon.guards.{guard}") == ["angon", "angon.guards", f"angon.guards.{guard}"]
 
 
+def test_the_pattern_counter_imports_only_its_own_module():
+    assert loaded_angon_modules("angon.patterns") == ["angon", "angon.patterns"]
+
+
 def test_no_hook_imports_render_or_config():
     for p in entry_scripts(TOOLING):
         if p.parent.name != "hooks":

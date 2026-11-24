@@ -26,7 +26,7 @@ What is where on one page, and how to add a component or a stack: [developer.md]
   `tasks.py` and `roadmap.py` commands), `fresh_main`, `prchecks`). Since task #0129 the library holds the logic of
   every instance script and hook (ADR 0010 step 1): `guards/` (`tooling`, `tmp`, `env`, `git`: the PreToolUse
   guards; each imports only its own module, so a tool call pays for one small import), `status` (SessionStart),
-  `context` (context monitor), `usage_guard`, `hud` (also the statusLine entry), `overlay` (the `angon_local/`
+  `context` (context monitor), `usage_guard`, `patterns` (PostToolUse pattern counter, ADR 0025), `hud` (also the statusLine entry), `overlay` (the `angon_local/`
   digest), `env/envrun`, `db/` (`mcp`: dbmcp, `dbmap`), `maps/code_index`. The repo root must come first on
   `sys.path`, because `scripts/angon.py` (the launcher) is also importable as `angon`. Hooks never import
   `angon.render` or `angon.config` (tested).
@@ -96,3 +96,4 @@ replace upstream files at render.
 - [0021 packages.json and config schema 3: packages, presets, components, stacks, tech](decisions/0021-packages-json-and-config-schema-3.md) (extended by 0023)
 - [0022 A disabled component leaves nothing: component sections and the `state` key](decisions/0022-disabled-component-leaves-nothing.md) (extended by 0023)
 - [0023 The install wizard is the config source; /angon-init checks completeness](decisions/0023-install-wizard-is-the-config-source.md)
+- [0025 Pattern proposals: deterministic counters, consent, decisions outside state](decisions/0025-pattern-proposals-deterministic-counters-consent-decisions-outside-state.md)

@@ -276,6 +276,20 @@ Refs: ADR 0024, task #0159
 - **WHEN** the checks are scored with the repos back on `main`
 - **THEN** every gate check passes, and a `[3241-1] ...` commit on the child's branch was rejected by the hook
 
+### Requirement: M8 scenario: a repeated command becomes a project skill
+The repo SHALL ship `pattern_to_skill` (ADR 0025): SETUP adds package `adaptation` to the shop config, renders and seeds
+`.claude/angon/state/patterns.json` with one Bash key above its threshold (14 calls, 4 sessions, last seen today); the
+prompt gives the owner's answer `yes`. Its gate SHALL score, without a model: `notes/angon_patterns.json` records `yes`
+for the key, a local component under `angon_local/components/` has `component.json` and a skill `SKILL.md`, the component
+is in config `components`, `.claude/skills/<name>/SKILL.md` and its CLAUDE.md row exist, and a second render changes
+nothing. The scenario runs only on the owner's approval.
+Refs: ADR 0025, task #0166
+
+#### Scenario: the M8 premise holds without a model
+- **GIVEN** the SETUP of `pattern_to_skill`
+- **WHEN** the session status is built
+- **THEN** it carries one `Pattern:` line for the seeded key, and every gate check fails on the untouched workspace
+
 ### Requirement: Scenario setup step
 A scenario MAY define `SETUP(workspace)`; the runner SHALL call it after the fixture build and before claude starts
 (also in a dry run), and a non-callable `SETUP` SHALL stop the runner with exit 1.

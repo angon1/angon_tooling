@@ -46,6 +46,7 @@
 .claude/angon/lib/angon/options.py = angon/options.py
 .claude/angon/lib/angon/overlay.py = angon/overlay.py
 .claude/angon/lib/angon/packages.py = angon/packages.py
+.claude/angon/lib/angon/patterns.py = angon/patterns.py
 .claude/angon/lib/angon/prs.py = angon/prs.py
 .claude/angon/lib/angon/render/__init__.py = angon/render/__init__.py
 .claude/angon/lib/angon/render/commands.py = angon/render/commands.py
