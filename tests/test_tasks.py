@@ -829,9 +829,10 @@ def test_new_materials_moves_the_folder_and_records_it(cfg_proj):
     assert f"- materials/ (moved from {src})" in (d / "memo.md").read_text().split("## Context", 1)[1]
 
 
-@pytest.mark.parametrize("where", ["missing", "svc-api/notes", "tasks/stuff", "."])
+@pytest.mark.parametrize("where", ["missing", "svc-api/notes", "tasks/stuff", ".", ".claude", "notes", "svc-api"])
 def test_new_materials_refuses_and_creates_nothing(cfg_proj, where):
-    """A missing folder, one inside a repo or tasks/, or one holding project_dir is refused before anything exists."""
+    """A missing folder, one inside a repo or tasks/, one holding project_dir or a top-level dir of project_dir
+    (tooling, repo, notes, docs) is refused before anything exists."""
     (cfg_proj.root / "tasks").mkdir(exist_ok=True)
     if where != "missing":
         (cfg_proj.root / where).mkdir(parents=True, exist_ok=True)
@@ -840,6 +841,22 @@ def test_new_materials_refuses_and_creates_nothing(cfg_proj, where):
     assert not list((cfg_proj.root / "tasks").glob("0001_*"))
     if where != "missing":
         assert (cfg_proj.root / where).is_dir()
+
+
+def test_new_materials_takes_a_subfolder_of_a_top_level_dir(cfg_proj):
+    src = cfg_proj.root / "notes/inbox/x"
+    src.mkdir(parents=True)
+    (src / "a.md").write_text("a")
+    out = json.loads(cfg_proj.tasks("new", "--slug", "x", "--materials", str(src)).stdout)
+    assert (cfg_proj.root / out["task_dir"] / "materials/a.md").exists() and not src.exists()
+
+
+@pytest.mark.parametrize("status", ["in_progress", "blocked"])
+def test_next_is_not_done_while_work_is_in_progress_or_blocked(proj, status):
+    new(proj, "w", "--status", "in_progress")
+    if status == "blocked":
+        proj.tasks("update", "1", "--status", "blocked")
+    assert "message" not in json.loads(proj.tasks("next").stdout)
 
 
 def test_next_on_an_empty_queue_says_backlog_done(proj):

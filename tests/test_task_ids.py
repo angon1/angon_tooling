@@ -164,6 +164,16 @@ def test_new_batch_under_ticket_parent_id(project):
             {"ref": 1, "slug": "d", "depends_on": ["7"]}]})
 
 
+def test_new_batch_child_external_ref_must_match_ticket_and_creates_nothing(project):
+    new(project, "parent", ticket="3241", status="planned")
+    before = listing(project)
+    with pytest.raises(TaskError, match="external_ref"):
+        ops.new_batch(project / "tasks", project, {"parent_id": "3241", "tasks": [
+            {"ref": 1, "slug": "a", "type": "feature", "repos": ["api"]},
+            {"ref": 2, "slug": "b", "type": "feature", "repos": ["api"], "external_ref": "JB-9"}]})
+    assert listing(project) == before
+
+
 def test_mixed_ids_in_map_status_next_and_hud(project):
     root = project / "tasks"
     new(project, "local", status="planned")

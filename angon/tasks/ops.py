@@ -8,7 +8,7 @@ from pathlib import Path
 
 from angon.contracts import check, registry
 from angon.tasks import gate
-from angon.tasks.graph import after_close, ancestors, check_contracts, check_links, queue
+from angon.tasks.graph import after_close, ancestors, check_contracts, check_links, queue, work_parents
 from angon.tasks.mapfile import build_map
 from angon.tasks.store import (FINISHED, ID_RE, PLANNING_TYPES, SOURCES, TaskError, all_meta, append_to_section,
                                check_model, check_type, create_task, derive_branch, find_task, id_key, load_config,
@@ -100,15 +100,17 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
 
 
 def check_materials(tasks_root, project_dir, cfg, materials):
-    """The resolved materials folder; a missing one, one inside a repo or tasks/, or one holding project_dir is
-    refused (moving it would take tracked or task files along)."""
+    """The resolved materials folder; a missing one, one inside a repo or tasks/, one holding project_dir or a direct
+    child of project_dir (tooling, repo, notes, docs) is refused (moving it would take tracked, task or tooling
+    files along)."""
     src = Path(materials).resolve()
     if not src.is_dir():
         raise TaskError(f"--materials {materials}: not a folder")
     roots = [tasks_root.resolve(), *(gate.repo_path(project_dir, cfg, r["name"]).resolve() for r in cfg.get("repos", []))]
-    if Path(project_dir).resolve().is_relative_to(src) or any(src.is_relative_to(r) for r in roots):
-        raise TaskError(f"--materials {materials}: inside a repo or tasks/ (or holding project_dir); "
-                        "use a folder of its own")
+    root = Path(project_dir).resolve()
+    if root.is_relative_to(src) or src.parent == root or any(src.is_relative_to(r) for r in roots):
+        raise TaskError(f"--materials {materials}: inside a repo or tasks/, or holding or directly inside "
+                        "project_dir; use a subfolder (e.g. notes/inbox/x) or a folder outside project_dir")
     return src
 
 
@@ -131,6 +133,7 @@ def rewrite_plan_refs(tasks_root, ids):
 
 def _validate_batch(tasks_root, cfg, plan, children):
     """Check the whole plan (parent, slugs, types, refs, deps, repos) before anything is created."""
+    parent_ticket = None
     if plan.get("parent"):
         p = plan["parent"]
         if set(p) - BATCH_KEYS - {"status"} or not p.get("slug"):
@@ -139,7 +142,7 @@ def _validate_batch(tasks_root, cfg, plan, children):
         slugify(p["slug"])
         check_type(cfg, p.get("type", "feature"), "parent: ")
     elif plan.get("parent_id"):
-        find_task(tasks_root, str(plan["parent_id"]))
+        parent_ticket = ticket_of(read_meta(find_task(tasks_root, str(plan["parent_id"]))))
     refs = set()
     holders = all_meta(tasks_root)  # tasks a contract_ref may point at; plan refs join as they are checked
     for i, t in enumerate(children):
@@ -156,6 +159,9 @@ def _validate_batch(tasks_root, cfg, plan, children):
         slugify(t["slug"])
         check_type(cfg, t.get("type"), f"{where}: ")
         check_model(t.get("model"), f"{where}: ")
+        if parent_ticket and t.get("external_ref") not in (None, parent_ticket):
+            raise TaskError(f"{where}: a task under ticket {parent_ticket} has external_ref {parent_ticket}, "
+                            f"not {t['external_ref']!r}")
         if not isinstance(t.get("depends_on", []), list):
             raise TaskError(f"{where}: 'depends_on' must be a list")
         for dep in t.get("depends_on", []):
@@ -356,7 +362,9 @@ def next_report(tasks_root, project_dir, parent=None):
     # ready: dependencies done; parallel: the subset that can start now together (graph.queue); held: why the rest not
     out = {"next": nxt, "ready": q["ready"], "parallel": q["parallel"], "held": q["held"], "waiting": q["waiting"],
            "needs_planning": q["needs_planning"], "ideas": q["ideas"], "replan": q["replan"]}
-    if not (q["ready"] or q["waiting"] or q["needs_planning"] or q["replan"]):  # ideas are not queue
+    busy = any(m.get("status") in ("in_progress", "blocked") and m.get("type") not in PLANNING_TYPES
+               and m["id"] not in work_parents(metas) for m in metas.values())
+    if not (q["ready"] or q["waiting"] or q["needs_planning"] or q["replan"] or busy):  # ideas are not queue
         out["message"] = "backlog done, waiting for new tasks"
     return out
 
