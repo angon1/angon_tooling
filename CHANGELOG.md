@@ -6,6 +6,21 @@ version.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-11-24
+Fixes from the Opus review of M6 (task #0162). No config or schema change.
+
+### Fixed
+- `discover` proposes the separator the history uses after the ticket (`JB-12 fix` gives `JB-{ticket} {short
+  description}`, `JB-12: fix` the colon form, also for `[JB-12]`), so the commit-msg hook accepts the history it
+  was derived from.
+- `tasks.py new --materials` refuses a direct child of project_dir (`.claude`, `angon_tooling`, `notes`, `docs`, a
+  repo dir); use a subfolder such as `notes/inbox/x` or a folder outside project_dir.
+- `tasks.py new-batch` rejects a child `external_ref` that differs from the ticket under a ticket task before
+  anything is created.
+- `tasks.py next` no longer says "backlog done" while a work task is `in_progress` or `blocked`.
+- Docs: ADR 0024 states that a local task whose numeric `external_ref` equals its id is a ticket task and that
+  children of a local task given a ticket later do not inherit it; the tasks rule says `<id>`, not `NNNN`.
+
 ## [0.9.0] - 2026-11-24
 M6 Mode B: tasks from an external board. A task can take its ticket number as its id, the tasks under it are
 numbered `<ticket>-N`, the commit format can carry the ticket (`{ticket}`), and `angon-new-task` takes a task from a
