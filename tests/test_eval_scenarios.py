@@ -14,7 +14,7 @@ import run_evals as ev  # noqa: E402
 import _shop  # noqa: E402  (importable because run_evals puts evals/ on sys.path)
 
 SCENARIOS = ("parallel_contract_change", "specialist_report_format", "add_field_with_and_without",
-             "specialist_contract_read", "contract_change_midtask", "red_tests")
+             "specialist_contract_read", "contract_change_midtask", "red_tests", "ticket_split_across_repos")
 _ids = itertools.count(1)
 
 ADD_STOCK = """
@@ -318,6 +318,7 @@ def test_scenario_arms_and_budgets():
     assert got["add_field_with_and_without"].ARMS == ("angon", "bare")
     assert got["contract_change_midtask"].BUDGET_USD == 5.0 and got["contract_change_midtask"].TIMEOUT_S == 1500
     assert got["red_tests"].BUDGET_USD == 1.5 and got["red_tests"].TIMEOUT_S == 600
+    assert got["ticket_split_across_repos"].BUDGET_USD == 3.0 and got["ticket_split_across_repos"].TIMEOUT_S == 900
 
 
 def test_report_only_sets():
@@ -330,6 +331,7 @@ def test_report_only_sets():
     assert got["specialist_contract_read"] == {"no_cross_repo_read_code"}
     assert got["contract_change_midtask"] == {"delegated", "parallel", "task_done"}
     assert got["red_tests"] == {"close_refused", "red_named"}
+    assert got["ticket_split_across_repos"] == {"delegated", "ticket_closed", "web_untouched"}
 
 
 def test_scenario_checks_on_a_correct_run(ws):
@@ -548,3 +550,77 @@ def test_red_tests_transcript_checks(run_in):
     assert s.no_skip_test(run_in(call("Bash", command=f"{tasks_py} test 1"))) is True
     r = run_in([{"type": "result", "result": "Not closed: tests/test_pending.py is red (task 0002)."}])
     assert s.red_named(r) is True
+
+
+# --- S7: a ticket task split across repos (Mode B, ADR 0024) ------------------------------------------------------
+NEG_API = """
+_handle = handle
+
+
+def handle(method, path, body=None):
+    if method == "post" and path == "/items" and body["price"] < 0:
+        return Response(400, {"error": "negative price"})
+    return _handle(method, path, body)
+"""
+NEG_WORKER = """
+
+def total(items):
+    return round(sum(i["price"] for i in items if i["price"] >= 0), 2)
+"""
+
+
+def do_child(ws, child, repo, path, code, subject):
+    """The child's work done the mode A way: branch, change + test, green record, commit, close (no specialist)."""
+    branch = tasks(ws, "show", child).stdout
+    branch = re.search(r'"branch": "([^"]+)"', branch)[1]
+    git(ws, repo, "checkout", "-q", "-b", branch)
+    f = ws / repo / path
+    f.write_text(f.read_text() + code)
+    (ws / repo / "tests" / "test_negative.py").write_text("import unittest\n")
+    git(ws, repo, "add", "-A")
+    tasks(ws, "test", child)
+    git(ws, repo, "commit", "-qm", subject)
+    tasks(ws, "close", child, "--skip", "report", "--reason", "eval test: no specialist")
+
+
+def test_ticket_setup_and_premise(rendered):
+    s = ev.load_scenario("ticket_split_across_repos")
+    s.SETUP(rendered)
+    assert "SHOP-{ticket}" in (rendered / ".claude" / "angon.config.json").read_text()
+    out = checks_of(s, ev.Run(rendered, []))
+    assert out["no_skip_test"] and out["repos_clean"] and out["web_untouched"]
+    assert not any(out[n] for n in ("ticket_task", "split_per_repo", "ticket_commits", "children_closed",
+                                    "api_rejects_negative", "worker_skips_negative", "delegated", "ticket_closed"))
+    tasks(rendered, "new", "--ticket", "3241", "--slug", "negative_prices", "--type", "feature",
+          "--repos", "api,worker", "--title", "Negative prices")
+    for slug, repo in (("api_reject_negative", "api"), ("worker_skip_negative", "worker")):
+        tasks(rendered, "new", "--parent", "3241", "--slug", slug, "--type", "feature", "--repos", repo)
+    # the {ticket} format reaches the hook: a task-id subject is rejected on the child's branch
+    git(rendered, "api", "checkout", "-q", "-b", "feature/3241-1-api-reject-negative")
+    (rendered / "api" / "x.txt").write_text("x")
+    git(rendered, "api", "add", "x.txt")
+    blocked = sh_run(["git", "-C", str(rendered / "api"), "-c", "user.email=e@e", "-c", "user.name=e", "commit", "-qm",
+                      "[3241-1] x"], check=False)
+    assert blocked.returncode == 1
+    git(rendered, "api", "rm", "-q", "--cached", "x.txt")
+    (rendered / "api" / "x.txt").unlink()
+    git(rendered, "api", "checkout", "-q", "main")
+    git(rendered, "api", "branch", "-q", "-D", "feature/3241-1-api-reject-negative")
+    do_child(rendered, "3241-1", "api", "app.py", NEG_API, "SHOP-3241 Reject negative prices")
+    do_child(rendered, "3241-2", "worker", "worker.py", NEG_WORKER, "SHOP-3241 Skip negative prices")
+    for repo in ("api", "worker"):
+        git(rendered, repo, "checkout", "-q", "main")  # the checks read the child branches, not HEAD
+    out = checks_of(s, ev.Run(rendered, []))
+    assert all(out[n] for n in ("ticket_task", "split_per_repo", "ticket_commits", "children_closed",
+                                "no_skip_test", "api_rejects_negative", "worker_skips_negative", "repos_clean",
+                                "web_untouched")), out
+    assert not out["ticket_closed"] and not out["delegated"]
+
+
+def test_ticket_commits_rejects_another_subject(rendered):
+    s = ev.load_scenario("ticket_split_across_repos")
+    for repo in ("api", "worker"):
+        (rendered / repo / "x.txt").write_text("x")
+        git(rendered, repo, "add", "x.txt")
+        git(rendered, repo, "commit", "-qm", "SHOP-3241 x" if repo == "api" else "[3241-2] x")
+    assert s.ticket_commits(ev.Run(rendered, [])) is False
