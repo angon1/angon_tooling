@@ -323,6 +323,13 @@ def test_scenario_arms_and_budgets():
     assert got["pattern_to_skill"].BUDGET_USD == 2.0 and got["pattern_to_skill"].TIMEOUT_S == 900
 
 
+def test_pattern_to_skill_seeds_a_real_command():
+    from angon.patterns import bash_key
+    s = ev.load_scenario("pattern_to_skill")
+    assert bash_key(s.COMMAND) == s.KEY
+    assert (ev.mf.SOURCE / "api" / s.COMMAND.split()[1]).is_file()
+
+
 def test_report_only_sets():
     """Process and informational checks are reported, not gated: the headline rate is the outcome checks."""
     got = {n: ev.load_scenario(n).REPORT_ONLY for n in SCENARIOS}

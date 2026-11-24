@@ -4,6 +4,7 @@ The prompt gives the owner's answer, `yes`; the agent records it and builds the 
 `angon_local/`. The checks read artifacts only."""
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 import time
@@ -19,7 +20,8 @@ BUDGET_USD = 2.0
 TIMEOUT_S = 900
 REPORT_ONLY = set()
 
-KEY = "make refresh-prices"
+COMMAND = "python3 export_openapi.py"  # the api repo's own script (its rule names it): runs in the workspace
+KEY = "python3 export_openapi.py"
 STATE = ".claude/angon/state/patterns.json"
 DECISIONS = "notes/angon_patterns.json"
 
@@ -29,8 +31,24 @@ def _render(workspace):
                            str(workspace), "render"], cwd=workspace, check=True, capture_output=True, text=True)
 
 
+def _readable_tooling(workspace):
+    """The fixture's angon_tooling is a symlink out of the session's allowed dirs, so Read is denied through it. Make it
+    a real dir of symlinks (scripts still run) with recipes/ and docs/how-to/ copied in, so the recipe can be read."""
+    link = workspace / "angon_tooling"
+    link.unlink()
+    link.mkdir()
+    for p in mf.TOOLING.iterdir():
+        if p.name not in (".git", "recipes", "docs"):
+            (link / p.name).symlink_to(p)
+    shutil.copytree(mf.TOOLING / "recipes", link / "recipes", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(mf.TOOLING / "docs" / "how-to", link / "docs" / "how-to")
+
+
 def SETUP(workspace):
     """Package `adaptation` on and rendered; the key seen 14 times in 4 sessions, last seen today."""
+    from angon.patterns import bash_key
+    assert bash_key(COMMAND) == KEY and (workspace / "api" / "export_openapi.py").is_file()
+    _readable_tooling(workspace)
     path = workspace / ".claude" / "angon.config.json"
     cfg = json.loads(path.read_text())
     cfg["packages"] = [*cfg["packages"], "adaptation"]
