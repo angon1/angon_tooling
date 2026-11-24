@@ -8,6 +8,7 @@ from angon.config import export_setup
 from angon.config.discover import infer_commit_convention
 from angon.config.load import git_level
 from angon.render.context import git_level_rules
+from angon.render.githooks import commit_pattern
 from angon.render.plan import claude_md_soft_limit_warning, claude_md_words
 from conftest import ALL_COMPONENTS, TOOLING, TWO_REPOS, git_repo
 
@@ -329,6 +330,14 @@ def test_commit_convention_without_a_dominant_pattern():
     assert infer_commit_convention([])["dominant"] is None
     keyed = infer_commit_convention(["[JB-1] a", "[JB-2] b", "[XY-3] c"])
     assert keyed["dominant"] == "bracket-ticket" and keyed["proposed_commit_format"] == "[JB-{ticket}] {short description}"
+    for subjects, fmt in ((["JB-1 fix a", "JB-2 add b", "JB-3 c", "OPS-5 e"], "JB-{ticket} {short description}"),
+                          (["JB-1: a", "JB-2: b", "JB-3 c"], "JB-{ticket}: {short description}"),
+                          (["[JB-1]: a", "[JB-2]: b", "[JB-3] c"], "[JB-{ticket}]: {short description}"),
+                          (["[JB-1] a", "[JB-2] b"], "[JB-{ticket}] {short description}")):
+        proposed = infer_commit_convention(subjects)["proposed_commit_format"]
+        assert proposed == fmt
+    spaced = ["JB-1 fix a", "JB-2 add b", "JB-3 c"]
+    assert all(re.match(commit_pattern(infer_commit_convention(spaced)["proposed_commit_format"]), s) for s in spaced)
     bracket = infer_commit_convention(["[0001] skeleton", "[0002] api"])
     assert bracket["dominant"] == "bracket-id" and bracket["proposed_commit_format"] == "[{task_id}] {short description}"
 

@@ -32,7 +32,9 @@ Option 2.
 - Ids sort numerically per part (`3241-2` before `3241-10`, `9999` before `10000`); for 4-digit ids the order
   is unchanged. A local id after `9999` is `10000` (the grammar has no upper bound).
 - A task is ticket-scheme when its `external_ref` is a number whose canonical form is its id's root: no new
-  task.json field.
+  task.json field. So a local task whose numeric `external_ref` equals its own id (a GitHub issue number that
+  happens to match) is a ticket task: its children become `<id>-N`. Children of a local task that is given a ticket
+  later do not inherit it (inheritance is for ticket-scheme parents only).
 
 ## Consequences
 - Existing NNNN tasks keep their ids and their map/status output (tested on a copy of the golden tasks project).

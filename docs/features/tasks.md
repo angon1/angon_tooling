@@ -666,8 +666,10 @@ above the highest child id of that ticket, and the ticket as `external_ref`; its
 `{type}/<ticket>-N-slug`. Tasks under local tasks SHALL keep local numbers, and local numbering SHALL ignore ticket
 ids and skip an id a ticket already holds. Ids have one canonical form (root zero-padded to 4 digits: ticket 42 is
 `0042`); a ticket whose id is already a task id or a local reservation SHALL be refused before anything is written.
-Ids SHALL sort numerically per part in the map, the status page, `next`, the roadmap and the HUD.
-Refs: ADR 0024, task #0156
+Ids SHALL sort numerically per part in the map, the status page, `next`, the roadmap and the HUD. A local task whose numeric `external_ref` equals its own id SHALL count as a ticket
+task; children of a local task that is given a ticket later SHALL keep local numbers and no `external_ref`. A
+`new-batch` child under a ticket task with another `external_ref` SHALL fail validation before anything is created.
+Refs: ADR 0024, tasks #0156, #0162
 
 #### Scenario: ticket task
 - **GIVEN** an empty `tasks/`
@@ -707,7 +709,7 @@ ticket number SHALL become `tasks.py new --ticket <number>`; its content SHALL b
 integration in the session (e.g. a tracker MCP tool), otherwise the skill SHALL ask the user to paste the description
 and never invent it. `tasks.py new --materials <folder>` SHALL move the folder into `tasks/<id>/materials/`, add
 `- materials/ (moved from <absolute path>)` to the memo's Context and default the source to `materials`. A folder that
-does not exist, lies inside a configured repo or `tasks/`, or holds the project_dir SHALL be refused (exit 1) before
+does not exist, lies inside a configured repo or `tasks/`, holds the project_dir or is a direct child of it (`.claude`, `notes`, a repo dir) SHALL be refused (exit 1) before
 anything is written.
 Refs: task #0158
 
@@ -729,7 +731,7 @@ Refs: task #0158
 
 ### Requirement: An empty queue says the backlog is done
 `tasks.py next` SHALL add `"message": "backlog done, waiting for new tasks"` when nothing is ready, waiting, to plan
-(`needs_planning`) or to replan; ideas do not count. `angon-next` SHALL relay it in one line.
+(`needs_planning`) or to replan and no work task is `in_progress` or `blocked`; ideas do not count. `angon-next` SHALL relay it in one line.
 Refs: task #0158
 
 #### Scenario: only ideas left

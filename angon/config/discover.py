@@ -110,8 +110,11 @@ def infer_commit_convention(subjects):
     dominant = best if best and counts[best] >= 0.6 * len(subjects) else None
     proposed = COMMIT_PATTERNS[dominant][1] if dominant else None
     if proposed and "{key}" in proposed:  # the project key of the ticket subjects: {ticket} is the number (ADR 0024)
-        keys = Counter(re.match(r"\[?([A-Z][A-Z0-9]+)-", s)[1] for s in subjects if re.match(COMMIT_PATTERNS[dominant][0], s))
+        hits = [s for s in subjects if re.match(COMMIT_PATTERNS[dominant][0], s)]
+        keys = Counter(re.match(r"\[?([A-Z][A-Z0-9]+)-", s)[1] for s in hits)
+        seps = Counter(": " if re.match(r"\[?[A-Z][A-Z0-9]+-[0-9]+\]?:", s) else " " for s in hits)  # the separator after the ticket
         proposed = proposed.replace("{key}", keys.most_common(1)[0][0])
+        proposed = re.sub(r"(?<=[}\]])(: | )(?=\{short description\})", seps.most_common(1)[0][0], proposed)
     return {
         "sampled": len(subjects),
         "matches": {k: v for k, v in counts.items() if v},
