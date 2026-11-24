@@ -61,3 +61,13 @@ Refs: task #0109 (review Y9, ADR 0005)
 - **GIVEN** a planned (not started) milestone with a `## Standing orders` section
 - **WHEN** a session starts
 - **THEN** its orders are not shown
+
+### Requirement: At most one pattern line
+With the component `patterns` the block SHALL hold at most one `Pattern:` line (`patterns.md`); a broken patterns or
+decisions file SHALL never hide the rest of the block.
+Refs: ADR 0025 · task #0165 · `tests/test_patterns.py`
+
+#### Scenario: invalid decisions file
+- **GIVEN** invalid JSON in `notes/angon_patterns.json`
+- **WHEN** a session starts
+- **THEN** the block renders with a one-line `Patterns unavailable: …` note

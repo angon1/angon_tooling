@@ -106,7 +106,7 @@ import json
 import sys
 from pathlib import Path
 
-from angon import prs
+from angon import patterns, prs
 from angon.tasks import cleanup, gate, ops, roadmap, stats
 from angon.tasks.mapfile import ROADMAP_HTML, build_map, write_roadmap_html
 from angon.tasks.roadmap_render import render_md, render_text, terminal_width
@@ -189,7 +189,7 @@ def run(args, tasks_root, project_dir):
     elif args.cmd == "stats":
         s = stats.collect_stats(project_dir, stats.parse_as_of(args.as_of))
         if args.json:
-            dump({k: v for k, v in s.items() if k != "containers"})
+            dump({**{k: v for k, v in s.items() if k != "containers"}, "patterns": patterns.export(str(project_dir))})
         else:
             print(stats.format_stats(s))
     elif args.cmd == "cleanup":

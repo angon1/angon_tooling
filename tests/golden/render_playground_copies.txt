@@ -5,6 +5,7 @@
 .claude/angon/bin/dbmcp = components/db/bin/dbmcp
 .claude/angon/bin/envrun = components/env/bin/envrun
 .claude/angon/bin/fresh_main.py = components/tasks/bin/fresh_main.py
+.claude/angon/bin/patterns.py = components/patterns/bin/patterns.py
 .claude/angon/bin/prchecks = components/tasks/bin/prchecks
 .claude/angon/bin/roadmap.py = components/tasks/bin/roadmap.py
 .claude/angon/bin/tasks.py = tests/golden/playground/angon_local/components/tasks/bin/tasks.py
