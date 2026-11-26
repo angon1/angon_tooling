@@ -68,6 +68,21 @@ def git_root(project_dir, path):
     return "/".join(segs)
 
 
+def root_groups(project_dir, repos):
+    """[(git root, [repo entries])] in config order: the parts of one monorepo grouped under their root (ADR 0026);
+    a plain repo is its own group. Uses each entry's `git_root` when set, else derives it."""
+    groups = {}
+    for r in repos:
+        root = r.get("git_root") or git_root(Path(project_dir), r.get("path", r["name"]))
+        groups.setdefault(root, []).append(r)
+    return list(groups.items())
+
+
+def root_label(root, repos):
+    """The label of a root group: the repo name for one repo, `<root> (<a>, <b>)` for several parts."""
+    return repos[0]["name"] if len(repos) == 1 else f"{root} ({', '.join(r['name'] for r in repos)})"
+
+
 def repo_names(cfg):
     """{name or alias: repo name} from the config ({} without a config: repos are then taken as given)."""
     out = {}
