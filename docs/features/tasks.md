@@ -306,6 +306,28 @@ Refs: ADR 0017 · task #0106 · task #0114
 - **WHEN** `tasks.py close 1` runs without, then with a `tasks.py test 1` run at the base tree
 - **THEN** the first call fails with `web test: no run`, the second closes the task
 
+### Requirement: Monorepo parts are gated and branched per part and per git root
+For a monorepo part (ADR 0026) the gate SHALL look only at the part: the diff (`-- <part>`, paths relative to the
+part), the `uncommitted` row (`git status -- <part>`), the recorded `tree` of `tasks.py test`, the branch tree the
+close gate compares it with, and the pre-commit gate (each part the staged change touches, at its subtree). A
+plain repo keeps the whole-repo behavior. `tasks.py new` and `show` SHALL print `branch_dirs`: one dir per git
+root of the task's branch repos, where `angon-new-task` creates the one task branch (and one PR).
+Refs: ADR 0026 · task #0170
+
+#### Scenario: a change in another part
+- **GIVEN** parts `web` (`mono/web`) and `api` (`mono/api`), task 0001 on both, green `test` records for both
+- **WHEN** a change in `mono/api` is committed
+- **THEN** `changed_paths` lists it under `api` as `src/...` only, `web` stays green and `api` is stale
+
+#### Scenario: pre-commit in a monorepo
+- **GIVEN** the same task with a green `web` record and no change since
+- **WHEN** a change under `mono/api` is staged and committed
+- **THEN** the commit is blocked naming `--repo api` only; a commit that stages only the tested `web` tree passes
+
+#### Scenario: one branch dir per root
+- **GIVEN** task 0001 on `web` and `api`
+- **THEN** `tasks.py show 1` has `branch_dirs: ["mono"]`; a task on two plain repos lists both repo dirs
+
 ### Requirement: close checks by changed path
 `repos[].close_checks: [{name, command, paths}]` SHALL be required by close for a repo with a diff when one of its
 `paths` globs (`*` crosses `/`) matches a changed path, or always when it has no `paths`; it is recorded with
@@ -627,13 +649,14 @@ Refs: ADR 0013 · ADR 0016 · task #0083 · task #0103
 - **THEN** both are in `parallel`
 
 ### Requirement: PR state from a command
-`tasks.py pr-state <id>` SHALL print, as plain text with a dated header, for each task repo its current branch against
+`tasks.py pr-state <id>` SHALL print, as plain text with a dated header, for each task repo (monorepo parts of one git
+root once, labeled `<root> (<parts>)`, ADR 0026) its current branch against
 the task branch, clean or the number of uncommitted changes, ahead/behind its upstream (local refs, no fetch), and the
 task branch's pull request from `gh pr view` (number, state OPEN/MERGED/CLOSED, base, URL, CI `pass`/`fail`/`pending`
 with counts or `none`), plus `retarget` for an open PR whose base is neither the base branch nor an open PR's head. It
 SHALL exit 0 when `gh` is missing, offline or finds no PR, saying so in the PR line. The handoff pastes this output
 instead of recalling PR, CI or branch state.
-Refs: task #0108
+Refs: task #0108 · task #0170
 
 #### Scenario: open PR with green CI
 - **GIVEN** task 0001 on repo `r1`, branch `feature/0001-x` checked out, clean, one commit ahead of its upstream `main`,

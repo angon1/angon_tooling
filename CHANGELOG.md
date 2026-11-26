@@ -10,6 +10,9 @@ version.
 - Monorepo parts (ADR 0026, task #0169): a `repos[]` entry whose `path` is a subdir of a git repo is a part. Each
   repo gets a derived git root (no config key, schema stays 3); overlapping repo paths stop config load; `tasks.py
   next` treats the parts of one git root as one busy unit (v1: parts work sequentially).
+- Part-scoped gate (task #0170): for a monorepo part, `close` diffs, the `uncommitted` row, the recorded test tree
+  and the pre-commit gate look only at the part. `tasks.py new`/`show` print `branch_dirs` (one dir per git root,
+  where `angon-new-task` creates the one task branch and PR); `pr-state` lists a git root once.
 
 ## [0.10.1] - 2026-11-24
 Fixes from the Opus review of M8 (task #0167), before the M7 tester pack: fewer generic proposals, nothing named in

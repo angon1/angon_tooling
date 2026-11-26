@@ -81,7 +81,8 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
             "context": [f"materials/ (moved from {src})"] if src else None})
         if src:
             shutil.move(src, d / "materials")
-        out = {"task_dir": str(d.relative_to(project_dir)), **meta}
+        out = {"task_dir": str(d.relative_to(project_dir)), **meta,
+               "branch_dirs": gate.branch_dirs(load_config(project_dir), meta)}
         started, not_started = start_ancestors(tasks_root, meta)
         if started:
             out["containers_started"] = started
@@ -370,9 +371,11 @@ def next_report(tasks_root, project_dir, parent=None):
 
 
 def show_task(tasks_root, project_dir, task):
-    """task.json of one task plus its task_dir (relative to project_dir)."""
+    """task.json of one task plus its task_dir (relative to project_dir) and branch_dirs (gate.branch_dirs)."""
     d = find_task(tasks_root, task)
-    return {"task_dir": str(d.relative_to(project_dir)), **(read_meta(d) or {})}
+    meta = read_meta(d) or {}
+    return {"task_dir": str(d.relative_to(project_dir)), **meta,
+            "branch_dirs": gate.branch_dirs(load_config(project_dir), meta)}
 
 
 def test_task(tasks_root, project_dir, task, repo=None, check_name=None):
@@ -403,7 +406,7 @@ def test_task(tasks_root, project_dir, task, repo=None, check_name=None):
     for name, c, cmd in plan:
         path = gate.repo_path(project_dir, cfg, name)
         gate.require_git(path, name)
-        head, tree = gate._git_out(path, "rev-parse", "HEAD"), gate.tree_of(path)
+        head, tree = gate._git_out(path, "rev-parse", "HEAD"), gate.tree_of(path, gate.part_prefix(cfg, name))
         proc = check.run_command(project_dir, name, path, cmd)
         log = d / "logs" / f"test_{gate.alias(cfg, name)}_{c}.log"
         log.parent.mkdir(exist_ok=True)
