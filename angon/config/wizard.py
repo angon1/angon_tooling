@@ -81,10 +81,9 @@ def run_wizard(project_dir, ask, say, preset=None, reconfigure=False, ui=None):
     else:
         base = None
         found = [r for r in scan_repos(project_dir, load_stacks())[0] if not r["empty"]]
-        repos = [repo_copy(r) for r in found]
-        if repos:
-            say(f"Found {len(repos)} repo{'s' * (len(repos) > 1)}: " + ", ".join(
-                f"{r['name']} ({', '.join(r['tech'])})" if r["tech"] else r["name"] for r in repos))
+        repos = [repo_copy(p) for r in found for p in r.get("parts") or [r]]
+        if found:
+            say(f"Found {len(found)} repo{'s' * (len(found) > 1)}: " + ", ".join(found_line(r) for r in found))
         else:
             say("No repos yet (greenfield): /angon-init will start with the project interview.")
     old = base or {}
@@ -225,11 +224,21 @@ def detected(repos):
 
 
 def repo_copy(entry):
-    """The facts of a discover entry the draft keeps: name, path, tech, stacks, spec (the framework name)."""
+    """The facts of a discover entry or monorepo part the draft keeps: name, path, tech, stacks, spec (the
+    framework name), test_command (a part's guess)."""
     out = {"name": entry["name"], "path": entry["path"], "tech": entry["tech"], "stacks": entry["suggested_stacks"]}
     if entry.get("spec"):
         out["spec"] = entry["spec"]["framework"]
+    if entry.get("test_command"):
+        out["test_command"] = entry["test_command"]
     return out
+
+
+def found_line(entry):
+    """A found repo for the "Found ..." line: its tech, or its monorepo parts (ADR 0026)."""
+    if entry.get("parts"):
+        return f"{entry['name']}: {len(entry['parts'])} parts ({', '.join(p['path'] for p in entry['parts'])})"
+    return f"{entry['name']} ({', '.join(entry['tech'])})" if entry["tech"] else entry["name"]
 
 
 def ask_text(ask, say, option, default):

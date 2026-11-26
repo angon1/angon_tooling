@@ -21,11 +21,17 @@ Run `python3 angon_tooling/scripts/angon.py discover --deep`. Per repo with code
   constitution) — report only, the repo keeps its own flow;
 - `deep.docs`, `deep.claude_files` (existing CLAUDE.md/.claude/AGENTS.md — report only), `db`
   (migrations dirs, DB services in compose), `deep.size`;
-- `subprojects` (a monorepo: `backend/`, `frontend/`, … with their own manifests): the stack per subproject.
-  `tech` and `suggested_stacks` already include them, and `deep.commands.subprojects` lists their
-  commands. The repo gets one specialist with the stacks of all its subprojects. Its test command runs
-  each subproject's tests in its own dir (e.g. `cd backend && uv run pytest && cd ../frontend && npm test`).
-  A subproject without a test script is a finding to report.
+- `subprojects` (a monorepo: `backend/`, `frontend/`, `apps/web`, … with their own manifests; a first-level dir
+  without one is looked into one level deeper): the stack per subproject, and `deep.commands.subprojects` their
+  commands. With 2 or more, `parts` proposes each as a **part** (ADR 0026): a `repos[]` entry of its own with
+  `name` (`<repo>-<dir>`), `path` (`<repo>/<dir>`), `tech`, `suggested_stacks` and a guessed `test_command`
+  that runs in the part's dir. A part gets its own specialist, path rule, test/lint command and contracts;
+  parts of one git repo work one task at a time (v1). The repo itself is then **not** an entry: repo paths
+  must not nest. `root_manifest: true` means the root has a manifest too (a workspace `package.json`, a root
+  `pyproject.toml`): report that root files (CI, compose, the workspace manifest) belong to no part. A part
+  may be no service at all (`docs/`, `scripts/` with a manifest): ask the user to confirm or drop each part.
+  A part without a `test_command` is a finding to report. With fewer than 2 subprojects the repo stays one
+  entry.
 - `deep.env`: how the repo keeps its config — file names only, never contents. It reports `.env.example`,
   whether git ignores `.env`, other files (`.envrc`, …), compose `env_file:` entries, and
   `matches_default`.
@@ -75,8 +81,8 @@ For a single small repo (`tracked_files` < 200) you may read it yourself instead
   - `.env` not ignored → flag it (values could get committed).
 - **Remote resources** found in docs or config (QA/staging databases, external APIs): propose `system_env`
   keys and remote `databases` entries, with variable NAMES only.
-- **Proposed tooling:** repo aliases (the short name of the repo's specialist agent and its rule file), stacks
-  per repo, extra per-repo rules derived from the findings, `spec` per repo, `system_env`, and the detected
+- **Proposed tooling:** repo aliases (the short name of the repo's specialist agent and its rule file), the
+  monorepo parts (one row each: name, path, stack, test command; keep or drop), stacks per repo, extra per-repo rules derived from the findings, `spec` per repo, `system_env`, and the detected
   conventions. The packages were chosen at install time: propose `+databases` (a database was found; connection
   data as env var names only) or `+openspec` (an OpenSpec repo whose tasks should run as OpenSpec changes) only
   when the draft's `packages` lack them.

@@ -15,6 +15,10 @@ version.
   where `angon-new-task` creates the one task branch and PR); `pr-state` lists a git root once.
 - Per-root operations (task #0171): `angon-get-fresh-main.sh`, the git hooks, the session status `Repos:` line and
   the HUD's PR cache act once per git root (`<root> (<parts>)`).
+- Adopt and the install wizard propose monorepo parts (task #0172): with 2 or more subdirs that have their own
+  manifest (first level, or one level under a dir without one: `apps/*`, `packages/*`), `discover` lists them as
+  `parts` (name, path, stack, guessed test command) and the wizard drafts them instead of the whole repo; the
+  angon-adopt skill asks to confirm or drop each part.
 
 ### Fixed
 - Monorepo parts got no git hooks and showed `MISSING` in the session status; `prs.refresh` looked for
