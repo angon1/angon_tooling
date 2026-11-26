@@ -106,10 +106,12 @@ def uninstall_git_hook(hooks, name, dry_run):
 
 
 def branch_repo_paths(cfg, enabled):
-    """The repo paths that get the git hooks: every repo with task branches, when git-guard is enabled."""
+    """The repo paths that get the git hooks: the git root of every repo with task branches (monorepo parts share
+    their root's hooks, once, ADR 0026), when git-guard is enabled."""
     if "git-guard" not in enabled:
         return []
-    return [r.get("path", r["name"]) for r in cfg["repos"] if r.get("workflow") != "trunk"]
+    return list(dict.fromkeys(r.get("git_root") or r.get("path", r["name"]) for r in cfg["repos"]
+                              if r.get("workflow") != "trunk"))
 
 
 def missing_git_hooks(cfg, enabled, project_dir):

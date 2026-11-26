@@ -285,3 +285,12 @@ def test_missing_repo_dirs_are_quiet(project):
     out = project.angon("render").stdout
     assert "warning" not in out and not any(n in out for n in GIT_HOOKS)
     assert manifest(project)["git_hooks"] == []
+
+
+def test_monorepo_parts_get_the_hooks_once_in_their_git_root(tmp_path):
+    project = Project(tmp_path)
+    git_repo(tmp_path / "mono", {"web/a.txt": "a\n", "api/b.txt": "b\n"})
+    project.config(components=["core", "git-guard"], repos=[{"name": n, "path": f"mono/{n}"} for n in ("web", "api")])
+    project.angon("render")
+    assert manifest(project)["git_hooks"] == ["mono"]
+    assert "# angon-pre-push:" in project.read(f"mono/{HOOK}")

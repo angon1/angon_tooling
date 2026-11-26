@@ -17,7 +17,7 @@ from angon.overlay import overlay_digest
 from angon.patterns import pattern_lines
 from angon.tasks.current import standing_orders
 from angon.tasks.graph import queue
-from angon.tasks.store import all_meta, load_config, read_meta, task_dirs
+from angon.tasks.store import all_meta, load_config, read_meta, root_groups, root_label, task_dirs
 
 
 def git(repo_dir, *args):
@@ -296,12 +296,11 @@ def status(project_dir, session_id=None, source=None):
             lines.append(f"Patterns unavailable: {exc}")
 
     repo_lines, spec_lines = [], []
-    for repo in cfg.get("repos", []):
-        path = repo.get("path", repo["name"])
-        repo_dir = os.path.join(project_dir, path)
-        alias = repo.get("alias") or repo["name"]
+    for root, group in root_groups(project_dir, cfg.get("repos", [])):  # monorepo parts: one line (ADR 0026)
+        repo, path, repo_dir = group[0], root, os.path.join(project_dir, root)
+        label = root_label(root, group)
         if not os.path.isdir(os.path.join(repo_dir, ".git")):
-            repo_lines.append(f"  - {repo['name']}: MISSING (not a git repo at {path}/)")
+            repo_lines.append(f"  - {label}: MISSING (not a git repo at {path}/)")
             continue
         head = git(repo_dir, "rev-parse", "--short", "HEAD")
         branch = git(repo_dir, "branch", "--show-current") or "(detached)"
@@ -312,13 +311,15 @@ def status(project_dir, session_id=None, source=None):
             note += " (trunk repo: work in progress on the base branch is normal)"
         if head is None:
             note += ", no commits yet"
-        wanted = [b for _, b in expected_branch.get(repo["name"], []) + expected_branch.get(alias, []) if b]
+        wanted = [b for r in group for _, b in expected_branch.get(r["name"], [])
+                  + expected_branch.get(r.get("alias") or r["name"], []) if b]
         if wanted and branch not in wanted and not trunk:
-            note += f" — ⚠ in-progress task expects branch {' or '.join(wanted)}"
-        repo_lines.append(f"  - {repo['name']}: {branch}, {note}")
-        spec = spec_line(repo, repo_dir)
-        if spec:
-            spec_lines.append(spec)
+            note += f" — ⚠ in-progress task expects branch {' or '.join(dict.fromkeys(wanted))}"
+        repo_lines.append(f"  - {label}: {branch}, {note}")
+        for r in group:
+            spec = spec_line(r, os.path.join(project_dir, r.get("path", r["name"])))
+            if spec:
+                spec_lines.append(spec)
     if repo_lines:
         lines.append("Repos:")
         lines += repo_lines

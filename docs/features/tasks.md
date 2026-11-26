@@ -328,6 +328,20 @@ Refs: ADR 0026 · task #0170
 - **GIVEN** task 0001 on `web` and `api`
 - **THEN** `tasks.py show 1` has `branch_dirs: ["mono"]`; a task on two plain repos lists both repo dirs
 
+### Requirement: Whole-repo operations run once per git root
+Operations on a whole git repo SHALL run once per git root, not per monorepo part (ADR 0026), labeled like
+`pr-state` (`<root> (<parts>)`; a single repo keeps its name): `angon-get-fresh-main.sh` (one row, one
+checkout/fetch/fast-forward), the git hooks render installs (`manifest.git_hooks` lists the root), the session status
+`Repos:` line, and the HUD's PR cache (`prs.refresh` runs `gh pr list` in the root dir). Plain repos are unchanged.
+Refs: ADR 0026 · task #0171
+
+#### Scenario: a monorepo with two parts
+- **GIVEN** parts `web` (`mono/web`) and `api` (`mono/api`) of the git repo `mono`, with no remote
+- **WHEN** `angon-get-fresh-main.sh` runs
+- **THEN** it prints one row `mono (web, api)` with `no remote — checkout only`; with `web` selected, the row is `web`
+- **AND** the session status shows `- mono (web, api): main, clean`, render installs the hooks in `mono/.git/hooks`
+  once, and `prs.refresh` calls `gh` once, in `mono/`
+
 ### Requirement: close checks by changed path
 `repos[].close_checks: [{name, command, paths}]` SHALL be required by close for a repo with a diff when one of its
 `paths` globs (`*` crosses `/`) matches a changed path, or always when it has no `paths`; it is recorded with
