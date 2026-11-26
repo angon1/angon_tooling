@@ -332,3 +332,33 @@ Refs: ADR 0023 · task #0149
 #### Scenario: the fixture configs
 - **GIVEN** the shop, playground and tasks fixture configs
 - **THEN** none has an unknown key
+
+### Requirement: Monorepo parts share a derived git root
+A monorepo part is a plain `repos[]` entry whose `path` is a subdir of a git repo; there is no config key for it.
+Config load SHALL give each repo a derived git root (relative to project_dir): the nearest dir from the repo path
+up to project_dir (exclusive) with a `.git` entry, or the repo path itself when there is none. It is kept in
+memory only, never written to the config.
+Refs: ADR 0026 · task #0169
+
+#### Scenario: two parts of one git repo
+- **GIVEN** a git repo `mono` and repos with paths `mono/web` and `mono/api/src`
+- **WHEN** the config loads
+- **THEN** both have git root `mono`
+
+#### Scenario: a repo that is not a git repo yet
+- **GIVEN** a repo path `not-cloned` with no `.git` in it or above it inside project_dir
+- **THEN** its git root is `not-cloned`
+
+### Requirement: Repo paths do not overlap
+Config load SHALL stop when two repos have the same path or one path lies inside the other, naming both repos.
+Paths are compared by path component.
+Refs: ADR 0026 · task #0169
+
+#### Scenario: a nested part
+- **GIVEN** repos with paths `mono` and `mono/web` (or `mono/web/` and `mono/web`)
+- **WHEN** render runs
+- **THEN** it exits 1 with an error naming both paths as overlapping
+
+#### Scenario: siblings with a common name prefix
+- **GIVEN** repos with paths `mono/web` and `mono/webapp`
+- **THEN** the config loads

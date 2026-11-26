@@ -46,11 +46,26 @@ def now():
 
 
 def load_config(project_dir):
-    """The project's .claude/angon.config.json; {} when missing or unreadable."""
+    """The project's .claude/angon.config.json; {} when missing or unreadable. Each repo gets its derived
+    `git_root` in memory (ADR 0026)."""
     try:
-        return json.loads((project_dir / CONFIG_REL).read_text())
+        cfg = json.loads((project_dir / CONFIG_REL).read_text())
     except (OSError, ValueError):
         return {}
+    for r in cfg.get("repos", []):
+        r["git_root"] = git_root(project_dir, r.get("path", r["name"]))
+    return cfg
+
+
+def git_root(project_dir, path):
+    """The repo's git root relative to project_dir (ADR 0026): the nearest dir from `path` up to project_dir
+    (exclusive) with a `.git` entry (dir, or file for a worktree/submodule); none (not cloned yet, not a git
+    repo) → `path` itself. A file lookup, not `git rev-parse`: no subprocess on config load."""
+    segs = Path(path).parts
+    for n in range(len(segs), 0, -1):
+        if (project_dir.joinpath(*segs[:n]) / ".git").exists():
+            return "/".join(segs[:n])
+    return "/".join(segs)
 
 
 def repo_names(cfg):

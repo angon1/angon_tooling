@@ -6,6 +6,11 @@ version.
 
 ## [Unreleased]
 
+### Added
+- Monorepo parts (ADR 0026, task #0169): a `repos[]` entry whose `path` is a subdir of a git repo is a part. Each
+  repo gets a derived git root (no config key, schema stays 3); overlapping repo paths stop config load; `tasks.py
+  next` treats the parts of one git root as one busy unit (v1: parts work sequentially).
+
 ## [0.10.1] - 2026-11-24
 Fixes from the Opus review of M8 (task #0167), before the M7 tester pack: fewer generic proposals, nothing named in
 the export, and new answer words. ADR 0025 is amended in place.
