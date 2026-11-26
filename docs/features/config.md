@@ -362,3 +362,32 @@ Refs: ADR 0026 · task #0169
 #### Scenario: siblings with a common name prefix
 - **GIVEN** repos with paths `mono/web` and `mono/webapp`
 - **THEN** the config loads
+
+### Requirement: Adopt and the wizard propose monorepo parts
+`discover` SHALL report as subprojects the dirs of a repo with their own project manifest (`package.json`,
+`pyproject.toml`, `requirements.txt`, `setup.py`, `go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle`): first-level
+dirs, and the children of a first-level dir without a manifest. With 2 or more it SHALL add `parts`, one per
+subproject with `name` (`<repo>-<leaf>`; `<repo>-<container>-<leaf>` when leaf names collide), `path`, `tech`,
+`suggested_stacks` and a guessed `test_command` (none when unknown), and `root_manifest: true` when the repo root
+has a manifest too. The root is never proposed next to its parts. The install wizard SHALL draft the parts instead
+of the repo; the angon-adopt skill asks the user to confirm or drop each part.
+Refs: ADR 0026 · task #0172
+
+#### Scenario: two subprojects
+- **GIVEN** a repo `mono` with `backend/pyproject.toml` + `uv.lock` and `frontend/package.json` with a test script
+- **WHEN** discover runs
+- **THEN** it proposes parts `mono-backend` (`mono/backend`, `uv run pytest`) and `mono-frontend`
+  (`mono/frontend`, `npm test`), and the wizard's draft holds these two repos and passes apply-config
+
+#### Scenario: one manifest
+- **GIVEN** a repo with only a root manifest, or with one subdir manifest
+- **THEN** no parts are proposed: the repo stays one entry
+
+#### Scenario: a root manifest and subprojects
+- **GIVEN** the repo `mono` above plus a root workspace `package.json`
+- **THEN** the same two parts are proposed, no part for the root, and `root_manifest` is true
+
+#### Scenario: a container dir
+- **GIVEN** `apps/web`, `apps/api`, `packages/web` with manifests and no manifest in `apps/` or `packages/`
+- **THEN** the parts are `<repo>-api`, `<repo>-apps-web` and `<repo>-packages-web`; a manifest deeper than the
+  second level is not looked at

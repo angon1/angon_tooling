@@ -13,6 +13,10 @@ version.
 - Part-scoped gate (task #0170): for a monorepo part, `close` diffs, the `uncommitted` row, the recorded test tree
   and the pre-commit gate look only at the part. `tasks.py new`/`show` print `branch_dirs` (one dir per git root,
   where `angon-new-task` creates the one task branch and PR); `pr-state` lists a git root once.
+- Adopt and the install wizard propose monorepo parts (task #0172): with 2 or more subdirs that have their own
+  manifest (first level, or one level under a dir without one: `apps/*`, `packages/*`), `discover` lists them as
+  `parts` (name, path, stack, guessed test command) and the wizard drafts them instead of the whole repo; the
+  angon-adopt skill asks to confirm or drop each part.
 
 ## [0.10.1] - 2026-11-24
 Fixes from the Opus review of M8 (task #0167), before the M7 tester pack: fewer generic proposals, nothing named in
