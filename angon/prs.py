@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from angon.contracts.check import base_branch, git, task_branch
-from angon.tasks.store import find_task, load_config, read_meta
+from angon.tasks.store import find_task, load_config, read_meta, root_groups, root_label
 
 TTL = 60            # seconds after which the cache is refreshed
 GUARD = 30          # seconds between two refresher spawns (storm guard, marker file)
@@ -68,14 +68,14 @@ def fetch_repo(repo_dir, base="main"):
 
 
 def refresh(project_dir, now=None):
-    """Fetch every configured repo that exists and write prs.json atomically (tmp file + os.replace)."""
+    """Fetch every configured repo that exists, once per git root at its path (monorepo parts: one entry keyed
+    `<root> (<parts>)`, ADR 0026), and write prs.json atomically (tmp file + os.replace)."""
     project_dir = Path(project_dir)
     repos = {}
     cfg = load_config(project_dir)
-    for repo in cfg.get("repos", []):
-        name = repo.get("name")
-        if name and (project_dir / name).is_dir():
-            repos[name] = fetch_repo(project_dir / name, base_branch(cfg, name))
+    for root, group in root_groups(project_dir, [r for r in cfg.get("repos", []) if r.get("name")]):
+        if (project_dir / root).is_dir():
+            repos[root_label(root, group)] = fetch_repo(project_dir / root, base_branch(cfg, group[0]["name"]))
     path = state_path(project_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"prs.json.{os.getpid()}.tmp")
