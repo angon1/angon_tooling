@@ -571,10 +571,11 @@ Refs: ADR 0013 · task #0082
 `next` and `after_close` SHALL keep out of `parallel` every ready task that touches a repo of an `in_progress`
 work task (planning containers and parents with work children do not hold repos; tasks without repos are never
 held this way), whatever `--parent` scope is asked. `parallel` is picked in id order: a task joins when it shares
-no repo with an earlier pick (tasks without repos share one coordinator slot). `next` SHALL be the first task of
-`parallel` (null when it is empty), and `held` SHALL give `{id: reason}` for every other ready task. The session
+no repo with an earlier pick (tasks without repos share one coordinator slot). Monorepo parts of one git root
+(ADR 0026) count as one repo: a task on another part of a busy or picked root is held, and the reason names the
+root. `next` SHALL be the first task of `parallel` (null when it is empty), and `held` SHALL give `{id: reason}` for every other ready task. The session
 status queue line SHALL count them (`, N held (reasons: /angon-next)`).
-Refs: ADR 0013 · task #0083 · task #0086
+Refs: ADR 0013 · ADR 0026 · task #0083 · task #0086 · task #0169
 
 #### Scenario: busy repo
 - **GIVEN** task 0003 on api is `in_progress` and the ready tasks 0004 (api, web), 0005 (web), 0006 (web), 0007
@@ -583,6 +584,13 @@ Refs: ADR 0013 · task #0083 · task #0086
 - **THEN** `next` is 0005, `parallel` is `["0005", "0007"]` and `held` is
   `{"0004": "repo api busy (0003 in progress)", "0006": "shares repo web with 0005",
   "0008": "coordinator slot taken by 0007"}`
+
+#### Scenario: busy git root
+- **GIVEN** repos `web` (`mono/web`) and `api` (`mono/api`) in the git repo `mono`, `solo` in its own, and the
+  ready tasks 0001 (web), 0002 (api), 0003 (solo)
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001", "0003"]` and `held` is `{"0002": "shares git root mono with 0001"}`; with 0001
+  `in_progress`, `held` is `{"0002": "git root mono busy (0001 in progress)"}`
 
 ### Requirement: Provider and consumer tasks pair only on a frozen contract
 With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a contract when one

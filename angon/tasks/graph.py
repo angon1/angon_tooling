@@ -90,16 +90,21 @@ def readiness(metas, tid, parents=None):
     return ("waiting", pending) if pending else ("ready", [])
 
 
-def held_reason(cfg, task, running, picked, metas, alias):
-    """Why a ready task cannot start now, or None: a repo busy with an in-progress work task (running, id order),
-    a contract conflict with one of them (ADR 0013 section 3; only when cfg has `contracts`), or, against the
-    tasks already picked for the parallel set, a shared repo, the one coordinator slot, a contract conflict."""
+def held_reason(cfg, task, running, picked, metas, alias, root=None):
+    """Why a ready task cannot start now, or None: a repo or git root busy with an in-progress work task (running,
+    id order; `root`: {repo name: git root}, parts of one root are one busy unit, ADR 0026), a contract conflict
+    with one of them (ADR 0013 section 3; only when cfg has `contracts`), or, against the tasks already picked for
+    the parallel set, a shared repo or git root, the one coordinator slot, a contract conflict."""
     name = lambda r: alias.get(r, r)
+    root = root or {}
+    roots = lambda t: [root.get(r, r) for r in t.get("repos", [])]
     repos = task.get("repos", [])
     for other in running:
         shared = [r for r in repos if r in other.get("repos", [])]
         if shared:
             return f"repo {name(shared[0])} busy ({other['id']} in progress)"
+        if same := [g for g in roots(task) if g in roots(other)]:
+            return f"git root {same[0]} busy ({other['id']} in progress)"
     gated = bool(cfg.get("contracts"))
     contract = lambda other: registry.conflicts(cfg, task, other, metas) if gated else []
     for other in running + picked:
@@ -107,6 +112,8 @@ def held_reason(cfg, task, running, picked, metas, alias):
             shared = [r for r in repos if r in other.get("repos", [])]
             if shared:
                 return f"shares repo {name(shared[0])} with {other['id']}"
+            if same := [g for g in roots(task) if g in roots(other)]:
+                return f"shares git root {same[0]} with {other['id']}"
             if not repos and not other.get("repos"):
                 return f"coordinator slot taken by {other['id']}"
         if ids := contract(other):
@@ -116,8 +123,8 @@ def held_reason(cfg, task, running, picked, metas, alias):
 
 def queue(metas, scope=None, cfg=None):
     """The planning queue (same rules as `next`): every ready task with a one-line reason; the parallel set,
-    picked greedily in id order: ready tasks that touch no repo of an in-progress work task (1 agent per repo),
-    share no repo with each other (tasks without repos share the coordinator's slot) and, with `contracts` in
+    picked greedily in id order: ready tasks that touch no repo of an in-progress work task (1 agent per repo;
+    parts of one git root count as one repo, ADR 0026), share no repo or git root with each other (tasks without repos share the coordinator's slot) and, with `contracts` in
     cfg, have no contract conflict with an in-progress or picked task (ADR 0013 section 3); first = the first
     of that set; held: {id: reason} for every other ready task; what the rest wait on, ready milestones without tasks, ideas (not plannable work yet), and replan:
     unfinished tasks with a dependency that is abandoned or does not exist (never waited on, never unblocked).
@@ -125,6 +132,7 @@ def queue(metas, scope=None, cfg=None):
     parents = work_parents(metas)
     cfg = cfg or {}
     alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
+    root = {r["name"]: r.get("git_root") or r.get("path", r["name"]) for r in cfg.get("repos", [])}
     if cfg.get("contracts"):
         try:
             registry.load(cfg)
@@ -154,7 +162,7 @@ def queue(metas, scope=None, cfg=None):
                and m.get("type") not in PLANNING_TYPES and tid not in parents]
     parallel, held, picked = [], {}, []
     for t in ready:
-        why = held_reason(cfg, metas[t["id"]], running, picked, metas, alias)
+        why = held_reason(cfg, metas[t["id"]], running, picked, metas, alias, root)
         if why:
             held[t["id"]] = why
         else:

@@ -6,6 +6,7 @@ from pathlib import Path
 from angon.config.base import CONFIG_REL, WORK_DIRS, die
 from angon.contracts import registry
 from angon.tasks.gate import RESERVED
+from angon.tasks.store import git_root
 
 
 SCHEMA_VERSION = 3
@@ -104,6 +105,7 @@ def load_config(project_dir, path=None, partial=False):
             die(f"repo '{r['name']}': spec must be one of {', '.join(SPEC_FRAMEWORKS)} (or none)")
     if not isinstance((cfg.get("openspec") or {}).get("command", "openspec"), str):
         die('openspec.command must be a command string (e.g. "openspec" or "npx -y @fission-ai/openspec@1.14.1")')
+    parts(project_dir, cfg)
     close_checks(cfg)
     system_env(cfg)
     env_access(cfg)
@@ -115,6 +117,22 @@ def load_config(project_dir, path=None, partial=False):
 
 
 CHECK_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
+
+
+def parts(project_dir, cfg):
+    """Monorepo parts (ADR 0026): stop on repo paths that are equal or nested; set each repo's derived
+    `git_root` (in memory only)."""
+    seen = []
+    for r in cfg["repos"]:
+        path = Path(r.get("path", r["name"])).parts
+        for name, other in seen:
+            short = min(len(path), len(other))
+            if path[:short] == other[:short]:
+                die(f"repo '{r['name']}' ({'/'.join(path)}) and repo '{name}' ({'/'.join(other)}): repo paths "
+                    f"overlap (equal, or one inside the other); every repo, monorepo parts included, needs a "
+                    f"path of its own")
+        seen.append((r["name"], path))
+        r["git_root"] = git_root(project_dir, "/".join(path))
 
 
 def close_checks(cfg):

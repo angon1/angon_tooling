@@ -867,3 +867,18 @@ def test_next_on_an_empty_queue_says_backlog_done(proj):
     assert nxt()["message"] == "backlog done, waiting for new tasks"
     new(proj, "work", "--status", "planned")
     assert "message" not in nxt()
+
+
+def test_parts_of_one_git_root_are_one_busy_unit(project):
+    project.config(components=["core", "tasks"], repos=[
+        {"name": "web", "path": "mono/web"}, {"name": "api", "path": "mono/api"}, {"name": "solo", "path": "solo"}])
+    project.angon("render")
+    from conftest import git_repo
+    git_repo(project.root / "mono")
+    for slug, repos in (("a", "web"), ("b", "api"), ("c", "solo")):
+        project.tasks("new", "--slug", slug, "--type", "feature", "--status", "planned", "--repos", repos)
+    out = json.loads(project.tasks("next").stdout)
+    assert out["parallel"] == ["0001", "0003"] and out["held"] == {"0002": "shares git root mono with 0001"}
+    project.tasks("update", "1", "--status", "in_progress")
+    out = json.loads(project.tasks("next").stdout)
+    assert out["parallel"] == ["0003"] and out["held"] == {"0002": "git root mono busy (0001 in progress)"}
