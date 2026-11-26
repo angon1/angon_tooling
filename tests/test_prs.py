@@ -310,3 +310,20 @@ def test_pr_state_gh_missing_trunk_and_no_repos(tmp_path, monkeypatch):
                                                              "  PR: trunk repo (no task branch)"]
     none = task_project(tmp_path / "n", repos=[])
     assert prs.pr_state(none / "tasks", none, "1")[1:] == ["no repos in task 0001"]
+
+
+def test_pr_state_lists_a_git_root_once(tmp_path, monkeypatch):
+    fake_gh(tmp_path, monkeypatch, gh_router(VIEW))
+    from conftest import git_repo, run
+    root = tmp_path / "proj"
+    (root / ".claude").mkdir(parents=True)
+    (root / ".claude/angon.config.json").write_text(json.dumps(
+        {"repos": [{"name": n, "path": f"mono/{n}"} for n in ("web", "api")]}))
+    repo = git_repo(root / "mono", {"web/a.txt": "a\n", "api/b.txt": "b\n"})
+    run(["git", "-C", str(repo), "checkout", "-qb", "feature/0001-x"])
+    d = root / "tasks/0001_x"
+    d.mkdir(parents=True)
+    (d / "task.json").write_text(json.dumps({"id": "0001", "repos": ["web", "api"], "branch": "feature/0001-x"}))
+    assert prs.pr_state(root / "tasks", root, "1")[1:] == [
+        "mono (web, api): feature/0001-x (task branch), clean, no upstream",
+        "  PR #83 OPEN base main https://x/83 — CI pass 2/2"]

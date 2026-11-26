@@ -180,8 +180,9 @@ def source_change(contract, old: bytes, new: bytes) -> str | None:
     return kind or "additive"
 
 
-def dirty(path: Path) -> bool:
-    return bool(git(path, "status", "--porcelain").stdout.strip())
+def dirty(path: Path, prefix: str = "") -> bool:
+    """Uncommitted or untracked, non-ignored files in the repo at `path`, or only under `prefix` (a monorepo part)."""
+    return bool(git(path, "status", "--porcelain", *(["--", prefix] if prefix else [])).stdout.strip())
 
 
 def run_command(project_dir: Path, repo: str, path: Path, command: str):

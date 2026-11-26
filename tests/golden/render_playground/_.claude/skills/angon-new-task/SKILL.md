@@ -80,8 +80,9 @@ python3 .claude/angon/bin/tasks.py new --type <type> --slug <slug> --repos <r1,r
 The script prints the task dir and the branch name. It creates `task.json`, `memo.md`, `scripts/`, `logs/`
 and `tmp/`, and rebuilds `tasks/tasks_map.json`.
 
-Then, for each affected repo: `git -C <repo> checkout -b <branch>`. A repo marked **trunk** in the Repos table
-gets no branch: work on its base branch. A task whose repos are all trunk has `branch: null`.
+Then, for each dir in the output's `branch_dirs`: `git -C <dir> checkout -b <branch>`. It lists one dir per git
+root: monorepo parts of one git repo share one branch (and later one PR). A repo marked **trunk** in the Repos
+table gets no branch: work on its base branch. A task whose repos are all trunk has `branch: null`.
 
 **Session name:** once the task dir exists, propose the session name ("Session name" in
 .claude/rules/angon-tasks.md), e.g. "Session name: `/name 0007_login_form`". A parallel set gets one name for all its tasks. Do not wait for it.
@@ -141,7 +142,7 @@ What you do without asking follows each repo's `git` level ("Git rules" in CLAUD
   repo's level on that form (`cd <repo> && git push` follows the strictest level of all repos).
 - Stage only files belonging to this task. Never commit tooling files; task dirs, notes and docs only where the
   Layout says they are tracked (that repo's git rules apply).
-- **PR:** `gh pr create --base main` from the task branch, body = the memo's goal, what changed,
+- **PR:** one per git root (`branch_dirs`), `gh pr create --base main` from the task branch, body = the memo's goal, what changed,
   tests. Base it on another task's branch (a stacked PR) only after telling the user that merging the child
   merges it into the parent branch, not into main; prefer merging the parent first, then retarget.
 - **CI:** wait for the checks with `.claude/angon/bin/prchecks <repo_path> <pr>` (polls up to 110 s, exit 2 = still pending: run it again; `gh pr checks

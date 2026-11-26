@@ -604,3 +604,60 @@ def test_commit_gate_cli_exit_codes(project):
     assert proc.returncode == 1 and "angon pre-commit: blocked" in proc.stderr
     test(project)
     assert tasks_cli(project, "commit-gate", str(project / "web")).returncode == 0
+
+
+@pytest.fixture
+def mono(tmp_path):
+    """Monorepo parts (ADR 0026): `web` = mono/web and `api` = mono/api in one git repo; task 0001 on both, its
+    branch checked out once in mono."""
+    cfg = {"repos": [{"name": n, "path": f"mono/{n}", "test_command": "true"} for n in ("web", "api")],
+           "conventions": {"base_branch": "main"}}
+    (tmp_path / ".claude/angon").mkdir(parents=True)
+    (tmp_path / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    git_repo(tmp_path / "mono", {"web/src/a.py": "a\n", "api/src/b.py": "b\n"})
+    m = ops.new_task(tmp_path / "tasks", tmp_path, slug="t", type="feature", repos=["web", "api"])
+    branch(tmp_path / "mono", m["branch"])
+    return tmp_path
+
+
+def edit(root, rel, do_commit=True):
+    (root / "mono" / rel).write_text("changed\n")
+    if do_commit:
+        commit(root / "mono")
+
+
+def test_new_and_show_list_one_branch_dir_per_git_root(mono):
+    assert ops.show_task(mono / "tasks", mono, "1")["branch_dirs"] == ["mono"]
+
+
+def test_a_plain_repo_is_its_own_branch_dir(project):
+    assert task(project)["branch_dirs"] == ["web"]
+
+
+def test_a_part_sees_only_its_own_changes(mono):
+    edit(mono, "api/src/b.py")
+    assert gate.changed_paths(mono, store.load_config(mono), meta(mono)) == {"api": ["src/b.py"]}
+    edit(mono, "web/src/a.py", do_commit=False)
+    assert [r["repo"] for r in gate.uncommitted_rows(mono, store.load_config(mono), meta(mono))] == ["web"]
+
+
+def test_a_green_part_stays_green_when_another_part_changes(mono):
+    edit(mono, "web/src/a.py")
+    edit(mono, "api/src/b.py")
+    assert test(mono)["ok"]
+    edit(mono, "api/src/x.py")
+    cfg = store.load_config(mono)
+    rows = gate.gate_rows(mono, cfg, meta(mono), gate.changed_paths(mono, cfg, meta(mono)))
+    assert {r["repo"]: r["ok"] for r in rows if r["check"] == "test"} == {"web": True, "api": False}
+
+
+def test_commit_gate_checks_the_staged_parts_of_a_monorepo(mono):
+    edit(mono, "web/src/a.py")
+    assert test(mono)["ok"]
+    (mono / "mono/api/src/b.py").write_text("new\n")
+    run(["git", "-C", str(mono / "mono"), "add", "-A"])
+    msg = gate.commit_gate(mono, mono / "mono")
+    assert msg and "--repo api" in msg and "--repo web" not in msg
+    run(["git", "-C", str(mono / "mono"), "reset", "-q", "--hard"])
+    (mono / "mono/web/src/a.py").write_text("changed\n")  # same content as tested: web's record still matches
+    assert gate.commit_gate(mono, mono / "mono") is None
