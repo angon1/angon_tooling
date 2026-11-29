@@ -57,6 +57,7 @@
 .claude/angon/lib/angon/render/plan.py = angon/render/plan.py
 .claude/angon/lib/angon/render/settings.py = angon/render/settings.py
 .claude/angon/lib/angon/render/state.py = angon/render/state.py
+.claude/angon/lib/angon/render/tips.py = angon/render/tips.py
 .claude/angon/lib/angon/sessions.py = angon/sessions.py
 .claude/angon/lib/angon/status.py = angon/status.py
 .claude/angon/lib/angon/tasks/__init__.py = angon/tasks/__init__.py

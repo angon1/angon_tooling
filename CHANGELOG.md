@@ -7,6 +7,10 @@ version.
 ## [Unreleased]
 
 ### Added
+- angon tips (task #0180): render writes `.claude/angon/tips.mk` (component `core`): `make -f .claude/angon/tips.mk`
+  prints one line per enabled component, `m=<component>` its skills with their triggers, its hooks and (ops) the
+  project Makefile's targets. The seeded ops Makefile ends with `-include .claude/angon/tips.mk` (`make tips`;
+  existing Makefiles untouched). New skill `/angon-tips` runs it and expands one item.
 - Install and update from the release archive (task #0179): an instance rendered from an unpacked archive (no
   `.git`) reports a new `VERSION` as stale (`angon_tooling 0.11.0 → 0.12.0`; a checkout stays commit-based) and
   records `tooling_commit: null`. `export-setup` from an archive writes a script that downloads the same release

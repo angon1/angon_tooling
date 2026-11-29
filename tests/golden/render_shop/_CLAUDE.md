@@ -53,6 +53,7 @@ working around it. A **user-only** row: reply with the exact command for the use
 | `/angon-adopt` | bring angon into existing repos that have code but no config |
 | `/angon-get-setup-script` | share the project / onboard a teammate / set it up on another machine ("give me a setup script") |
 | `/angon-feedback` | feedback on angon itself, or its export to share by hand |
+| `/angon-tips` | what tools/skills/hooks are there, what triggers them |
 | `/angon-next` | "what is next?", what's in the queue, where are we, resume/continue, or a fresh session without a prompt |
 | `/angon-new-task` | start any work: "ok, do it / do the next task" after angon-next (`next` or `<id> [<id> ...]` for a parallel set), or an ad-hoc feature/bugfix/hotfix/analysis |
 | `/angon-plan-tasks` | break a story/feature into tasks, make a roadmap from a blueprint (`--roadmap`), plan the next milestone (`--milestone <id>`, also by itself when a milestone closes) |

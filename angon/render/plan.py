@@ -10,6 +10,7 @@ from angon.render.context import (add_generated_note, build_context, db_env_name
 from angon.render.overlay import (check_components, component_file, component_tree, load_components, load_packages,
     selected_components)
 from angon.render.settings import dynamic_settings, merge_settings
+from angon.render.tips import TIPS_MK, hook_summary, tips_mk
 
 
 LIB_SRC = "angon"  # the library package in the tooling root: copied whole, not a component entry, no angon_local overlay
@@ -116,6 +117,10 @@ def plan_outputs(cfg, project_dir):
     header = GENERATED_NOTE.format(component=", ".join(enabled))
     put("CLAUDE.md", (header + "\n\n" + "\n\n".join(p.strip() for p in claude_md_parts if p.strip()) + "\n").encode())
 
+    hooks = {name: [hook_summary(src.read_text()) for src in component_tree(name, "hooks").values() if src.suffix == ".py"]
+             for name in enabled}
+    put(TIPS_MK, tips_mk([(name, meta, hooks[name]) for name, _, meta in components],
+                         "# " + GENERATED_NOTE.format(component="core")).encode())
     if "db" in enabled:
         put("docs/db/README.md", db_index(databases(cfg)).encode())
     merge_settings(settings, dynamic_settings(cfg, enabled), "config")
