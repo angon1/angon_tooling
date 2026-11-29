@@ -30,7 +30,7 @@ comes as the release archive `angon_tooling-<version>.tar.gz` (GitHub release as
 `angon_tooling/`.
 ```bash
 mkdir my_project && cd my_project
-gh release download v<version> -R <owner>/angon_tooling -p 'angon_tooling-<version>.tar.gz'   # or the browser
+gh release download v<version> -R angon1/angon_tooling -p 'angon_tooling-<version>.tar.gz'   # or the browser
 tar xzf angon_tooling-<version>.tar.gz           # developers: git clone the source repo instead, or symlink it
 # clone or move your repos here (or let angon-init create them)
 ./angon_tooling/install.sh                       # the install wizard, then angon-init / angon-start / angon-adopt
@@ -116,11 +116,11 @@ propose the parts when 2 or more subdirs have their own manifest.
   another part of the same root is in progress. Parallel parts (a worktree per task) are planned after 1.0.
 
 ## Claude files inside your repos
-Claude Code runs from project_dir, so a repo's own Claude files are nested ones. Probed on Claude Code 2.1.302
-(not re-probed on newer versions):
-| repo file | under angon | where it goes instead |
+Claude Code runs from project_dir, so a repo's own Claude files are nested ones. Probed on Claude Code
+2.1.302-2.1.332:
+| repo file | under angon | copy it to (the repo file stays) |
 |---|---|---|
-| `CLAUDE.md`, `.claude/rules/` | loads (after the agent reads a file in that repo) | stays |
+| `CLAUDE.md`, `.claude/rules/` | loads (after the agent reads a file in that repo) | nothing to copy |
 | `.claude/settings.json` | not applied (hooks, env, permissions) | config `permissions`; hooks/env in a local component's `settings.json` (`angon_local/components/<name>/`) |
 | `.mcp.json` | not applied | `project_dir/.mcp.json` |
 | `.claude/agents/` | not applied | `angon_local/components/<name>/agents/` |
@@ -209,7 +209,7 @@ is built without your now. A `never` stays in `notes/angon_patterns.json`; `patt
 ## Updating
 The instance is regenerated, never patched. A new release replaces `angon_tooling/` as a whole, in project_dir:
 ```bash
-mv angon_tooling angon_tooling.old && tar xzf angon_tooling-<version>.tar.gz
+mv angon_tooling angon_tooling.old && tar xzf angon_tooling-<version>.tar.gz   # testers: the -tester archive
 python3 angon_tooling/scripts/angon.py render   # or /angon-init --regenerate
 python3 angon_tooling/scripts/angon.py doctor   # read-only check: each problem with one fix line
 rm -rf angon_tooling.old

@@ -10,6 +10,8 @@ with v1.0.0.
 - Agents log friction with the tooling to `notes/angon_feedback.md` by themselves (this archive turns that on). Add
   your own with `/angon-feedback <what happened>`: blockers, annoyances, and what worked well.
 - At the end, or whenever you like, send the export (below). Once is enough; more is welcome.
+- Updating: unpack the new `-tester` archive (README "Updating"). The plain archive turns the automatic
+  entries off.
 
 ## What not to do
 - Do not edit `angon_tooling/` (a guard blocks it) and do not fix the tooling for its own sake.
@@ -23,7 +25,8 @@ with v1.0.0.
 2. Review it, "Feedback entries" first: the agent wrote them about your project, so they can name paths, clients
    and code fragments. Redact what you would not publish. The other sections are numbers: versions, OS, Python,
    repo count and stack tags, install-to-first-task minutes, counts. No config, repo names, task titles or
-   `CLAUDE.local.md` content.
+   `CLAUDE.local.md` content. Except "Patterns": it names the programs and MCP tools you repeat
+   (`mcp__<server>__<tool>`; a server name can name a client or an internal system), so review it too.
 3. Fill in "Your answers": a nickname (not your real name), weeks used and roughly how many sessions, minutes to
    your first task, top three pains, blockers, top positives, whether you would keep using it and why, and the
    rules or prompts you added and why. Add your Claude Code version (`claude --version`). Tick the checklist.

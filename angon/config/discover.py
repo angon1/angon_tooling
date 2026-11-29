@@ -143,8 +143,9 @@ def project_claude_files(project_dir):
     return [f for f in ("CLAUDE.md",) if (project_dir / f).is_file() and f not in owned]
 
 
-# repo files Claude Code ignores when it runs from project_dir, with where they go instead (probe on Claude Code
-# 2.1.302, task #0177; a repo's CLAUDE.md and .claude/rules/ do load, so they are not listed)
+# repo files Claude Code ignores when it runs from project_dir, with where a copy goes (probes: settings.json on Claude
+# Code 2.1.302, task #0177; .mcp.json and .claude/agents/ on 2.1.332, task #0183; a repo's CLAUDE.md and
+# .claude/rules/ do load, so they are not listed)
 REPO_CLAUDE_TARGETS = {
     ".claude/settings.json": "config `permissions`, hooks/env in angon_local/components/<name>/settings.json",
     ".mcp.json": "project_dir/.mcp.json",
@@ -154,9 +155,10 @@ REPO_CLAUDE_TARGETS = {
 
 def repo_claude_warning(repo, label):
     """One line naming the repo's Claude files that do not apply under angon and their targets, else None."""
-    found = [f"{rel} -> {target}" for rel, target in REPO_CLAUDE_TARGETS.items() if (repo / rel).exists()]
+    found = [f"{rel} (copy to {target})" for rel, target in REPO_CLAUDE_TARGETS.items() if (repo / rel).exists()]
     if found:
-        return f"{label}: not applied when claude runs from project_dir (Claude Code 2.1.302): {'; '.join(found)}"
+        return (f"{label}: not applied when claude runs from project_dir (Claude Code 2.1.302-2.1.332): "
+                f"{'; '.join(found)}; the repo files stay as they are")
 
 
 def suggest_mode(configured, repos, descriptions):
