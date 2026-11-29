@@ -103,7 +103,7 @@ def test_network_section_is_the_same_in_readme_and_tester_md():
 def test_tester_md_is_one_page_with_the_send_steps():
     text = TESTER_MD.read_text()
     assert len(text.split()) <= 900
-    for item in ("for evaluation only", "2-4 weeks", "/angon-feedback export", "edit history", "please delete",
+    for item in ("MIT licensed", "2-4 weeks", "/angon-feedback export", "edit history", "please delete",
                  "https://github.com/angon1/angon-beta-feedback",
                  "gh issue create --repo angon1/angon-beta-feedback",
                  "--body-file notes/angon_feedback_export.md", "pull request",
