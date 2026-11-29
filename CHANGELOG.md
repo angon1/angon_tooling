@@ -4,6 +4,15 @@ All notable changes to angon_tooling. The format follows [Keep a Changelog](http
 versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
 version.
 
+## [Unreleased]
+
+### Fixed
+- tmp-guard skips a leading shell keyword (`if`, `while`, `until`, `do`, `!`, ...): `until grep -q done
+  /tmp/claude-<uid>/.../x.output; do sleep 5; done` passes like the bare `grep`; a write after a keyword stays
+  blocked (task #0195).
+- The specialist brief says to wait for a background `tasks.py test` completion notification and never to poll it
+  with pgrep/ps loops (task #0195).
+
 ## [0.12.2] - 2026-11-29
 README for new users (task #0189).
 

@@ -302,7 +302,8 @@ def repo_context(ctx, cfg, repo, stacks):
                              f"(task id from the brief) before each commit: "
                              f"{'the commit and ' if commit_gated(cfg, ctx, repo) else ''}"
                              f"close need a green record of the committed tree. Run it with `run_in_background` "
-                             f"when the suite may take longer than the 120 s Bash limit."
+                             f"when the suite may take longer than the 120 s Bash limit, then wait for its completion notification: "
+                             f"never poll it with pgrep/ps loops (`pgrep -f` matches its own command line)."
                              if "tasks" in enabled and (repo.get("test_command")
                                                                          or repo.get("lint_command")) else ""),
         "repo_spec": spec_section(repo.get("spec"), "openspec" in enabled),

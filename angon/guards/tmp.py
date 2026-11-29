@@ -3,7 +3,8 @@
 Bash commands are checked word by word, and a temp root counts only at the start of a word (or after `=`, a quote,
 `(`, `<`, `>`, `:`), so `tasks/x_*/tmp` is not one. Text that merely mentions a temp path passes: `echo`/`printf`
 text, a grep/sed pattern, the command run inside a container (`docker exec`, `kubectl exec`), where /tmp is its own.
-`mktemp` counts only as a command word. Limits: heredoc bodies are never checked (code in `python3 - <<EOF` too);
+`mktemp` counts only as a command word. A leading shell keyword (`if`, `while`, `until`, `do`, `!`, ...) is skipped,
+so the program after it decides. Limits: heredoc bodies are never checked (code in `python3 - <<EOF` too);
 a bare `mktemp` in a command shlex cannot split is not caught. Reading with the Read tool is never blocked.
 
 Task scratch work must stay in tasks/NNNN_slug/{tmp,scripts,logs}/ so the user can trace and re-run it.
@@ -54,6 +55,7 @@ CONTAINER_EXEC = {"docker", "podman", "kubectl"}
 READ_ONLY = {"cat", "head", "tail", "ls", "wc", "stat", "file", "grep", "egrep", "fgrep", "rg"}
 HARNESS_DIR = re.compile(r"/tmp/claude-%d/" % os.getuid())  # Claude Code's own dir (background task output)
 OPERATORS = {";", "&&", "||", "|", "&", "(", ")", ";;", "|&"}
+KEYWORDS = {"!", "if", "then", "elif", "else", "while", "until", "do", "{"}  # skipped: the program after them decides
 
 
 def mentions_temp(text):
@@ -78,7 +80,7 @@ def simple_commands(command):
             if cur:
                 out.append(cur)
             cur = []
-        else:
+        elif cur or t not in KEYWORDS:
             cur.append(t)
     if cur:
         out.append(cur)

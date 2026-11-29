@@ -43,7 +43,7 @@ For code changes, in this order (skip it for docs-only work):
 
 ## Definition of done
 - The code works, and tests for the change exist and pass: `python3 -m unittest discover -s tests -t .`. Lint is clean:
-  `none configured (use the lint/format checks of the stack rules)`. Run them with `python3 .claude/angon/bin/tasks.py test <task id> --repo worker` (task id from the brief) before each commit: the commit and close need a green record of the committed tree. Run it with `run_in_background` when the suite may take longer than the 120 s Bash limit.
+  `none configured (use the lint/format checks of the stack rules)`. Run them with `python3 .claude/angon/bin/tasks.py test <task id> --repo worker` (task id from the brief) before each commit: the commit and close need a green record of the committed tree. Run it with `run_in_background` when the suite may take longer than the 120 s Bash limit, then wait for its completion notification: never poll it with pgrep/ps loops (`pgrep -f` matches its own command line).
 - Your final message is the report: a hook saves it verbatim to the task's `reports/` and close reads it there.
   Deliver it as that message; never write a report file yourself. Use these headings, in this order:
   - `## Changed` — `path`: what, for each file; then your commits (`sha subject`)
