@@ -1,6 +1,6 @@
-"""angon sends nothing (task #0175, audit tasks 0009 2026-11-29): an AST walk over angon/ pins every network import and
-every program started through subprocess/os.exec*. A new network path, or a new program, fails here: review it, then
-update the allowlist."""
+"""angon sends nothing (ADR 0028; task #0175, audit tasks 0009 2026-11-29): an AST walk over angon/ pins every network
+import and every program started through subprocess/os.exec*. A new network path, or a new program, fails here: review
+it, then update the allowlist."""
 import ast
 from pathlib import Path
 

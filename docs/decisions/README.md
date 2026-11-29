@@ -31,4 +31,5 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0024 | [Task ID scheme: external ticket prefix, child suffix](0024-task-id-scheme-external-ticket-prefix-child-suffix.md) | accepted | 2026-11-23 |
 | 0025 | [Pattern proposals: deterministic counters, consent, decisions outside state](0025-pattern-proposals-deterministic-counters-consent-decisions-outside-state.md) | accepted, amended by task #0167 | 2026-11-24 |
 | 0026 | [Monorepo parts: logical repos sharing one git root (v1 sequential)](0026-monorepo-parts-logical-repos-sharing-one-git-root.md) | accepted | 2026-11-26 |
-| 0027 | [Release archives: dev and tester, built from `git archive`; the source is the publication form](0027-release-archives-dev-and-tester-from-git-archive.md) | proposed | 2026-11-29 |
+| 0027 | [Release archives: dev and tester, built from `git archive`; the source is the publication form](0027-release-archives-dev-and-tester-from-git-archive.md) | accepted | 2026-11-29 |
+| 0028 | [The tooling collects and sends no data; network calls only where the user asked for one](0028-the-tooling-collects-and-sends-no-data.md) | accepted | 2026-11-29 |

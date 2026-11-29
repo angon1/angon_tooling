@@ -7,7 +7,7 @@ automatic, agent-written entries are the separate component `feedback` (package 
 task #0178); with it off, the skill
 still works and nothing is logged automatically. angon sends nothing: no module of `angon/` opens a network
 connection of its own, and the export code starts no process. Logic: `angon/feedback.py`, CLI
-`angon.py feedback add|export`. Decided by: project owner, 2026-11-29, task #0175.
+`angon.py feedback add|export`. Decided by: project owner, 2026-11-29, task #0175; the guideline is ADR 0028.
 
 ### Requirement: A human entry is a line the stats parser reads
 `angon.py feedback add --category <c>[|<c>] --severity <s> [--source human|agent] "<text>"` SHALL append one line
