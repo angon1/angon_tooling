@@ -34,9 +34,10 @@ python3 scripts/smoke_release.py --release vX.Y.Z   # downloads the assets with 
 ```bash
 python3 scripts/make_beta_repo.py OUT     # issue forms, labels.json, README from angon/feedback.py
 # copy OUT/.github and OUT/README.md into a clone of angon1/angon-beta-feedback, commit, push
+# (labels: gh api works on every gh version; `gh label` needs gh >= 2.18)
 python3 -c 'import json,sys; [print(l["name"], l["color"], l["description"], sep="\t") for l in json.load(open(sys.argv[1]))]' \
     OUT/labels.json | while IFS=$'\t' read -r name color desc; do
-  gh label create "$name" --color "$color" --description "$desc" --force -R angon1/angon-beta-feedback
+  gh api -X POST repos/angon1/angon-beta-feedback/labels -f name="$name" -f color="$color" -f description="$desc"
 done
 gh repo edit angon1/angon-beta-feedback --add-topic claude-code --add-topic beta-testing --add-topic feedback \
   --add-topic developer-tools --enable-wiki=false --enable-projects=false \
