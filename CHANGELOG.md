@@ -4,7 +4,119 @@ All notable changes to angon_tooling. The format follows [Keep a Changelog](http
 versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
 version.
 
-## [Unreleased]
+## [0.12.0] - 2026-11-29
+External tester package (milestone M7): release archives (dev and tester), install and update from an archive,
+`/angon-feedback` with a local export that is never sent, uninstall, angon tips, and the tester guide.
+
+### Added
+- Release smoke test `scripts/smoke_release.py` (dev script, task #0183): installs the real archives as a user would,
+  no model: sha256, unpack, `install.sh --preset recommended`, render, doctor, git hooks, first task, feedback export,
+  update, uninstall (plan and `--yes`), reinstall; `PASS|FAIL <archive> <step> <seconds>` per step. No arguments
+  builds HEAD; `--release vX.Y.Z` downloads the assets with `gh`; `--docker` runs it in `python:<v>-slim` per Python
+  version as your user. Runbook: `docs/release.md` (source repo).
+- Beta repo files (task #0183): `make_beta_repo.py` also writes the "Beta: problem" form for one problem mid-beta
+  (category, severity, versions, OS; label `beta-issue`) and `labels.json` (`beta-export`, `beta-issue`, one per
+  severity); the export form sets `beta-export`. `TESTER.md` points to the new form.
+- Tester guide `TESTER.md` (tester archive only, task #0181): what to do for 2-4 weeks, evaluation only, how to make,
+  review and send the export (the public beta repo's issue form, `gh issue create --body-file` run by the tester, or
+  a pull request), what to do when something leaked, local fixes allowed when blocking and logged, a grep self-check.
+- README section "Network" (the same in `TESTER.md`): angon sends no data to us or third parties; a table of every
+  outbound call (git and `gh` against your remotes, the setup script's clone or release download, the db port check,
+  local health probes); Claude Code itself talks to Anthropic.
+- `scripts/make_beta_repo.py <dir>` (dev script) writes the beta repo's issue form and README from `FORM_HEADINGS`,
+  `QUESTIONS` and `PUBLIC_CHECK` in `angon/feedback.py`, so form and export cannot drift (task #0181).
+- An end-to-end test from the tester archive: install, render, first task, export; two installs with the same
+  preset give byte-identical configs (task #0181).
+- angon tips (task #0180): render writes `.claude/angon/tips.mk` (component `core`): `make -f .claude/angon/tips.mk`
+  prints one line per enabled component, `m=<component>` its skills with their triggers, its hooks and (ops) the
+  project Makefile's targets. The seeded ops Makefile ends with `-include .claude/angon/tips.mk` (`make tips`;
+  existing Makefiles untouched). New skill `/angon-tips` runs it and expands one item.
+- Install and update from the release archive (task #0179): an instance rendered from an unpacked archive (no
+  `.git`) reports a new `VERSION` as stale (`angon_tooling 0.11.0 → 0.12.0`; a checkout stays commit-based) and
+  records `tooling_commit: null`. `export-setup` from an archive writes a script that downloads the same release
+  (`gh release download`, else `curl` of the public asset URL; env `ANGON_TOOLING_VERSION`/`ANGON_TOOLING_REPO`)
+  instead of cloning. README Install and Updating use the archive: update = move `angon_tooling/` aside, unpack,
+  render, remove the old dir.
+- Release archives (task #0178): `scripts/build_release.py [--ref v<version>]` writes
+  `dist/angon_tooling-<version>.tar.gz` (the normal release) and `angon_tooling-<version>-tester.tar.gz`, each with a
+  `.sha256`, top dir `angon_tooling/`, without the development files (`.gitattributes` `export-ignore`: tests,
+  fixtures, evals, ADRs, baselines, developer docs, `BACKLOG.md`, dev scripts). The tester archive adds `TESTER.md`
+  and turns on automatic feedback in `recommended`. A test renders a project from each archive and checks that every
+  `angon_tooling/<path>` the rendered files name is shipped.
+- Repo-level Claude files warning (task #0177): `discover` (per-repo `claude_warning`) and `render` print one line
+  per repo with `.claude/settings.json`, `.mcp.json` or `.claude/agents/`, which Claude Code does not apply when it
+  runs from project_dir, naming where each goes (config `permissions` / a local component's `settings.json`,
+  `project_dir/.mcp.json`, `angon_local/components/<name>/agents/`). No warning for `CLAUDE.md` or `.claude/rules/`.
+  README "Claude files inside your repos" names the probed Claude Code version (2.1.302).
+- `uninstall.sh` / `angon.py uninstall` (task #0176): prints every path it would remove or restore and changes
+  nothing; `--yes` deletes the manifest's files, the generated task views and `.claude/angon/`, removes the git hooks
+  (a chained `<name>.angon-orig` is restored) and restores `render --adopt` backups whose path is free. `tasks/`,
+  `notes/`, `docs/`, `angon_local/`, the config, seeded and project-owned files stay, so `install.sh` works again
+  on the same dir. The last line tells you to `rm -rf angon_tooling`; the tool never deletes itself. Replaces the
+  Python snippet of the README's Uninstall section.
+- `/angon-feedback` (task #0175), in component `core` so every install has it: `angon.py feedback add --category
+  <c>[|<c>] --severity <s> "<text>"` appends a human entry (`- <date> [<c>] (<severity>, human) <text>`) that `stats`
+  counts per category; `angon.py feedback export` writes the local `notes/angon_feedback_export.md` (warning header,
+  feedback entries first and flagged for review, then numbers only: versions, install dates and first-task minutes,
+  `stats --json` counts, program-level pattern keys, local-change counts; ≤ 60,000 characters with a `truncated: N
+  entries` line). Its section headings (`FORM_HEADINGS` in `angon/feedback.py`) are the beta issue form's. Nothing
+  is sent: `tests/test_network_allowlist.py` pins every network import and every program angon starts.
+- The manifest keeps `installed_at` (written by `bootstrap`) and `first_rendered_at` (the first render); render
+  carries both over.
+
+### Changed
+- Pattern counters (ADR 0025 amended, task #0174): a script is one key however it is called (`python3 scripts/x.py`
+  → `x.py`; `bash scripts/deploy.sh` and `./scripts/deploy.sh prod` → `deploy.sh`); an interpreter with no script
+  (`python3 -m mod`, `-c`) is not counted; a leading comment line is skipped; the session ring holds 8 ids (parallel
+  sessions were overcounted with 3).
+- `patterns.json` keeps a top-level `since` (the day it was created) and `sessions` (distinct sessions with a counted
+  call), and a per-key `shown` that each session start's proposal increments; `tasks.py stats --json` exports them and
+  reduces a script key to `*.<ext>`.
+- Docs: the 30-day rule is labelled "lifetime counts, idle keys ignored"; the ADR notes that `decide` can race with
+  the hook (one extra proposal).
+- `tests/test_recipes.py` enables the recipe component through a draft and `apply-config`, as the recipes say.
+- Component `feedback` (automatic, agent-written entries) moves from package `tasks` to its own package `feedback`,
+  which is not in `recommended` (task #0178). `/angon-feedback` (your own entries, component `core`) is unchanged.
+- README: the developer guide, `BACKLOG.md` and the test matrix are named as files of the source repo.
+
+### Migration from 0.11.0
+A config that should keep the automatic feedback entries adds the package: `"packages": ["recommended", "feedback"]`
+(draft, `apply-config`, render). Otherwise render removes component `feedback`; `notes/angon_feedback.md` stays.
+An instance rendered before keeps `installed_at` and `first_rendered_at` empty (the export says `unknown`).
+An existing `patterns.json` gets `since` and `sessions` at its next counted call (`since` is then that day);
+keys counted as `python3 <script>` or `<script>.sh <word>` before stay as they are and count no more.
+
+## [0.11.0] - 2026-11-29
+Monorepo v1 (milestone M7a, ADR 0026): the services of one git repo are parts, each with its own specialist, rules,
+gate and contracts; parts of one git root work one after another.
+
+### Added
+- Monorepo parts (ADR 0026, task #0169): a `repos[]` entry whose `path` is a subdir of a git repo is a part. Each
+  repo gets a derived git root (no config key, schema stays 3); overlapping repo paths stop config load; `tasks.py
+  next` treats the parts of one git root as one busy unit (v1: parts work sequentially).
+- Part-scoped gate (task #0170): for a monorepo part, `close` diffs, the `uncommitted` row, the recorded test tree
+  and the pre-commit gate look only at the part. `tasks.py new`/`show` print `branch_dirs` (one dir per git root,
+  where `angon-new-task` creates the one task branch and PR); `pr-state` lists a git root once.
+- Per-root operations (task #0171): `angon-get-fresh-main.sh`, the git hooks, the session status `Repos:` line and
+  the HUD's PR cache act once per git root (`<root> (<parts>)`).
+- Adopt and the install wizard propose monorepo parts (task #0172): with 2 or more subdirs that have their own
+  manifest (first level, or one level under a dir without one: `apps/*`, `packages/*`), `discover` lists them as
+  `parts` (name, path, stack, guessed test command) and the wizard drafts them instead of the whole repo; the
+  angon-adopt skill asks to confirm or drop each part.
+- Parts of one git root must have the same base branch (`repos[].base_branch`, else `conventions.base_branch`, else
+  `main`); a mismatch stops config load, naming the root and each part's base (task #0173).
+- README section "Monorepo" and an end-to-end test on a two-part monorepo: render, `next`, the part gate and a
+  contract between the parts (task #0173).
+
+### Fixed
+- Monorepo parts got no git hooks and showed `MISSING` in the session status; `prs.refresh` looked for
+  `project_dir/<name>` instead of the repo's path (task #0171).
+- Contracts between monorepo parts: `source` and `copy` were read from the git root instead of the part, so every
+  binding showed `missing` (task #0173).
+
+### Migration from 0.10.1
+No schema change. After updating, render. A config whose parts of one git root set different base branches no
+longer loads: give them one.
 
 ## [0.10.1] - 2026-11-24
 Fixes from the Opus review of M8 (task #0167), before the M7 tester pack: fewer generic proposals, nothing named in

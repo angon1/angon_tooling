@@ -19,9 +19,18 @@ SKIPS = [TEST_CMD, "uv run pytest"]
     ("npm run e2e 2>&1 | tail -20", "npm run"),
     ("docker compose up -d api", "docker compose"),
     ("/usr/local/bin/terraform plan -out x", "terraform plan"),
-    ("TOKEN=abc ./scripts/deploy.sh staging", "deploy.sh staging"),
+    ("TOKEN=abc ./scripts/deploy.sh staging", "deploy.sh"),  # a script: its basename alone, however it is called
+    ("./scripts/deploy.sh prod", "deploy.sh"),
+    ("bash scripts/deploy.sh prod", "deploy.sh"),
+    ("sh -x scripts/deploy.sh", None),  # an interpreter flag before the script: not counted
+    ("python3 scripts/x.py --fast", "x.py"),
+    (".venv/bin/python3.12 scripts/x.py", "x.py"),
+    ("node tools/gen.mjs", "gen.mjs"),
+    ("python3 manage.py migrate", "manage.py"),
+    ("python3 -m mymod", None),  # a module run is not counted (ADR 0025)
+    ("python3 Scripts/X.py", None),
+    ("python3", None),
     ("npx playwright@1.4 test", "npx"),
-    ("python3 manage.py migrate", "python3 manage.py"),
     ('python3 -c "print(1)"', None),
     ("python3 - <<'EOF'\nprint(1)\nEOF", None),
     ("git status", None),
@@ -57,6 +66,9 @@ SKIPS = [TEST_CMD, "uv run pytest"]
     ("Rscript a.R", None),
     ("", None),
     ("   \n", None),
+    ("# run e2e\nmake e2e", "make e2e"),  # a leading comment line is skipped
+    ("  # a\n\n# b\nmake e2e x", "make e2e"),
+    ("# only a comment", None),
     ("kubectl deploy-prod-key123", "kubectl deploy-prod-key123"),  # the documented gap of ADR 0025
 ])
 def test_bash_key_table(command, key):
@@ -95,12 +107,37 @@ def test_record_counts_calls_and_distinct_sessions(tmp_path):
     entry = data["keys"]["npm run"]
     assert data["version"] == 1
     assert (entry["calls"], entry["sessions"], entry["first"], entry["last"]) == (5, 3, "2026-11-20", "2026-11-24")
-    assert len(entry["recent"]) <= patterns.RING
-    patterns.record(str(path), "npm run", "s4", "2026-11-24")
-    patterns.record(str(path), "npm run", "s1", "2026-11-24")  # fell out of the ring: counted again (approximate)
-    entry = json.loads(path.read_text())["keys"]["npm run"]
-    assert entry["sessions"] == 5 and len(entry["recent"]) == patterns.RING
+    assert (data["since"], data["sessions"]) == ("2026-11-20", 3)
+    for i in range(patterns.RING):
+        patterns.record(str(path), "npm run", f"n{i}", "2026-11-25")
+    patterns.record(str(path), "npm run", "s1", "2026-11-25")  # fell out of the ring: counted again (approximate)
+    data = json.loads(path.read_text())
+    entry = data["keys"]["npm run"]
+    assert entry["sessions"] == 3 + patterns.RING + 1 and len(entry["recent"]) == patterns.RING
+    assert data["sessions"] == 3 + patterns.RING + 1 and len(data["recent"]) == patterns.RING
+    assert data["since"] == "2026-11-20"  # kept
     assert not list(path.parent.glob("*.tmp"))
+
+
+def test_interleaved_sessions_are_counted_once(tmp_path):
+    path = str(tmp_path / "patterns.json")
+    assert patterns.RING == 8
+    for _ in range(6):
+        for sid in ("s1", "s2", "s3", "s4", "s5"):
+            patterns.record(path, "make e2e", sid, "2026-11-25")
+            patterns.record(path, "npm run", sid, "2026-11-25")
+    data = json.loads(open(path).read())
+    assert data["sessions"] == 5
+    assert data["keys"]["make e2e"]["sessions"] == data["keys"]["npm run"]["sessions"] == 5
+
+
+def test_since_kept_from_an_existing_file(tmp_path):
+    path = tmp_path / "patterns.json"
+    path.write_text(json.dumps({"version": 1, "since": "2026-11-01", "sessions": 4, "recent": ["s1"], "keys": {}}))
+    patterns.record(str(path), "make e2e", "s1", "2026-11-25")
+    patterns.record(str(path), "make e2e", "s2", "2026-11-25")
+    data = json.loads(path.read_text())
+    assert (data["since"], data["sessions"], data["recent"]) == ("2026-11-01", 5, ["s1", "s2"])
 
 
 def test_session_ids_are_stored_short(tmp_path):
@@ -151,6 +188,7 @@ def test_hook_end_to_end(project):
     assert sorted(keys) == ["mcp__playwright", "npm run"]
     assert (keys["npm run"]["calls"], keys["npm run"]["sessions"]) == (3, 2)
     text = project.read(".claude/angon/state/patterns.json")
+    assert json.loads(text)["sessions"] == 2  # uncounted calls do not count a session
     assert not [w for w in ("e2e", "watch", "FOO", "build", "click") if w in text]
 
 
@@ -227,6 +265,20 @@ def lines(root):
 def test_pick_thresholds(tmp_path, keys, expected):
     seed(tmp_path, keys)
     assert lines(tmp_path) == expected
+
+
+def test_shown_counts_each_startup(tmp_path):
+    seed(tmp_path, {"make test-api": entry(12, 3), "npm run": entry(10, 3)})
+    assert len(lines(tmp_path)) == 1 and len(lines(tmp_path)) == 1
+    keys = json.loads((tmp_path / patterns.STATE_REL).read_text())["keys"]
+    assert keys["make test-api"]["shown"] == 2 and "shown" not in keys["npm run"]
+
+
+def test_nothing_proposed_leaves_the_state_alone(tmp_path):
+    seed(tmp_path, {"make test-api": entry(9, 3)})
+    before = (tmp_path / patterns.STATE_REL).read_text()
+    assert lines(tmp_path) == []
+    assert (tmp_path / patterns.STATE_REL).read_text() == before
 
 
 def test_pick_more_sessions_wins(tmp_path):
@@ -341,6 +393,9 @@ def test_one_proposal_and_never_is_final(project):
     use(project, "make test-api", calls=3)
     found = pattern_count(status_out(project))
     assert len(found) == 1 and found[0].startswith("Pattern: `make test-api` ran 12 times in 3 sessions.")
+    assert len(pattern_count(status_out(project, source="compact"))) == 0
+    assert len(pattern_count(status_out(project))) == 1
+    assert state(project)["make test-api"]["shown"] == 2  # two startups; the compact showed nothing
     assert cli(project.root, "decide", "make test-api", "never").returncode == 0
     assert pattern_count(status_out(project)) == []
     path = project.root / patterns.STATE_REL
@@ -398,16 +453,23 @@ def test_stats_json_patterns_block(project):
     render(project)
     keys = {"npm run": entry(12, 3), "ssh prod-db.internal.acme.com": entry(4, 2), "ssh": entry(2, 1),
             "make deploy-customer-acme": entry(3, 1), "mcp__playwright": entry(5, 2)}
+    keys["npm run"]["shown"] = 2
+    keys["deploy-acme.sh"] = entry(3, 2)
     seed(project.root, keys, {"make deploy-customer-acme": {"answer": "never", "date": TODAY}})
+    path = project.root / patterns.STATE_REL
+    path.write_text(json.dumps({**json.loads(path.read_text()), "since": "2026-11-01", "sessions": 7, "recent": ["s1"]}))
     out = project.tasks("stats", "--json")
     assert "acme" not in out.stdout and "deploy" not in out.stdout and "prod-db" not in out.stdout
+    assert '"s1"' not in out.stdout
     period = {"first": "2026-11-20", "last": TODAY}
     assert json.loads(out.stdout)["patterns"] == {
-        "keys": [{"key": "make", "has_second": True, "calls": 3, "sessions": 1, **period},
-                 {"key": "mcp__playwright", "has_second": False, "calls": 5, "sessions": 2, **period},
-                 {"key": "npm", "has_second": True, "calls": 12, "sessions": 3, **period},
-                 {"key": "ssh", "has_second": True, "calls": 4, "sessions": 2, **period},
-                 {"key": "ssh", "has_second": False, "calls": 2, "sessions": 1, **period}],
+        "since": "2026-11-01", "sessions": 7,
+        "keys": [{"key": "*.sh", "has_second": False, "calls": 3, "sessions": 2, "shown": 0, **period},
+                 {"key": "make", "has_second": True, "calls": 3, "sessions": 1, "shown": 0, **period},
+                 {"key": "mcp__playwright", "has_second": False, "calls": 5, "sessions": 2, "shown": 0, **period},
+                 {"key": "npm", "has_second": True, "calls": 12, "sessions": 3, "shown": 2, **period},
+                 {"key": "ssh", "has_second": True, "calls": 4, "sessions": 2, "shown": 0, **period},
+                 {"key": "ssh", "has_second": False, "calls": 2, "sessions": 1, "shown": 0, **period}],
         "decisions": [{"key": "make", "has_second": True, "answer": "never", "date": TODAY}]}
     seed(project.root, decisions="{nope")
     block = json.loads(project.tasks("stats", "--json").stdout)["patterns"]

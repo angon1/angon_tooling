@@ -35,9 +35,63 @@ SUBPROJECT_SKIP = {"node_modules", "venv", "dist", "build", "vendor", "__pycache
 
 
 def subprojects(repo):
-    """Immediate subdirs with their own project manifest (a monorepo's backend/, frontend/, ...)."""
-    return [d for d in sorted(repo.iterdir()) if d.is_dir() and not d.name.startswith(".")
-            and d.name not in SUBPROJECT_SKIP and any((d / m).is_file() for m in PROJECT_MANIFESTS)]
+    """Subdirs with their own project manifest (a monorepo's backend/, frontend/, ...): first-level dirs, and the
+    children of a first-level dir without a manifest (apps/*, packages/*, services/*). Never nested."""
+    found = []
+    for d in source_dirs(repo):
+        if has_manifest(d):
+            found.append(d)
+        else:
+            found += [c for c in source_dirs(d) if has_manifest(c)]
+    return found
+
+
+def source_dirs(path):
+    return [d for d in sorted(path.iterdir()) if d.is_dir() and not d.name.startswith(".")
+            and d.name not in SUBPROJECT_SKIP]
+
+
+def has_manifest(path):
+    return any((path / m).is_file() for m in PROJECT_MANIFESTS)
+
+
+def guess_test_command(sub):
+    """A test command for a subproject from its manifest and lockfile, run in its dir; None when unknown."""
+    if (sub / "package.json").is_file():
+        try:
+            scripts = json.loads((sub / "package.json").read_text()).get("scripts", {})
+        except ValueError:
+            scripts = {}
+        if "test" not in scripts:
+            return None
+        runner = "pnpm" if (sub / "pnpm-lock.yaml").exists() else "yarn" if (sub / "yarn.lock").exists() else "npm"
+        return f"{runner} test"
+    if any((sub / m).is_file() for m in ("pyproject.toml", "requirements.txt", "setup.py")):
+        return "uv run pytest" if (sub / "uv.lock").exists() else \
+            "poetry run pytest" if (sub / "poetry.lock").exists() else "pytest"
+    for manifest, command in (("go.mod", "go test ./..."), ("Cargo.toml", "cargo test"), ("pom.xml", "mvn test")):
+        if (sub / manifest).is_file():
+            return command
+    if (sub / "build.gradle").is_file():
+        return "./gradlew test" if (sub / "gradlew").exists() else "gradle test"
+    return None
+
+
+def propose_parts(repo, stacks):
+    """Monorepo parts (ADR 0026, task #0172): one entry per subproject when there are >= 2, else []. The name is
+    `<repo>-<leaf>`, or `<repo>-<container>-<leaf>` for leaves whose names collide."""
+    subs = subprojects(repo)
+    if len(subs) < 2:
+        return []
+    leaves = [d.name for d in subs]
+    parts = []
+    for d in subs:
+        rel = d.relative_to(repo)
+        name = "-".join(rel.parts) if leaves.count(d.name) > 1 else d.name
+        tech = stack_markers(d)
+        parts.append({"name": f"{repo.name}-{name}", "path": f"{repo.name}/{rel.as_posix()}", "tech": tech,
+                      "suggested_stacks": suggest_stacks(tech, stacks), "test_command": guess_test_command(d)})
+    return parts
 
 
 def detect_stack(repo):
@@ -87,6 +141,24 @@ def project_claude_files(project_dir):
     manifest = project_dir / MANIFEST_REL
     owned = json.loads(manifest.read_text()).get("files", []) if manifest.exists() else []
     return [f for f in ("CLAUDE.md",) if (project_dir / f).is_file() and f not in owned]
+
+
+# repo files Claude Code ignores when it runs from project_dir, with where a copy goes (probes: settings.json on Claude
+# Code 2.1.302, task #0177; .mcp.json and .claude/agents/ on 2.1.332, task #0183; a repo's CLAUDE.md and
+# .claude/rules/ do load, so they are not listed)
+REPO_CLAUDE_TARGETS = {
+    ".claude/settings.json": "config `permissions`, hooks/env in angon_local/components/<name>/settings.json",
+    ".mcp.json": "project_dir/.mcp.json",
+    ".claude/agents/": "angon_local/components/<name>/agents/",
+}
+
+
+def repo_claude_warning(repo, label):
+    """One line naming the repo's Claude files that do not apply under angon and their targets, else None."""
+    found = [f"{rel} (copy to {target})" for rel, target in REPO_CLAUDE_TARGETS.items() if (repo / rel).exists()]
+    if found:
+        return (f"{label}: not applied when claude runs from project_dir (Claude Code 2.1.302-2.1.332): "
+                f"{'; '.join(found)}; the repo files stay as they are")
 
 
 def suggest_mode(configured, repos, descriptions):
@@ -167,7 +239,7 @@ def infer_commands(repo):
 def infer_all_commands(repo):
     """infer_commands for the root, plus `subprojects`: the same per monorepo subproject."""
     found = infer_commands(repo)
-    subs = {sub.name: infer_commands(sub) for sub in subprojects(repo)}
+    subs = {sub.relative_to(repo).as_posix(): infer_commands(sub) for sub in subprojects(repo)}
     subs = {name: cmds for name, cmds in subs.items() if cmds}
     if subs:
         found["subprojects"] = subs
@@ -361,13 +433,19 @@ def scan_repos(project_dir, stacks, deep=False):
         if (d / ".git").exists():
             stack = detect_stack(d)
             is_empty = not any(p for p in d.iterdir() if p.name != ".git")
-            subs = {sub.name: stack_markers(sub) for sub in subprojects(d)}
+            subs = {sub.relative_to(d).as_posix(): stack_markers(sub) for sub in subprojects(d)}
+            parts = propose_parts(d, stacks)
             repos.append({"name": d.name, "path": d.name, "empty": is_empty, "tech": stack,
                           "suggested_stacks": suggest_stacks(stack, stacks),
                           "has_tests_dir": (d / "tests").is_dir() or any((d / n / "tests").is_dir() for n in subs),
                           "spec": spec_scan(d),
                           "db": db_scan(d) if not is_empty else {"markers": [], "compose_services": []},
-                          **({"subprojects": subs} if subs else {})})
+                          **({"subprojects": subs} if subs else {}),
+                          **({"parts": parts} if parts else {}),
+                          **({"root_manifest": True} if parts and has_manifest(d) else {})})
+            warning = repo_claude_warning(d, d.name)
+            if warning:
+                repos[-1]["claude_warning"] = warning
             if deep and not is_empty:
                 repos[-1]["deep"] = deep_scan(d)
         else:

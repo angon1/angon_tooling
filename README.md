@@ -25,10 +25,13 @@ links them from project_dir, so every path in the tooling stays the same.
 Requires Python >= 3.12 (stdlib only, no PyPI packages), `git` and the `claude` CLI. POSIX only (Linux/macOS/WSL).
 Optional: `gh` (agents open PRs, PRs in the session HUD, `prchecks`), `uv` (component `db`: database map and MCP
 server), `make` (the project Makefile of component `ops`).
-Your repos live in a new parent dir (project_dir) next to angon_tooling: clone or move them there.
+Your repos live in a new parent dir (project_dir) next to angon_tooling: clone or move them there. angon_tooling
+comes as the release archive `angon_tooling-<version>.tar.gz` (GitHub release assets), which unpacks to
+`angon_tooling/`.
 ```bash
 mkdir my_project && cd my_project
-git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
+gh release download v<version> -R angon1/angon_tooling -p 'angon_tooling-<version>.tar.gz'   # or the browser
+tar xzf angon_tooling-<version>.tar.gz           # developers: git clone the source repo instead, or symlink it
 # clone or move your repos here (or let angon-init create them)
 ./angon_tooling/install.sh                       # the install wizard, then angon-init / angon-start / angon-adopt
 claude                                           # then: /angon-init
@@ -88,8 +91,41 @@ still runs `render` on its own.
 
 **Sharing a project:** `/angon-get-setup-script` (or `python3 angon_tooling/scripts/angon.py export-setup`)
 writes `setup_<project>.sh` (it prints its own step-by-step guide; `--guide` shows it alone). A teammate
-runs it to clone angon_tooling + all repos, get the project config and names-only env files, then runs
+runs it to clone all repos, get angon_tooling (yours unpacked from a release archive: the same release, by `gh
+release download` or else its public URL; a checkout: a clone of its origin), the project config and names-only
+env files, then runs
 `claude` + `/angon-init`. No secrets are in the script.
+
+## Monorepo
+Each service of a monorepo is a **part**: a plain `repos[]` entry whose `path` is a subdir of one git repo (ADR
+0026). There is no extra key; angon derives the git root from the nearest `.git`. Adopt and the install wizard
+propose the parts when 2 or more subdirs have their own manifest.
+```json
+"repos": [
+  {"name": "shop-api", "alias": "api", "path": "shop/apps/api", "stacks": ["python-uv"], "test_command": "uv run pytest"},
+  {"name": "shop-web", "alias": "web", "path": "shop/apps/web", "stacks": ["react-vite-ts"], "test_command": "npm test"}
+]
+```
+- Per part: its own specialist, path rule, test and lint commands, part-scoped close gate, and contracts between
+  parts (`source` and `copy` relative to the part).
+- Per git root: one task branch and one PR (also for a task on two parts), one base branch (parts with different
+  `base_branch` stop config load), and fresh-main, the git hooks, the session status line and the PR cache run
+  once.
+- Paths must not overlap: the root itself cannot be a repo next to its parts.
+- v1 is sequential: the parts of one root are one busy unit, so `tasks.py next` holds a task on one part while
+  another part of the same root is in progress. Parallel parts (a worktree per task) are planned after 1.0.
+
+## Claude files inside your repos
+Claude Code runs from project_dir, so a repo's own Claude files are nested ones. Probed on Claude Code
+2.1.302-2.1.332:
+| repo file | under angon | copy it to (the repo file stays) |
+|---|---|---|
+| `CLAUDE.md`, `.claude/rules/` | loads (after the agent reads a file in that repo) | nothing to copy |
+| `.claude/settings.json` | not applied (hooks, env, permissions) | config `permissions`; hooks/env in a local component's `settings.json` (`angon_local/components/<name>/`) |
+| `.mcp.json` | not applied | `project_dir/.mcp.json` |
+| `.claude/agents/` | not applied | `angon_local/components/<name>/agents/` |
+
+`discover` (per repo: `claude_warning`) and `render` print one warning line per repo that has any of the last three.
 
 ## Who owns what
 | class | files | render | checks |
@@ -171,51 +207,60 @@ repeated commands and MCP use and proposes a skill at session start; you answer 
 is built without your now. A `never` stays in `notes/angon_patterns.json`; `patterns.py show` lists what you decided.
 
 ## Updating
-The instance is regenerated, never patched. Edit `angon_tooling/` (or `.claude/angon.config.json`), then:
+The instance is regenerated, never patched. A new release replaces `angon_tooling/` as a whole, in project_dir:
 ```bash
+mv angon_tooling angon_tooling.old && tar xzf angon_tooling-<version>.tar.gz   # testers: the -tester archive
 python3 angon_tooling/scripts/angon.py render   # or /angon-init --regenerate
 python3 angon_tooling/scripts/angon.py doctor   # read-only check: each problem with one fix line
+rm -rf angon_tooling.old
 ```
-A new minor version can need config or `angon_local/` edits: read the CHANGELOG "Migration from ..." of the
-version first, or pin the instance to a release tag (`git -C angon_tooling checkout vX.Y.Z`). Every generated file is recorded in `.claude/angon/manifest.json`. Files no longer produced (e.g. from a
+Nothing of yours lives in `angon_tooling/` (your overrides are in `angon_local/`, and a guard blocks edits
+there), so replacing it loses nothing, and files upstream deleted do not linger. The session status says
+`angon_tooling 0.12.0 → 0.13.0` until you render; a git checkout says how many commits it moved. After a change to
+`.claude/angon.config.json` or `angon_local/`, run the same render. A new minor version can need config or
+`angon_local/` edits: read the CHANGELOG "Migration from ..." of the version first (a git checkout can pin a
+release tag: `git -C angon_tooling checkout vX.Y.Z`). Every generated file is recorded in `.claude/angon/manifest.json`. Files no longer produced (e.g. from a
 disabled component) are removed. Pre-existing files are never overwritten silently: `render` refuses, and
 `--adopt` backs them up to `notes/angon_backup/` first. Your own overrides go in `.claude/settings.local.json`
 and `CLAUDE.local.md`, which are never touched.
 
 ## Uninstall
-Run from project_dir. It deletes every file render generated (the manifest lists them) and the generated task
-views (status page, `tasks/tasks_map.json`, `tasks/ROADMAP.html`), restores the files render took over (your
-`CLAUDE.md`, `.claude/settings.json`: the newest copy of each in `notes/angon_backup/`) and removes our git hooks
-from your repos, restoring a hook of yours that ours chained. `tasks/`, `notes/`, `docs/` and your own
-`CLAUDE.local.md`, `.claude/settings.local.json` stay.
-```python
-import json, pathlib, shutil, subprocess
-manifest = json.loads(pathlib.Path(".claude/angon/manifest.json").read_text())
-cfg = json.loads(pathlib.Path(".claude/angon.config.json").read_text())
-status_page = cfg.get("layout", {}).get("status_page", "tasks/STATUS.md")
-for f in manifest.get("files", []) + [status_page, "tasks/tasks_map.json", "tasks/ROADMAP.html"]:
-    pathlib.Path(f).unlink(missing_ok=True)
-backups = pathlib.Path("notes/angon_backup")
-for stamp in sorted(d for d in backups.iterdir() if d.is_dir()) if backups.is_dir() else []:
-    for f in sorted(stamp.rglob("*")):  # oldest stamp first: the newest copy of a file wins
-        if f.is_file():
-            target = f.relative_to(stamp)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(f, target)
-for repo in manifest.get("git_hooks", []):
-    git_dir = subprocess.run(["git", "-C", repo, "rev-parse", "--git-common-dir"],
-                             capture_output=True, text=True).stdout.strip()
-    for name in ("pre-push", "commit-msg", "pre-commit"):
-        hook = pathlib.Path(repo, git_dir, "hooks", name)
-        orig = hook.with_name(name + ".angon-orig")
-        if hook.exists() and f"# angon-{name}:" in hook.read_text():
-            hook.unlink()
-            if orig.exists():
-                orig.rename(hook)
+Run from project_dir:
+```bash
+./angon_tooling/uninstall.sh          # prints the plan: every path it would remove or restore; changes nothing
+./angon_tooling/uninstall.sh --yes    # does it (= python3 angon_tooling/scripts/angon.py uninstall --yes)
 ```
-Then `rm -r .claude/angon .claude/angon.config.json` and remove the empty dirs left in `.claude/` (and
-`angon_tooling/` when you are done with it). Left for you to delete or keep: `notes/angon_backup/`, a `Makefile`
-from `/angon-ops-setup` (its targets call `.claude/angon/bin/envrun`) and `docs/project-map.md`.
+It deletes every file render generated (the manifest lists them), the generated task views (status page,
+`tasks/tasks_map.json`, `tasks/ROADMAP.html`; not when `tasks/` lives in a repo through `layout.home`) and
+`.claude/angon/`, removes our git hooks from your repos (a hook of yours that ours chained, `<name>.angon-orig`, is
+restored) and restores the files `render --adopt` took over (your `CLAUDE.md`, `.claude/settings.json`: the newest
+copy in `notes/angon_backup/`, only where nothing else is at that path). Nothing else in your repos is touched.
+`.claude/settings.json` is wholly generated, so it goes; your own settings belong in `.claude/settings.local.json`.
+
+What stays: `tasks/`, `notes/` (with `notes/angon_backup/`), `docs/` (also the seeded `docs/project-map.md`),
+`angon_local/`, `.claude/angon.config.json`, a `Makefile` from `/angon-ops-setup` (its targets call
+`.claude/angon/bin/envrun`), `CLAUDE.local.md` and `.claude/settings.local.json`. With the config kept,
+`./angon_tooling/install.sh` later installs again without questions. The last line of the output is the one step
+left to you, `rm -rf angon_tooling`: the tool never deletes itself.
+
+## Network
+angon sends no data to us or to any third party: no telemetry, and `/angon-feedback export` only writes a local
+file. Its outbound calls all go to services you configured, with your own credentials:
+
+| call | when | target |
+|---|---|---|
+| `git push`, `gh pr create` | git level `push` only | your remote |
+| `git fetch --prune` | `angon-get-fresh-main.sh` (`make fresh-main`) | your remote |
+| `gh pr list` | in the background, for the HUD and the session status | GitHub, read-only |
+| `gh pr view` | `tasks.py pr-state`, `prchecks` | GitHub, read-only |
+| `git ls-remote`, `git clone` | the setup script `setup_<project>.sh` | the remotes in your config |
+| `gh release download`, else `curl` | a setup script made from a release archive | the angon_tooling release |
+| TCP connect, DNS lookup | component `db`: is the database port open | your database (from your env) |
+| `curl` health probe | `make status` (component `ops`) | your local services |
+
+The HUD's usage numbers come from Claude Code's status line input, not from a request. Claude Code itself sends
+your conversation context to Anthropic, as always; that is outside angon. In the source repo,
+`tests/test_network_allowlist.py` pins every network import and every program angon starts.
 
 ## Components
 Each component in `components/<name>/` is self-contained and optional (`core` is always on); the config keys
@@ -223,7 +268,7 @@ Each component in `components/<name>/` is self-contained and optional (`core` is
 
 | component | provides |
 |---|---|
-| `core` | coordinator `CLAUDE.md` (Layout rendered from `layout`; role, routing and hard rules under a word budget; render warns above `core.claude_md_words_soft_limit`), path-scoped `.claude/rules/angon-tooling.md` (how to change the project's tooling), `angon-code-searcher` agent (helper model), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos), `angon-get-setup-script` (shareable `setup_<project>.sh` for teammates) — always on |
+| `core` | coordinator `CLAUDE.md` (Layout rendered from `layout`; role, routing and hard rules under a word budget; render warns above `core.claude_md_words_soft_limit`), path-scoped `.claude/rules/angon-tooling.md` (how to change the project's tooling), `angon-code-searcher` agent (helper model), `angon-init` (dispatcher), `angon-start` (new project interview), `angon-adopt` (scan existing repos), `angon-get-setup-script` (shareable `setup_<project>.sh` for teammates), `angon-feedback` (your own feedback entries and the local export, nothing sent), `angon-tips` + generated `.claude/angon/tips.mk` (`make -f .claude/angon/tips.mk [m=<component>]`: what each enabled component offers and what triggers it) — always on |
 | `tasks` | `angon-next` + `angon-new-task` + `angon-plan-tasks` skills (planned tasks with dependencies; `tasks.py next` with a parallel set; closing reports a finished parent), `./angon-get-fresh-main.sh` (repos on a fresh base branch), `bin/prchecks` (waits for a PR's CI checks), `tasks.py` (task.json with an optional `model` per task, generated `tasks/tasks_map.json` + status page, `cleanup` candidates, read-only `stats` metrics, `pr-state` branch/PR/CI state), `roadmap.py` (roadmap view: milestones, one milestone, backlog, ideas; box or md, html writes `tasks/ROADMAP.html`), generated `tasks/ROADMAP.html` (one auto-refreshing page, written by `build-map`), memo template, path-scoped `.claude/rules/angon-tasks.md` (task workflow rules), SubagentStop hook `report_capture.py` (a subagent's final report into the task's `reports/`; close checks the specialist's, ADR 0018) |
 | `tmp-guard` | PreToolUse hook blocking writes to `/tmp`/`$TMPDIR` — task scratch stays traceable in the task dir |
 | `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
@@ -233,9 +278,9 @@ Each component in `components/<name>/` is self-contained and optional (`core` is
 | `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command; the git level as `ask`/`allow` rules for commit, push and `gh pr create` (ADR 0005); plus `permissions.allow/ask/deny` from the config |
 | `session-status` | SessionStart hook: in-progress tasks (+ newest handoff), the queue, standing orders of in-progress milestones, another coordinator session active in the last 10 min, repo branches (trunk repos may be dirty), stale database maps, stale instance |
 | `hud` | opt-in status line (`statusLine` entry + `bin/statusline.py`, ADR 0012): in-progress task(s) with the next unchecked step of the memo's Plan, model, context % (yellow 70, red 85), branch of the task's repos (`*` dirty, `≠` wrong branch), 5h / weekly usage when Claude Code sends it, plus a `UserPromptSubmit` hook that warns before the 5h limit; never fails, fits `COLUMNS`; `hud.max_tasks` sets how many tasks it lists. Needs `tasks` |
-| `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |
+| `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` by itself (package `feedback`, off in `recommended` except in the tester archive; your own entries: `/angon-feedback`, always on) |
 | `db` | `angon-db-specialist` with a private Postgres MCP server per database (`angon-<db>_ro` restricted; `angon-<db>_rw` only for a local read_write DB, every write asks the user), `bin/dbmcp` (URI built from env var names, never printed), deterministic schema maps `docs/db/<db>/schema.md|json` + `/angon-update-db-map`, stale-map check at session start. Needs `env` and a `databases` config map |
-| `ops` | project-owned `Makefile` in project_dir (up/down/restart/logs/ps/status/test/fresh-main, written by `/angon-ops-setup`), `/angon-ops` for day-to-day service control, `make roadmap`, `angon-log-reader` (helper model) summarizes logs. Needs `env` + `tasks` |
+| `ops` | project-owned `Makefile` in project_dir (up/down/restart/logs/ps/status/test/fresh-main, written by `/angon-ops-setup`; includes the generated tips, `make tips`), `/angon-ops` for day-to-day service control, `make roadmap`, `angon-log-reader` (helper model) summarizes logs. Needs `env` + `tasks` |
 | `env` | local values only in each repo's gitignored `.env` (from `.env.example`); remote resources as `system_env` key → system env var NAME (exported by the user); `envrun <repo> -- <cmd>` (loads `.env`, then an optional `.env.local`), `--names/--check/--sync/--prune <repo>`, `--system`; guard hook keeps values out of the agent's context and files, per repo env access mode (`env.access`, `repos[].env_access`: forbidden / local / allowed) |
 | `openspec` | opt-in, for repos with `"spec": "openspec"`: a behavior-changing task is one OpenSpec change (`new change` → artifacts as the plan → `validate --strict` → `archive` on the task branch), `/angon-openspec`, read-only CLI calls allowlisted. Needs the user-installed `openspec` CLI (`openspec.command`). Without it, spec repos are still detected (discover, session-status drift + active changes) and respected (specialist reads the specs, reports the spec delta) |
 | `patterns` | PostToolUse hook (`Bash\|mcp__.*`, `hooks/pattern_count.py`, ADR 0025): counts repeated Bash command prefixes (`npm run`, `make test-api`) and MCP servers (`mcp__playwright`) with their distinct sessions in `.claude/angon/state/patterns.json`; argument-light keys (a plain second token is kept, so it may name a host or a file; no further arguments, paths, env values, output); shell basics and keywords, generic install keys, git, angon's own and the keys of the repos' test/lint commands are not counted; never prints. At session startup one `Pattern:` line proposes the top key over its threshold as a project skill (recipe path); `bin/patterns.py decide <key> now\|not-now\|never` records the user's answer in `notes/angon_patterns.json`, `show` lists counters and decisions; `tasks.py stats --json` exports the counters reduced to program-level keys. Needs `session-status` |
@@ -250,7 +295,7 @@ asks for approval on every agent write under `.claude/`.
 
 | package | components |
 |---|---|
-| `tasks` | tasks, handoff, session-status, feedback |
+| `tasks` | tasks, handoff, session-status |
 | `guards` | git-guard, tmp-guard, permissions |
 | `specialists`, `maps`, `docs`, `openspec` | the component of the same name |
 | `environment` | env |
@@ -258,6 +303,7 @@ asks for approval on every agent write under `.claude/`.
 | `databases` | db (needs a `databases` map in the config) |
 | `statusline` | hud |
 | `adaptation` | patterns |
+| `feedback` | feedback (in `recommended` only in the tester archive) |
 
 The one preset, `recommended`, is tasks, guards, specialists, maps, docs, environment, services and adaptation. In the config:
 ```json
@@ -307,20 +353,25 @@ Template variables: `project_name`, `project_description`, `language`, `base_bra
 An unknown variable is an error.
 
 ## Development
-Where each thing lives, how to add a component or a stack, and how to test (suite, local matrix, golden, fixture,
-evals): [docs/developer.md](docs/developer.md).
+Where each thing lives, how to add a component or a stack, how to test (suite, local matrix, golden, fixture,
+evals) and how to build the release archives: `docs/developer.md` in the source repo (the release archives carry
+no developer files).
 
 ### Versions and releases
 - `VERSION` holds the bare version (`0.1.0`); `angon.py --version` and `python3 -m angon --version` print it, and the manifest of a rendered
   instance records it as `tooling_version` next to `tooling_commit`.
 - `CHANGELOG.md` lists the changes per release; tags are `vX.Y.Z` on `main`.
-- Before a release, `python3 scripts/test_matrix.py` on a clean tree writes `dist/test-matrix-v<version>.json`
-  (version, commit, counts per Python). The release is made only when it says `ok: true`, and the file is
-  attached to the GitHub release (ADR 0002).
+- Before a release, `python3 scripts/test_matrix.py` (in the source repo) on a clean tree writes
+  `dist/test-matrix-v<version>.json` (version, commit, counts per Python). The release is made only when it says
+  `ok: true`, and the file is attached to the GitHub release (ADR 0002).
+- A release ships two archives, each with a `.sha256`, top dir `angon_tooling/` and no development files (tests,
+  fixtures, evals, ADRs, dev scripts): `angon_tooling-<version>.tar.gz` (the normal release) and
+  `angon_tooling-<version>-tester.tar.gz` (adds `TESTER.md`, and the `recommended` preset also turns on package
+  `feedback`, so agents log friction by themselves). Unpack one in project_dir, then run `./angon_tooling/install.sh`.
 
 The structure maps onto a Claude Code plugin; packaging as a (private) plugin is planned.
 
-Ideas and planned future work live in `BACKLOG.md`.
+Ideas and planned future work live in `BACKLOG.md` in the source repo.
 
 Not done yet, by design:
 - **Task archive.** Done task dirs stay, because dependencies and the status page resolve them. `cleanup`

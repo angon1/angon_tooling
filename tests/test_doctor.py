@@ -97,3 +97,17 @@ def test_stale_instance(healthy):
     path = healthy.root / ".claude/angon.config.json"
     path.write_text(json.dumps({**json.loads(path.read_text()), "project_description": "Changed."}))
     assert_one_finding(doctor(healthy), "angon.config.json changed since the last render")
+
+
+def test_stale_tooling_is_its_commit_in_a_checkout_and_its_version_in_an_archive(tmp_path):
+    from angon.status import stale_reasons
+    tooling = git_repo(tmp_path / "angon_tooling", {"VERSION": "0.11.0\n"})
+    first = run(["git", "-C", str(tooling), "rev-parse", "--short", "HEAD"]).stdout.strip()
+    checkout = {"tooling_root": str(tooling), "tooling_version": "0.11.0", "tooling_commit": first}
+    assert stale_reasons(str(tmp_path), checkout) == []
+    (tooling / "VERSION").write_text("0.11.1\n")
+    run(["git", "-C", str(tooling), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "bump"])
+    now = run(["git", "-C", str(tooling), "rev-parse", "--short", "HEAD"]).stdout.strip()
+    assert stale_reasons(str(tmp_path), checkout) == [f"angon_tooling moved {first} → {now} (1 commit(s))"]
+    archive = {"tooling_root": str(tooling), "tooling_version": "0.11.0", "tooling_commit": None}
+    assert stale_reasons(str(tmp_path), archive) == ["angon_tooling 0.11.0 → 0.11.1"]

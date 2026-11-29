@@ -5,7 +5,7 @@ import re
 
 from conftest import TOOLING
 
-PY_SKIP = {".git", "__pycache__", "tests", "evals"}
+PY_SKIP = {".git", "__pycache__", "tests", "evals", "dist"}  # dist/: build output, smoke projects
 PY_READ = re.compile(r"""["'/](task|tasks_map)\.json["']""")
 MD_READ = re.compile(r"\b(read|open|cat|check|parse)\b[^\n]*\btask\.json\b", re.I)
 

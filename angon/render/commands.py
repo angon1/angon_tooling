@@ -10,6 +10,7 @@ from pathlib import Path
 
 from angon.config.base import (COMPONENTS_DIR, CONFIG_REL, DRAFT_REL, LOCAL_DIR, MANIFEST_REL, TOOLING_ROOT, WORK_DIRS,
     die, tooling_state, tooling_version)
+from angon.config.discover import repo_claude_warning
 from angon.config.load import claude_md_words_soft_limit, layout, load_config
 from angon import options
 from angon.overlay import overlay_digest
@@ -68,6 +69,23 @@ def layout_links(cfg, project_dir, dry_run):
     return actions, warnings
 
 
+def remove_generated(project_dir, rel):
+    """Delete a generated file, the bytecode of a removed script, and the parent dirs this leaves empty (up to
+    project_dir)."""
+    target = project_dir / rel
+    target.unlink()
+    if target.suffix == ".py":  # the bytecode of a removed script would keep its dir alive (ADR 0022)
+        for pyc in (target.parent / "__pycache__").glob(f"{target.stem}.*.pyc"):
+            pyc.unlink()
+        pycache = target.parent / "__pycache__"
+        if pycache.is_dir() and not any(pycache.iterdir()):
+            pycache.rmdir()
+    parent = target.parent
+    while parent != project_dir and parent.exists() and not any(parent.iterdir()):
+        parent.rmdir()
+        parent = parent.parent
+
+
 MAP_LEFTOVERS = ("docs/repos", "docs/api-contracts.md", "docs/change-recipes.md")  # dropped by ADR 0014
 
 
@@ -79,7 +97,7 @@ def cmd_render(args):
     links, link_warnings = layout_links(cfg, project_dir, args.dry_run)
 
     manifest_path = project_dir / MANIFEST_REL
-    old, old_hooks, outside, old_enabled = set(), [], [], None
+    old, old_hooks, outside, old_enabled, old_manifest = set(), [], [], None, {}
     if manifest_path.exists():
         old_manifest = json.loads(manifest_path.read_text())
         old_enabled = old_manifest.get("components")  # absent (older manifest, bootstrap): no change line
@@ -114,19 +132,8 @@ def cmd_render(args):
 
     removed = sorted(old - set(outputs))
     for rel in removed:
-        target = project_dir / rel
-        if target.exists() and not args.dry_run:
-            target.unlink()
-            if target.suffix == ".py":  # the bytecode of a removed script would keep its dir alive (ADR 0022)
-                for pyc in (target.parent / "__pycache__").glob(f"{target.stem}.*.pyc"):
-                    pyc.unlink()
-                pycache = target.parent / "__pycache__"
-                if pycache.is_dir() and not any(pycache.iterdir()):
-                    pycache.rmdir()
-            parent = target.parent
-            while parent != project_dir and parent.exists() and not any(parent.iterdir()):
-                parent.rmdir()
-                parent = parent.parent
+        if (project_dir / rel).exists() and not args.dry_run:
+            remove_generated(project_dir, rel)
 
     hook_repos, hook_actions, hook_warnings = git_hooks(cfg, enabled, project_dir, old_hooks, args.dry_run)
     state_removed = prune_state(project_dir / STATE_REL, [p for n in enabled for p in component_meta(n).get("state", [])],
@@ -146,6 +153,8 @@ def cmd_render(args):
     budget = claude_md_soft_limit_warning(outputs[Path("CLAUDE.md")][0].decode(), claude_md_words_soft_limit(cfg))
     if budget:
         warnings.append(budget)
+    repo_paths = dict.fromkeys(r.get("path", r["name"]) for r in cfg["repos"])
+    warnings += [w for w in (repo_claude_warning(project_dir / p, p) for p in repo_paths) if w]
     if (cfg.get("specialists") or {}).get("model"):
         warnings.append("specialists.model is the old key: move it to models.specialists (models also sets the "
                         "coordinator and helper models)")
@@ -163,8 +172,13 @@ def cmd_render(args):
             (project_dir / rel).write_bytes(seeds[rel])
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         commit, dirty = tooling_state()
+        rendered_at = dt.datetime.now().isoformat(timespec="seconds")
+        first = "rendered_at" not in old_manifest  # no manifest or bootstrap's: this is the first render
         manifest_path.write_text(json.dumps({
-            "rendered_at": dt.datetime.now().isoformat(timespec="seconds"),
+            "rendered_at": rendered_at,
+            # S6 timings for the feedback export: bootstrap writes installed_at, render carries both over
+            "installed_at": old_manifest.get("installed_at", rendered_at if not old_manifest else None),
+            "first_rendered_at": rendered_at if first else old_manifest.get("first_rendered_at"),
             "tooling_root": str(TOOLING_ROOT),
             "components": enabled,
             "tooling_version": tooling_version(),
@@ -263,7 +277,8 @@ def cmd_bootstrap(args):
         shutil.copytree(COMPONENTS_DIR / "core/skills" / name, dest, dirs_exist_ok=True)
     # record the files so the first render owns them instead of reporting a conflict
     manifest_path = project_dir / MANIFEST_REL
-    manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"bootstrap": True}
+    manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {
+        "bootstrap": True, "installed_at": dt.datetime.now().isoformat(timespec="seconds")}
     if manifest.get("bootstrap"):
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         files = sorted(str(p.relative_to(project_dir)) for d in dests for p in d.rglob("*") if p.is_file())

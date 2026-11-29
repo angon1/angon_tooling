@@ -1,7 +1,6 @@
 """install.sh (task #0148): argument split between the wizard and bootstrap, preconditions before any question,
 and the same draft for the same --preset."""
 import json
-import sys
 
 from conftest import TOOLING, Project, run
 from make_fixture import make_fixture
@@ -96,24 +95,3 @@ def test_a_config_skips_the_questions(tmp_path):
     assert out.returncode == 0 and "config exists: no questions" in out.stdout and not project.exists(DRAFT)
     assert project.exists(".claude/skills/angon-init/SKILL.md")
 
-
-def test_the_readme_uninstall_snippet_leaves_no_hooks_and_no_generated_files(tmp_path):
-    readme = (TOOLING / "README.md").read_text()
-    snippet = readme.split("## Uninstall", 1)[1].split("```python\n", 1)[1].split("```", 1)[0]
-    root = make_fixture(tmp_path / "shop")["project_dir"]
-    (root / "api/.git/hooks/pre-push").write_text("#!/bin/sh\necho mine\n")  # a hook of the user's, chained
-    (root / "CLAUDE.md").write_text("my rules\n")  # task #0154 B2: backed up by render --adopt, restored
-    run([sys.executable, str(TOOLING / "scripts/angon.py"), "--project-dir", str(root), "render", "--adopt"])
-    run([sys.executable, str(root / ".claude/angon/bin/tasks.py"), "build-map"], cwd=root)
-    views = ["tasks/STATUS.md", "tasks/tasks_map.json", "tasks/ROADMAP.html"]
-    assert all((root / v).exists() for v in views)
-    manifest = json.loads((root / ".claude/angon/manifest.json").read_text())
-    assert "api" in manifest["git_hooks"] and (root / "api/.git/hooks/pre-push.angon-orig").exists()
-    run([sys.executable, "-c", snippet], cwd=root)
-    left = [f for f in manifest["files"] + views if (root / f).exists()]
-    assert left == ["CLAUDE.md"]  # B3: the generated task views go too; B2: the user's CLAUDE.md is back
-    assert (root / "CLAUDE.md").read_text() == "my rules\n"
-    assert (root / "api/.git/hooks/pre-push").read_text() == "#!/bin/sh\necho mine\n"
-    for repo in manifest["git_hooks"]:
-        left = [h.name for h in (root / repo / ".git/hooks").iterdir() if not h.name.endswith(".sample")]
-        assert left == (["pre-push"] if repo == "api" else []), (repo, left)

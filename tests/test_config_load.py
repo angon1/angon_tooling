@@ -59,3 +59,45 @@ def test_a_partial_draft_loads_only_when_partial(project):
                                      f"load_config(Path({str(project.root)!r}), Path({str(draft)!r}))"],
               cwd=TOOLING, check=False)
     assert out.returncode == 1 and "config is missing 'packages'" in out.stderr
+
+
+def mono_repos(*paths):
+    return [{"name": p.replace("/", "-"), "path": p} for p in paths]
+
+
+def test_parts_of_one_git_repo_share_a_derived_git_root(project):
+    git_repo(project.root / "mono")
+    (project.root / "mono/web").mkdir()
+    (project.root / "mono/api/src").mkdir(parents=True)
+    git_repo(project.root / "solo")
+    project.config(repos=mono_repos("mono/web", "mono/api/src", "solo", "not-cloned"))
+    roots = {r["path"]: r["git_root"] for r in load_config(project.root)["repos"]}
+    assert roots == {"mono/web": "mono", "mono/api/src": "mono", "solo": "solo", "not-cloned": "not-cloned"}
+    assert "git_root" not in project.read(".claude/angon.config.json")  # in memory only
+
+
+def test_sibling_parts_with_a_common_name_prefix_do_not_overlap(project):
+    project.config(repos=mono_repos("mono/web", "mono/webapp"))
+    assert len(load_config(project.root)["repos"]) == 2
+
+
+def test_overlapping_repo_paths_stop(project):
+    for paths in (("mono", "mono/web"), ("mono/web/", "mono/web")):
+        project.config(repos=mono_repos(*paths))
+        out = project.angon("render", check=False)
+        assert out.returncode == 1 and "overlap" in out.stderr and paths[1] in out.stderr
+
+
+def test_parts_of_one_git_root_with_different_base_branches_stop(project):
+    git_repo(project.root / "mono")
+    (project.root / "mono/web").mkdir()
+    (project.root / "mono/api").mkdir()
+    repos = mono_repos("mono/web", "mono/api")
+    repos[1]["base_branch"] = "develop"
+    project.config(repos=repos)
+    out = project.angon("render", check=False)
+    assert out.returncode == 1
+    assert "mono-web (main), mono-api (develop)" in out.stderr and "git root 'mono'" in out.stderr
+    repos[0]["base_branch"] = "develop"
+    project.config(conventions={"base_branch": "main"}, repos=repos)
+    assert [r["git_root"] for r in load_config(project.root)["repos"]] == ["mono", "mono"]

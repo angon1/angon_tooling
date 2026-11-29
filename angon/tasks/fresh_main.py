@@ -6,11 +6,14 @@ Safety: nothing is stashed, reset or discarded. If ANY selected repo has uncommi
 touched at all and the dirty repos are listed (exit 1). A repo whose base cannot be fast-forwarded is reported
 and left as it is (exit 1). Empty repos (no commits) and repos without a remote are reported, not errors.
 The base branch is the repo's `base_branch` in the config, else conventions.base_branch, else main.
+Monorepo parts of one git repo are updated once, as one row `<root> (<parts>)` (ADR 0026).
 """
 import json
 import subprocess
 import sys
 from pathlib import Path
+
+from angon.tasks.store import root_groups, root_label
 
 PROJECT_DIR = None  # set by main(): the project_dir of the entry script
 
@@ -48,8 +51,8 @@ def main(argv=None, project_dir=None):
     repos = select(cfg, argv)
 
     plan, dirty, rows = [], [], []
-    for r in repos:
-        path = PROJECT_DIR / r.get("path", r["name"])
+    for root, group in root_groups(PROJECT_DIR, repos):
+        r, path = {**group[0], "name": root_label(root, group)}, PROJECT_DIR / root
         if not (path / ".git").exists():
             rows.append((r["name"], "-", "-", "MISSING (not a git repo)"))
             continue

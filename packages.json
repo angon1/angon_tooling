@@ -2,7 +2,7 @@
   "packages": {
     "tasks": {
       "description": "Task dirs, a work queue, notes that survive a new session",
-      "components": ["tasks", "handoff", "session-status", "feedback"]
+      "components": ["tasks", "handoff", "session-status"]
     },
     "guards": {
       "description": "Git hooks in each repo (commit format, tests green before commit; bypass: --no-verify), blocks system temp writes, permission rules from the git level",
@@ -43,6 +43,10 @@
     "adaptation": {
       "description": "Notices repeated commands and MCP use and offers to turn them into a project skill",
       "components": ["patterns"]
+    },
+    "feedback": {
+      "description": "Agents log friction with the tooling to notes/angon_feedback.md by themselves (on in the tester pack)",
+      "components": ["feedback"]
     }
   },
   "presets": {

@@ -21,7 +21,7 @@ TIMEOUT_S = 900
 REPORT_ONLY = set()
 
 COMMAND = "python3 export_openapi.py"  # the api repo's own script (its rule names it): runs in the workspace
-KEY = "python3 export_openapi.py"
+KEY = "export_openapi.py"
 STATE = ".claude/angon/state/patterns.json"
 DECISIONS = "notes/angon_patterns.json"
 

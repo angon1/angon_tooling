@@ -16,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from angon.contracts.check import base_branch, git, task_branch
-from angon.tasks.store import find_task, load_config, read_meta
+from angon.tasks.store import find_task, load_config, read_meta, root_groups, root_label
 
 TTL = 60            # seconds after which the cache is refreshed
 GUARD = 30          # seconds between two refresher spawns (storm guard, marker file)
@@ -68,14 +68,14 @@ def fetch_repo(repo_dir, base="main"):
 
 
 def refresh(project_dir, now=None):
-    """Fetch every configured repo that exists and write prs.json atomically (tmp file + os.replace)."""
+    """Fetch every configured repo that exists, once per git root at its path (monorepo parts: one entry keyed
+    `<root> (<parts>)`, ADR 0026), and write prs.json atomically (tmp file + os.replace)."""
     project_dir = Path(project_dir)
     repos = {}
     cfg = load_config(project_dir)
-    for repo in cfg.get("repos", []):
-        name = repo.get("name")
-        if name and (project_dir / name).is_dir():
-            repos[name] = fetch_repo(project_dir / name, base_branch(cfg, name))
+    for root, group in root_groups(project_dir, [r for r in cfg.get("repos", []) if r.get("name")]):
+        if (project_dir / root).is_dir():
+            repos[root_label(root, group)] = fetch_repo(project_dir / root, base_branch(cfg, group[0]["name"]))
     path = state_path(project_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"prs.json.{os.getpid()}.tmp")
@@ -195,17 +195,22 @@ def pr_line(repo_dir, branch, base):
 
 
 def pr_state(tasks_root, project_dir, task):
-    """Lines of `tasks.py pr-state <id>`: a header with the time, then per task repo its branch line and PR line."""
+    """Lines of `tasks.py pr-state <id>`: a header with the time, then per git root of the task repos (a plain repo,
+    or the monorepo of its parts: `mono (web, api)`, ADR 0026) its branch line and PR line."""
     meta = read_meta(find_task(tasks_root, task)) or {}
     cfg = load_config(project_dir)
     lines = [f"pr-state {meta.get('id')} at {datetime.now().strftime('%Y-%m-%d %H:%M')}"]
     if not meta.get("repos"):
         return lines + [f"no repos in task {meta.get('id')}"]
+    roots = {}  # git root -> its task repos: parts of one root share one branch and one PR (ADR 0026)
     for repo in meta["repos"]:
         entry = next((r for r in cfg.get("repos", []) if r["name"] == repo), {"name": repo})
-        repo_dir = Path(project_dir) / entry.get("path", repo)
+        roots.setdefault(entry.get("git_root") or entry.get("path", repo), []).append(repo)
+    for root, repos in roots.items():
+        repo, repo_dir = repos[0], Path(project_dir) / root
+        label = f"{root} ({', '.join(repos)})" if len(repos) > 1 else repo
         base, branch = base_branch(cfg, repo), task_branch(cfg, meta, repo)
-        lines.append(branch_line(repo, repo_dir, branch))
+        lines.append(branch_line(label, repo_dir, branch))
         lines.append("  PR: trunk repo (no task branch)" if branch == base else pr_line(repo_dir, branch, base))
     return lines
 

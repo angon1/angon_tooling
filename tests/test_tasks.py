@@ -867,3 +867,33 @@ def test_next_on_an_empty_queue_says_backlog_done(proj):
     assert nxt()["message"] == "backlog done, waiting for new tasks"
     new(proj, "work", "--status", "planned")
     assert "message" not in nxt()
+
+
+def test_parts_of_one_git_root_are_one_busy_unit(project):
+    project.config(components=["core", "tasks"], repos=[
+        {"name": "web", "path": "mono/web"}, {"name": "api", "path": "mono/api"}, {"name": "solo", "path": "solo"}])
+    project.angon("render")
+    from conftest import git_repo
+    git_repo(project.root / "mono")
+    for slug, repos in (("a", "web"), ("b", "api"), ("c", "solo")):
+        project.tasks("new", "--slug", slug, "--type", "feature", "--status", "planned", "--repos", repos)
+    out = json.loads(project.tasks("next").stdout)
+    assert out["parallel"] == ["0001", "0003"] and out["held"] == {"0002": "shares git root mono with 0001"}
+    project.tasks("update", "1", "--status", "in_progress")
+    out = json.loads(project.tasks("next").stdout)
+    assert out["parallel"] == ["0003"] and out["held"] == {"0002": "git root mono busy (0001 in progress)"}
+
+
+MONO = [{"name": n, "path": f"mono/{n}"} for n in ("web", "api")]
+
+
+def test_fresh_main_and_session_status_show_a_git_root_once(project):
+    from conftest import git_repo
+    git_repo(project.root / "mono", {"web/a.txt": "a\n", "api/b.txt": "b\n"})
+    project.config(components=["core", "tasks", "session-status"], repos=MONO)
+    project.angon("render")
+    out = fresh(project).stdout
+    assert out.count("mono (web, api)") == 1 and "no remote — checkout only" in out and "\nweb " not in out
+    assert "\nweb " in fresh(project, "web").stdout  # one selected part: its own name
+    status = project.hook("session_status.py", {}).stdout
+    assert "  - mono (web, api): main, clean" in status and "MISSING" not in status

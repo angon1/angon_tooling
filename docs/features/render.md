@@ -37,6 +37,18 @@ Refs: ADR 0021 · task #0137
 - **WHEN** `angon.py render` runs
 - **THEN** it prints no `components changed` line
 
+### Requirement: The manifest keeps the install dates
+`bootstrap` SHALL write `installed_at` into a new manifest; render SHALL carry `installed_at` over, set
+`first_rendered_at` at the first render (no manifest, or bootstrap's) and carry it over afterwards. A manifest of an
+older render without them keeps both `null` (no date is invented). No config key. They feed the S6 timings of the
+feedback export (`feedback.md`).
+Refs: task #0175
+
+#### Scenario: bootstrap, then two renders
+- **GIVEN** `angon.py bootstrap` wrote `installed_at`
+- **WHEN** `angon.py render` runs twice
+- **THEN** the manifest keeps the same `installed_at`, and `first_rendered_at` is the first render's `rendered_at`
+
 ### Requirement: Render ships the angon library
 Render SHALL copy every `angon/**/*.py` of the tooling (not `__pycache__`) byte-for-byte to
 `.claude/angon/lib/angon/`, whatever components are enabled, and SHALL list the files in the manifest. `angon_local/`
@@ -282,6 +294,27 @@ Refs: task #0132
 - **GIVEN** `core.claude_md_words_soft_limit` 0, a negative number, a string, a float or a boolean
 - **WHEN** render runs
 - **THEN** it exits 1 with `core.claude_md_words_soft_limit must be a positive integer`
+
+### Requirement: Repo-level Claude files warning
+Discover (per-repo `claude_warning`) and render SHALL give one warning line per repo that has
+`.claude/settings.json`, `.mcp.json` or `.claude/agents/`, which Claude Code does not apply when it runs from
+project_dir (probed on 2.1.302 and 2.1.332). The line SHALL name each such file with where to copy it: config
+`permissions` plus `angon_local/components/<name>/settings.json` for hooks/env, `project_dir/.mcp.json`,
+`angon_local/components/<name>/agents/`, and SHALL say the repo files stay (a copy, never a move of a tracked file).
+`CLAUDE.md` and `.claude/rules/` SHALL give no warning. Render SHALL NOT fail on it.
+Refs: task #0177, task #0183
+
+#### Scenario: a repo with .mcp.json
+- **GIVEN** a configured repo `svc-api` with `<repo>/.mcp.json`
+- **WHEN** render runs
+- **THEN** it prints exactly one line `warning: svc-api: not applied when claude runs from project_dir (Claude Code
+  2.1.302-2.1.332): .mcp.json (copy to project_dir/.mcp.json); the repo files stay as they are`, also when the repo
+  has settings.json and agents/ too (named in the same line)
+
+#### Scenario: only files that load
+- **GIVEN** a repo with only `CLAUDE.md` and `.claude/rules/`
+- **WHEN** discover or render runs
+- **THEN** that repo gets no warning
 
 ### Requirement: Always-loaded CLAUDE.md holds role, routing and hard rules
 Workflow rules of the tasks, docs, core and env components SHALL render into path-scoped rules files

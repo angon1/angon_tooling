@@ -47,7 +47,7 @@ list of names, or an unknown package or preset SHALL stop render.
 Refs: ADR 0021 · task #0137
 
 #### Scenario: a preset and the same components spelled out
-- **GIVEN** one config with `"packages": ["recommended"]` and one with `"components"` listing its 13 components in
+- **GIVEN** one config with `"packages": ["recommended"]` and one with `"components"` listing its 12 components in
   reverse order
 - **WHEN** `angon.py render` runs for each
 - **THEN** `CLAUDE.md` and `.claude/settings.json` are byte-identical
@@ -88,6 +88,17 @@ Refs: ADR 0021, 0025 · task #0164 · `tests/test_patterns.py::test_recommended_
 - **GIVEN** `packages: ["recommended"]`
 - **WHEN** render runs
 - **THEN** component `patterns` is enabled
+
+### Requirement: Package `feedback`
+`packages.json` SHALL have the package `feedback` (component `feedback`, the automatic agent-written entries,
+`feedback.md`), not part of preset `recommended` in the source and the dev archive; the tester archive adds it to
+`recommended` (`versioning.md`). Decided by: project owner, 2026-11-29, task #0178.
+Refs: task #0178 · `tests/test_build_release.py`
+
+#### Scenario: recommended without automatic feedback
+- **GIVEN** `packages: ["recommended"]`
+- **WHEN** render runs from the source or the dev archive
+- **THEN** component `feedback` is off and `/angon-feedback` (component `core`) is installed
 
 ### Requirement: An outdated config stops with the migration steps
 A config with `schema_version` 2 SHALL stop every config command with the numbered edits to schema 3 (`modules` ->
@@ -332,3 +343,77 @@ Refs: ADR 0023 · task #0149
 #### Scenario: the fixture configs
 - **GIVEN** the shop, playground and tasks fixture configs
 - **THEN** none has an unknown key
+
+### Requirement: Monorepo parts share a derived git root
+A monorepo part is a plain `repos[]` entry whose `path` is a subdir of a git repo; there is no config key for it.
+Config load SHALL give each repo a derived git root (relative to project_dir): the nearest dir from the repo path
+up to project_dir (exclusive) with a `.git` entry, or the repo path itself when there is none. It is kept in
+memory only, never written to the config.
+Refs: ADR 0026 · task #0169
+
+#### Scenario: two parts of one git repo
+- **GIVEN** a git repo `mono` and repos with paths `mono/web` and `mono/api/src`
+- **WHEN** the config loads
+- **THEN** both have git root `mono`
+
+#### Scenario: a repo that is not a git repo yet
+- **GIVEN** a repo path `not-cloned` with no `.git` in it or above it inside project_dir
+- **THEN** its git root is `not-cloned`
+
+### Requirement: Repo paths do not overlap
+Config load SHALL stop when two repos have the same path or one path lies inside the other, naming both repos.
+Paths are compared by path component.
+Refs: ADR 0026 · task #0169
+
+#### Scenario: a nested part
+- **GIVEN** repos with paths `mono` and `mono/web` (or `mono/web/` and `mono/web`)
+- **WHEN** render runs
+- **THEN** it exits 1 with an error naming both paths as overlapping
+
+#### Scenario: siblings with a common name prefix
+- **GIVEN** repos with paths `mono/web` and `mono/webapp`
+- **THEN** the config loads
+
+### Requirement: Parts of one git root share a base branch
+Config load SHALL stop when repos with one git root have different effective base branches (`repos[].base_branch`,
+else `conventions.base_branch`, else `main`), naming the root and each repo with its base branch: fresh-main and
+PRs use one base branch per root.
+Refs: ADR 0026 · task #0173
+
+#### Scenario: one part on another base
+- **GIVEN** parts `mono/web` (no `base_branch`) and `mono/api` (`base_branch: develop`) of git root `mono`
+- **WHEN** render runs
+- **THEN** it exits 1 with an error naming git root `mono` and `mono-web (main), mono-api (develop)`
+
+#### Scenario: the same base set two ways
+- **GIVEN** both parts with `base_branch: develop`, and `conventions.base_branch: main`
+- **THEN** the config loads
+
+### Requirement: Adopt and the wizard propose monorepo parts
+`discover` SHALL report as subprojects the dirs of a repo with their own project manifest (`package.json`,
+`pyproject.toml`, `requirements.txt`, `setup.py`, `go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle`): first-level
+dirs, and the children of a first-level dir without a manifest. With 2 or more it SHALL add `parts`, one per
+subproject with `name` (`<repo>-<leaf>`; `<repo>-<container>-<leaf>` when leaf names collide), `path`, `tech`,
+`suggested_stacks` and a guessed `test_command` (none when unknown), and `root_manifest: true` when the repo root
+has a manifest too. The root is never proposed next to its parts. The install wizard SHALL draft the parts instead
+of the repo; the angon-adopt skill asks the user to confirm or drop each part.
+Refs: ADR 0026 · task #0172
+
+#### Scenario: two subprojects
+- **GIVEN** a repo `mono` with `backend/pyproject.toml` + `uv.lock` and `frontend/package.json` with a test script
+- **WHEN** discover runs
+- **THEN** it proposes parts `mono-backend` (`mono/backend`, `uv run pytest`) and `mono-frontend`
+  (`mono/frontend`, `npm test`), and the wizard's draft holds these two repos and passes apply-config
+
+#### Scenario: one manifest
+- **GIVEN** a repo with only a root manifest, or with one subdir manifest
+- **THEN** no parts are proposed: the repo stays one entry
+
+#### Scenario: a root manifest and subprojects
+- **GIVEN** the repo `mono` above plus a root workspace `package.json`
+- **THEN** the same two parts are proposed, no part for the root, and `root_manifest` is true
+
+#### Scenario: a container dir
+- **GIVEN** `apps/web`, `apps/api`, `packages/web` with manifests and no manifest in `apps/` or `packages/`
+- **THEN** the parts are `<repo>-api`, `<repo>-apps-web` and `<repo>-packages-web`; a manifest deeper than the
+  second level is not looked at

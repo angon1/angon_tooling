@@ -306,6 +306,42 @@ Refs: ADR 0017 · task #0106 · task #0114
 - **WHEN** `tasks.py close 1` runs without, then with a `tasks.py test 1` run at the base tree
 - **THEN** the first call fails with `web test: no run`, the second closes the task
 
+### Requirement: Monorepo parts are gated and branched per part and per git root
+For a monorepo part (ADR 0026) the gate SHALL look only at the part: the diff (`-- <part>`, paths relative to the
+part), the `uncommitted` row (`git status -- <part>`), the recorded `tree` of `tasks.py test`, the branch tree the
+close gate compares it with, and the pre-commit gate (each part the staged change touches, at its subtree). A
+plain repo keeps the whole-repo behavior. `tasks.py new` and `show` SHALL print `branch_dirs`: one dir per git
+root of the task's branch repos, where `angon-new-task` creates the one task branch (and one PR).
+Refs: ADR 0026 · task #0170
+
+#### Scenario: a change in another part
+- **GIVEN** parts `web` (`mono/web`) and `api` (`mono/api`), task 0001 on both, green `test` records for both
+- **WHEN** a change in `mono/api` is committed
+- **THEN** `changed_paths` lists it under `api` as `src/...` only, `web` stays green and `api` is stale
+
+#### Scenario: pre-commit in a monorepo
+- **GIVEN** the same task with a green `web` record and no change since
+- **WHEN** a change under `mono/api` is staged and committed
+- **THEN** the commit is blocked naming `--repo api` only; a commit that stages only the tested `web` tree passes
+
+#### Scenario: one branch dir per root
+- **GIVEN** task 0001 on `web` and `api`
+- **THEN** `tasks.py show 1` has `branch_dirs: ["mono"]`; a task on two plain repos lists both repo dirs
+
+### Requirement: Whole-repo operations run once per git root
+Operations on a whole git repo SHALL run once per git root, not per monorepo part (ADR 0026), labeled like
+`pr-state` (`<root> (<parts>)`; a single repo keeps its name): `angon-get-fresh-main.sh` (one row, one
+checkout/fetch/fast-forward), the git hooks render installs (`manifest.git_hooks` lists the root), the session status
+`Repos:` line, and the HUD's PR cache (`prs.refresh` runs `gh pr list` in the root dir). Plain repos are unchanged.
+Refs: ADR 0026 · task #0171
+
+#### Scenario: a monorepo with two parts
+- **GIVEN** parts `web` (`mono/web`) and `api` (`mono/api`) of the git repo `mono`, with no remote
+- **WHEN** `angon-get-fresh-main.sh` runs
+- **THEN** it prints one row `mono (web, api)` with `no remote — checkout only`; with `web` selected, the row is `web`
+- **AND** the session status shows `- mono (web, api): main, clean`, render installs the hooks in `mono/.git/hooks`
+  once, and `prs.refresh` calls `gh` once, in `mono/`
+
 ### Requirement: close checks by changed path
 `repos[].close_checks: [{name, command, paths}]` SHALL be required by close for a repo with a diff when one of its
 `paths` globs (`*` crosses `/`) matches a changed path, or always when it has no `paths`; it is recorded with
@@ -571,10 +607,11 @@ Refs: ADR 0013 · task #0082
 `next` and `after_close` SHALL keep out of `parallel` every ready task that touches a repo of an `in_progress`
 work task (planning containers and parents with work children do not hold repos; tasks without repos are never
 held this way), whatever `--parent` scope is asked. `parallel` is picked in id order: a task joins when it shares
-no repo with an earlier pick (tasks without repos share one coordinator slot). `next` SHALL be the first task of
-`parallel` (null when it is empty), and `held` SHALL give `{id: reason}` for every other ready task. The session
+no repo with an earlier pick (tasks without repos share one coordinator slot). Monorepo parts of one git root
+(ADR 0026) count as one repo: a task on another part of a busy or picked root is held, and the reason names the
+root. `next` SHALL be the first task of `parallel` (null when it is empty), and `held` SHALL give `{id: reason}` for every other ready task. The session
 status queue line SHALL count them (`, N held (reasons: /angon-next)`).
-Refs: ADR 0013 · task #0083 · task #0086
+Refs: ADR 0013 · ADR 0026 · task #0083 · task #0086 · task #0169
 
 #### Scenario: busy repo
 - **GIVEN** task 0003 on api is `in_progress` and the ready tasks 0004 (api, web), 0005 (web), 0006 (web), 0007
@@ -583,6 +620,13 @@ Refs: ADR 0013 · task #0083 · task #0086
 - **THEN** `next` is 0005, `parallel` is `["0005", "0007"]` and `held` is
   `{"0004": "repo api busy (0003 in progress)", "0006": "shares repo web with 0005",
   "0008": "coordinator slot taken by 0007"}`
+
+#### Scenario: busy git root
+- **GIVEN** repos `web` (`mono/web`) and `api` (`mono/api`) in the git repo `mono`, `solo` in its own, and the
+  ready tasks 0001 (web), 0002 (api), 0003 (solo)
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001", "0003"]` and `held` is `{"0002": "shares git root mono with 0001"}`; with 0001
+  `in_progress`, `held` is `{"0002": "git root mono busy (0001 in progress)"}`
 
 ### Requirement: Provider and consumer tasks pair only on a frozen contract
 With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a contract when one
@@ -619,13 +663,14 @@ Refs: ADR 0013 · ADR 0016 · task #0083 · task #0103
 - **THEN** both are in `parallel`
 
 ### Requirement: PR state from a command
-`tasks.py pr-state <id>` SHALL print, as plain text with a dated header, for each task repo its current branch against
+`tasks.py pr-state <id>` SHALL print, as plain text with a dated header, for each task repo (monorepo parts of one git
+root once, labeled `<root> (<parts>)`, ADR 0026) its current branch against
 the task branch, clean or the number of uncommitted changes, ahead/behind its upstream (local refs, no fetch), and the
 task branch's pull request from `gh pr view` (number, state OPEN/MERGED/CLOSED, base, URL, CI `pass`/`fail`/`pending`
 with counts or `none`), plus `retarget` for an open PR whose base is neither the base branch nor an open PR's head. It
 SHALL exit 0 when `gh` is missing, offline or finds no PR, saying so in the PR line. The handoff pastes this output
 instead of recalling PR, CI or branch state.
-Refs: task #0108
+Refs: task #0108 · task #0170
 
 #### Scenario: open PR with green CI
 - **GIVEN** task 0001 on repo `r1`, branch `feature/0001-x` checked out, clean, one commit ahead of its upstream `main`,
