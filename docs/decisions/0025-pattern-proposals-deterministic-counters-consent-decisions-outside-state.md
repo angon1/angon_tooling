@@ -3,10 +3,12 @@
 - **Status:** accepted. Amended 2026-11-24 by task #0167 (Opus M8 review): answers `now|not-now|never` replace
   `yes|no|mute`; the feedback signal is dropped; keys are argument-light and the export reduces them to the program;
   shell keywords, generic install/fetch keys and the repos' test/lint command keys are not counted; an MCP key also
-  needs the calls; the line is shown only at session startup.
+  needs the calls; the line is shown only at session startup. Amended 2026-11-29 by task #0174 (tuning-data prep,
+  Opus M8 review M3, M5-M7, N4, M7 plan review F3.2): one key per script, a leading comment line is skipped, a ring
+  of 8, a per-key `shown` counter, a top-level `since` and `sessions`, scripts exported as `*.<ext>`.
 - **Date:** 2026-11-24
 - **Decided by:** project owner, 2026-11-24, task #0164 (plan reviewed before acceptance; M8 answers of task #0010);
-  amendment: project owner, 2026-11-24, task #0167
+  amendments: project owner, 2026-11-24, task #0167; project owner, 2026-11-29, task #0174
 - **Relates to:** ADR 0010 (hook import cost), ADR 0012 (state files are disposable), ADR 0021 (packages),
   ADR 0022 (`state` key, 7-day prune)
 
@@ -47,16 +49,26 @@ Option 2, with decisions outside `state/`. One component `patterns` in a new pac
 entry script that imports only `angon.patterns` (stdlib `json`, `os`, `re`, `sys`, `time`). It never prints and
 always exits 0; any error is swallowed (a counter is not worth a broken turn). Subagent calls count under the
 parent's session id. Only successful calls are seen (PostToolUse). Per key the state file keeps `calls`, `sessions` (distinct sessions,
-tracked with a ring of the last 3 short session ids, so its size is bounded), `first` and `last` (dates). At most
+tracked with a ring of the last 8 short session ids, so its size is bounded; 8 since task #0174, so parallel sessions
+do not evict live ids), `first` and `last` (dates) and `shown` (how often the session start proposed it). At the top
+it keeps `since` (the day the file was created, kept while the file lives) and `sessions` (distinct sessions with a
+counted call, the same ring): the denominator of the tuning data; a pruned file shows as a later `since`. At most
 300 keys; on overflow the key seen longest ago is dropped. Writes are atomic (`patterns.json.<pid>.tmp` +
 `os.replace`), with no lock: parallel calls may lose an update and the counts are approximate, which a threshold
-tolerates. A missing, corrupt or foreign-version file is treated as empty and rewritten.
+tolerates. `decide` and the session start's `shown` write can race with the hook the same way (theoretical: a lost
+`not-now` reset means one extra proposal). A missing, corrupt or foreign-version file is treated as empty and rewritten.
 
 **Key normalization = the privacy rule.** From the first line of a Bash command: split on `&&`, `||`, `;`, `|`;
 drop leading `cd`/`pushd` segments; drop leading `NAME=value` tokens; unwrap angon's `envrun <repo> -- <cmd>`.
-The program is the basename of the first token and must match `^[a-z][a-z0-9_.:-]*$`, else nothing is counted.
-The key is the program plus the next token only if that token matches the same regex (no `/`, `=`, `@`, quotes,
-uppercase, digit first); otherwise the program alone. The keys are therefore **argument-light**, not argument-free:
+A leading comment line is skipped (the first line that is not a comment counts). The program is the basename of the
+first token; after an interpreter (`python*`, `bash`, `sh`, `zsh`, `node`, `ruby`, `perl`, with a version suffix) it
+is the basename of the next token, the script, and with no script (a flag such as `-m`, `-c`, `-x`, or nothing) the
+call is not counted: `python3 -m mod` is not counted, since a module name is not a workflow on its own and no skill
+rule could tell a tool from a test runner. The program must match `^[a-z][a-z0-9_.:-]*$`, else nothing is counted. A
+program with a file extension (a script: `deploy.sh`, `x.py`) is the key alone, so a script gives one key however it
+is called (`python3 scripts/x.py` → `x.py`; `bash scripts/deploy.sh` and `./scripts/deploy.sh prod` → `deploy.sh`).
+Otherwise the key is the program plus the next token only if that token matches the same regex (no `/`, `=`, `@`,
+quotes, uppercase, digit first); otherwise the program alone. The keys are therefore **argument-light**, not argument-free:
 the second token is kept when it is a plain word, and a plain word may still be a hostname (`ssh prod-db.acme.com`),
 a file name (`sqlite3 data.db`) or a client name (`make deploy-customer-acme`). That is why the export reduces keys
 (below). Nothing else is stored: no further arguments, paths with `/`, cwd, env values, output, full session ids.
@@ -64,7 +76,7 @@ a file name (`sqlite3 data.db`) or a client name (`make deploy-customer-acme`). 
 **Not counted:**
 - shell basics, git and gh, wrapper programs (`sudo`, `time`, `timeout`, `env`, ...) and shell keywords (`for`,
   `while`, `until`, `if`, `case`, `select`, `function`, `do`, `then`, `{`, `[`, `[[`): a stoplist of programs;
-- bare interpreter keys (`python3`, `node`, `bash`, `sh` with no plain next token) and generic keys that no skill
+- interpreters with no script (`python3 -c ...`, `python3 -m mod`, `sh -x x.sh`) and generic keys that no skill
   would wrap (`curl` with no plain next token, `npm install`, `pip install`, `uv pip`, `pnpm install`,
   `yarn install`): a stoplist of keys;
 - angon's own commands: any command naming `.claude/angon/` or `angon_tooling/`, and the targets of the `ops`
@@ -76,8 +88,8 @@ a file name (`sqlite3 data.db`) or a client name (`make deploy-customer-acme`). 
   claude.ai connectors).
 
 **Thresholds** (constants): a Bash or MCP key ≥ 3 sessions and ≥ 10 calls (an MCP key needed only the sessions
-before task #0167). A key counts only while its `last` day is within the last 30 days
-(clarified in task #0165: the hook rewrites the state file on every call, so the per-file 7-day prune never drops an
+before task #0167). A key counts only while its `last` day is within the last 30 days: lifetime counts, idle keys
+ignored, not a sliding window (clarified in task #0165: the hook rewrites the state file on every call, so the per-file 7-day prune never drops an
 idle key).
 
 **Two files.**
@@ -99,9 +111,10 @@ follow and the command that records the answer. The coordinator asks the user; n
   patterns (`patterns.py show`) or by asking to show them.
 A broken counters or decisions file never hides the rest of the status block (one "patterns unavailable" note).
 
-**Export.** `tasks.py stats --json` gains a `patterns` block: a list of keys and a list of decisions, each key
-reduced to its program (or `mcp__<server>`) plus `has_second` (whether a second token existed), with `calls`,
-`sessions`, `first`, `last` (keys) or `answer`, `date` (decisions). Threshold tuning needs the distribution of the
+**Export.** `tasks.py stats --json` gains a `patterns` block: the file's `since` and `sessions`, a list of keys and a
+list of decisions, each key reduced to its program (or `mcp__<server>`, or `*.<ext>` for a script, whose name may
+name a client) plus `has_second` (whether a second token existed), with `calls`, `sessions`, `first`, `last`, `shown`
+(keys) or `answer`, `date` (decisions). Threshold tuning needs the distribution of the
 counts, not the names; the full keys stay in the local files, where the proposal line needs them. The session-id
 ring is not exported.
 
@@ -109,7 +122,7 @@ ring is not exported.
 tunable thresholds, a scaffold command.
 
 Implementation: counting, the component and the package in task #0164; the status line, `decide`, the decisions
-file, the feedback signal and the export in task #0165; the amendment in task #0167.
+file, the feedback signal and the export in task #0165; the amendments in tasks #0167 and #0174.
 
 ## Consequences
 - A deterministic, table-tested key rule; counters can go to M7 testers unchanged.

@@ -4,6 +4,24 @@ All notable changes to angon_tooling. The format follows [Keep a Changelog](http
 versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
 version.
 
+## [Unreleased]
+
+### Changed
+- Pattern counters (ADR 0025 amended, task #0174): a script is one key however it is called (`python3 scripts/x.py`
+  → `x.py`; `bash scripts/deploy.sh` and `./scripts/deploy.sh prod` → `deploy.sh`); an interpreter with no script
+  (`python3 -m mod`, `-c`) is not counted; a leading comment line is skipped; the session ring holds 8 ids (parallel
+  sessions were overcounted with 3).
+- `patterns.json` keeps a top-level `since` (the day it was created) and `sessions` (distinct sessions with a counted
+  call), and a per-key `shown` that each session start's proposal increments; `tasks.py stats --json` exports them and
+  reduces a script key to `*.<ext>`.
+- Docs: the 30-day rule is labelled "lifetime counts, idle keys ignored"; the ADR notes that `decide` can race with
+  the hook (one extra proposal).
+- `tests/test_recipes.py` enables the recipe component through a draft and `apply-config`, as the recipes say.
+
+### Migration from 0.11.0
+None. An existing `patterns.json` gets `since` and `sessions` at its next counted call (`since` is then that day);
+keys counted as `python3 <script>` or `<script>.sh <word>` before stay as they are and count no more.
+
 ## [0.11.0] - 2026-11-29
 Monorepo v1 (milestone M7a, ADR 0026): the services of one git repo are parts, each with its own specialist, rules,
 gate and contracts; parts of one git root work one after another.

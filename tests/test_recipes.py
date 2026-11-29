@@ -68,11 +68,14 @@ def test_recipe_renders_as_a_project_skill(recipe, tmp_path, isolated_git):
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(fill(src.read_text()))
     assert not [p for p in (proj / "angon_local").rglob("*") if PLACEHOLDER.search(str(p.relative_to(proj)))]
-    cfg_path = proj / ".claude/angon.config.json"
-    cfg = json.loads(cfg_path.read_text())
+    cfg = json.loads((proj / ".claude/angon.config.json").read_text())
     cfg["components"] = cfg.get("components", []) + [SAMPLE["component"]]
-    cfg_path.write_text(json.dumps(cfg, indent=2))
-    render = lambda: run([sys.executable, str(TOOLING / "scripts/angon.py"), "--project-dir", str(proj), "render"], cwd=proj)
+    draft = proj / "notes/angon.config.draft.json"  # the documented path: draft -> apply-config -> render
+    draft.parent.mkdir(exist_ok=True)
+    draft.write_text(json.dumps(cfg, indent=2))
+    angon = lambda *args: run([sys.executable, str(TOOLING / "scripts/angon.py"), "--project-dir", str(proj), *args], cwd=proj)
+    assert "updated from notes/angon.config.draft.json" in angon("apply-config", str(draft)).stdout
+    render = lambda: angon("render")
     render()
     skill = proj / ".claude/skills" / SAMPLE["skill-name"] / "SKILL.md"
     assert skill.is_file() and f"name: {SAMPLE['skill-name']}" in skill.read_text()
