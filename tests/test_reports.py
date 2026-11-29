@@ -24,13 +24,21 @@ def sample(name, project, transcript=None):
     return ev
 
 
-def handback_transcript(path, message, stray=None):
-    """The probe's transcript tail with `message` as the handback text (and an earlier stray text message)."""
+def brief_line(brief):
+    """A transcript's first line: the brief as the agent's first user message."""
+    return json.dumps({"type": "user", "message": {"role": "user", "content": brief}})
+
+
+def handback_transcript(path, message, stray=None, brief=None):
+    """The probe's transcript tail with `message` as the handback text (and an earlier stray text message, and the
+    brief as the first user message)."""
     lines = (SAMPLES / "subagentstop_handback_tail.jsonl").read_text().splitlines()
     lines[1] = lines[1].replace('"message": "REPORT"', f'"message": {json.dumps(message)}')
     if stray is not None:
         lines.insert(1, json.dumps({"type": "assistant", "message": {"role": "assistant",
                                                                      "content": [{"type": "text", "text": stray}]}}))
+    if brief is not None:
+        lines.insert(0, brief_line(brief))
     path.write_text("\n".join(lines) + "\n")
     return path
 
@@ -58,6 +66,14 @@ def start(project, slug="t", repos=("web",)):
 def specialist_event(project, text=REPORT, agent_type="angon-w-specialist"):
     ev = sample("subagentstop_last_message_event.json", project)
     ev.update(agent_type=agent_type, last_assistant_message=text)
+    return ev
+
+
+def specialist_handback(project, text=REPORT, brief=None, agent_type="angon-w-specialist"):
+    """A specialist stop whose final report is a SubagentHandback (no last message)."""
+    path = handback_transcript(project / f"t{len(list(project.glob('t*.jsonl')))}.jsonl", text, brief=brief)
+    ev = sample("subagentstop_handback_event.json", project, path)
+    ev.update(agent_type=agent_type, agent_id="a9b2793e59d7d1c07")
     return ev
 
 
@@ -111,7 +127,8 @@ def test_specialist_maps_by_alias_or_name_to_the_single_task_with_the_repo(proje
 
 
 @pytest.mark.parametrize("tasks, why", [((), "no work task in progress with repo web"),
-                                        (("a", "b"), "2 work tasks in progress with repo web (0001, 0002)")])
+                                        (("a", "b"), "2 work tasks in progress with repo web (0001, 0002), none on "
+                                                     "its branch main")])
 def test_specialist_without_a_single_task_names_why(project, tasks, why):
     for slug in tasks:
         ops.new_task(project / "tasks", project, slug=slug, type="feature", repos=["web"], status="in_progress")
@@ -129,13 +146,37 @@ def test_planned_and_container_tasks_do_not_count(project):
     assert reports.target(project / "tasks", cfg(project), "angon-w-specialist") == (d, "w", "web")
 
 
-def test_other_agents_need_exactly_one_task_and_are_silent_otherwise(project):
-    assert reports.target(project / "tasks", cfg(project), "general-purpose") is None
+def test_other_agent_goes_to_the_task_its_brief_names(project):
+    t = project / "tasks"
+    assert reports.target(t, cfg(project), "general-purpose", "Read tasks/0001_t/memo.md") is None
     d = start(project)
-    assert reports.target(project / "tasks", cfg(project), "general-purpose") == (d, "general-purpose", None)
-    assert reports.target(project / "tasks", cfg(project), "my:plugin agent") == (d, "my_plugin_agent", None)
-    start(project, "other", repos=("api",))
+    e = start(project, "other", repos=("api",))
+    assert reports.target(t, cfg(project), "general-purpose", "Read tasks/0002_other/memo.md") == (
+        e, "general-purpose", None)
+    assert reports.target(t, cfg(project), "my:plugin agent", f"Task dir: {d}/") == (d, "my_plugin_agent", None)
+    assert reports.target(t, cfg(project), "general-purpose", "tasks/0001_t and tasks/0002_other") is None
+    assert reports.target(t, cfg(project), "general-purpose", "tasks/0001_tx/memo.md") is None
+
+
+def test_other_agent_without_a_brief_task_is_not_captured(project):
+    start(project)
     assert reports.target(project / "tasks", cfg(project), "general-purpose") is None
+    assert reports.target(project / "tasks", cfg(project), "general-purpose", "Review the README.") is None
+
+
+def test_specialist_follows_its_brief_even_without_its_repo_in_the_task(project):
+    m = ops.new_task(project / "tasks", project, slug="triage", type="analysis", repos=[], status="in_progress")
+    d = project / "tasks" / f"{m['id']}_triage"
+    assert reports.target(project / "tasks", cfg(project), "angon-w-specialist", f"Task {m['id']} ({d}/)") == (
+        d, "w", "web")
+
+
+def test_specialist_picks_the_task_on_the_repo_branch(project):
+    start(project, "a")
+    b = start(project, "b")  # checks out web on b's branch
+    assert reports.target(project / "tasks", cfg(project), "angon-w-specialist") == (b, "w", "web")
+    assert reports.target(project / "tasks", cfg(project), "angon-w-specialist", "tasks/0001_a/memo.md")[0] == \
+        project / "tasks/0001_a"
 
 
 @pytest.mark.parametrize("agent_type", reports.SKIP_TYPES + ("",))
@@ -161,7 +202,27 @@ def test_capture_writes_header_and_verbatim_text_and_counts_up(project):
     text = path.read_text()
     assert text.startswith("# Report w_2 — task 0001\n")
     assert text.split(reports.SEPARATOR, 1)[1] == REPORT
-    assert reports.capture(project, specialist_event(project))[0] == d / "reports/w_3.md"
+    assert reports.capture(project, specialist_handback(project))[0] == d / "reports/w_3.md"
+
+
+def test_a_stop_without_handback_is_saved_only_while_the_agent_has_no_report(project):
+    d = start(project)
+    assert reports.capture(project, specialist_event(project, text="Waiting."))[0] == d / "reports/w_1.md"
+    assert reports.capture(project, specialist_event(project, text="Still waiting.")) == (None, None, None)
+    other = {**specialist_event(project, text="Plan."), "agent_id": "other"}
+    assert reports.capture(project, other)[0] == d / "reports/w_2.md"
+
+
+def test_handback_after_a_waiting_stop_is_the_report(project):
+    """Regression (task #0194): a mid-work stop while a background run goes on, then the SubagentHandback."""
+    d = start(project)
+    (project / "web/new.py").write_text("x")
+    path, warning, block = reports.capture(project, specialist_event(project, text="Waiting for the test run."))
+    assert (path, warning, block) == (d / "reports/w_1.md", None, None)  # a stop without handback is never gated
+    path, warning, block = reports.capture(project, specialist_handback(project))
+    assert (path, warning, block) == (d / "reports/w_2.md", None, None)
+    assert reports.header(path)["source"] == "handback"
+    assert reports.close_row(d, "w", "web", "feature/0001-t")["ok"]
 
 
 def test_capture_never_overwrites_a_file_that_appears_meanwhile(project, monkeypatch):
@@ -181,7 +242,8 @@ def test_capture_never_overwrites_a_file_that_appears_meanwhile(project, monkeyp
 
 def test_capture_other_agent_has_no_repo_fields(project):
     d = start(project)
-    ev = sample("subagentstop_handback_event.json", project, handback_transcript(project / "t.jsonl", "analysis"))
+    ev = sample("subagentstop_handback_event.json", project,
+                handback_transcript(project / "t.jsonl", "analysis", brief="Read tasks/0001_t/memo.md"))
     path, warning, _ = reports.capture(project, ev)
     assert warning is None and path == d / "reports/general-purpose_1.md"
     h = reports.header(path)
@@ -258,14 +320,14 @@ def commit_on(project, rel="src/app.py", text="x = 2\n"):
 
 def test_no_code_change_is_not_gated(project):
     d = start(project)
-    path, warning, block = reports.capture(project, specialist_event(project, text="Plan: 1. do it"))
+    path, warning, block = reports.capture(project, specialist_handback(project, text="Plan: 1. do it"))
     assert (path, warning, block) == (d / "reports/w_1.md", None, None)
 
 
 def test_bad_report_after_a_commit_is_written_then_blocked(project):
     d = start(project)
     commit_on(project)
-    path, warning, block = reports.capture(project, specialist_event(project, text=BAD))
+    path, warning, block = reports.capture(project, specialist_handback(project, text=BAD))
     assert path == d / "reports/w_1.md" and warning is None
     assert block.startswith("[angon report] Your report is not in the required format: missing ## Contract impact;")
     assert reports.header(path)["format"].startswith("off (missing ## Contract impact;")
@@ -275,8 +337,8 @@ def test_bad_report_after_a_commit_is_written_then_blocked(project):
 def test_restop_after_a_block_overwrites_the_blocked_file(project):
     d = start(project)
     commit_on(project)
-    reports.capture(project, specialist_event(project, text=BAD))
-    restop = {**specialist_event(project), "stop_hook_active": True}
+    reports.capture(project, specialist_handback(project, text=BAD))
+    restop = {**specialist_handback(project), "stop_hook_active": True}
     assert reports.capture(project, restop) == (d / "reports/w_1.md", None, None)
     assert sorted(p.name for p in (d / "reports").iterdir()) == ["w_1.md"]
     assert "format" not in reports.header(d / "reports/w_1.md") and (d / "reports/w_1.md").read_text().endswith(REPORT)
@@ -285,8 +347,8 @@ def test_restop_after_a_block_overwrites_the_blocked_file(project):
 def test_restop_still_off_overwrites_with_a_warning(project):
     d = start(project)
     commit_on(project)
-    reports.capture(project, specialist_event(project, text=BAD))
-    path, warning, block = reports.capture(project, {**specialist_event(project, text=BAD), "stop_hook_active": True})
+    reports.capture(project, specialist_handback(project, text=BAD))
+    path, warning, block = reports.capture(project, {**specialist_handback(project, text=BAD), "stop_hook_active": True})
     assert (path, block) == (d / "reports/w_1.md", None) and "saved as-is to reports/w_1.md" in warning
     assert sorted(p.name for p in (d / "reports").iterdir()) == ["w_1.md"]
 
@@ -294,21 +356,21 @@ def test_restop_still_off_overwrites_with_a_warning(project):
 def test_a_blocked_file_of_another_agent_is_not_overwritten(project):
     d = start(project)
     commit_on(project)
-    reports.capture(project, specialist_event(project, text=BAD))
-    other = {**specialist_event(project), "stop_hook_active": True, "agent_id": "other"}
+    reports.capture(project, specialist_handback(project, text=BAD))
+    other = {**specialist_handback(project), "stop_hook_active": True, "agent_id": "other"}
     assert reports.capture(project, other)[0] == d / "reports/w_2.md"
 
 
 def test_dirty_tree_is_gated(project):
     start(project)
     (project / "web/new.py").write_text("x")
-    assert reports.capture(project, specialist_event(project, text=BAD))[2]
+    assert reports.capture(project, specialist_handback(project, text=BAD))[2]
 
 
 def test_restop_is_captured_as_is_with_a_warning(project):
     d = start(project)
     commit_on(project)
-    ev = {**specialist_event(project, text=BAD), "stop_hook_active": True}
+    ev = {**specialist_handback(project, text=BAD), "stop_hook_active": True}
     path, warning, block = reports.capture(project, ev)
     assert path == d / "reports/w_1.md" and block is None
     assert warning == ("angon-w-specialist: report format still off (missing ## Contract impact; missing ## Decision "
@@ -318,10 +380,10 @@ def test_restop_is_captured_as_is_with_a_warning(project):
 def test_follow_up_without_a_new_commit_is_not_gated(project):
     d = start(project)
     commit_on(project)
-    reports.capture(project, specialist_event(project))
-    assert reports.capture(project, specialist_event(project, text="Answer: yes."))[1:] == (None, None)
+    reports.capture(project, specialist_handback(project))
+    assert reports.capture(project, specialist_handback(project, text="Answer: yes."))[1:] == (None, None)
     commit_on(project, text="x = 3\n")
-    assert reports.capture(project, specialist_event(project, text="Answer: yes."))[2]
+    assert reports.capture(project, specialist_handback(project, text="Answer: yes."))[2]
     assert sorted(p.name for p in (d / "reports").iterdir()) == ["w_1.md", "w_2.md", "w_3.md"]  # w_3: blocked
 
 
@@ -331,15 +393,16 @@ def test_trunk_repo_without_a_report_is_gated_only_when_dirty(project):
     (project / ".claude/angon.config.json").write_text(json.dumps(c))
     ops.new_task(project / "tasks", project, slug="t", type="feature", repos=["web"], status="in_progress")
     commit_on(project)
-    assert reports.capture(project, specialist_event(project, text=BAD))[2] is None
+    assert reports.capture(project, specialist_handback(project, text=BAD))[2] is None
     (project / "web/new.py").write_text("x")
-    assert reports.capture(project, specialist_event(project, text=BAD))[2]
+    assert reports.capture(project, specialist_handback(project, text=BAD))[2]
 
 
 def test_other_agents_are_never_gated(project):
     d = start(project)
     commit_on(project)
-    ev = sample("subagentstop_handback_event.json", project, handback_transcript(project / "t.jsonl", BAD))
+    ev = sample("subagentstop_handback_event.json", project,
+                handback_transcript(project / "t.jsonl", BAD, brief="tasks/0001_t"))
     assert reports.capture(project, ev) == (d / "reports/general-purpose_1.md", None, None)
 
 
@@ -369,7 +432,7 @@ def test_hook_fails_open_silently(project, stdin):
 def test_hook_blocks_a_bad_report_with_a_decision(project):
     start(project)
     commit_on(project)
-    proc = hook(project, specialist_event(project, text=BAD))
+    proc = hook(project, specialist_handback(project, text=BAD))
     assert proc.returncode == 0 and proc.stderr == ""
     out = json.loads(proc.stdout)
     assert out["decision"] == "block" and out["reason"].startswith("[angon report] Your report is not in the required")

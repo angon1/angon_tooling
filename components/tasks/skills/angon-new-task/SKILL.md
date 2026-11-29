@@ -125,7 +125,9 @@ table gets no branch: work on its base branch. A task whose repos are all trunk 
   sequence, provider first (its committed source is what the consumer copies), unless the task has
   `contract_ref` for that contract.
 - Each subagent's final report lands in `tasks/<task>/reports/<alias>_<n>.md` (a SubagentStop hook; other agents:
-  `<agent_type>_<n>.md` while one task is in progress). Read it there and link it in the memo; do not retell it.
+  `<agent_type>_<n>.md`). The hook finds the task by the task dir the brief names, so **every brief names
+  `tasks/<dir>/`** (a specialist without it: the task on its repo's branch). Read the report there and link it in the
+  memo; do not retell it.
 - Keep all scratch work in the task dir (`scripts/`, `logs/`, `tmp/`).
 - Log progress briefly in `memo.md`. As you go, record what you touch:
   `python3 .claude/angon/bin/tasks.py update <id> --touch <repo/path> ...`

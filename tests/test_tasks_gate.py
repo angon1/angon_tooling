@@ -443,7 +443,9 @@ def report(project, text="## Changed\n- src/app.py\n\n## Tests\n- 3 passed\n", o
     if on:
         run(["git", "-C", str(project / "web"), "checkout", "-q", on])
     # stop_hook_active: past the format gate (ADR 0020); what is tested here is close
-    path, _, block = reports.capture(project, {"agent_type": "angon-w-specialist", "agent_id": "a1",
+    # each call is a separate run (agent_id): one agent's stop without a handback is kept only once (task #0194)
+    agent_id = f"a{len(list((project / 'tasks').glob('*/reports/w_*.md'))) + 1}"
+    path, _, block = reports.capture(project, {"agent_type": "angon-w-specialist", "agent_id": agent_id,
                                                "last_assistant_message": text, "stop_hook_active": True})
     if on:
         run(["git", "-C", str(project / "web"), "checkout", "-q", "-"])
