@@ -53,3 +53,13 @@ def test_warning_line(tmp_path):
     assert sessions.warning(tmp_path, "me") == (
         "⚠ Another coordinator session is active in this project_dir (feedbeef, 0 min ago): two writers in one repo "
         "collide. Tell the user before writing to a repo.")
+
+
+def test_end_removes_only_its_own_heartbeat_and_never_raises(tmp_path):
+    sessions.touch(tmp_path, "me")
+    sessions.touch(tmp_path, "other")
+    sessions.end(tmp_path, "me")
+    assert sorted(p.name for p in (tmp_path / sessions.DIR_REL).iterdir()) == ["other"]
+    sessions.end(tmp_path, "me")  # already gone
+    sessions.end(tmp_path, None)
+    sessions.end(tmp_path / "missing", "x")

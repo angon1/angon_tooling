@@ -20,9 +20,10 @@ story mode            tasks/NNNN_<story>/ (type feature, plan.md)  →  its plan
 --milestone <id>      a later milestone → its planned tasks (decomposed when it becomes next)
 ```
 Which mode:
-- **Story mode** (default): one big story/feature/epic in an existing project — "break this down so we can
+- **`--roadmap`**: a whole-project blueprint — "make a roadmap out of it". A project description (e.g.
+  `notes/project_description.md` from `/angon-start`) is a blueprint: roadmap mode, with or without the flag.
+- **Story mode** (everything else): one big story/feature/epic in an existing project — "break this down so we can
   deliver it efficiently". Also the mode for the next big thing after a roadmap is finished.
-- **`--roadmap`**: a whole-project blueprint (like a project description) — "make a roadmap out of it".
 - **`--milestone <id>`**: `tasks.py next` (or session start) lists a milestone under `needs_planning`.
   If the user just says "plan the next milestone", find it with `python3 .claude/angon/bin/tasks.py next`.
 Steps 1–6 below are story mode; the roadmap and milestone modes reuse them as described at the end.

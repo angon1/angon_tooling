@@ -4,9 +4,27 @@ All notable changes to angon_tooling. The format follows [Keep a Changelog](http
 versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
 version.
 
-## [Unreleased]
+## [0.12.1] - 2026-11-29
+Pre-beta fixes from the clean-install e2e (task #0185) and the M7 review nits (task #0187).
+
 ### Added
 - MIT license (`LICENSE`, README "License"); `TESTER.md` no longer says evaluation only (task #0186).
+- Feedback export "Process numbers": `by_severity` and `by_source` counts (`unknown` for an entry without
+  `(severity, source)`, the agent rule's form) (task #0187).
+
+### Changed
+- `/angon-start` makes a first commit (a README with the repo's one-line purpose) on the base branch of each repo it
+  creates, and offers `/angon-plan-tasks --roadmap notes/project_description.md` (task #0187).
+- `/angon-plan-tasks`: one rule for the mode: a whole-project blueprint or project description is roadmap mode, with
+  or without `--roadmap`; story mode is everything else (task #0187).
+
+### Fixed
+- `tasks.py next` on a project with no tasks says `no tasks yet` and points to `/angon-plan-tasks --roadmap` or
+  `/angon-new-task`, not `backlog done`; `/angon-next` and `/angon-new-task next` relay it (task #0187).
+- Session status no longer warns about "another coordinator session" right after the previous one ended: a
+  SessionEnd hook deletes the session's heartbeat (task #0187).
+- Feedback export: entries dated before `installed_at` are no longer dropped without a word: a line `left out: N
+  entries dated before the install` (task #0187).
 
 ## [0.12.0] - 2026-11-29
 External tester package (milestone M7): release archives (dev and tester), install and update from an archive,

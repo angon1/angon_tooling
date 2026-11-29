@@ -192,6 +192,18 @@ def test_session_status_warns_about_another_active_coordinator_session(proj):
     assert "Another coordinator session" not in proj.hook("session_status.py", {"session_id": "me-1"}).stdout
 
 
+def test_session_end_clears_its_own_heartbeat(proj):
+    """Task #0187: the next session must not warn about the one that just ended."""
+    sessions = proj.root / ".claude/angon/state/sessions"
+    proj.hook("session_status.py", {"session_id": "old-1"})
+    (sessions / "other-2").touch()
+    out = proj.hook("session_status.py", {"session_id": "old-1", "hook_event_name": "SessionEnd"}).stdout
+    assert out == "" and not (sessions / "old-1").exists() and (sessions / "other-2").exists()
+    (sessions / "other-2").unlink()
+    assert "Another coordinator session" not in proj.hook("session_status.py", {"session_id": "new-3"}).stdout
+    proj.hook("session_status.py", {"hook_event_name": "SessionEnd"})  # no id: nothing happens, no error
+
+
 STANDING = "## Standing orders\n- push + PR after every task without asking\n\n- after a merge start the next task\n"
 
 

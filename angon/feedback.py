@@ -26,6 +26,7 @@ QUESTIONS = ("Nickname (not your real name)", "Weeks used, roughly how many sess
              "Rules or prompts you added (CLAUDE.local.md, angon_local/), and why")
 PUBLIC_CHECK = "I reviewed the export; this repo is PUBLIC"  # the form's required checkbox
 ENTRY_START = re.compile(r"^- \d{4}-\d\d-\d\d \[", re.M)
+MARKS_RE = re.compile(r"^- (\d{4}-\d\d-\d\d) \[[^\]]+\](?: \((\w+), (\w+)\))?", re.M)  # entry_line's (severity, source)
 
 
 def entry_line(day, categories, severity, source, text):
@@ -68,7 +69,8 @@ def _entries(project_dir, since_day):
     text = path.read_text() if path.exists() else ""
     starts = [m.start() for m in ENTRY_START.finditer(text)] + [len(text)]
     chunks = [text[a:b].strip() for a, b in zip(starts, starts[1:])]
-    return [c for c in chunks if not since_day or c[2:12] >= since_day]
+    kept = [c for c in chunks if not since_day or c[2:12] >= since_day]
+    return kept, len(chunks) - len(kept)
 
 
 def _versions(project_dir):
@@ -111,6 +113,13 @@ def _process(project_dir):
         key = cat if cat in CATEGORIES else "other"
         by_cat[key] = {"n": by_cat.get(key, {}).get("n", 0) + v["n"]}
     s["outcome"]["feedback"]["by_category"] = by_cat
+    fb = Path(project_dir) / stats.FEEDBACK_REL
+    marks = [m for m in MARKS_RE.findall(fb.read_text() if fb.exists() else "") if m[0] <= s["as_of"][:10]]
+    for key, i in (("by_severity", 1), ("by_source", 2)):  # the same entries as by_category (stats)
+        counts = {}
+        for m in marks:
+            counts[m[i] or "unknown"] = counts.get(m[i] or "unknown", 0) + 1
+        s["outcome"]["feedback"][key] = counts
     return {"process": s["process"], "outcome": s["outcome"]}
 
 
@@ -157,8 +166,8 @@ def build_export(project_dir):
     tail = "".join(f"\n## {h}\n" + "\n".join(rest[h]) + "\n" for h in FORM_HEADINGS[1:])
     fb_head = ("## Feedback entries\n> REVIEW FIRST: written about your project; entries can name paths, clients and "
                "code.\n")
-    entries = _entries(project_dir, (manifest.get("installed_at") or "")[:10])
-    budget = CAP - len("\n".join(head)) - len(fb_head) - len(tail) - 100  # 100: the truncation line
+    entries, left_out = _entries(project_dir, (manifest.get("installed_at") or "")[:10])
+    budget = CAP - len("\n".join(head)) - len(fb_head) - len(tail) - 200  # 200: the truncation and left-out lines
     kept = []
     for e in reversed(entries):
         if budget - len(e) - 1 < 0:
@@ -170,6 +179,8 @@ def build_export(project_dir):
     body = "\n".join(kept) + "\n" if kept else "(none)\n"
     if dropped:
         body = f"truncated: {dropped} entries (the oldest; all of them: notes/angon_feedback.md)\n" + body
+    if left_out:
+        body = f"left out: {left_out} entries dated before the install\n" + body
     return "\n".join(head) + fb_head + body + tail
 
 

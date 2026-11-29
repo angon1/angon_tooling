@@ -790,10 +790,17 @@ Refs: task #0158
 
 ### Requirement: An empty queue says the backlog is done
 `tasks.py next` SHALL add `"message": "backlog done, waiting for new tasks"` when nothing is ready, waiting, to plan
-(`needs_planning`) or to replan and no work task is `in_progress` or `blocked`; ideas do not count. `angon-next` SHALL relay it in one line.
-Refs: task #0158
+(`needs_planning`) or to replan and no work task is `in_progress` or `blocked`; ideas do not count. With no task at
+all it SHALL say instead `no tasks yet: plan the project with /angon-plan-tasks --roadmap <description>, or start one
+piece of work with /angon-new-task`. `angon-next` and `angon-new-task next` SHALL relay it in one line.
+Refs: task #0158 · task #0187
 
 #### Scenario: only ideas left
 - **GIVEN** a project whose only open task is an `idea`
 - **WHEN** `tasks.py next` runs
 - **THEN** its output has `message` "backlog done, waiting for new tasks"; after a `planned` task is added it has none
+
+#### Scenario: no tasks yet
+- **GIVEN** a project with no task
+- **WHEN** `tasks.py next` runs
+- **THEN** its `message` starts with "no tasks yet" and names `/angon-plan-tasks --roadmap`

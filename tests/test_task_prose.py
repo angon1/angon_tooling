@@ -44,3 +44,15 @@ def test_new_task_takes_a_description_a_ticket_number_or_a_folder():
 def test_next_relays_the_empty_queue_message():
     nxt = flat(SKILLS / "angon-next/SKILL.md")
     assert "`message`" in nxt and "backlog done" in nxt
+    assert "no tasks yet" in nxt and "/angon-plan-tasks --roadmap notes/project_description.md" in nxt  # task #0187
+    assert "no tasks yet" in flat(SKILLS / "angon-new-task/SKILL.md")
+
+
+def test_a_project_description_means_roadmap_mode_and_start_points_there():
+    """Task #0187: one rule, a blueprint/project description → roadmap mode even without the flag; /angon-start
+    commits a README on the base branch of each new repo and offers that command."""
+    plan = flat(SKILLS / "angon-plan-tasks/SKILL.md")
+    assert "roadmap mode, with or without the flag" in plan and "(default)" not in plan
+    start = flat(TOOLING / "components/core/skills/angon-start/SKILL.md")
+    assert "/angon-plan-tasks --roadmap notes/project_description.md" in start
+    assert 'commit -m "Initial commit with README"' in start and "first commit of a new repo" in start

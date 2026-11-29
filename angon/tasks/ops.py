@@ -365,7 +365,10 @@ def next_report(tasks_root, project_dir, parent=None):
            "needs_planning": q["needs_planning"], "ideas": q["ideas"], "replan": q["replan"]}
     busy = any(m.get("status") in ("in_progress", "blocked") and m.get("type") not in PLANNING_TYPES
                and m["id"] not in work_parents(metas) for m in metas.values())
-    if not (q["ready"] or q["waiting"] or q["needs_planning"] or q["replan"] or busy):  # ideas are not queue
+    if not metas:
+        out["message"] = ("no tasks yet: plan the project with /angon-plan-tasks --roadmap <description>, or start "
+                          "one piece of work with /angon-new-task")
+    elif not (q["ready"] or q["waiting"] or q["needs_planning"] or q["replan"] or busy):  # ideas are not queue
         out["message"] = "backlog done, waiting for new tasks"
     return out
 
