@@ -35,8 +35,9 @@ def git(repo_path, *args):
 
 
 def git_show(repo_path, ref: str, path: str) -> bytes | None:
-    """The bytes of `path` as committed on `ref`; None when the ref, the path or the repo is absent."""
-    proc = git(repo_path, "show", f"{ref}:{path}")
+    """The bytes of `path` (relative to `repo_path`, which may be a monorepo part) as committed on `ref`; None when
+    the ref, the path or the repo is absent."""
+    proc = git(repo_path, "show", f"{ref}:./{path}")
     return proc.stdout if proc.returncode == 0 else None
 
 

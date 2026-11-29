@@ -91,6 +91,25 @@ writes `setup_<project>.sh` (it prints its own step-by-step guide; `--guide` sho
 runs it to clone angon_tooling + all repos, get the project config and names-only env files, then runs
 `claude` + `/angon-init`. No secrets are in the script.
 
+## Monorepo
+Each service of a monorepo is a **part**: a plain `repos[]` entry whose `path` is a subdir of one git repo (ADR
+0026). There is no extra key; angon derives the git root from the nearest `.git`. Adopt and the install wizard
+propose the parts when 2 or more subdirs have their own manifest.
+```json
+"repos": [
+  {"name": "shop-api", "alias": "api", "path": "shop/apps/api", "stacks": ["python-uv"], "test_command": "uv run pytest"},
+  {"name": "shop-web", "alias": "web", "path": "shop/apps/web", "stacks": ["react-vite-ts"], "test_command": "npm test"}
+]
+```
+- Per part: its own specialist, path rule, test and lint commands, part-scoped close gate, and contracts between
+  parts (`source` and `copy` relative to the part).
+- Per git root: one task branch and one PR (also for a task on two parts), one base branch (parts with different
+  `base_branch` stop config load), and fresh-main, the git hooks, the session status line and the PR cache run
+  once.
+- Paths must not overlap: the root itself cannot be a repo next to its parts.
+- v1 is sequential: the parts of one root are one busy unit, so `tasks.py next` holds a task on one part while
+  another part of the same root is in progress. Parallel parts (a worktree per task) are planned after 1.0.
+
 ## Who owns what
 | class | files | render | checks |
 |---|---|---|---|

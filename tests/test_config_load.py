@@ -86,3 +86,18 @@ def test_overlapping_repo_paths_stop(project):
         project.config(repos=mono_repos(*paths))
         out = project.angon("render", check=False)
         assert out.returncode == 1 and "overlap" in out.stderr and paths[1] in out.stderr
+
+
+def test_parts_of_one_git_root_with_different_base_branches_stop(project):
+    git_repo(project.root / "mono")
+    (project.root / "mono/web").mkdir()
+    (project.root / "mono/api").mkdir()
+    repos = mono_repos("mono/web", "mono/api")
+    repos[1]["base_branch"] = "develop"
+    project.config(repos=repos)
+    out = project.angon("render", check=False)
+    assert out.returncode == 1
+    assert "mono-web (main), mono-api (develop)" in out.stderr and "git root 'mono'" in out.stderr
+    repos[0]["base_branch"] = "develop"
+    project.config(conventions={"base_branch": "main"}, repos=repos)
+    assert [r["git_root"] for r in load_config(project.root)["repos"]] == ["mono", "mono"]
