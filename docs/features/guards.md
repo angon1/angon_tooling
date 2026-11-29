@@ -24,8 +24,9 @@ Refs: task #0110
 tmp-guard SHALL block a Bash command only when a system temp root (`/tmp`, `/var/tmp`, the `TMPDIR` value) starts
 a word of a command that can name a host path (or follows `=`, a quote, `(`, `<`, `>`, `:` in it), or when
 `mktemp` is a command word without `-p`, `--tmpdir` or a template with a directory. Write tools are blocked on any
-path under a temp root.
-Refs: task #0144
+path under a temp root. A leading shell keyword (`if`, `while`, `until`, `do`, `!`, ...) is skipped: the program
+after it decides.
+Refs: task #0144, #0195
 
 #### Scenario: relative task tmp dirs and patterns pass
 - **GIVEN** `du -sh tasks/0016_*/tmp`, `ls tasks/0128_*/tmp` or `rsync -a --exclude='/*/tmp/' a/ b/`
@@ -37,6 +38,12 @@ Refs: task #0144
 - **GIVEN** `python3 -c "tmp_path_factory.mktemp('a')"` or a heredoc body containing it
 - **WHEN** tmp-guard checks it
 - **THEN** it passes; `x=$(mktemp -d)` is blocked
+
+#### Scenario: a shell keyword does not hide the program
+- **GIVEN** `until grep -q done /tmp/claude-<uid>/.../b1.output; do sleep 5; done` or `if ! cat /tmp/claude-<uid>/x; then ...`
+- **WHEN** tmp-guard checks it
+- **THEN** it passes (the keyword is skipped, the read-only program decides); `if true; then echo x > /tmp/y; fi`,
+  `while true; do cp a /tmp/b; done` and `! touch /tmp/x` are blocked
 
 #### Known limits (documented, not checked)
 - Heredoc bodies are never checked, including code fed to an interpreter (`python3 - <<EOF`): prose and JSON in
