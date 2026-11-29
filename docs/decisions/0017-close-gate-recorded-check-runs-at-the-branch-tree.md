@@ -25,9 +25,11 @@ suite only because it committed after a green run.
 Option 2, matched by tree.
 - **Record.** `tasks.py test <id> [--repo R] [--check NAME]` runs `test_command`, `lint_command` (default both) or a
   `repos[].close_checks` entry verbatim in the repo (through envrun when shipped) and appends
-  `{repo, check, cmd, head_sha, tree, ok, at}` to `task.json` `test_runs`. `tree` is the tree sha of the working tree
-  (HEAD plus uncommitted and untracked, non-ignored files; a temporary index). One line goes under the memo's
+  `{repo, check, cmd, head_sha, tree, ok, at, env?}` to `task.json` `test_runs`. `tree` is the tree sha of the working
+  tree (HEAD plus uncommitted and untracked, non-ignored files; a temporary index). One line goes under the memo's
   `## Tests`, the output to `logs/test_<alias>_<check>.log`.
+  Note (2026-11-29, task #0215): `env` added, only when set: the path in `VIRTUAL_ENV`, else `CONDA_PREFIX` (no
+  other env value); the memo line then ends with `` in env `<env>` ``.
 - **Diff.** Per task repo: `git diff --name-only <base>...<task branch>` of the local committed refs (uncommitted work
   is not delivered work). No branch ref, no repo dir: no diff. A trunk repo has no reliable diff: its `touched`
   paths under the repo path count.
