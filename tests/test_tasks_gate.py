@@ -88,7 +88,9 @@ def test_tree_of_uses_a_per_process_index_and_removes_it(project, monkeypatch):
 
 # --- tasks.py test -------------------------------------------------------------------------------------------
 
-def test_green_run_is_recorded_with_memo_line_and_log(project):
+def test_green_run_is_recorded_with_memo_line_and_log(project, monkeypatch):
+    monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+    monkeypatch.delenv("CONDA_PREFIX", raising=False)
     task(project)
     write_memo(project)
     out = test(project)
@@ -104,6 +106,23 @@ def test_green_run_is_recorded_with_memo_line_and_log(project):
     assert f"web test OK at {rec['head_sha'][:7]} — `true`" in line
     assert text.index(line) < text.index("## Notes")  # inside the Tests section
     assert store.read_meta(store.find_task(project / "tasks", "1"))["test_runs"] == [rec]
+
+
+@pytest.mark.parametrize("var", ["VIRTUAL_ENV", "CONDA_PREFIX"])
+def test_run_records_the_tool_env_it_ran_in(project, monkeypatch, var):
+    """e2e 0185 finding 5: a run in a virtualenv/conda env names it in the record and the memo line, nothing else."""
+    monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+    monkeypatch.delenv("CONDA_PREFIX", raising=False)
+    monkeypatch.setenv(var, "/home/u/.pyenv/versions/app-3.12")
+    monkeypatch.setenv("SECRET_TOKEN", "s3cr3t")
+    task(project)
+    write_memo(project)
+    test(project)
+    rec = meta(project)["test_runs"][0]
+    assert rec["env"] == "/home/u/.pyenv/versions/app-3.12"
+    line = next(x for x in memo(project).splitlines() if "tasks.py test:" in x)
+    assert line.endswith("— `true` in env `/home/u/.pyenv/versions/app-3.12`")
+    assert "s3cr3t" not in json.dumps(meta(project)) + memo(project)
 
 
 def test_green_run_prints_summary_of_last_non_empty_lines(project):
