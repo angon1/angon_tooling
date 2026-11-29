@@ -17,7 +17,7 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0010 | [Target structure and naming: `angon/` library, components, stacks, packages; M5 move order](0010-target-structure-and-naming.md) | accepted, extended by 0021 | 2026-11-16 |
 | 0011 | [The component.json schema: requires, templates; validator in `angon/components.py`](0011-component-json-schema.md) | accepted, amended by 0022 | 2026-11-17 |
 | 0012 | [Session HUD: statusLine module and state files](0012-session-hud-statusline-module-and-state-files.md) | accepted | 2026-11-17 |
-| 0013 | [Contract model: registry of existing files, frozen copy in the task, `next` gate, `tasks.py close`](0013-contract-model.md) | accepted, narrowed by 0014, partly superseded by 0016, amended by 0017 | 2026-11-17 |
+| 0013 | [Contract model: registry of existing files, frozen copy in the task, `next` gate, `tasks.py close`](0013-contract-model.md) | accepted, narrowed by 0014, partly superseded by 0016 and 0029, amended by 0017 | 2026-11-17 |
 | 0014 | [Map form: deterministic code index plus one short narrative page](0014-map-form.md) | accepted, narrowed by 0015 | 2026-11-19 |
 | 0015 | [Hard checks over prompt rules: the M4 coverage table](0015-hard-checks-over-prompt-rules.md) | accepted | 2026-11-19 |
 | 0016 | [Contract model amendments: spanning tasks and a missing `contract_ref`](0016-contract-model-amendments.md) | accepted | 2026-11-19 |
@@ -30,6 +30,7 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0023 | [The install wizard is the config source; /angon-init checks completeness](0023-install-wizard-is-the-config-source.md) | accepted | 2026-11-23 |
 | 0024 | [Task ID scheme: external ticket prefix, child suffix](0024-task-id-scheme-external-ticket-prefix-child-suffix.md) | accepted | 2026-11-23 |
 | 0025 | [Pattern proposals: deterministic counters, consent, decisions outside state](0025-pattern-proposals-deterministic-counters-consent-decisions-outside-state.md) | accepted, amended by task #0167 | 2026-11-24 |
-| 0026 | [Monorepo parts: logical repos sharing one git root (v1 sequential)](0026-monorepo-parts-logical-repos-sharing-one-git-root.md) | accepted | 2026-11-26 |
+| 0026 | [Monorepo parts: logical repos sharing one git root (v1 sequential)](0026-monorepo-parts-logical-repos-sharing-one-git-root.md) | accepted, partly superseded by 0029 | 2026-11-26 |
 | 0027 | [Release archives: dev and tester, built from `git archive`; the source is the publication form](0027-release-archives-dev-and-tester-from-git-archive.md) | accepted | 2026-11-29 |
 | 0028 | [The tooling collects and sends no data; network calls only where the user asked for one](0028-the-tooling-collects-and-sends-no-data.md) | accepted | 2026-11-29 |
+| 0029 | [Parallel work on git worktrees per task](0029-parallel-work-on-git-worktrees-per-task.md) | accepted | 2026-11-30 |

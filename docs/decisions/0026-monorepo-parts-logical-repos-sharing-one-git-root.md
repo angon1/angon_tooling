@@ -1,6 +1,7 @@
 # 0026 — Monorepo parts: logical repos sharing one git root (v1 sequential)
 
-- **Status:** accepted
+- **Status:** accepted; partly superseded by [0029](0029-parallel-work-on-git-worktrees-per-task.md)
+  (decision 4, for worktree-enabled git roots only)
 - **Date:** 2026-11-26
 - **Decided by:** project owner, 2026-11-26, task #0169 (M7a plan, task #0168; plan accepted)
 - **Relates to:** ADR 0013 (one agent per repo, contracts), ADR 0021 (config schema 3)
