@@ -12,6 +12,8 @@ version.
   blocked (task #0195).
 - The specialist brief says to wait for a background `tasks.py test` completion notification and never to poll it
   with pgrep/ps loops (task #0195).
+- `session_status` without a session id no longer warns about the caller's own session as "another
+  coordinator session" (task #0196).
 
 ## [0.12.2] - 2026-11-29
 README for new users (task #0189).
