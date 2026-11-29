@@ -57,7 +57,7 @@ else ifeq ($(m),handoff)
 else ifeq ($(m),session-status)
 	@printf '%s\n' 'session-status: SessionStart hook: compact status at session start — in-progress …'
 	@printf '%s\n' 'hooks:'
-	@printf '%s\n' '  SessionStart hook: print a compact project status.'
+	@printf '%s\n' '  SessionStart hook: print a compact project status; SessionEnd: clear this session'\''s heartbeat.'
 else ifeq ($(m),git-guard)
 	@printf '%s\n' 'git-guard: PreToolUse hook enforcing git rules: no PR merges in any form, no …'
 	@printf '%s\n' 'hooks:'

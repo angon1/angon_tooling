@@ -22,7 +22,7 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
    - `replan`: tasks whose dependency is abandoned or missing (they never become ready by themselves);
    - `needs_planning`: milestones without tasks;
    - `ideas`: suggested tasks that are not planned yet (status `idea`).
-   - `message`: only on an empty queue (nothing ready, waiting or to plan; ideas aside).
+   - `message`: only on an empty queue (nothing ready, waiting or to plan; ideas aside) or with no tasks at all.
 3. Work in progress: for each `in_progress` or `blocked` task, read its `memo.md` (Goal, Progress log) and its
    newest `handoff_*.md`, if there is one. Also the newest `handoff_*.md` in the dir of each milestone in
    `needs_planning` (planning work handed off before the milestone had tasks). Read nothing else of those dirs.
@@ -49,7 +49,9 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
   - a milestone needs planning → say so, and offer to plan it (`/angon-plan-tasks --milestone <id>`);
   - otherwise say what the planned tasks wait on (`waiting`);
   - an empty queue has `message` ("backlog done, waiting for new tasks"): relay it in one line and offer
-    `/angon-plan-tasks` or a new task.
+    `/angon-plan-tasks` or a new task;
+  - no tasks at all has `message` "no tasks yet: …": relay it and offer `/angon-plan-tasks --roadmap
+    notes/project_description.md` when that file exists, else `/angon-new-task` or a plan from a description.
 - **Ideas** (if any): one line, "N ideas: NNNN title, …". Never start one from here: it becomes work with
   `tasks.py update <id> --status planned` (after a plan-only pass or `/angon-plan-tasks`, when it needs one).
 - **Open problems** (if any has no task): one line, "N open problems without a task: OP-x, OP-y", and offer

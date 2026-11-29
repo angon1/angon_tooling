@@ -1,4 +1,5 @@
-"""SessionStart hook: print a compact project status, which Claude Code adds to the session context.
+"""SessionStart hook: print a compact project status, which Claude Code adds to the session context. On SessionEnd it
+only deletes the session's heartbeat (angon.sessions.end).
 
 Deterministic and cheap: reads config/manifest/the task store/db maps and asks git. Never fails the session.
 """
@@ -356,6 +357,9 @@ def main():
     except ValueError:
         event = {}
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd()
+    if event.get("hook_event_name") == "SessionEnd":
+        sessions.end(project_dir, event.get("session_id"))
+        return
     try:
         print(status(project_dir, event.get("session_id"), event.get("source")))
     except Exception as exc:  # a status hook must never break session start

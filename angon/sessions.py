@@ -1,6 +1,7 @@
 """Coordinator session heartbeats (task #0109): one empty file `.claude/angon/state/sessions/<session_id>` per session,
 its mtime the session's last sign of life. The statusLine (each turn and every refreshInterval) and session status touch
-their own id; session status warns when another id was seen within ACTIVE_SECONDS. Files older than PRUNE_SECONDS are
+their own id; session status warns when another id was seen within ACTIVE_SECONDS, and SessionEnd deletes its own file
+(task #0187). Files older than PRUNE_SECONDS are
 deleted by `touch`. Nothing here raises: a heartbeat must never break the session.
 """
 import os
@@ -30,6 +31,16 @@ def touch(project_dir, session_id, now=None):
         for p in d.iterdir():
             if now - p.stat().st_mtime > PRUNE_SECONDS:
                 p.unlink()
+    except OSError:
+        pass
+
+
+def end(project_dir, session_id):
+    """Delete `session_id`'s heartbeat (SessionEnd): the next session must not take it for a live one."""
+    if not session_id:
+        return
+    try:
+        (Path(project_dir) / DIR_REL / safe_id(session_id)).unlink(missing_ok=True)
     except OSError:
         pass
 

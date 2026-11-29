@@ -29,12 +29,14 @@ Refs: task #0175
 in), "Versions" (angon, a Claude Code placeholder, OS family, Python, angon package/preset names, repo count, angon
 stack names), "Install and usage" (`installed_at`; first render, first task created and first task closed after it,
 in minutes; patterns `since`; `sessions` as an upper bound), "Process numbers" (`stats --json` counts; unknown
-categories folded into `other`), "Patterns" (program-level keys with calls, sessions, `shown`, the first day as days
+categories folded into `other`; `by_severity` and `by_source` counts, `unknown` for an entry without
+`(severity, source)`), "Patterns" (program-level keys with calls, sessions, `shown`, the first day as days
 since `since`; decisions), "Local changes" (`CLAUDE.local.md` line count, upstream overrides with their upstream
 paths, the count of own local components) and "Checklist". It SHALL NOT carry the config, repo names or paths,
 task titles, slugs or ids, `angon_local` component names, `CLAUDE.local.md` content or session ids. It stays within
-60,000 characters, keeping the newest entries and printing `truncated: N entries`.
-Refs: task #0175
+60,000 characters, keeping the newest entries and printing `truncated: N entries`. Entries dated before
+`installed_at` are left out with a line `left out: N entries dated before the install` (only when N > 0).
+Refs: task #0175 · task #0187
 
 #### Scenario: privacy
 - **GIVEN** a project whose config, tasks, `CLAUDE.local.md`, `angon_local/` and pattern state name a hostname, a

@@ -24,13 +24,19 @@ Both `hud` and `session-status` declare `sessions/*` (ADR 0022): render keeps th
 Session status SHALL add one line when another session id was seen within 2 minutes:
 `⚠ Another coordinator session is active in this project_dir (<first 8 chars of its id>, N min ago): two writers in one
 repo collide. Tell the user before writing to a repo.` It SHALL say nothing after `/clear` (event `source` `clear`: the
-previous id is the same session), and a heartbeat failure SHALL never break the status or the HUD.
-Refs: task #0109 (review 7.3) · ADR 0022 · task #0131
+previous id is the same session), and a heartbeat failure SHALL never break the status or the HUD. On SessionEnd the
+same hook SHALL delete its own session's file and print nothing, so the next session does not warn about it.
+Refs: task #0109 (review 7.3) · ADR 0022 · task #0131 · task #0187
 
 #### Scenario: second session
 - **GIVEN** a heartbeat file of session `other-session-42` touched 1 minute ago
 - **WHEN** session `me-1` starts
 - **THEN** the status has `⚠ Another coordinator session is active in this project_dir (other-se, 1 min ago): …`
+
+#### Scenario: the previous session ended
+- **GIVEN** session `old-1` touched its heartbeat and then ended (SessionEnd)
+- **WHEN** session `new-3` starts within 2 minutes
+- **THEN** `old-1`'s file is gone and there is no warning
 
 #### Scenario: old heartbeat
 - **GIVEN** the other session's file is older than 2 minutes, or the session starts after `/clear`

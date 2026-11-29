@@ -851,6 +851,10 @@ def test_new_materials_takes_a_subfolder_of_a_top_level_dir(cfg_proj):
     assert (cfg_proj.root / out["task_dir"] / "materials/a.md").exists() and not src.exists()
 
 
+NO_TASKS_YET = ("no tasks yet: plan the project with /angon-plan-tasks --roadmap <description>, or start one piece of "
+                "work with /angon-new-task")
+
+
 @pytest.mark.parametrize("status", ["in_progress", "blocked"])
 def test_next_is_not_done_while_work_is_in_progress_or_blocked(proj, status):
     new(proj, "w", "--status", "in_progress")
@@ -860,9 +864,10 @@ def test_next_is_not_done_while_work_is_in_progress_or_blocked(proj, status):
 
 
 def test_next_on_an_empty_queue_says_backlog_done(proj):
-    """Task #0158: nothing ready, waiting or to plan → a message; ideas are not queue."""
+    """Task #0158: nothing ready, waiting or to plan → a message; ideas are not queue. Task #0187: no task at all →
+    "no tasks yet", pointing to the planning skills."""
     nxt = lambda: json.loads(proj.tasks("next").stdout)
-    assert nxt()["message"] == "backlog done, waiting for new tasks"
+    assert nxt()["message"] == NO_TASKS_YET
     new(proj, "maybe", "--status", "idea")
     assert nxt()["message"] == "backlog done, waiting for new tasks"
     new(proj, "work", "--status", "planned")
