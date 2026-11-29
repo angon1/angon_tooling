@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook (Bash): enforce git rules that must not depend on the model remembering them (logic: angon/guards/git.py)."""
+"""PreToolUse hook (Bash): blocks PR merges, merges into or pushes to the base branch, switching off pre-push and Claude co-author trailers (logic: angon/guards/git.py)."""
 import os
 import sys
 from pathlib import Path

@@ -8,6 +8,7 @@ from angon.tasks.store import PLANNING_TYPES, id_key, load_config, read_meta, ta
 ICON = {"done": "✅", "in_progress": "🔄", "planned": "⬜", "idea": "💡", "blocked": "⛔", "abandoned": "✖"}
 DEFAULT_STATUS_PAGE = "tasks/STATUS.md"
 ROADMAP_HTML = "ROADMAP.html"
+TASKS_MAP = "tasks_map.json"
 
 
 def build_map(tasks_root, project_dir):
@@ -35,9 +36,9 @@ def build_map(tasks_root, project_dir):
             "updated": meta.get("updated"),
         }
     # write-then-rename so a concurrent reader never sees a half-written map
-    tmp = tasks_root / f".tasks_map.json.{os.getpid()}"
+    tmp = tasks_root / f".{TASKS_MAP}.{os.getpid()}"
     tmp.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n")
-    tmp.replace(tasks_root / "tasks_map.json")
+    tmp.replace(tasks_root / TASKS_MAP)
     write_status_page(tasks_root, project_dir, out)
     if (load_config(project_dir).get("tasks") or {}).get("roadmap_html", True):
         write_roadmap_html(tasks_root, project_dir)

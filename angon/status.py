@@ -234,8 +234,8 @@ def standing_order_lines(project_dir):
 
 
 def stale_reasons(project_dir, manifest):
-    """Why the instance no longer matches its sources: the tooling moved, the config or angon_local/ changed since
-    the last render ([] when it matches)."""
+    """Why the instance no longer matches its sources: the tooling moved (its commit, or its VERSION for a release
+    archive), the config or angon_local/ changed since the last render ([] when it matches)."""
     stale = []
     tooling_root = manifest.get("tooling_root")
     rendered = manifest.get("tooling_commit")
@@ -244,6 +244,11 @@ def stale_reasons(project_dir, manifest):
         if now and now != rendered:
             n = git(tooling_root, "rev-list", "--count", f"{rendered}..HEAD")
             stale.append(f"angon_tooling moved {rendered} → {now}" + (f" ({n} commit(s))" if n else ""))
+    elif tooling_root and manifest.get("tooling_version"):  # a release archive: no commit, the version tells
+        path = os.path.join(tooling_root, "VERSION")
+        now = open(path).read().strip() if os.path.isfile(path) else None
+        if now and now != manifest["tooling_version"]:
+            stale.append(f"angon_tooling {manifest['tooling_version']} → {now}")
     try:
         with open(os.path.join(project_dir, ".claude/angon.config.json"), "rb") as f:
             if manifest.get("config_sha256") and hashlib.sha256(f.read()).hexdigest() != manifest["config_sha256"]:

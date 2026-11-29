@@ -38,6 +38,7 @@ def dynamic_settings(cfg, enabled):
         allow += [f"Bash(python3 angon_tooling/scripts/angon.py {c})"
                   for c in ("discover", "export-setup", "init-step")]  # init-step writes only the draft in notes/
         allow += [f"Bash(python3 angon_tooling/scripts/angon.py {c} *)" for c in ("discover", "export-setup")]
+        allow += ["Bash(python3 angon_tooling/scripts/angon.py feedback *)"]  # writes only notes/ files, sends nothing
         if "tasks" in enabled:
             allow += ["Bash(./angon-get-fresh-main.sh)", "Bash(./angon-get-fresh-main.sh *)",
                       "Bash(.claude/angon/bin/prchecks *)"]  # read-only: polls a PR's checks

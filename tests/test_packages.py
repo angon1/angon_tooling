@@ -21,7 +21,7 @@ def test_real_packages_json_is_valid():
 
 def test_real_packages_and_the_one_preset():
     assert list(REAL["packages"]) == ["tasks", "guards", "specialists", "maps", "docs", "environment", "services",
-                                      "databases", "statusline", "openspec", "adaptation"]
+                                      "databases", "statusline", "openspec", "adaptation", "feedback"]
     assert list(REAL["presets"]) == ["recommended"]
     assert REAL["presets"]["recommended"]["packages"] == ["tasks", "guards", "specialists", "maps", "docs",
                                                           "environment", "services", "adaptation"]
@@ -32,7 +32,7 @@ def test_cross_package_requires_are_pinned():
     assert packages.needs(REAL, upstream_requires()) == {
         "tasks": [], "guards": ["tasks"], "specialists": [], "maps": [], "docs": [], "environment": [],
         "services": ["env", "tasks"], "databases": ["env"], "statusline": ["handoff", "tasks"], "openspec": ["tasks"],
-        "adaptation": ["session-status", "tasks"]}
+        "adaptation": ["session-status", "tasks"], "feedback": []}
 
 
 REQ = {"core": [], "a": [], "b": ["a"], "c": [], "d": ["b"]}
@@ -86,7 +86,8 @@ def test_expand_presets_and_packages_to_a_set():
 
 def test_order_is_the_flattened_declaration_order():
     assert packages.order(data()) == ["a", "b", "c", "d"]
-    assert packages.order(REAL)[:4] == ["tasks", "handoff", "session-status", "feedback"]
+    assert packages.order(REAL)[:4] == ["tasks", "handoff", "session-status", "git-guard"]
+    assert packages.order(REAL)[-1] == "feedback"
 
 
 def test_needs_is_transitive_and_outside_the_package():

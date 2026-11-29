@@ -6,7 +6,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from angon.config.base import CONFIG_REL, ENV_EXAMPLES, LOCAL_DIR, TOOLING_ROOT, die, tooling_state
+from angon.config.base import CONFIG_REL, ENV_EXAMPLES, LOCAL_DIR, TOOLING_ROOT, die, tooling_state, tooling_version
 from angon.config.discover import git_out
 from angon.config.load import ENV_NAME_RE, databases, layout, load_config, system_env
 from angon.render import overlay
@@ -16,6 +16,7 @@ from angon.render.plan import plan_outputs
 
 
 SETUP_TEMPLATE = TOOLING_ROOT / "angon/config/setup_template.sh"
+RELEASE_REPO = "angon1/angon_tooling"  # GitHub repo whose release a setup script made from an archive downloads
 
 
 def example_defaults(path):
@@ -142,8 +143,10 @@ def cmd_export_setup(args):
     cfg = load_config(project_dir)
     _, _, enabled = plan_outputs(cfg, project_dir)  # the config must be valid before it is shared
     warnings = []
-    tooling_url = args.tooling_url or git_origin(TOOLING_ROOT, warnings)
-    if not tooling_url:
+    # a release archive (no .git): the script downloads the same release; a checkout: it clones origin
+    version = "" if (TOOLING_ROOT / ".git").exists() else tooling_version()
+    tooling_url = "" if version else args.tooling_url or git_origin(TOOLING_ROOT, warnings)
+    if not version and not tooling_url:
         die("angon_tooling has no 'origin' remote: push it somewhere shareable, or pass --tooling-url")
     default_base = cfg.get("conventions", {}).get("base_branch", "main")
     repos, missing = [], []
@@ -164,7 +167,7 @@ def cmd_export_setup(args):
     script = f"setup_{slug}.sh"
     out = Path(args.out) if args.out else project_dir / script
     text = SETUP_TEMPLATE.read_text()
-    ref = tooling_ref(warnings)
+    ref = "" if version else tooling_ref(warnings)
     for key, value in {
         "@PROJECT@": cfg["project_name"].replace('"', "'"),
         "@DATE@": dt.date.today().isoformat(),
@@ -173,9 +176,11 @@ def cmd_export_setup(args):
         "@DIR_NAME@": dir_name,
         "@TOOLING_URL@": tooling_url.replace('"', "").replace("$", ""),
         "@TOOLING_REF@": ref,
+        "@TOOLING_VERSION@": version,
+        "@TOOLING_REPO@": RELEASE_REPO,
         "@REPOS@": "\n".join("  " + shlex.quote("|".join(e)) for e in repos),
         "@CONFIG@": json.dumps(json.loads((project_dir / CONFIG_REL).read_text()), indent=2, ensure_ascii=False),
-        "@TOOLING_COMMIT@": tooling_state()[0] or "unknown",
+        "@TOOLING_COMMIT@": tooling_state()[0] or (f"v{version}" if version else "unknown"),
         "@CONFIG_SHA@": hashlib.sha256((project_dir / CONFIG_REL).read_bytes()).hexdigest()[:12],
     }.items():
         text = text.replace(key, value)
@@ -200,7 +205,8 @@ def cmd_export_setup(args):
     out.write_text(text)
     out.chmod(0o755)
     print(f"wrote {out}")
-    print(f"  angon_tooling: {tooling_url}" + (f" (ref {ref})" if ref else ""))
+    print(f"  angon_tooling: release v{version} from {RELEASE_REPO} (gh release download, else the asset URL)"
+          if version else f"  angon_tooling: {tooling_url}" + (f" (ref {ref})" if ref else ""))
     for path, url, base in repos:
         print(f"  {path}: {url} ({base})")
     if n_overlay:

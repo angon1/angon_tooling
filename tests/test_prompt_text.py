@@ -13,9 +13,9 @@ from angon.render.plan import claude_md_words
 SHINGLE = 15  # words: long enough that shared phrasing ("run the repo's test command") is not a copied rule
 # Tooling regression ratchet on a fixed fixture (`shop`), not a limit on a user's project (F13 target 1908 words,
 # task #0112): lower LIMIT to the measured count whenever a change cuts words; never raise it to fit new text.
-LIMIT = 1765
+LIMIT = 1764  # task #0175: the angon-feedback row paid for by trimming core text
 # The same ratchet on the shop fixture with the recommended preset plus the status line (env, ops, hud), task #0139.
-RECOMMENDED_LIMIT = 2006  # +2 task #0164: the `patterns` component name in the GENERATED note and the enabled list
+RECOMMENDED_LIMIT = 2005  # +2 task #0164 (`patterns` in the GENERATED note and the enabled list); -1 task #0175
 ENV_SECTION_LIMIT = 110  # words of "Environment variables" incl. the access list; the rest loads on demand (#0139)
 # The same ratchet on the angon-init skill (task #0149: 2337 words before init-step); lower it, never raise it.
 INIT_SKILL_WORDS = 1058

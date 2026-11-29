@@ -21,6 +21,8 @@ Run `python3 angon_tooling/scripts/angon.py discover --deep`. Per repo with code
   constitution) — report only, the repo keeps its own flow;
 - `deep.docs`, `deep.claude_files` (existing CLAUDE.md/.claude/AGENTS.md — report only), `db`
   (migrations dirs, DB services in compose), `deep.size`;
+- `claude_warning` (only when present): the repo's `.claude/settings.json`, `.mcp.json` or `.claude/agents/`,
+  which do not apply under angon, with where each goes: show the line as a finding;
 - `subprojects` (a monorepo: `backend/`, `frontend/`, `apps/web`, … with their own manifests; a first-level dir
   without one is looked into one level deeper): the stack per subproject, and `deep.commands.subprojects` their
   commands. With 2 or more, `parts` proposes each as a **part** (ADR 0026): a `repos[]` entry of its own with

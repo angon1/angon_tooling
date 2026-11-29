@@ -1,8 +1,10 @@
 """PostToolUse hook: count repeated Bash command prefixes and MCP servers under argument-light keys (ADR 0025).
 
-A key is a program plus its next plain token (`npm run`, `make test-api`) or `mcp__<server>`; nothing else of the call
-is stored. The plain token may still name a host or a file, so `export` reduces each key to its program. Per key the
-state file keeps calls, distinct sessions (a ring of the last RING short session ids), and the first and last day seen.
+A key is a program plus its next plain token (`npm run`, `make test-api`), a script's basename (`deploy.sh`, however
+it is called) or `mcp__<server>`; nothing else of the call is stored. The plain token may still name a host or a file,
+so `export` reduces each key to its program. Per key the state file keeps calls, distinct sessions (a ring of the last
+RING short session ids), the first and last day seen and how often it was proposed (`shown`); at the top it keeps the
+day it was created (`since`) and the distinct sessions that made a counted call (same ring).
 No lock: parallel calls may lose an update. Never prints, always exits 0.
 At session start `pattern_lines` proposes at most one key over its threshold; the answer (`cli`: decide
 now|not-now|never) goes to the project-owned decisions file, which the 7-day state prune never touches.
@@ -15,7 +17,7 @@ import time
 
 STATE_REL = ".claude/angon/state/patterns.json"
 DECISIONS_REL = "notes/angon_patterns.json"
-RING = 3
+RING = 8
 MAX_KEYS = 300
 BASH_MIN_SESSIONS, BASH_MIN_CALLS, MCP_MIN_SESSIONS = 3, 10, 3
 WINDOW_DAYS = 30  # a key last seen before this window does not count
@@ -26,6 +28,7 @@ COME_BACK = f"they can come back to it by reviewing the saved patterns (`{CLI} s
 TOKEN_RE = re.compile(r"[a-z][a-z0-9_.:-]*")
 ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 SPLIT_RE = re.compile(r"&&|\|\||;|\|")
+INTERPRETER_RE = re.compile(r"(python|bash|sh|zsh|node|ruby|perl)[0-9.]*")  # the next token is the script
 ANGON_PATHS = (".claude/angon/", "angon_tooling/")
 STOP_PROGRAMS = frozenset((
     "cd pushd popd ls cat head tail less more grep egrep rg find fd echo printf pwd mkdir rmdir rm mv cp ln touch chmod "
@@ -33,7 +36,7 @@ STOP_PROGRAMS = frozenset((
     "date stat file du df tree realpath basename dirname jq sudo time timeout nohup watch kill ps git gh "
     "for while until if case select function do then { [ [[").split())  # shell keywords: loops are not a command
 OPS_TARGETS = "help up down restart logs ps status test fresh-main".split()  # the ops component's Makefile
-STOP_KEYS = frozenset(["python", "python3", "node", "bash", "sh", "zsh", "curl", "npm install", "pip install", "uv pip",
+STOP_KEYS = frozenset(["curl", "npm install", "pip install", "uv pip",
                       "pnpm install", "yarn install"] + [f"make {t}" for t in OPS_TARGETS])
 MCP_SKIP = ("angon-", "ide", "claude_ai_")  # angon's own servers, the IDE and always-present claude.ai connectors
 
@@ -48,10 +51,15 @@ def _drop_assignments(tokens):
     return tokens
 
 
+def _is_script(prog):
+    """`deploy.sh`, `x.py`: a file name with an extension; its key is the name alone."""
+    return bool(os.path.splitext(prog)[1])
+
+
 def bash_key(command, skips=()):
     """The key of a Bash command, or None when it is not counted. `skips`: the repos' test and lint commands; their
     keys are not counted, so a narrowed test run (`… pytest -q tests/x.py`) is not counted either."""
-    line = next((ln for ln in command.splitlines() if ln.strip()), "")
+    line = next((ln for ln in command.splitlines() if ln.strip() and not ln.lstrip().startswith("#")), "")
     segments = [s.split() for s in SPLIT_RE.split(line)]
     while segments and segments[0] and segments[0][0] in ("cd", "pushd"):
         segments = segments[1:]
@@ -62,9 +70,13 @@ def bash_key(command, skips=()):
     if not tokens or any(p in rest for p in ANGON_PATHS):
         return None
     prog = os.path.basename(tokens[0])
+    if INTERPRETER_RE.fullmatch(prog):  # `python3 scripts/x.py`: the script is the program; `-m`, `-c`, `-`: none
+        prog = os.path.basename(tokens[1]) if len(tokens) > 1 and not tokens[1].startswith("-") else ""
+        tokens = [prog]
     if not TOKEN_RE.fullmatch(prog) or prog in STOP_PROGRAMS:
         return None
-    key = f"{prog} {tokens[1]}" if len(tokens) > 1 and TOKEN_RE.fullmatch(tokens[1]) else prog
+    second = len(tokens) > 1 and not _is_script(prog) and TOKEN_RE.fullmatch(tokens[1])
+    key = f"{prog} {tokens[1]}" if second else prog
     return None if key in STOP_KEYS or key in {bash_key(s) for s in skips} else key
 
 
@@ -111,9 +123,11 @@ def record(path, key, session_id, today):
         entry = keys[key] = {"calls": 0, "sessions": 0, "recent": [], "first": today, "last": today}
     sid = session_id[:8]
     entry["calls"] = entry.get("calls", 0) + 1
-    if sid not in entry.get("recent", []):
-        entry["sessions"] = entry.get("sessions", 0) + 1
-        entry["recent"] = (entry.get("recent", []) + [sid])[-RING:]
+    data.setdefault("since", today)
+    for counter in (entry, data):
+        if sid not in counter.get("recent", []):
+            counter["sessions"] = counter.get("sessions", 0) + 1
+            counter["recent"] = (counter.get("recent", []) + [sid])[-RING:]
     entry["last"] = today
     _write(path, data)
 
@@ -175,15 +189,20 @@ def _over(key, e, cutoff):
 
 def pattern_lines(project_dir, today=None):
     """[] or [the one proposal line]: the undecided Bash/MCP key over its threshold with the most sessions (then
-    calls, then name). ValueError on a broken decisions file."""
+    calls, then name); counts it as `shown`, so call it once per session start. ValueError on a broken decisions
+    file."""
     today = today or time.strftime("%Y-%m-%d")
     decisions = load_decisions(project_dir)
-    keys, cutoff = _load(state_path(project_dir))["keys"], _cutoff(today)
+    path = state_path(project_dir)
+    data = _load(path)
+    keys, cutoff = data["keys"], _cutoff(today)
     ok = [(k, e) for k, e in keys.items()
           if (decisions.get(k) or {}).get("answer") not in ("now", "never") and _over(k, e, cutoff)]
     if not ok:
         return []
     key, e = min(ok, key=lambda ke: (-ke[1]["sessions"], -ke[1]["calls"], ke[0]))
+    e["shown"] = e.get("shown", 0) + 1
+    _write(path, data)
     if key.startswith("mcp__"):
         head = (f"Pattern: MCP server `{key[5:]}` was used {e['calls']} times in {e['sessions']} sessions. Ask the "
                 f"user once whether to make a project skill around it (recipe: "
@@ -216,24 +235,31 @@ def decide(project_dir, key, answer, today=None):
 
 
 def _program(key):
-    """`ssh prod-db.acme.com` → {"key": "ssh", "has_second": True}; `mcp__x` → {"key": "mcp__x", "has_second": False}."""
+    """`ssh prod-db.acme.com` → {"key": "ssh", "has_second": True}; `mcp__x` → {"key": "mcp__x", "has_second": False};
+    a script `deploy-acme.sh` → {"key": "*.sh", "has_second": False} (its name may name a client)."""
     prog, _, second = key.partition(" ")
+    if _is_script(prog):
+        prog = "*" + os.path.splitext(prog)[1]
     return {"key": prog, "has_second": bool(second)}
 
 
 def export(project_dir):
-    """The `patterns` block of `tasks.py stats --json`: counters and decisions per program-level key (the second token,
-    which may name a host or a file, is reduced to a flag); no session ids."""
+    """The `patterns` block of `tasks.py stats --json`: since when the state file counts and in how many sessions, and
+    counters and decisions per program-level key (the second token, which may name a host or a file, is reduced to a
+    flag); no session ids."""
     def order(row):
         return (row["key"], not row["has_second"], -(row.get("calls") or 0))
-    keys = sorted(({**_program(k), **{f: e.get(f) for f in ("calls", "sessions", "first", "last")}}
-                   for k, e in _load(state_path(project_dir))["keys"].items() if isinstance(e, dict)), key=order)
+    data = _load(state_path(project_dir))
+    keys = sorted(({**_program(k), **{f: e.get(f) for f in ("calls", "sessions", "first", "last")},
+                    "shown": e.get("shown", 0)}
+                   for k, e in data["keys"].items() if isinstance(e, dict)), key=order)
+    head = {"since": data.get("since"), "sessions": data.get("sessions")}
     try:
         decisions = sorted(({**_program(k), "answer": v["answer"], "date": v.get("date")}
                             for k, v in load_decisions(project_dir).items()), key=order)
     except ValueError as exc:
-        return {"keys": keys, "decisions": None, "error": str(exc)}
-    return {"keys": keys, "decisions": decisions}
+        return {**head, "keys": keys, "decisions": None, "error": str(exc)}
+    return {**head, "keys": keys, "decisions": decisions}
 
 
 def cli(argv=None):
