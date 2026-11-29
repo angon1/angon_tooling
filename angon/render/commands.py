@@ -79,7 +79,7 @@ def cmd_render(args):
     links, link_warnings = layout_links(cfg, project_dir, args.dry_run)
 
     manifest_path = project_dir / MANIFEST_REL
-    old, old_hooks, outside, old_enabled = set(), [], [], None
+    old, old_hooks, outside, old_enabled, old_manifest = set(), [], [], None, {}
     if manifest_path.exists():
         old_manifest = json.loads(manifest_path.read_text())
         old_enabled = old_manifest.get("components")  # absent (older manifest, bootstrap): no change line
@@ -163,8 +163,13 @@ def cmd_render(args):
             (project_dir / rel).write_bytes(seeds[rel])
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         commit, dirty = tooling_state()
+        rendered_at = dt.datetime.now().isoformat(timespec="seconds")
+        first = "rendered_at" not in old_manifest  # no manifest or bootstrap's: this is the first render
         manifest_path.write_text(json.dumps({
-            "rendered_at": dt.datetime.now().isoformat(timespec="seconds"),
+            "rendered_at": rendered_at,
+            # S6 timings for the feedback export: bootstrap writes installed_at, render carries both over
+            "installed_at": old_manifest.get("installed_at", rendered_at if not old_manifest else None),
+            "first_rendered_at": rendered_at if first else old_manifest.get("first_rendered_at"),
             "tooling_root": str(TOOLING_ROOT),
             "components": enabled,
             "tooling_version": tooling_version(),
@@ -263,7 +268,8 @@ def cmd_bootstrap(args):
         shutil.copytree(COMPONENTS_DIR / "core/skills" / name, dest, dirs_exist_ok=True)
     # record the files so the first render owns them instead of reporting a conflict
     manifest_path = project_dir / MANIFEST_REL
-    manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {"bootstrap": True}
+    manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {
+        "bootstrap": True, "installed_at": dt.datetime.now().isoformat(timespec="seconds")}
     if manifest.get("bootstrap"):
         manifest_path.parent.mkdir(parents=True, exist_ok=True)
         files = sorted(str(p.relative_to(project_dir)) for d in dests for p in d.rglob("*") if p.is_file())

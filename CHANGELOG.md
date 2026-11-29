@@ -6,6 +6,17 @@ version.
 
 ## [Unreleased]
 
+### Added
+- `/angon-feedback` (task #0175), in component `core` so every install has it: `angon.py feedback add --category
+  <c>[|<c>] --severity <s> "<text>"` appends a human entry (`- <date> [<c>] (<severity>, human) <text>`) that `stats`
+  counts per category; `angon.py feedback export` writes the local `notes/angon_feedback_export.md` (warning header,
+  feedback entries first and flagged for review, then numbers only: versions, install dates and first-task minutes,
+  `stats --json` counts, program-level pattern keys, local-change counts; ≤ 60,000 characters with a `truncated: N
+  entries` line). Its section headings (`FORM_HEADINGS` in `angon/feedback.py`) are the beta issue form's. Nothing
+  is sent: `tests/test_network_allowlist.py` pins every network import and every program angon starts.
+- The manifest keeps `installed_at` (written by `bootstrap`) and `first_rendered_at` (the first render); render
+  carries both over.
+
 ### Changed
 - Pattern counters (ADR 0025 amended, task #0174): a script is one key however it is called (`python3 scripts/x.py`
   → `x.py`; `bash scripts/deploy.sh` and `./scripts/deploy.sh prod` → `deploy.sh`); an interpreter with no script
@@ -19,7 +30,8 @@ version.
 - `tests/test_recipes.py` enables the recipe component through a draft and `apply-config`, as the recipes say.
 
 ### Migration from 0.11.0
-None. An existing `patterns.json` gets `since` and `sessions` at its next counted call (`since` is then that day);
+None. An instance rendered before keeps `installed_at` and `first_rendered_at` empty (the export says `unknown`).
+An existing `patterns.json` gets `since` and `sessions` at its next counted call (`since` is then that day);
 keys counted as `python3 <script>` or `<script>.sh <word>` before stay as they are and count no more.
 
 ## [0.11.0] - 2026-11-29

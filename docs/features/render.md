@@ -37,6 +37,18 @@ Refs: ADR 0021 · task #0137
 - **WHEN** `angon.py render` runs
 - **THEN** it prints no `components changed` line
 
+### Requirement: The manifest keeps the install dates
+`bootstrap` SHALL write `installed_at` into a new manifest; render SHALL carry `installed_at` over, set
+`first_rendered_at` at the first render (no manifest, or bootstrap's) and carry it over afterwards. A manifest of an
+older render without them keeps both `null` (no date is invented). No config key. They feed the S6 timings of the
+feedback export (`feedback.md`).
+Refs: task #0175
+
+#### Scenario: bootstrap, then two renders
+- **GIVEN** `angon.py bootstrap` wrote `installed_at`
+- **WHEN** `angon.py render` runs twice
+- **THEN** the manifest keeps the same `installed_at`, and `first_rendered_at` is the first render's `rendered_at`
+
 ### Requirement: Render ships the angon library
 Render SHALL copy every `angon/**/*.py` of the tooling (not `__pycache__`) byte-for-byte to
 `.claude/angon/lib/angon/`, whatever components are enabled, and SHALL list the files in the manifest. `angon_local/`

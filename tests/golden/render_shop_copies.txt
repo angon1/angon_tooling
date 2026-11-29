@@ -34,6 +34,7 @@
 .claude/angon/lib/angon/doctor.py = angon/doctor.py
 .claude/angon/lib/angon/env/__init__.py = angon/env/__init__.py
 .claude/angon/lib/angon/env/envrun.py = angon/env/envrun.py
+.claude/angon/lib/angon/feedback.py = angon/feedback.py
 .claude/angon/lib/angon/guards/__init__.py = angon/guards/__init__.py
 .claude/angon/lib/angon/guards/env.py = angon/guards/env.py
 .claude/angon/lib/angon/guards/git.py = angon/guards/git.py

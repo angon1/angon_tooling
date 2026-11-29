@@ -14,6 +14,8 @@ Subcommands:
               overrides, stale instance; one fix line per problem, exit 1 when there is any
   export-setup  write setup_<project>.sh: a shareable script that recreates this project_dir elsewhere
               (clones angon_tooling + all repos, installs the config and angon_local/, install.sh)
+  feedback add|export  your own feedback entry in notes/angon_feedback.md, or the local export
+              notes/angon_feedback_export.md to review and share by hand (nothing is sent; /angon-feedback)
   contracts   the contract registry: list, show, who-consumes, diff, check (`contracts --help`)
   --version   print the tooling version (the VERSION file)
 
@@ -64,6 +66,14 @@ def main(argv=None):
     r = sub.add_parser("render", help="(re)generate the instance from angon.config.json")
     r.add_argument("--dry-run", action="store_true")
     r.add_argument("--adopt", action="store_true", help="back up and take over pre-existing files")
+    fb = sub.add_parser("feedback", help="add a feedback entry or write the local export (nothing is sent)")
+    fsub = fb.add_subparsers(dest="feedback_cmd", required=True)
+    fa = fsub.add_parser("add", help="append one entry to notes/angon_feedback.md")
+    fa.add_argument("--category", required=True, help="one or more of skill|hook|rule|map|agent|other, split by |")
+    fa.add_argument("--severity", required=True, help="blocker, annoying, minor or positive")
+    fa.add_argument("--source", default="human", help="human (default) or agent")
+    fa.add_argument("text")
+    fsub.add_parser("export", help="write notes/angon_feedback_export.md")
     sub.add_parser("doctor", help="check the instance (read-only); one fix line per problem, exit 1 if any")
     args = ap.parse_args(argv)
     if args.cmd == "discover":
@@ -74,6 +84,8 @@ def main(argv=None):
         from angon.config.wizard import cmd_wizard as command
     elif args.cmd == "doctor":
         from angon.doctor import cmd_doctor as command
+    elif args.cmd == "feedback":
+        from angon.feedback import cmd_feedback as command
     elif args.cmd == "export-setup":
         from angon.config.export_setup import cmd_export_setup as command
     else:  # imported per command, so --version and contracts stay cheap
