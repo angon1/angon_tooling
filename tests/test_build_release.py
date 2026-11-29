@@ -3,6 +3,7 @@ One build per module, from a commit of the working tree in a tmp copy; each arch
 `--preset recommended` and rendered on the bare shop fixture."""
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
@@ -152,3 +153,70 @@ def test_readme_links_resolve_in_the_archive_and_dev_files_point_to_the_source_r
     for line in readme.splitlines():
         if "BACKLOG.md" in line or "developer.md" in line or "test_matrix.py" in line:
             assert "source repo" in line, line
+
+
+# Install and update from the archive, no git (task #0179)
+
+def angon_cli(root, *args, env=None, check=True):
+    return run([sys.executable, str(root / "angon_tooling" / "scripts" / "angon.py"), "--project-dir", str(root),
+                *args], env=env, check=check)
+
+
+def session_status(root):
+    return run([sys.executable, str(root / ".claude/angon/hooks/session_status.py")], stdin="{}",
+               env={"CLAUDE_PROJECT_DIR": str(root)}).stdout
+
+
+def test_archive_install_has_no_commit_and_a_version_change_makes_it_stale(dist, tmp_path):
+    root = installed(dist / DEV, tmp_path / "shop")
+    manifest = json.loads((root / ".claude/angon/manifest.json").read_text())
+    assert manifest["tooling_version"] == VERSION and manifest["tooling_commit"] is None
+    before = session_status(root) + angon_cli(root, "doctor", check=False).stdout
+    assert "stale" not in before and "None" not in before
+
+    bumped = VERSION.rsplit(".", 1)[0] + "." + str(int(VERSION.rsplit(".", 1)[1]) + 1)
+    (root / "angon_tooling/VERSION").write_text(bumped + "\n")
+    line = f"angon_tooling {VERSION} → {bumped}"
+    assert line in session_status(root) and line in angon_cli(root, "doctor", check=False).stdout
+    angon_cli(root, "render")
+    assert "stale" not in session_status(root)
+
+
+def fake_bin(path, programs):
+    path.mkdir(parents=True)
+    for name, body in programs.items():
+        (path / name).write_text("#!/bin/sh\n" + body)
+        (path / name).chmod(0o755)
+    return {"PATH": f"{path}{os.pathsep}{os.environ['PATH']}"}
+
+
+def test_export_setup_from_an_archive_downloads_the_release(dist, tmp_path):
+    root = installed(dist / DEV, tmp_path / "shop")
+    out = angon_cli(root, "export-setup", "--allow-missing").stdout
+    assert "not pushed" not in out and "warning: angon_tooling" not in out
+    assert f"angon_tooling: release v{VERSION}" in out
+    text = (root / "setup_shop.sh").read_text()
+    gh = f'gh release download -R "$TOOLING_REPO" "v$TOOLING_VERSION" -p "$asset"'
+    assert gh in text and text.index(gh) < text.index("curl ")
+    assert f'TOOLING_VERSION="${{ANGON_TOOLING_VERSION-{VERSION}}}"' in text
+
+    log = tmp_path / "calls.log"
+    archive = dist / DEV
+    # gh works: it downloads the asset (`-O <file>`, the last two arguments)
+    env = fake_bin(tmp_path / "bin_gh", {"gh": f'echo "gh $*" >> {log}\neval out=\\${{$#}}\ncp {archive} "$out"\n',
+                                         "curl": f'echo "curl $*" >> {log}\nexit 22\n'})
+    res = run(["bash", str(root / "setup_shop.sh"), str(tmp_path / "a")], env=env)
+    new = tmp_path / "a/shop"
+    assert (new / "angon_tooling/VERSION").read_text().strip() == VERSION and not (new / "angon_tooling/.git").exists()
+    assert (new / ".claude/skills/angon-init/SKILL.md").is_file() and not list(new.glob("*.tar.gz"))
+    assert f"+ angon_tooling {VERSION} (release archive)" in res.stdout
+    assert log.read_text() == (f"gh release download -R angon1/angon_tooling v{VERSION} -p {DEV} -O {DEV}\n")
+
+    # no gh access: the public asset URL
+    log.unlink()
+    env = fake_bin(tmp_path / "bin_curl", {"gh": "exit 1\n",
+                                           "curl": f'echo "curl $*" >> {log}\ncp {archive} "$3"\n'})
+    run(["bash", str(root / "setup_shop.sh"), str(tmp_path / "b")], env=env)
+    assert (tmp_path / "b/shop/angon_tooling/VERSION").is_file()
+    url = f"https://github.com/angon1/angon_tooling/releases/download/v{VERSION}/{DEV}"
+    assert log.read_text() == f"curl -fsSL -o {DEV} {url}\n"

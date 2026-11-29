@@ -25,10 +25,13 @@ links them from project_dir, so every path in the tooling stays the same.
 Requires Python >= 3.12 (stdlib only, no PyPI packages), `git` and the `claude` CLI. POSIX only (Linux/macOS/WSL).
 Optional: `gh` (agents open PRs, PRs in the session HUD, `prchecks`), `uv` (component `db`: database map and MCP
 server), `make` (the project Makefile of component `ops`).
-Your repos live in a new parent dir (project_dir) next to angon_tooling: clone or move them there.
+Your repos live in a new parent dir (project_dir) next to angon_tooling: clone or move them there. angon_tooling
+comes as the release archive `angon_tooling-<version>.tar.gz` (GitHub release assets), which unpacks to
+`angon_tooling/`.
 ```bash
 mkdir my_project && cd my_project
-git clone <angon_tooling url> angon_tooling      # or symlink a local checkout
+gh release download v<version> -R <owner>/angon_tooling -p 'angon_tooling-<version>.tar.gz'   # or the browser
+tar xzf angon_tooling-<version>.tar.gz           # developers: git clone the source repo instead, or symlink it
 # clone or move your repos here (or let angon-init create them)
 ./angon_tooling/install.sh                       # the install wizard, then angon-init / angon-start / angon-adopt
 claude                                           # then: /angon-init
@@ -88,7 +91,9 @@ still runs `render` on its own.
 
 **Sharing a project:** `/angon-get-setup-script` (or `python3 angon_tooling/scripts/angon.py export-setup`)
 writes `setup_<project>.sh` (it prints its own step-by-step guide; `--guide` shows it alone). A teammate
-runs it to clone angon_tooling + all repos, get the project config and names-only env files, then runs
+runs it to clone all repos, get angon_tooling (yours unpacked from a release archive: the same release, by `gh
+release download` or else its public URL; a checkout: a clone of its origin), the project config and names-only
+env files, then runs
 `claude` + `/angon-init`. No secrets are in the script.
 
 ## Monorepo
@@ -202,13 +207,19 @@ repeated commands and MCP use and proposes a skill at session start; you answer 
 is built without your now. A `never` stays in `notes/angon_patterns.json`; `patterns.py show` lists what you decided.
 
 ## Updating
-The instance is regenerated, never patched. Edit `angon_tooling/` (or `.claude/angon.config.json`), then:
+The instance is regenerated, never patched. A new release replaces `angon_tooling/` as a whole, in project_dir:
 ```bash
+mv angon_tooling angon_tooling.old && tar xzf angon_tooling-<version>.tar.gz
 python3 angon_tooling/scripts/angon.py render   # or /angon-init --regenerate
 python3 angon_tooling/scripts/angon.py doctor   # read-only check: each problem with one fix line
+rm -rf angon_tooling.old
 ```
-A new minor version can need config or `angon_local/` edits: read the CHANGELOG "Migration from ..." of the
-version first, or pin the instance to a release tag (`git -C angon_tooling checkout vX.Y.Z`). Every generated file is recorded in `.claude/angon/manifest.json`. Files no longer produced (e.g. from a
+Nothing of yours lives in `angon_tooling/` (your overrides are in `angon_local/`, and a guard blocks edits
+there), so replacing it loses nothing, and files upstream deleted do not linger. The session status says
+`angon_tooling 0.11.0 → 0.12.0` until you render; a git checkout says how many commits it moved. After a change to
+`.claude/angon.config.json` or `angon_local/`, run the same render. A new minor version can need config or
+`angon_local/` edits: read the CHANGELOG "Migration from ..." of the version first (a git checkout can pin a
+release tag: `git -C angon_tooling checkout vX.Y.Z`). Every generated file is recorded in `.claude/angon/manifest.json`. Files no longer produced (e.g. from a
 disabled component) are removed. Pre-existing files are never overwritten silently: `render` refuses, and
 `--adopt` backs them up to `notes/angon_backup/` first. Your own overrides go in `.claude/settings.local.json`
 and `CLAUDE.local.md`, which are never touched.

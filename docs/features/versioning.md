@@ -17,8 +17,9 @@ Refs: task #0020
 
 ### Requirement: Instance records the tooling version
 Render SHALL write `tooling_version` (the content of `VERSION`) next to `tooling_commit` in
-`.claude/angon/manifest.json`.
-Refs: task #0020
+`.claude/angon/manifest.json`. `tooling_commit` and `tooling_dirty` are null when angon_tooling has no `.git` (a
+release archive), even inside another git repo.
+Refs: task #0020, task #0179
 
 #### Scenario: manifest after render
 - **GIVEN** a project with a config
@@ -74,3 +75,24 @@ Refs: task #0178 · `tests/test_build_release.py`
 - **GIVEN** an unpacked archive without `recipes/` and a project rendered from it
 - **WHEN** the referenced-paths check runs
 - **THEN** it names `recipes/command-skill/README.md` and `recipes/mcp-skill/README.md`
+
+### Requirement: Install and update from the archive
+An instance rendered from an unpacked release archive (no `.git` in `angon_tooling/`) SHALL work like one from a
+checkout. The session status and `doctor` report it stale as `angon_tooling <rendered version> → <VERSION>` when
+`VERSION` differs from the manifest's `tooling_version`; a checkout stays commit-based (`angon_tooling moved <old> →
+<new> (<n> commit(s))`). `export-setup` from an archive writes a script that downloads the same release, the dev
+archive `angon_tooling-<VERSION>.tar.gz`: `gh release download -R <owner>/angon_tooling v<VERSION>` first, else
+`curl` of the public asset URL, with no warning about the tooling remote. Update = move `angon_tooling/` aside,
+unpack the new archive, render, remove the old dir; nothing project-owned lives in `angon_tooling/`.
+Refs: task #0179 · `tests/test_build_release.py`, `tests/test_doctor.py`
+
+#### Scenario: a new version unpacked
+- **GIVEN** a project rendered from the unpacked dev archive at `0.11.0`
+- **WHEN** `angon_tooling/VERSION` becomes `0.11.1`
+- **THEN** the session status and `doctor` say `angon_tooling 0.11.0 → 0.11.1`, and the next render clears it
+
+#### Scenario: setup script from an archive
+- **GIVEN** a project rendered from the unpacked dev archive
+- **WHEN** the user runs `angon.py export-setup` and a teammate runs the script
+- **THEN** it downloads `angon_tooling-<VERSION>.tar.gz` with `gh release download`, or with `curl` of the asset URL
+  when gh fails, unpacks it as `angon_tooling/` and runs `install.sh`

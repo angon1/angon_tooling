@@ -7,6 +7,12 @@ version.
 ## [Unreleased]
 
 ### Added
+- Install and update from the release archive (task #0179): an instance rendered from an unpacked archive (no
+  `.git`) reports a new `VERSION` as stale (`angon_tooling 0.11.0 → 0.12.0`; a checkout stays commit-based) and
+  records `tooling_commit: null`. `export-setup` from an archive writes a script that downloads the same release
+  (`gh release download`, else `curl` of the public asset URL; env `ANGON_TOOLING_VERSION`/`ANGON_TOOLING_REPO`)
+  instead of cloning. README Install and Updating use the archive: update = move `angon_tooling/` aside, unpack,
+  render, remove the old dir.
 - Release archives (task #0178): `scripts/build_release.py [--ref v<version>]` writes
   `dist/angon_tooling-<version>.tar.gz` (the normal release) and `angon_tooling-<version>-tester.tar.gz`, each with a
   `.sha256`, top dir `angon_tooling/`, without the development files (`.gitattributes` `export-ignore`: tests,

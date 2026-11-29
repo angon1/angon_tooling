@@ -57,7 +57,10 @@ def tooling_version():
 
 
 def tooling_state():
-    """(commit, dirty) of the angon_tooling checkout, or (None, None) if it is not a git repo."""
+    """(commit, dirty) of the angon_tooling checkout, or (None, None) if it is not a git repo (a release archive;
+    git would report the commit of a repo around it)."""
+    if not (TOOLING_ROOT / ".git").exists():
+        return None, None
     try:
         commit = subprocess.run(["git", "-C", str(TOOLING_ROOT), "rev-parse", "--short", "HEAD"],
                                 capture_output=True, text=True, timeout=10).stdout.strip() or None

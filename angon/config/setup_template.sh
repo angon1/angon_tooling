@@ -8,6 +8,7 @@
 #          ./@SCRIPT@ .                           -> into ./@DIR_NAME@ (the parent dir is always explicit)
 #          ./@SCRIPT@ | --guide                   -> no arguments: only print the usage and the step-by-step guide
 #   env:   ANGON_TOOLING_URL / ANGON_TOOLING_REF  override where / which version of angon_tooling is cloned
+#          ANGON_TOOLING_VERSION / ANGON_TOOLING_REPO  download this release instead (empty version: clone)
 # Re-runnable: existing clones are kept, an existing config is never overwritten.
 set -euo pipefail
 
@@ -30,6 +31,8 @@ fi
 
 TOOLING_URL="${ANGON_TOOLING_URL:-@TOOLING_URL@}"
 TOOLING_REF="${ANGON_TOOLING_REF:-@TOOLING_REF@}"
+TOOLING_VERSION="${ANGON_TOOLING_VERSION-@TOOLING_VERSION@}"
+TOOLING_REPO="${ANGON_TOOLING_REPO:-@TOOLING_REPO@}"
 # path|clone url|base branch
 REPOS=(
 @REPOS@
@@ -46,7 +49,7 @@ command -v claude >/dev/null || echo "setup: warning: the 'claude' CLI is not in
 
 echo "Checking access to angon_tooling and ${#REPOS[@]} repo(s)..."
 missing=()
-for url in "$TOOLING_URL" $(printf '%s\n' "${REPOS[@]}" | cut -d'|' -f2); do
+for url in $([ -n "$TOOLING_VERSION" ] || echo "$TOOLING_URL") $(printf '%s\n' "${REPOS[@]}" | cut -d'|' -f2); do
   git ls-remote -q "$url" >/dev/null 2>&1 || missing+=("$url")
 done
 if [ ${#missing[@]} -gt 0 ]; then
@@ -63,7 +66,19 @@ clone() {  # dest url [ref]
   if [ -d "$1/.git" ]; then echo "  = $1 (already cloned)"; else git clone -q "$2" "$1"; echo "  + $1"; fi
   if [ -n "${3:-}" ]; then git -C "$1" checkout -q "$3"; fi
 }
-clone angon_tooling "$TOOLING_URL" "$TOOLING_REF"
+fetch_release() {  # angon_tooling v$TOOLING_VERSION: gh (a private repo needs your access), else the public asset URL
+  local asset="angon_tooling-$TOOLING_VERSION.tar.gz"
+  if [ -d angon_tooling ]; then echo "  = angon_tooling (already there)"; return; fi
+  if ! { command -v gh >/dev/null &&
+         gh release download -R "$TOOLING_REPO" "v$TOOLING_VERSION" -p "$asset" -O "$asset"; }; then
+    curl -fsSL -o "$asset" "https://github.com/$TOOLING_REPO/releases/download/v$TOOLING_VERSION/$asset" ||
+      die "cannot download $asset from $TOOLING_REPO: get access from the project owner (gh auth login), then retry"
+  fi
+  tar xzf "$asset"
+  rm -f "$asset"
+  echo "  + angon_tooling $TOOLING_VERSION (release archive)"
+}
+if [ -n "$TOOLING_VERSION" ]; then fetch_release; else clone angon_tooling "$TOOLING_URL" "$TOOLING_REF"; fi
 for entry in "${REPOS[@]}"; do
   IFS='|' read -r path url base <<<"$entry"
   clone "$path" "$url"

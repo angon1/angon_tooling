@@ -61,7 +61,8 @@ def main(argv=None):
                      "contract registry from files copied across repos")
     e = sub.add_parser("export-setup", help="write a shareable setup_<project>.sh that recreates this project_dir")
     e.add_argument("--out", help="output path (default: <project_dir>/setup_<project>.sh)")
-    e.add_argument("--tooling-url", help="clone angon_tooling from here (default: its origin remote)")
+    e.add_argument("--tooling-url", help="clone angon_tooling from here (default: its origin remote; "
+                   "from a release archive the script downloads that release)")
     e.add_argument("--allow-missing", action="store_true", help="leave out repos that have no origin remote")
     a = sub.add_parser("apply-config", help="validate a config draft and install it as .claude/angon.config.json")
     a.add_argument("draft")

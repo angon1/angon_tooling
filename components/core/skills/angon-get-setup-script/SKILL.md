@@ -13,6 +13,7 @@ Arguments: `$ARGUMENTS`
    `setup_<project>.sh` to project_dir. The script holds its own step-by-step guide (prerequisites from the
    repo stacks, the steps up to the first task, and the env names without a local default that must be
    handed over). It prints the guide when setup finishes; Run without arguments (or with `--guide`), it only prints the usage and the guide.
+   angon_tooling unpacked from a release archive (no `.git`) needs no remote: the script downloads that release.
 2. If it fails because a repo (or angon_tooling) has no `origin` remote: tell the user which ones, and that
    they must be pushed somewhere the other developer can reach (offer `gh repo create <name> --private
    --source <dir> --push` only on their explicit request).
