@@ -38,6 +38,8 @@ python3 -c 'import json,sys; [print(l["name"], l["color"], l["description"], sep
     OUT/labels.json | while IFS=$'\t' read -r name color desc; do
   gh label create "$name" --color "$color" --description "$desc" --force -R angon1/angon-beta-feedback
 done
-gh repo edit angon1/angon-beta-feedback --description "<one line>" --add-topic claude-code --add-topic beta
+gh repo edit angon1/angon-beta-feedback --add-topic claude-code --add-topic beta-testing --add-topic feedback \
+  --add-topic developer-tools --enable-wiki=false --enable-projects=false \
+  --description "Public feedback channel for the angon_tooling beta (Claude Code project tooling): reviewed exports and single problem reports"
 ```
 Testers get the tester archive from the owner (the tooling repo is private).
