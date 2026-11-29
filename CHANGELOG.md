@@ -7,6 +7,12 @@ version.
 ## [Unreleased]
 
 ### Added
+- `uninstall.sh` / `angon.py uninstall` (task #0176): prints every path it would remove or restore and changes
+  nothing; `--yes` deletes the manifest's files, the generated task views and `.claude/angon/`, removes the git hooks
+  (a chained `<name>.angon-orig` is restored) and restores `render --adopt` backups whose path is free. `tasks/`,
+  `notes/`, `docs/`, `angon_local/`, the config, seeded and project-owned files stay, so `install.sh` works again
+  on the same dir. The last line tells you to `rm -rf angon_tooling`; the tool never deletes itself. Replaces the
+  Python snippet of the README's Uninstall section.
 - `/angon-feedback` (task #0175), in component `core` so every install has it: `angon.py feedback add --category
   <c>[|<c>] --severity <s> "<text>"` appends a human entry (`- <date> [<c>] (<severity>, human) <text>`) that `stats`
   counts per category; `angon.py feedback export` writes the local `notes/angon_feedback_export.md` (warning header,

@@ -16,6 +16,8 @@ Subcommands:
               (clones angon_tooling + all repos, installs the config and angon_local/, install.sh)
   feedback add|export  your own feedback entry in notes/angon_feedback.md, or the local export
               notes/angon_feedback_export.md to review and share by hand (nothing is sent; /angon-feedback)
+  uninstall   print what removing angon from project_dir does; --yes does it (generated files, .claude/angon/, git
+              hooks with chained originals restored; project data and the config stay; uninstall.sh)
   contracts   the contract registry: list, show, who-consumes, diff, check (`contracts --help`)
   --version   print the tooling version (the VERSION file)
 
@@ -74,6 +76,8 @@ def main(argv=None):
     fa.add_argument("--source", default="human", help="human (default) or agent")
     fa.add_argument("text")
     fsub.add_parser("export", help="write notes/angon_feedback_export.md")
+    u = sub.add_parser("uninstall", help="print the uninstall plan; --yes removes the instance (project data stays)")
+    u.add_argument("--yes", action="store_true", help="do it (without: print the plan, change nothing)")
     sub.add_parser("doctor", help="check the instance (read-only); one fix line per problem, exit 1 if any")
     args = ap.parse_args(argv)
     if args.cmd == "discover":
@@ -86,6 +90,8 @@ def main(argv=None):
         from angon.doctor import cmd_doctor as command
     elif args.cmd == "feedback":
         from angon.feedback import cmd_feedback as command
+    elif args.cmd == "uninstall":
+        from angon.uninstall import cmd_uninstall as command
     elif args.cmd == "export-setup":
         from angon.config.export_setup import cmd_export_setup as command
     else:  # imported per command, so --version and contracts stay cheap

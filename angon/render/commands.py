@@ -68,6 +68,23 @@ def layout_links(cfg, project_dir, dry_run):
     return actions, warnings
 
 
+def remove_generated(project_dir, rel):
+    """Delete a generated file, the bytecode of a removed script, and the parent dirs this leaves empty (up to
+    project_dir)."""
+    target = project_dir / rel
+    target.unlink()
+    if target.suffix == ".py":  # the bytecode of a removed script would keep its dir alive (ADR 0022)
+        for pyc in (target.parent / "__pycache__").glob(f"{target.stem}.*.pyc"):
+            pyc.unlink()
+        pycache = target.parent / "__pycache__"
+        if pycache.is_dir() and not any(pycache.iterdir()):
+            pycache.rmdir()
+    parent = target.parent
+    while parent != project_dir and parent.exists() and not any(parent.iterdir()):
+        parent.rmdir()
+        parent = parent.parent
+
+
 MAP_LEFTOVERS = ("docs/repos", "docs/api-contracts.md", "docs/change-recipes.md")  # dropped by ADR 0014
 
 
@@ -114,19 +131,8 @@ def cmd_render(args):
 
     removed = sorted(old - set(outputs))
     for rel in removed:
-        target = project_dir / rel
-        if target.exists() and not args.dry_run:
-            target.unlink()
-            if target.suffix == ".py":  # the bytecode of a removed script would keep its dir alive (ADR 0022)
-                for pyc in (target.parent / "__pycache__").glob(f"{target.stem}.*.pyc"):
-                    pyc.unlink()
-                pycache = target.parent / "__pycache__"
-                if pycache.is_dir() and not any(pycache.iterdir()):
-                    pycache.rmdir()
-            parent = target.parent
-            while parent != project_dir and parent.exists() and not any(parent.iterdir()):
-                parent.rmdir()
-                parent = parent.parent
+        if (project_dir / rel).exists() and not args.dry_run:
+            remove_generated(project_dir, rel)
 
     hook_repos, hook_actions, hook_warnings = git_hooks(cfg, enabled, project_dir, old_hooks, args.dry_run)
     state_removed = prune_state(project_dir / STATE_REL, [p for n in enabled for p in component_meta(n).get("state", [])],

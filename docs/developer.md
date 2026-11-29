@@ -17,9 +17,10 @@ Where each thing lives in this repo, and how to add a component or a stack. Layo
 | `recipes/` | own-skill recipes ([README](../recipes/README.md)) |
 | `fixtures/` | `shop/`, the small multi-repo project for demos and evals ([README](../fixtures/README.md)) |
 | `docs/` | this guide, architecture, ADRs (`decisions/`), features, baselines |
-| `install.sh` | the install wizard, then the init skills |
-| `README.md` | user guide (install, workflow, config) |
-| `CHANGELOG.md` | release changes |
+| `install.sh` | install wizard, then init skills |
+| `uninstall.sh` | `angon.py uninstall` |
+| `README.md` | user guide |
+| `CHANGELOG.md` | changes |
 | `VERSION` | the bare version |
 | `BACKLOG.md` | ideas and planned work |
 | `.github/` | CI workflow (not the gate) |
