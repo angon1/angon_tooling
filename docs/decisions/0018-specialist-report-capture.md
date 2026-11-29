@@ -1,6 +1,6 @@
 # 0018 — Specialist report capture: SubagentStop hook, close check `report`
 
-- **Status:** accepted
+- **Status:** accepted; amended by task #0194 (target by brief and branch, see Amendment)
 - **Date:** 2026-11-19
 - **Decided by:** project owner, 2026-11-19, task #0107
 
@@ -73,3 +73,20 @@ Option 3.
     handback facts rest on one live probe.
 - The branch check proves where the report was written, not that it covers the last commit; the recorded test run
   (ADR 0017) covers that.
+
+## Amendment (task #0194): target by brief and branch
+Decided by: project owner, 2026-11-29, task #0194. The transcripts showed the misses blamed on a handback after a
+background wait were target misses: `SubagentStop` fires on the handback too (also after a background wait, and
+again when a later notification wakes the agent), but the hook had refused it for two in-progress tasks on the
+repo (0151, 0187, 0139/0147, 0152/0155), or found no task (an analysis task with no repos, 0191).
+- **Target.** Any captured agent whose brief (the first user message in `agent_transcript_path`) names exactly one
+  in-progress work task dir (`tasks/<dir>`) goes to that task. Otherwise a specialist goes to the in-progress work
+  task with its repo; among several, to the one whose `branch` the repo is checked out on. A brief must name the
+  task dir.
+- **Other subagents** are captured only through their brief; the "exactly one task in progress" fallback is gone.
+- **Stops without a handback** (a mid-work end of turn, e.g. waiting on a background run) are written only while
+  that agent (agent_id) has no report yet; ADR 0020 gates only handback text.
+- **Limits (replacing the first two above):** a resumed agent's transcript may start without its brief (then the
+  branch rule only); two tasks named in one brief decide nothing. In 2 of 31 recorded stops the hook found no
+  handback in a transcript that holds it now (most likely not yet flushed when the hook read it); not engineered
+  around, close then needs `--skip report --reason`.

@@ -388,14 +388,18 @@ Refs: task #0144
 
 ### Requirement: Specialist report capture
 With the `tasks` component, a `SubagentStop` event of `angon-<alias>-specialist` SHALL write the agent's final text
-verbatim to `tasks/NNNN_slug/reports/<alias>_<n>.md` of the single in-progress work task with that repo (n = 1 +
-the highest existing n; a file is never overwritten, except a blocked report by its re-stop). The text is the last `SubagentHandback` message in the
-agent transcript, else `last_assistant_message`. A header written by the hook comes first: agent and agent_id,
+verbatim to `tasks/NNNN_slug/reports/<alias>_<n>.md` (n = 1 + the highest existing n; a file is never overwritten,
+except a blocked report by its re-stop) of its task: the single in-progress work task whose dir (`tasks/<dir>`) the
+agent's brief (its first user message) names; else the in-progress work task with that repo, among several the one
+whose branch the repo is on. Any other agent (not a locator/helper type) SHALL be captured to
+`<agent_type>_<n>.md` only in the task its brief names. The text is the last `SubagentHandback` message in the
+agent transcript, else `last_assistant_message`; a stop without a handback SHALL be written only while that agent
+(agent_id) has no report in the task yet. A header written by the hook comes first: agent and agent_id,
 repo, `branch`, `head` and `dirty` read from git at capture, `captured` (UTC), `source` (`handback` |
-`last_message`), then a `---` line. With no single task, an unknown alias or no text it SHALL write nothing and
+`last_message`), then a `---` line. A specialist with no task, an unknown alias or no text SHALL write nothing and
 print one `[angon report]` systemMessage. The hook SHALL always exit 0 (a format block is a stdout decision, see
 the report format gate): bad input or any error writes nothing and prints nothing.
-Refs: ADR 0018, ADR 0020 · task #0107, task #0122
+Refs: ADR 0018, ADR 0020 · task #0107, task #0122, task #0194
 
 #### Scenario: one task with the repo
 - **GIVEN** task 0001 in progress with repo web (alias w) and `reports/w_1.md`
@@ -408,23 +412,35 @@ Refs: ADR 0018, ADR 0020 · task #0107, task #0122
 - **WHEN** the agent stops
 - **THEN** the report holds M with `source: handback`
 
-#### Scenario: ambiguous
-- **GIVEN** two in-progress tasks with repo web
-- **WHEN** `angon-w-specialist` stops
-- **THEN** no file is written and one `[angon report] ... 2 work tasks in progress with repo web (0001, 0002)`
-  warning is printed
+#### Scenario: two tasks on one repo
+- **GIVEN** tasks 0001 and 0002 in progress with repo web, web checked out on the branch of 0002
+- **WHEN** `angon-w-specialist` stops with a brief that names no task dir
+- **THEN** the report is written to 0002; with web on neither branch no file is written and one
+  `[angon report] ... 2 work tasks in progress with repo web (0001, 0002), none on its branch <branch>` warning is
+  printed
+
+#### Scenario: the brief names the task
+- **GIVEN** tasks 0001 and 0002 in progress and a general-purpose agent whose brief names `tasks/0002_<slug>/`
+- **WHEN** it stops
+- **THEN** its report is `0002/reports/general-purpose_1.md`; with no task dir in the brief nothing is written
+
+#### Scenario: handback after a background wait
+- **GIVEN** task 0001 in progress with repo web (alias w), web dirty
+- **WHEN** `angon-w-specialist` ends a turn with "Waiting for the test run." and later stops with a handback
+- **THEN** `reports/w_1.md` holds the waiting line (not blocked), `reports/w_2.md` the handback (`source: handback`),
+  and a further stop without a handback writes nothing
 
 ### Requirement: Report format gate
-On an implementation stop of `angon-<alias>-specialist` (the repo is dirty, or HEAD differs from the `head` of its
+On an implementation stop of `angon-<alias>-specialist` whose text is a `SubagentHandback` message (the repo is dirty, or HEAD differs from the `head` of its
 newest report; no report yet: from the base branch tip; trunk: dirty only), the capture hook SHALL check the text for
 the Markdown headings `## Changed`, `## Tests`, `## Contract impact`, `## Decision impact`, (`## Feature impact`
 where the template renders it), `## Open issues` in this order; other headings are allowed. On a mismatch it SHALL
 first write the report with a `format: off (...)` header line, then print `{"decision": "block", "reason": ...}`
 naming the missing and out-of-order headings and the required list (a block that does not resume the agent still
 leaves the report on disk). On the re-stop (`stop_hook_active`) of the same agent it SHALL overwrite that file: as-is
-with one `[angon report]` systemMessage when still off, without the `format` line when fixed. Other agents are never
-blocked.
-Refs: ADR 0020 · task #0122 · task #0114
+with one `[angon report]` systemMessage when still off, without the `format` line when fixed. A stop without a
+handback and other agents are never blocked.
+Refs: ADR 0020 · task #0122 · task #0114 · task #0194
 
 #### Scenario: missing heading after a commit
 - **GIVEN** task 0001 in progress with repo web (alias w) and a commit on its branch

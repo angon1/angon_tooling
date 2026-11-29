@@ -1,7 +1,7 @@
 # 0020 — Report format gate: SubagentStop blocks a specialist report off the format once
 
 - **Status:** accepted; extends [0018](0018-specialist-report-capture.md) (same hook, now also checks the format).
-  Amended by task #0114: a mismatch writes the report first (`format: off (...)` header), then blocks; the re-stop
+  Amended by task #0194: only a `SubagentHandback` text is gated (see Amendment). Amended by task #0114: a mismatch writes the report first (`format: off (...)` header), then blocks; the re-stop
   overwrites that file, so a handback stop that is not resumed keeps its report
 - **Date:** 2026-11-20
 - **Decided by:** project owner, 2026-11-20, task #0122
@@ -54,3 +54,10 @@ Option 3, in the ADR 0018 hook (`report_capture.py`, logic in `angon/tasks/repor
   implementation that leaves a clean tree is not checked.
 - Limits: the handback case is unverified (above); harness drift in `decision`/`stop_hook_active` is covered by the
   Claude Code version warning.
+
+## Amendment (task #0194): gate handback text only
+Decided by: project owner, 2026-11-29, task #0194. A specialist that waits on a background run ends a turn
+("Waiting for the test run result."); with a dirty tree that counted as an implementation stop and was blocked,
+which pushed the agent to report before its tests had finished (11 of 31 recorded stops). Now only a report taken
+from a `SubagentHandback` message is checked and blocked; a stop without a handback is never gated (and written only
+while that agent has no report yet, ADR 0018).
