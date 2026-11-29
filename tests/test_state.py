@@ -112,3 +112,9 @@ def test_dry_run_render_reports_state_without_removing(project):
     out = project.angon("render", "--dry-run").stdout
     assert "[dry-run] state: 1 removed" in out and (project.root / STATE / "stray.json").exists()
     assert json.loads(project.read(".claude/angon/manifest.json"))["components"][0] == "core"
+
+
+def test_session_id_with_separators_stays_inside_the_state_dir():
+    for sid in ("../../evil", "a/b", "/abs", ".."):
+        for path in (context.state_file("P", sid), usage.warned_path("P", sid)):
+            assert Path(path).parent == Path("P/.claude/angon/state"), path

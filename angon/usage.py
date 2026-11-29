@@ -8,9 +8,10 @@ MAX_AGE seconds as missing.
 """
 import json
 import os
-import re
 import time
 from pathlib import Path
+
+from angon.sessions import safe_id
 
 MAX_AGE = 900
 WINDOWS = ("five_hour", "seven_day")
@@ -26,7 +27,7 @@ def state_path(project_dir):
 
 
 def warned_path(project_dir, session_id):
-    return Path(project_dir) / f".claude/angon/state/usage_warned_{re.sub(r'[^A-Za-z0-9_-]', '_', str(session_id))}.json"
+    return Path(project_dir) / f".claude/angon/state/usage_warned_{safe_id(session_id)}.json"
 
 
 def number(value):
