@@ -132,7 +132,18 @@ def test_every_rules_file_is_path_scoped(rendered):
 # `"<Name>" in <file>` points to a section; `a "<Name>" section in CLAUDE.md` is a condition, not a pointer
 QUOTED_POINTER = re.compile(r'(?<!\ba )(?<!\ban )"([^"\n]{2,60})"(?: section)? in `?(CLAUDE\.md|\.claude/[\w./-]+\.md)')
 NAMED_PATH = re.compile(r"(?<![\w/.])\.claude/[\w./-]+\.md")
+UPSTREAM_PATH = re.compile(r"(?<![\w/.])angon_tooling/([\w./-]*\w)")
 UNQUOTED_POINTER = re.compile(r'(?<!")\s(?:rule|section|criteria) in CLAUDE\.md')
+
+
+def broken_upstream_paths(text, source_root):
+    """`angon_tooling/<path>` names in a prompt text that are not in the source tree (placeholders and globs skipped)."""
+    return [p for p in UPSTREAM_PATH.findall(text) if "*" not in p and not (source_root / p).exists()]
+
+
+def test_broken_upstream_path_is_detected():
+    assert broken_upstream_paths("see `angon_tooling/scripts/nope_moved.py` and `angon_tooling/<x>/y` and angon_tooling/*.md",
+                                 golden.ROOT) == ["scripts/nope_moved.py"]
 
 
 def test_pointers_resolve(rendered):
@@ -142,6 +153,7 @@ def test_pointers_resolve(rendered):
     for path in prompt_files(rendered):
         text, rel = path.read_text(), path.relative_to(rendered).as_posix()
         missing += [f"{rel}: {p}" for p in NAMED_PATH.findall(text) if not (rendered / p).is_file()]
+        missing += [f"{rel}: angon_tooling/{p}" for p in broken_upstream_paths(text, golden.ROOT)]
         missing += [f"{rel}: unquoted pointer{m!r}" for m in UNQUOTED_POINTER.findall(text)]
         for name, target in QUOTED_POINTER.findall(text):
             label = re.compile(r"^\s*(?:[-*]\s+)?(?:#+\s+|\*\*)" + re.escape(name), flags=re.M)
