@@ -10,6 +10,7 @@ from pathlib import Path
 
 from angon.config.base import (COMPONENTS_DIR, CONFIG_REL, DRAFT_REL, LOCAL_DIR, MANIFEST_REL, TOOLING_ROOT, WORK_DIRS,
     die, tooling_state, tooling_version)
+from angon.config.discover import repo_claude_warning
 from angon.config.load import claude_md_words_soft_limit, layout, load_config
 from angon import options
 from angon.overlay import overlay_digest
@@ -152,6 +153,8 @@ def cmd_render(args):
     budget = claude_md_soft_limit_warning(outputs[Path("CLAUDE.md")][0].decode(), claude_md_words_soft_limit(cfg))
     if budget:
         warnings.append(budget)
+    repo_paths = dict.fromkeys(r.get("path", r["name"]) for r in cfg["repos"])
+    warnings += [w for w in (repo_claude_warning(project_dir / p, p) for p in repo_paths) if w]
     if (cfg.get("specialists") or {}).get("model"):
         warnings.append("specialists.model is the old key: move it to models.specialists (models also sets the "
                         "coordinator and helper models)")

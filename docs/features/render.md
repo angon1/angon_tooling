@@ -295,6 +295,27 @@ Refs: task #0132
 - **WHEN** render runs
 - **THEN** it exits 1 with `core.claude_md_words_soft_limit must be a positive integer`
 
+### Requirement: Repo-level Claude files warning
+Discover (per-repo `claude_warning`) and render SHALL give one warning line per repo that has
+`.claude/settings.json`, `.mcp.json` or `.claude/agents/`, which Claude Code does not apply when it runs from
+project_dir (probed on 2.1.302). The line SHALL name each such file with its target: config `permissions` plus
+`angon_local/components/<name>/settings.json` for hooks/env, `project_dir/.mcp.json`,
+`angon_local/components/<name>/agents/`. `CLAUDE.md` and `.claude/rules/` SHALL give no warning. Render SHALL NOT
+fail on it.
+Refs: task #0177
+
+#### Scenario: a repo with .mcp.json
+- **GIVEN** a configured repo `svc-api` with `<repo>/.mcp.json`
+- **WHEN** render runs
+- **THEN** it prints exactly one line `warning: svc-api: not applied when claude runs from project_dir (Claude Code
+  2.1.302): .mcp.json -> project_dir/.mcp.json`, also when the repo has settings.json and agents/ too (named in
+  the same line)
+
+#### Scenario: only files that load
+- **GIVEN** a repo with only `CLAUDE.md` and `.claude/rules/`
+- **WHEN** discover or render runs
+- **THEN** that repo gets no warning
+
 ### Requirement: Always-loaded CLAUDE.md holds role, routing and hard rules
 Workflow rules of the tasks, docs, core and env components SHALL render into path-scoped rules files
 (`.claude/rules/angon-tasks.md`, `angon-docs.md`, `angon-tooling.md`, `angon-env.md`), read by the skill step that

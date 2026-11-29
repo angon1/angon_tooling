@@ -7,6 +7,11 @@ version.
 ## [Unreleased]
 
 ### Added
+- Repo-level Claude files warning (task #0177): `discover` (per-repo `claude_warning`) and `render` print one line
+  per repo with `.claude/settings.json`, `.mcp.json` or `.claude/agents/`, which Claude Code does not apply when it
+  runs from project_dir, naming where each goes (config `permissions` / a local component's `settings.json`,
+  `project_dir/.mcp.json`, `angon_local/components/<name>/agents/`). No warning for `CLAUDE.md` or `.claude/rules/`.
+  README "Claude files inside your repos" names the probed Claude Code version (2.1.302).
 - `uninstall.sh` / `angon.py uninstall` (task #0176): prints every path it would remove or restore and changes
   nothing; `--yes` deletes the manifest's files, the generated task views and `.claude/angon/`, removes the git hooks
   (a chained `<name>.angon-orig` is restored) and restores `render --adopt` backups whose path is free. `tasks/`,

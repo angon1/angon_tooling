@@ -110,6 +110,18 @@ propose the parts when 2 or more subdirs have their own manifest.
 - v1 is sequential: the parts of one root are one busy unit, so `tasks.py next` holds a task on one part while
   another part of the same root is in progress. Parallel parts (a worktree per task) are planned after 1.0.
 
+## Claude files inside your repos
+Claude Code runs from project_dir, so a repo's own Claude files are nested ones. Probed on Claude Code 2.1.302
+(not re-probed on newer versions):
+| repo file | under angon | where it goes instead |
+|---|---|---|
+| `CLAUDE.md`, `.claude/rules/` | loads (after the agent reads a file in that repo) | stays |
+| `.claude/settings.json` | not applied (hooks, env, permissions) | config `permissions`; hooks/env in a local component's `settings.json` (`angon_local/components/<name>/`) |
+| `.mcp.json` | not applied | `project_dir/.mcp.json` |
+| `.claude/agents/` | not applied | `angon_local/components/<name>/agents/` |
+
+`discover` (per repo: `claude_warning`) and `render` print one warning line per repo that has any of the last three.
+
 ## Who owns what
 | class | files | render | checks |
 |---|---|---|---|

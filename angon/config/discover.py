@@ -143,6 +143,22 @@ def project_claude_files(project_dir):
     return [f for f in ("CLAUDE.md",) if (project_dir / f).is_file() and f not in owned]
 
 
+# repo files Claude Code ignores when it runs from project_dir, with where they go instead (probe on Claude Code
+# 2.1.302, task #0177; a repo's CLAUDE.md and .claude/rules/ do load, so they are not listed)
+REPO_CLAUDE_TARGETS = {
+    ".claude/settings.json": "config `permissions`, hooks/env in angon_local/components/<name>/settings.json",
+    ".mcp.json": "project_dir/.mcp.json",
+    ".claude/agents/": "angon_local/components/<name>/agents/",
+}
+
+
+def repo_claude_warning(repo, label):
+    """One line naming the repo's Claude files that do not apply under angon and their targets, else None."""
+    found = [f"{rel} -> {target}" for rel, target in REPO_CLAUDE_TARGETS.items() if (repo / rel).exists()]
+    if found:
+        return f"{label}: not applied when claude runs from project_dir (Claude Code 2.1.302): {'; '.join(found)}"
+
+
 def suggest_mode(configured, repos, descriptions):
     """The init-step mode rule: init (a config, a draft with facts, or a description) / adopt (code, nothing
     configured) / start (nothing)."""
@@ -425,6 +441,9 @@ def scan_repos(project_dir, stacks, deep=False):
                           **({"subprojects": subs} if subs else {}),
                           **({"parts": parts} if parts else {}),
                           **({"root_manifest": True} if parts and has_manifest(d) else {})})
+            warning = repo_claude_warning(d, d.name)
+            if warning:
+                repos[-1]["claude_warning"] = warning
             if deep and not is_empty:
                 repos[-1]["deep"] = deep_scan(d)
         else:
