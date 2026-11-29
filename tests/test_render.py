@@ -1140,7 +1140,7 @@ def rendered(project):
 @pytest.mark.parametrize("a, b", [
     ({"packages": ["recommended"]},
      {"components": ["patterns", "ops", "env", "docs", "maps", "specialists", "permissions", "tmp-guard", "git-guard",
-                     "feedback", "session-status", "handoff", "tasks"]}),  # the same set, reversed
+                     "session-status", "handoff", "tasks"]}),  # the same set, reversed
     ({"packages": ["guards", "tasks"]}, {"packages": ["tasks"], "components": ["permissions", "git-guard", "tmp-guard"]}),
     ({"components": ["hud", "tmp-guard"]}, {"components": ["tmp-guard", "handoff", "hud", "tasks", "core"]}),
 ])
@@ -1157,7 +1157,7 @@ def test_any_spelling_of_the_same_set_renders_the_same(project, a, b):
 def test_recommended_is_core_plus_its_packages_in_packages_json_order(project):
     project.config(packages=["recommended"], repos=TWO_REPOS)
     out = project.angon("render").stdout
-    assert ("components: core, tasks, handoff, session-status, feedback, git-guard, tmp-guard, permissions, "
+    assert ("components: core, tasks, handoff, session-status, git-guard, tmp-guard, permissions, "
             "specialists, maps, docs, env, ops, patterns\n") in out
     assert json.loads(project.read(".claude/angon/manifest.json"))["components"][:2] == ["core", "tasks"]
 
@@ -1170,7 +1170,7 @@ def test_render_prints_the_component_changes_since_the_last_render(project):
     assert "components changed: +hud\n" in project.angon("render").stdout
     project.config(packages=[], components=["maps"])
     out = project.angon("render", "--dry-run").stdout
-    assert "[dry-run] components changed: +maps, -feedback, -handoff, -hud, -session-status, -tasks" in out
+    assert "[dry-run] components changed: +maps, -handoff, -hud, -session-status, -tasks" in out
 
 
 def test_discover_lists_components_packages_and_presets(project):
@@ -1188,7 +1188,7 @@ def test_apply_config_names_the_packages(project):
     draft.write_text(json.dumps({"schema_version": 3, "project_name": "demo", "packages": ["tasks"],
                                  "components": ["maps"], "repos": []}))
     out = project.angon("apply-config", str(draft)).stdout
-    assert "(valid: 6 components (packages: tasks), 0 repos," in out
+    assert "(valid: 5 components (packages: tasks), 0 repos," in out
 
 
 SECTION_CTX = {"#sections": (frozenset({"core", "tasks", "git-guard"}), frozenset({"core", "tasks", "maps", "git-guard",

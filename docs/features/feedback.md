@@ -3,7 +3,8 @@
 ## Purpose
 Feedback on the tooling itself, kept local. The skill `/angon-feedback` (component `core`, so it ships in every
 install) writes the user's own entries and builds one export file the user reviews and shares by hand. The
-automatic, agent-written entries are the separate component `feedback` (package `tasks`); with it off, the skill
+automatic, agent-written entries are the separate component `feedback` (package `feedback`, in preset `recommended` only in the tester archive,
+task #0178); with it off, the skill
 still works and nothing is logged automatically. angon sends nothing: no module of `angon/` opens a network
 connection of its own, and the export code starts no process. Logic: `angon/feedback.py`, CLI
 `angon.py feedback add|export`. Decided by: project owner, 2026-11-29, task #0175.

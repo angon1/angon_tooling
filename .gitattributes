@@ -1,0 +1,18 @@
+# Not in the release archives (git archive, scripts/build_release.py): development-only files.
+# TESTER.md goes only into the tester archive, which the build script adds it to.
+tests/ export-ignore
+fixtures/ export-ignore
+evals/ export-ignore
+dist/ export-ignore
+docs/baselines/ export-ignore
+docs/decisions/ export-ignore
+docs/*.md export-ignore
+BACKLOG.md export-ignore
+TESTER.md export-ignore
+.github/ export-ignore
+.gitattributes export-ignore
+scripts/golden.py export-ignore
+scripts/make_*.py export-ignore
+scripts/run_evals.py export-ignore
+scripts/test_matrix.py export-ignore
+scripts/build_release.py export-ignore

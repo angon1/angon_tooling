@@ -47,7 +47,7 @@ list of names, or an unknown package or preset SHALL stop render.
 Refs: ADR 0021 · task #0137
 
 #### Scenario: a preset and the same components spelled out
-- **GIVEN** one config with `"packages": ["recommended"]` and one with `"components"` listing its 13 components in
+- **GIVEN** one config with `"packages": ["recommended"]` and one with `"components"` listing its 12 components in
   reverse order
 - **WHEN** `angon.py render` runs for each
 - **THEN** `CLAUDE.md` and `.claude/settings.json` are byte-identical
@@ -88,6 +88,17 @@ Refs: ADR 0021, 0025 · task #0164 · `tests/test_patterns.py::test_recommended_
 - **GIVEN** `packages: ["recommended"]`
 - **WHEN** render runs
 - **THEN** component `patterns` is enabled
+
+### Requirement: Package `feedback`
+`packages.json` SHALL have the package `feedback` (component `feedback`, the automatic agent-written entries,
+`feedback.md`), not part of preset `recommended` in the source and the dev archive; the tester archive adds it to
+`recommended` (`versioning.md`). Decided by: project owner, 2026-11-29, task #0178.
+Refs: task #0178 · `tests/test_build_release.py`
+
+#### Scenario: recommended without automatic feedback
+- **GIVEN** `packages: ["recommended"]`
+- **WHEN** render runs from the source or the dev archive
+- **THEN** component `feedback` is off and `/angon-feedback` (component `core`) is installed
 
 ### Requirement: An outdated config stops with the migration steps
 A config with `schema_version` 2 SHALL stop every config command with the numbered edits to schema 3 (`modules` ->

@@ -248,7 +248,7 @@ Each component in `components/<name>/` is self-contained and optional (`core` is
 | `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command; the git level as `ask`/`allow` rules for commit, push and `gh pr create` (ADR 0005); plus `permissions.allow/ask/deny` from the config |
 | `session-status` | SessionStart hook: in-progress tasks (+ newest handoff), the queue, standing orders of in-progress milestones, another coordinator session active in the last 10 min, repo branches (trunk repos may be dirty), stale database maps, stale instance |
 | `hud` | opt-in status line (`statusLine` entry + `bin/statusline.py`, ADR 0012): in-progress task(s) with the next unchecked step of the memo's Plan, model, context % (yellow 70, red 85), branch of the task's repos (`*` dirty, `≠` wrong branch), 5h / weekly usage when Claude Code sends it, plus a `UserPromptSubmit` hook that warns before the 5h limit; never fails, fits `COLUMNS`; `hud.max_tasks` sets how many tasks it lists. Needs `tasks` |
-| `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` |
+| `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` by itself (package `feedback`, off in `recommended` except in the tester archive; your own entries: `/angon-feedback`, always on) |
 | `db` | `angon-db-specialist` with a private Postgres MCP server per database (`angon-<db>_ro` restricted; `angon-<db>_rw` only for a local read_write DB, every write asks the user), `bin/dbmcp` (URI built from env var names, never printed), deterministic schema maps `docs/db/<db>/schema.md|json` + `/angon-update-db-map`, stale-map check at session start. Needs `env` and a `databases` config map |
 | `ops` | project-owned `Makefile` in project_dir (up/down/restart/logs/ps/status/test/fresh-main, written by `/angon-ops-setup`), `/angon-ops` for day-to-day service control, `make roadmap`, `angon-log-reader` (helper model) summarizes logs. Needs `env` + `tasks` |
 | `env` | local values only in each repo's gitignored `.env` (from `.env.example`); remote resources as `system_env` key → system env var NAME (exported by the user); `envrun <repo> -- <cmd>` (loads `.env`, then an optional `.env.local`), `--names/--check/--sync/--prune <repo>`, `--system`; guard hook keeps values out of the agent's context and files, per repo env access mode (`env.access`, `repos[].env_access`: forbidden / local / allowed) |
@@ -265,7 +265,7 @@ asks for approval on every agent write under `.claude/`.
 
 | package | components |
 |---|---|
-| `tasks` | tasks, handoff, session-status, feedback |
+| `tasks` | tasks, handoff, session-status |
 | `guards` | git-guard, tmp-guard, permissions |
 | `specialists`, `maps`, `docs`, `openspec` | the component of the same name |
 | `environment` | env |
@@ -273,6 +273,7 @@ asks for approval on every agent write under `.claude/`.
 | `databases` | db (needs a `databases` map in the config) |
 | `statusline` | hud |
 | `adaptation` | patterns |
+| `feedback` | feedback (in `recommended` only in the tester archive) |
 
 The one preset, `recommended`, is tasks, guards, specialists, maps, docs, environment, services and adaptation. In the config:
 ```json
@@ -322,20 +323,25 @@ Template variables: `project_name`, `project_description`, `language`, `base_bra
 An unknown variable is an error.
 
 ## Development
-Where each thing lives, how to add a component or a stack, and how to test (suite, local matrix, golden, fixture,
-evals): [docs/developer.md](docs/developer.md).
+Where each thing lives, how to add a component or a stack, how to test (suite, local matrix, golden, fixture,
+evals) and how to build the release archives: `docs/developer.md` in the source repo (the release archives carry
+no developer files).
 
 ### Versions and releases
 - `VERSION` holds the bare version (`0.1.0`); `angon.py --version` and `python3 -m angon --version` print it, and the manifest of a rendered
   instance records it as `tooling_version` next to `tooling_commit`.
 - `CHANGELOG.md` lists the changes per release; tags are `vX.Y.Z` on `main`.
-- Before a release, `python3 scripts/test_matrix.py` on a clean tree writes `dist/test-matrix-v<version>.json`
-  (version, commit, counts per Python). The release is made only when it says `ok: true`, and the file is
-  attached to the GitHub release (ADR 0002).
+- Before a release, `python3 scripts/test_matrix.py` (in the source repo) on a clean tree writes
+  `dist/test-matrix-v<version>.json` (version, commit, counts per Python). The release is made only when it says
+  `ok: true`, and the file is attached to the GitHub release (ADR 0002).
+- A release ships two archives, each with a `.sha256`, top dir `angon_tooling/` and no development files (tests,
+  fixtures, evals, ADRs, dev scripts): `angon_tooling-<version>.tar.gz` (the normal release) and
+  `angon_tooling-<version>-tester.tar.gz` (adds `TESTER.md`, and the `recommended` preset also turns on package
+  `feedback`, so agents log friction by themselves). Unpack one in project_dir, then run `./angon_tooling/install.sh`.
 
 The structure maps onto a Claude Code plugin; packaging as a (private) plugin is planned.
 
-Ideas and planned future work live in `BACKLOG.md`.
+Ideas and planned future work live in `BACKLOG.md` in the source repo.
 
 Not done yet, by design:
 - **Task archive.** Done task dirs stay, because dependencies and the status page resolve them. `cleanup`

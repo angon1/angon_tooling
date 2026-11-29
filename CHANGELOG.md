@@ -7,6 +7,12 @@ version.
 ## [Unreleased]
 
 ### Added
+- Release archives (task #0178): `scripts/build_release.py [--ref v<version>]` writes
+  `dist/angon_tooling-<version>.tar.gz` (the normal release) and `angon_tooling-<version>-tester.tar.gz`, each with a
+  `.sha256`, top dir `angon_tooling/`, without the development files (`.gitattributes` `export-ignore`: tests,
+  fixtures, evals, ADRs, baselines, developer docs, `BACKLOG.md`, dev scripts). The tester archive adds `TESTER.md`
+  and turns on automatic feedback in `recommended`. A test renders a project from each archive and checks that every
+  `angon_tooling/<path>` the rendered files name is shipped.
 - Repo-level Claude files warning (task #0177): `discover` (per-repo `claude_warning`) and `render` print one line
   per repo with `.claude/settings.json`, `.mcp.json` or `.claude/agents/`, which Claude Code does not apply when it
   runs from project_dir, naming where each goes (config `permissions` / a local component's `settings.json`,
@@ -39,9 +45,14 @@ version.
 - Docs: the 30-day rule is labelled "lifetime counts, idle keys ignored"; the ADR notes that `decide` can race with
   the hook (one extra proposal).
 - `tests/test_recipes.py` enables the recipe component through a draft and `apply-config`, as the recipes say.
+- Component `feedback` (automatic, agent-written entries) moves from package `tasks` to its own package `feedback`,
+  which is not in `recommended` (task #0178). `/angon-feedback` (your own entries, component `core`) is unchanged.
+- README: the developer guide, `BACKLOG.md` and the test matrix are named as files of the source repo.
 
 ### Migration from 0.11.0
-None. An instance rendered before keeps `installed_at` and `first_rendered_at` empty (the export says `unknown`).
+A config that should keep the automatic feedback entries adds the package: `"packages": ["recommended", "feedback"]`
+(draft, `apply-config`, render). Otherwise render removes component `feedback`; `notes/angon_feedback.md` stays.
+An instance rendered before keeps `installed_at` and `first_rendered_at` empty (the export says `unknown`).
 An existing `patterns.json` gets `since` and `sessions` at its next counted call (`since` is then that day);
 keys counted as `python3 <script>` or `<script>.sh <word>` before stay as they are and count no more.
 

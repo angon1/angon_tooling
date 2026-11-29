@@ -51,3 +51,26 @@ Refs: ADR 0010, task #0058
 - **GIVEN** the tooling checkout
 - **WHEN** the user runs `python3 -m angon --version` in its root
 - **THEN** the output ends with the version in `VERSION`, as `angon.py --version` does
+
+### Requirement: Two release archives
+`scripts/build_release.py [--ref <ref>]` SHALL write into `dist/` the dev archive `angon_tooling-<VERSION>.tar.gz` (the
+`git archive` of the ref) and the tester archive `angon_tooling-<VERSION>-tester.tar.gz`, each with a `<name>.sha256`
+in `sha256sum` format. Both unpack to `angon_tooling/` and leave out the `export-ignore` paths of `.gitattributes`
+(tests, fixtures, evals, `docs/decisions/`, `docs/baselines/`, the top-level `docs/*.md`, `BACKLOG.md`, `.github/`,
+the dev scripts); `recipes/`, `docs/how-to/`, `docs/features/`, `stacks/`, `CHANGELOG.md`, `options.json` and
+`packages.json` stay. The dev archive has no `TESTER.md` and no automatic feedback in `recommended` (the
+`/angon-feedback` skill works on request); the tester archive adds `TESTER.md` and package `feedback` to
+`recommended`. Every `angon_tooling/<path>` that a rendered file names exists in each archive. Decided by: project
+owner, 2026-11-29, task #0178.
+Refs: task #0178 · `tests/test_build_release.py`
+
+#### Scenario: two archives
+- **GIVEN** a commit of the tooling
+- **WHEN** the user runs `python3 scripts/build_release.py`
+- **THEN** `dist/` holds both archives and their `.sha256`; `install.sh --preset recommended` from the dev archive
+  renders `/angon-feedback` without component `feedback`, and from the tester archive with it and `TESTER.md`
+
+#### Scenario: a referenced path is missing
+- **GIVEN** an unpacked archive without `recipes/` and a project rendered from it
+- **WHEN** the referenced-paths check runs
+- **THEN** it names `recipes/command-skill/README.md` and `recipes/mcp-skill/README.md`
