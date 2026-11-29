@@ -21,4 +21,5 @@ line it prints.
 the user, briefly:
 - the file is `notes/angon_feedback_export.md`; nothing was sent;
 - review and redact it before sharing, the "Feedback entries" section first (it can name paths, clients, code);
-- fill in "Your answers" and tick the checklist; how to share it is in their tester guide.
+- fill in "Your answers" and tick the checklist; how to share it: "Send it" in `TESTER.md` (tester archive
+  only), otherwise wherever the user reports angon issues.

@@ -13,10 +13,12 @@ def test_the_warning_names_each_file_and_its_target(tmp_path):
     git_repo(tmp_path / "svc", IGNORED)
     text = repo_claude_warning(tmp_path / "svc", "svc")
     assert text.startswith("svc: ") and "\n" not in text
-    assert "Claude Code 2.1.302" in text
-    for part in (".claude/settings.json -> config `permissions`, hooks/env in angon_local/components/<name>/settings.json",
-                 ".mcp.json -> project_dir/.mcp.json", ".claude/agents/ -> angon_local/components/<name>/agents/"):
+    assert "Claude Code 2.1.302-2.1.332" in text and text.endswith("; the repo files stay as they are")
+    for part in (".claude/settings.json (copy to config `permissions`, hooks/env in "
+                 "angon_local/components/<name>/settings.json)", ".mcp.json (copy to project_dir/.mcp.json)",
+                 ".claude/agents/ (copy to angon_local/components/<name>/agents/)"):
         assert part in text
+    assert "->" not in text  # reads as "move the tracked file"; the repo file stays
 
 
 def test_only_the_present_files_are_named(tmp_path):
@@ -45,4 +47,4 @@ def test_render_warns_once_per_repo(project):
     out = project.angon("render").stdout
     lines = [line for line in out.splitlines() if "2.1.302" in line]
     assert len(lines) == 1 and lines[0].startswith("warning: svc-api: ")
-    assert ".mcp.json -> project_dir/.mcp.json" in lines[0]
+    assert ".mcp.json (copy to project_dir/.mcp.json)" in lines[0]

@@ -7,7 +7,7 @@ automatic, agent-written entries are the separate component `feedback` (package 
 task #0178); with it off, the skill
 still works and nothing is logged automatically. angon sends nothing: no module of `angon/` opens a network
 connection of its own, and the export code starts no process. Logic: `angon/feedback.py`, CLI
-`angon.py feedback add|export`. Decided by: project owner, 2026-11-29, task #0175.
+`angon.py feedback add|export`. Decided by: project owner, 2026-11-29, task #0175; the guideline is ADR 0028.
 
 ### Requirement: A human entry is a line the stats parser reads
 `angon.py feedback add --category <c>[|<c>] --severity <s> [--source human|agent] "<text>"` SHALL append one line
@@ -54,8 +54,10 @@ Refs: task #0175
 required, and "Checklist" as the required checkbox "I reviewed the export; this repo is PUBLIC". The README and
 `TESTER.md` give the send steps (browser form, `gh issue create --body-file` run by the tester, a pull request over
 the issue limit). README and `TESTER.md` share one "Network" section. Decided by: project owner, 2026-11-29,
-task #0181.
-Refs: task #0181 · `tests/test_beta_repo.py`
+task #0181. The export form sets label `beta-export`; the script also writes `beta-issue.yml` ("Beta: problem", one
+problem mid-beta, label `beta-issue`: category from `install` plus `CATEGORIES`, severity from `SEVERITIES`) and
+`labels.json` (both labels and one per severity), task #0183.
+Refs: task #0181, task #0183 · `tests/test_beta_repo.py`
 
 #### Scenario: a new export section
 - **GIVEN** a heading added to `FORM_HEADINGS`

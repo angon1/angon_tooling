@@ -1,9 +1,9 @@
 # 0027 — Release archives: dev and tester, built from `git archive`; the source is the publication form
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-11-29
-- **Decided by:** project owner, 2026-11-29, task #0178 (the feedback split between the packs); the build mechanism
-  is the task's proposal
+- **Decided by:** project owner, 2026-11-29, task #0178 (the feedback split between the packs); accepted with the
+  update consequence by project owner, 2026-11-29, task #0183
 - **Relates to:** ADR 0021 (packages and presets), ADR 0002 (the release gate)
 
 ## Context
@@ -30,5 +30,8 @@ check is behavioural: a project rendered from each archive names only paths the 
 ## Consequences
 - The README and the shipped docs name development files as "in the source repo".
 - Configs that relied on `recommended` for the automatic entries add `"feedback"` (CHANGELOG migration).
+- A config from the install wizard names the preset (`recommended`), so in a tester install the automatic entries
+  depend on which archive is unpacked: tester updates use the `-tester` archive (TESTER.md), and the setup script
+  always fetches the dev archive.
 - A new path named by rendered text that is export-ignored fails `tests/test_build_release.py`.
 - Revisit if a third pack appears: then a pack definition file beats a hard-coded transform.

@@ -9,6 +9,14 @@ External tester package (milestone M7): release archives (dev and tester), insta
 `/angon-feedback` with a local export that is never sent, uninstall, angon tips, and the tester guide.
 
 ### Added
+- Release smoke test `scripts/smoke_release.py` (dev script, task #0183): installs the real archives as a user would,
+  no model: sha256, unpack, `install.sh --preset recommended`, render, doctor, git hooks, first task, feedback export,
+  update, uninstall (plan and `--yes`), reinstall; `PASS|FAIL <archive> <step> <seconds>` per step. No arguments
+  builds HEAD; `--release vX.Y.Z` downloads the assets with `gh`; `--docker` runs it in `python:<v>-slim` per Python
+  version as your user. Runbook: `docs/release.md` (source repo).
+- Beta repo files (task #0183): `make_beta_repo.py` also writes the "Beta: problem" form for one problem mid-beta
+  (category, severity, versions, OS; label `beta-issue`) and `labels.json` (`beta-export`, `beta-issue`, one per
+  severity); the export form sets `beta-export`. `TESTER.md` points to the new form.
 - Tester guide `TESTER.md` (tester archive only, task #0181): what to do for 2-4 weeks, evaluation only, how to make,
   review and send the export (the public beta repo's issue form, `gh issue create --body-file` run by the tester, or
   a pull request), what to do when something leaked, local fixes allowed when blocking and logged, a grep self-check.

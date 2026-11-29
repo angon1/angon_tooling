@@ -298,18 +298,18 @@ Refs: task #0132
 ### Requirement: Repo-level Claude files warning
 Discover (per-repo `claude_warning`) and render SHALL give one warning line per repo that has
 `.claude/settings.json`, `.mcp.json` or `.claude/agents/`, which Claude Code does not apply when it runs from
-project_dir (probed on 2.1.302). The line SHALL name each such file with its target: config `permissions` plus
-`angon_local/components/<name>/settings.json` for hooks/env, `project_dir/.mcp.json`,
-`angon_local/components/<name>/agents/`. `CLAUDE.md` and `.claude/rules/` SHALL give no warning. Render SHALL NOT
-fail on it.
-Refs: task #0177
+project_dir (probed on 2.1.302 and 2.1.332). The line SHALL name each such file with where to copy it: config
+`permissions` plus `angon_local/components/<name>/settings.json` for hooks/env, `project_dir/.mcp.json`,
+`angon_local/components/<name>/agents/`, and SHALL say the repo files stay (a copy, never a move of a tracked file).
+`CLAUDE.md` and `.claude/rules/` SHALL give no warning. Render SHALL NOT fail on it.
+Refs: task #0177, task #0183
 
 #### Scenario: a repo with .mcp.json
 - **GIVEN** a configured repo `svc-api` with `<repo>/.mcp.json`
 - **WHEN** render runs
 - **THEN** it prints exactly one line `warning: svc-api: not applied when claude runs from project_dir (Claude Code
-  2.1.302): .mcp.json -> project_dir/.mcp.json`, also when the repo has settings.json and agents/ too (named in
-  the same line)
+  2.1.302-2.1.332): .mcp.json (copy to project_dir/.mcp.json); the repo files stay as they are`, also when the repo
+  has settings.json and agents/ too (named in the same line)
 
 #### Scenario: only files that load
 - **GIVEN** a repo with only `CLAUDE.md` and `.claude/rules/`

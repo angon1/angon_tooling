@@ -16,3 +16,4 @@ scripts/make_*.py export-ignore
 scripts/run_evals.py export-ignore
 scripts/test_matrix.py export-ignore
 scripts/build_release.py export-ignore
+scripts/smoke_release.py export-ignore
