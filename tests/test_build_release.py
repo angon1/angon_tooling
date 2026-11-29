@@ -19,9 +19,9 @@ VERSION = (TOOLING / "VERSION").read_text().strip()
 DEV = f"angon_tooling-{VERSION}.tar.gz"
 TESTER = f"angon_tooling-{VERSION}-tester.tar.gz"
 IGNORED = ("tests/", "fixtures/", "evals/", "dist/", "docs/baselines/", "docs/decisions/", "docs/README.md",
-           "docs/architecture.md", "docs/developer.md",
+           "docs/architecture.md", "docs/developer.md", "docs/release.md",
            "BACKLOG.md", ".github/", "scripts/golden.py", "scripts/make_fixture.py", "scripts/run_evals.py",
-           "scripts/test_matrix.py", "scripts/build_release.py", ".gitattributes")
+           "scripts/test_matrix.py", "scripts/build_release.py", "scripts/smoke_release.py", ".gitattributes")
 KEPT = ("recipes/", "docs/how-to/", "docs/features/", "stacks/", "CHANGELOG.md", "options.json", "packages.json",
         "install.sh", "uninstall.sh", "scripts/angon.py", "angon/", "components/")
 REF = re.compile(r"angon_tooling/([\w./-]*[\w/])")

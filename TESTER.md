@@ -40,6 +40,9 @@ issue: if something leaked, comment "please delete" without repeating the data.
 - Or a pull request that adds the file as `exports/<nickname>-<YYYY-MM-DD>.md`, e.g. when it is over GitHub's
   issue limit of 65,536 characters.
 
+One problem mid-beta (a blocker, say) need not wait for the export: New issue → "Beta: problem", same
+redaction rules.
+
 Something you cannot post publicly at all: the repo's Security tab → "Report a vulnerability" if it is enabled,
 otherwise ask the owner for another channel.
 
