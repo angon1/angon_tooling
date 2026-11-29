@@ -4,6 +4,15 @@ All notable changes to angon_tooling. The format follows [Keep a Changelog](http
 versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
 version.
 
+## [0.12.2] - 2026-11-29
+README for new users (task #0189).
+
+### Changed
+- README top: what problem angon solves, a Quickstart (release archive → install.sh → `claude` → `/angon-init`),
+  the annotated project_dir diagram with why the tooling lives in a parent dir and not inside a repo, and "Guards
+  can surprise you" (what git-guard, tmp-guard, the env guard and the `.claude/` / `angon_tooling/` edit guards
+  block, and how to proceed: `! <command>` or `--no-verify`).
+
 ## [0.12.1] - 2026-11-29
 Pre-beta fixes from the clean-install e2e (task #0185) and the M7 review nits (task #0187).
 
