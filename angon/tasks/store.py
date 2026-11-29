@@ -7,7 +7,7 @@ Data shapes (plain dicts, no classes):
   depends_on, source, external_ref, created, updated, closed (only while done); optional (ADR 0013, absent unless
   set, no migration): contract {contract id: sha256 | null} (a contract task; the hash once frozen),
   contract_ref {contract id: contract task id | "base"}, close_skipped [{check, reason, at}];
-  (ADR 0017) test_runs [{repo, check, cmd, head_sha, tree, ok, at}] appended by `tasks.py test`.
+  (ADR 0017) test_runs [{repo, check, cmd, head_sha, tree, ok, at, env?}] appended by `tasks.py test`.
 - metas: {id: meta} (all_meta).
 A refused operation raises TaskError; the CLI prints it as `tasks: error: <message>` and exits 1.
 """
