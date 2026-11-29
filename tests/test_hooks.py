@@ -192,6 +192,14 @@ def test_session_status_warns_about_another_active_coordinator_session(proj):
     assert "Another coordinator session" not in proj.hook("session_status.py", {"session_id": "me-1"}).stdout
 
 
+def test_session_status_without_session_id_skips_the_concurrent_check(proj):
+    """Task #0196: a run with no id (by hand, no hook input) must not warn about the caller's own session."""
+    sessions = proj.root / ".claude/angon/state/sessions"
+    proj.hook("session_status.py", {"session_id": "me-1"})
+    assert (sessions / "me-1").exists()
+    assert "Another coordinator session" not in proj.hook("session_status.py", {}).stdout
+
+
 def test_session_end_clears_its_own_heartbeat(proj):
     """Task #0187: the next session must not warn about the one that just ended."""
     sessions = proj.root / ".claude/angon/state/sessions"
