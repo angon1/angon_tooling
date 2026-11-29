@@ -1,7 +1,6 @@
 # angon_tooling — tester guide
 
-Thank you for testing. This build is a pre-release, for evaluation only: please do not pass it on. A license comes
-with v1.0.0.
+Thank you for testing. This build is a pre-release (beta), MIT licensed (`LICENSE`).
 
 ## What to do
 - Install it on one real project you work on (README "Installation") and use it for 2-4 weeks in your normal work.

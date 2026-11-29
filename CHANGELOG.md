@@ -4,6 +4,10 @@ All notable changes to angon_tooling. The format follows [Keep a Changelog](http
 versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
 version.
 
+## [Unreleased]
+### Added
+- MIT license (`LICENSE`, README "License"); `TESTER.md` no longer says evaluation only (task #0186).
+
 ## [0.12.0] - 2026-11-29
 External tester package (milestone M7): release archives (dev and tester), install and update from an archive,
 `/angon-feedback` with a local export that is never sent, uninstall, angon tips, and the tester guide.
