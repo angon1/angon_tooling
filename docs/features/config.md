@@ -363,6 +363,21 @@ Refs: ADR 0026 · task #0169
 - **GIVEN** repos with paths `mono/web` and `mono/webapp`
 - **THEN** the config loads
 
+### Requirement: Parts of one git root share a base branch
+Config load SHALL stop when repos with one git root have different effective base branches (`repos[].base_branch`,
+else `conventions.base_branch`, else `main`), naming the root and each repo with its base branch: fresh-main and
+PRs use one base branch per root.
+Refs: ADR 0026 · task #0173
+
+#### Scenario: one part on another base
+- **GIVEN** parts `mono/web` (no `base_branch`) and `mono/api` (`base_branch: develop`) of git root `mono`
+- **WHEN** render runs
+- **THEN** it exits 1 with an error naming git root `mono` and `mono-web (main), mono-api (develop)`
+
+#### Scenario: the same base set two ways
+- **GIVEN** both parts with `base_branch: develop`, and `conventions.base_branch: main`
+- **THEN** the config loads
+
 ### Requirement: Adopt and the wizard propose monorepo parts
 `discover` SHALL report as subprojects the dirs of a repo with their own project manifest (`package.json`,
 `pyproject.toml`, `requirements.txt`, `setup.py`, `go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle`): first-level

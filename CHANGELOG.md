@@ -4,7 +4,9 @@ All notable changes to angon_tooling. The format follows [Keep a Changelog](http
 versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
 version.
 
-## [Unreleased]
+## [0.11.0] - 2026-11-29
+Monorepo v1 (milestone M7a, ADR 0026): the services of one git repo are parts, each with its own specialist, rules,
+gate and contracts; parts of one git root work one after another.
 
 ### Added
 - Monorepo parts (ADR 0026, task #0169): a `repos[]` entry whose `path` is a subdir of a git repo is a part. Each
@@ -19,10 +21,20 @@ version.
   manifest (first level, or one level under a dir without one: `apps/*`, `packages/*`), `discover` lists them as
   `parts` (name, path, stack, guessed test command) and the wizard drafts them instead of the whole repo; the
   angon-adopt skill asks to confirm or drop each part.
+- Parts of one git root must have the same base branch (`repos[].base_branch`, else `conventions.base_branch`, else
+  `main`); a mismatch stops config load, naming the root and each part's base (task #0173).
+- README section "Monorepo" and an end-to-end test on a two-part monorepo: render, `next`, the part gate and a
+  contract between the parts (task #0173).
 
 ### Fixed
 - Monorepo parts got no git hooks and showed `MISSING` in the session status; `prs.refresh` looked for
   `project_dir/<name>` instead of the repo's path (task #0171).
+- Contracts between monorepo parts: `source` and `copy` were read from the git root instead of the part, so every
+  binding showed `missing` (task #0173).
+
+### Migration from 0.10.1
+No schema change. After updating, render. A config whose parts of one git root set different base branches no
+longer loads: give them one.
 
 ## [0.10.1] - 2026-11-24
 Fixes from the Opus review of M8 (task #0167), before the M7 tester pack: fewer generic proposals, nothing named in

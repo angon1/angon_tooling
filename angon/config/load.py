@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from angon.config.base import CONFIG_REL, WORK_DIRS, die
+from angon.contracts.check import base_branch
 from angon.contracts import registry
 from angon.tasks.gate import RESERVED
 from angon.tasks.store import git_root
@@ -120,8 +121,9 @@ CHECK_NAME_RE = re.compile(r"^[a-z][a-z0-9-]{0,30}$")
 
 
 def parts(project_dir, cfg):
-    """Monorepo parts (ADR 0026): stop on repo paths that are equal or nested; set each repo's derived
-    `git_root` (in memory only)."""
+    """Monorepo parts (ADR 0026): stop on repo paths that are equal or nested, or on parts of one git root with
+    different base branches (fresh-main and PRs use one base per root); set each repo's derived `git_root` (in
+    memory only)."""
     seen = []
     for r in cfg["repos"]:
         path = Path(r.get("path", r["name"])).parts
@@ -133,6 +135,14 @@ def parts(project_dir, cfg):
                     f"path of its own")
         seen.append((r["name"], path))
         r["git_root"] = git_root(project_dir, "/".join(path))
+    bases = {}
+    for r in cfg["repos"]:
+        bases.setdefault(r["git_root"], []).append((r["name"], base_branch(cfg, r["name"])))
+    for root, named in bases.items():
+        if len({base for _, base in named}) > 1:
+            die(f"parts of git root '{root}' have different base branches: "
+                f"{', '.join(f'{name} ({base})' for name, base in named)}; one git repo has one base branch, so "
+                f"set the same repos[].base_branch (or conventions.base_branch) on all of them")
 
 
 def close_checks(cfg):

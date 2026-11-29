@@ -157,6 +157,17 @@ Refs: ADR 0013 · task #0080 · task #0103
 - **WHEN** `contracts.py check` runs
 - **THEN** the status is `drift` and the exit code 1
 
+### Requirement: Contracts between monorepo parts
+Contract files SHALL be read relative to the repo's `path`, so a provider and a consumer can be parts of one git
+repo (ADR 0026): `source` and `copy` are paths inside the part, not inside the git root.
+Refs: ADR 0026 · task #0173
+
+#### Scenario: provider and consumer in one monorepo
+- **GIVEN** parts `mono-api` (`mono/apps/api`, provides `items` from `openapi.json`) and `mono-web`
+  (`mono/apps/web`, copy `api.json`) of git repo `mono`, both files equal on `main`
+- **WHEN** the binding check runs
+- **THEN** `items  mono-web` is `ok`; after a changed `apps/api/openapi.json` is committed it is `drift`
+
 ### Requirement: Contract state file
 The binding check SHALL be written to `.claude/angon/state/contracts.json` as `{written_at, base_shas: {repo: sha},
 contracts: {id: {consumers: {repo: status}}}}` (`base_shas`: the local base sha of every repo of a
