@@ -76,6 +76,13 @@ Refs: task #0178 · `tests/test_build_release.py`
 - **WHEN** the referenced-paths check runs
 - **THEN** it names `recipes/command-skill/README.md` and `recipes/mcp-skill/README.md`
 
+#### Scenario: tester archive to the first export
+- **GIVEN** the tester archive unpacked next to the bare shop fixture
+- **WHEN** the user runs `install.sh --preset recommended`, `apply-config`, `render`, `tasks.py new` and
+  `feedback export`
+- **THEN** the export has every `FORM_HEADINGS` section (the test logs the elapsed seconds), and a second install
+  with the same preset writes a byte-identical `.claude/angon.config.json` (task #0181)
+
 ### Requirement: Install and update from the archive
 An instance rendered from an unpacked release archive (no `.git` in `angon_tooling/`) SHALL work like one from a
 checkout. The session status and `doctor` report it stale as `angon_tooling <rendered version> → <VERSION>` when

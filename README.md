@@ -216,7 +216,7 @@ rm -rf angon_tooling.old
 ```
 Nothing of yours lives in `angon_tooling/` (your overrides are in `angon_local/`, and a guard blocks edits
 there), so replacing it loses nothing, and files upstream deleted do not linger. The session status says
-`angon_tooling 0.11.0 → 0.12.0` until you render; a git checkout says how many commits it moved. After a change to
+`angon_tooling 0.12.0 → 0.13.0` until you render; a git checkout says how many commits it moved. After a change to
 `.claude/angon.config.json` or `angon_local/`, run the same render. A new minor version can need config or
 `angon_local/` edits: read the CHANGELOG "Migration from ..." of the version first (a git checkout can pin a
 release tag: `git -C angon_tooling checkout vX.Y.Z`). Every generated file is recorded in `.claude/angon/manifest.json`. Files no longer produced (e.g. from a
@@ -242,6 +242,25 @@ What stays: `tasks/`, `notes/` (with `notes/angon_backup/`), `docs/` (also the s
 `.claude/angon/bin/envrun`), `CLAUDE.local.md` and `.claude/settings.local.json`. With the config kept,
 `./angon_tooling/install.sh` later installs again without questions. The last line of the output is the one step
 left to you, `rm -rf angon_tooling`: the tool never deletes itself.
+
+## Network
+angon sends no data to us or to any third party: no telemetry, and `/angon-feedback export` only writes a local
+file. Its outbound calls all go to services you configured, with your own credentials:
+
+| call | when | target |
+|---|---|---|
+| `git push`, `gh pr create` | git level `push` only | your remote |
+| `git fetch --prune` | `angon-get-fresh-main.sh` (`make fresh-main`) | your remote |
+| `gh pr list` | in the background, for the HUD and the session status | GitHub, read-only |
+| `gh pr view` | `tasks.py pr-state`, `prchecks` | GitHub, read-only |
+| `git ls-remote`, `git clone` | the setup script `setup_<project>.sh` | the remotes in your config |
+| `gh release download`, else `curl` | a setup script made from a release archive | the angon_tooling release |
+| TCP connect, DNS lookup | component `db`: is the database port open | your database (from your env) |
+| `curl` health probe | `make status` (component `ops`) | your local services |
+
+The HUD's usage numbers come from Claude Code's status line input, not from a request. Claude Code itself sends
+your conversation context to Anthropic, as always; that is outside angon. In the source repo,
+`tests/test_network_allowlist.py` pins every network import and every program angon starts.
 
 ## Components
 Each component in `components/<name>/` is self-contained and optional (`core` is always on); the config keys

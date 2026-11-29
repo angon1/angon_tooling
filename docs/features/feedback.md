@@ -47,6 +47,21 @@ Refs: task #0175
 - **WHEN** the user runs `feedback export`
 - **THEN** the file has at most 60,000 characters, keeps the newest entry and says `truncated: N entries`
 
+### Requirement: The beta issue form mirrors the export
+`scripts/make_beta_repo.py <dir>` (a dev script, not shipped) SHALL write the beta repo's issue form
+`.github/ISSUE_TEMPLATE/beta-feedback.yml` and `README.md` from `FORM_HEADINGS`, `QUESTIONS` and `PUBLIC_CHECK` in
+`angon/feedback.py`: one field per export section in the same order, "Your answers" pre-filled with the questions and
+required, and "Checklist" as the required checkbox "I reviewed the export; this repo is PUBLIC". The README and
+`TESTER.md` give the send steps (browser form, `gh issue create --body-file` run by the tester, a pull request over
+the issue limit). README and `TESTER.md` share one "Network" section. Decided by: project owner, 2026-11-29,
+task #0181.
+Refs: task #0181 · `tests/test_beta_repo.py`
+
+#### Scenario: a new export section
+- **GIVEN** a heading added to `FORM_HEADINGS`
+- **WHEN** the owner runs `make_beta_repo.py` again
+- **THEN** the form has a field with that label in the same position, and the export has the same `## ` heading
+
 ### Requirement: The network allowlist
 A test (`tests/test_network_allowlist.py`, AST walk over `angon/`) SHALL fail on any import of a network library
 (`socket` is allowed only in `angon/db/mcp.py`; `urllib.parse` everywhere), on any program started through

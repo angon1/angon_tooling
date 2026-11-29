@@ -8,6 +8,7 @@ import re
 import shutil
 import sys
 import tarfile
+import time
 
 import pytest
 
@@ -220,3 +221,29 @@ def test_export_setup_from_an_archive_downloads_the_release(dist, tmp_path):
     assert (tmp_path / "b/shop/angon_tooling/VERSION").is_file()
     url = f"https://github.com/angon1/angon_tooling/releases/download/v{VERSION}/{DEV}"
     assert log.read_text() == f"curl -fsSL -o {DEV} {url}\n"
+
+
+# Tester package end to end (task #0181)
+
+def test_tester_archive_end_to_end_and_the_same_preset_gives_the_same_config(dist, tmp_path):
+    """unpack → install.sh --preset recommended → apply-config + render → tasks.py new → feedback export; the elapsed
+    seconds go to e2e.log (S6, scripted half). A second install with the same preset writes the same config bytes."""
+    from angon.feedback import FORM_HEADINGS
+
+    start = time.monotonic()
+    root = installed(dist / TESTER, tmp_path / "a" / "shop")
+    run([sys.executable, str(root / ".claude/angon/bin/tasks.py"), "new", "--slug", "first-task", "--title",
+         "First task"], cwd=root)
+    angon_cli(root, "feedback", "export")
+    seconds = time.monotonic() - start
+    (tmp_path / "e2e.log").write_text(f"tester archive install to first export: {seconds:.1f} s\n")
+    print(f"e2e: {seconds:.1f} s ({tmp_path / 'e2e.log'})")
+
+    assert [p.name for p in (root / "tasks").glob("0001_*")] == ["0001_first_task"]
+    export = (root / "notes/angon_feedback_export.md").read_text()
+    assert re.findall(r"^## (.+)$", export, re.M) == list(FORM_HEADINGS)
+    assert f"- angon: {VERSION}" in export and "- first task created: " in export  # same second as install: none yet
+
+    other = installed(dist / TESTER, tmp_path / "b" / "shop")
+    config = ".claude/angon.config.json"
+    assert (other / config).read_bytes() == (root / config).read_bytes()

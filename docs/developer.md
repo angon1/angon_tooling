@@ -47,7 +47,7 @@ A hook imports only its own module, never `angon.render` or `angon.config`.
 2. Content by convention: `claude.md`, `skills/`, `agents/`, `rules/`, `settings.json`, `bin/` and `hooks/`
    (entry scripts: path bootstrap plus one call into `angon/`), `templates/` (every file declared). Details:
    README, "Components".
-3. Text needed only when another component is on goes in a `{{#other}}…{{/other}}` section.
+3. Text needed only when another component is on: a `{{#other}}…{{/other}}` section.
 4. Add it to exactly one package in `packages.json`; its `requires` must come earlier in the declaration order.
 5. Tests: logic in `tests/test_<area>.py`; update `tests/test_packages.py`; re-record the golden (below). The
    README components table gets a row.
@@ -60,13 +60,13 @@ Add `stacks/<name>.md` with frontmatter `description` and `tech_tokens` (matched
 - Suite: `uv run --no-project --python 3.13 --with pytest pytest -q tests`. The live-Postgres test of `dbmap`
   runs only with `ANGON_TEST_PG_URI` set to a throwaway database (it drops the `public` schema).
 - Matrix, the release gate (ADR 0002): `python3 scripts/test_matrix.py` (3.12, 3.13, 3.14).
-- Golden: `python3 scripts/golden.py record [shop|playground|tasks]` re-records the render text snapshots (default)
-  or the `tasks.py` golden; review the git diff.
+- Golden: `python3 scripts/golden.py record [shop|playground|tasks]` re-records the render snapshots (default) or
+  the `tasks.py` golden; review the diff.
 - Fixture: `python3 scripts/make_fixture.py <target> [--render | --bare]`.
 - Evals (real model usage): `python3 scripts/run_evals.py <scenario> --out DIR`; see
   [evals/README.md](../evals/README.md).
 
 ## Release
-`python3 scripts/build_release.py [--ref v<version>]` writes `dist/angon_tooling-<version>.tar.gz` (the `git
-archive`, without the `export-ignore` paths) and `-tester.tar.gz` (plus `TESTER.md`; `recommended` adds package
-`feedback`), each with a `.sha256`.
+`python3 scripts/build_release.py [--ref v<version>]` writes `dist/angon_tooling-<version>.tar.gz` (`git archive`
+minus `export-ignore` paths) and `-tester.tar.gz` (plus `TESTER.md`; `recommended` adds `feedback`), with `.sha256`
+files. `scripts/make_beta_repo.py <dir>`: beta repo issue form and README.

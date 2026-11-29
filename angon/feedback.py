@@ -17,13 +17,14 @@ SOURCES = ("human", "agent")
 EXPORT_REL = Path("notes/angon_feedback_export.md")
 CAP = 60_000  # GitHub caps an issue body at 65,536 characters
 TOOLING_ROOT = Path(__file__).resolve().parent.parent
-# The export's sections, in order. The single source of the beta issue form's headings (task #0181 writes the form).
+# The export's sections, in order: the single source of the beta issue form (scripts/make_beta_repo.py, task #0181).
 FORM_HEADINGS = ("Feedback entries", "Your answers", "Versions", "Install and usage", "Process numbers", "Patterns",
                  "Local changes", "Checklist")
 QUESTIONS = ("Nickname (not your real name)", "Weeks used, roughly how many sessions",
              "Minutes from download to your first task, and what stopped you", "Top three pains", "Blockers",
              "Top positives", "Would you keep using it, and why",
              "Rules or prompts you added (CLAUDE.local.md, angon_local/), and why")
+PUBLIC_CHECK = "I reviewed the export; this repo is PUBLIC"  # the form's required checkbox
 ENTRY_START = re.compile(r"^- \d{4}-\d\d-\d\d \[", re.M)
 
 
@@ -151,7 +152,7 @@ def build_export(project_dir):
         "Process numbers": block(_process(project_dir)),
         "Patterns": _patterns(pat),
         "Local changes": _local(project_dir, manifest),
-        "Checklist": ["- [ ] I reviewed the export; this repo is PUBLIC"],
+        "Checklist": [f"- [ ] {PUBLIC_CHECK}"],
     }
     tail = "".join(f"\n## {h}\n" + "\n".join(rest[h]) + "\n" for h in FORM_HEADINGS[1:])
     fb_head = ("## Feedback entries\n> REVIEW FIRST: written about your project; entries can name paths, clients and "

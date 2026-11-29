@@ -4,9 +4,21 @@ All notable changes to angon_tooling. The format follows [Keep a Changelog](http
 versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
 version.
 
-## [Unreleased]
+## [0.12.0] - 2026-11-29
+External tester package (milestone M7): release archives (dev and tester), install and update from an archive,
+`/angon-feedback` with a local export that is never sent, uninstall, angon tips, and the tester guide.
 
 ### Added
+- Tester guide `TESTER.md` (tester archive only, task #0181): what to do for 2-4 weeks, evaluation only, how to make,
+  review and send the export (the public beta repo's issue form, `gh issue create --body-file` run by the tester, or
+  a pull request), what to do when something leaked, local fixes allowed when blocking and logged, a grep self-check.
+- README section "Network" (the same in `TESTER.md`): angon sends no data to us or third parties; a table of every
+  outbound call (git and `gh` against your remotes, the setup script's clone or release download, the db port check,
+  local health probes); Claude Code itself talks to Anthropic.
+- `scripts/make_beta_repo.py <dir>` (dev script) writes the beta repo's issue form and README from `FORM_HEADINGS`,
+  `QUESTIONS` and `PUBLIC_CHECK` in `angon/feedback.py`, so form and export cannot drift (task #0181).
+- An end-to-end test from the tester archive: install, render, first task, export; two installs with the same
+  preset give byte-identical configs (task #0181).
 - angon tips (task #0180): render writes `.claude/angon/tips.mk` (component `core`): `make -f .claude/angon/tips.mk`
   prints one line per enabled component, `m=<component>` its skills with their triggers, its hooks and (ops) the
   project Makefile's targets. The seeded ops Makefile ends with `-include .claude/angon/tips.mk` (`make tips`;
