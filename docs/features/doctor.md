@@ -28,8 +28,10 @@ The doctor SHALL report each of these:
 - in each repo that gets the git hooks, a missing pre-push, commit-msg or pre-commit hook (absent, not angon's, or
   not executable), or `core.hooksPath` set (the hooks are inactive);
 - an `angon_local/` override whose upstream file changed since the last render;
-- a stale instance (tooling moved, config or `angon_local/` changed since the last render) or no render yet.
-Refs: task #0151
+- a stale instance (tooling moved, config or `angon_local/` changed since the last render) or no render yet;
+- a valid config that lacks keys the current version asks for (the same check as `angon.py init-step`), e.g.
+  after an update.
+Refs: task #0151, task #0197
 
 #### Scenario: unsupported Claude Code
 - **GIVEN** `claude --version` prints `2.2.0 (Claude Code)` and the tested range is 2.1–2.1
@@ -59,3 +61,11 @@ Refs: task #0151
 - **WHEN** the doctor runs
 - **THEN** it reports `the instance is stale: angon.config.json changed since the last render` with the fix
   "render, then restart the session"
+
+#### Scenario: config lacks keys the current version asks for
+- **GIVEN** a rendered instance whose config then lost a key the current version asks for (`language`)
+- **WHEN** the doctor runs
+- **THEN** it reports `the config lacks keys this angon version asks for: language` with the fix "run
+  `/angon-init` (or `angon.py init-step`), answer the missing keys in the draft, then apply-config, render and
+  restart the session", and the stale-instance fix says to answer the missing keys first instead of "render"
+- **AND** no draft is written

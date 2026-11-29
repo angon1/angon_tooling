@@ -14,6 +14,12 @@ from angon.render.context import load_stacks
 from angon.render.overlay import load_options, load_packages, use_local_overlay
 
 
+def missing_keys(raw, data):
+    """The asked options.json items of the enabled components that the raw config (as written) lacks."""
+    enabled = wizard.components_on(data, raw.get("packages", []), raw) | {"core"}
+    return options.missing(raw, load_options(data), enabled, data)
+
+
 def init_step(project_dir):
     """{"config": the file read (relative), "mode", "missing": [options.json items]}; writes the draft when the
     mode is not complete and there is none."""
@@ -29,8 +35,7 @@ def init_step(project_dir):
         raw = wizard.skeleton(project_dir, [wizard.repo_copy(r) for r in found if not r["empty"]])
     facts = bool(raw.get("project_description")) or any(r.get("description") for r in raw.get("repos") or [])
     mode = suggest_mode(config.exists() or facts, found, description_candidates(project_dir))
-    enabled = wizard.components_on(data, raw.get("packages", []), raw) | {"core"}
-    missing = options.missing(raw, load_options(data), enabled, data)
+    missing = missing_keys(raw, data)
     if mode == "init" and not missing:
         mode = "complete"
     if mode != "complete" and not draft.exists():
