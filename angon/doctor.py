@@ -1,8 +1,8 @@
 """`angon.py doctor` (task #0151): read-only diagnosis of a project_dir's instance, one fix line per problem.
 
 It composes the existing checks: the Claude Code version range of the session status, apply-config's validation of
-the installed config, the git hooks render installs, render's outdated-override check and the session status's
-stale-instance check. Server-side branch protection (L3) is not checked here.
+the installed config, init-step's missing-keys check (keys a newer version asks for), the git hooks render
+installs, render's outdated-override check and the session status's stale-instance check. Server-side branch protection (L3) is not checked here.
 """
 import contextlib
 import io
@@ -10,12 +10,15 @@ import json
 from pathlib import Path
 
 from angon.config.base import CONFIG_REL, DRAFT_REL, LOCAL_DIR, MANIFEST_REL
+from angon.config.init_step import missing_keys
 from angon.render.commands import validate_config
 from angon.render.githooks import missing_git_hooks
-from angon.render.overlay import outdated_overrides
+from angon.render.overlay import load_packages, outdated_overrides
 from angon.status import TESTED_CLAUDE_CODE, stale_reasons, untested_claude_code
 
 RENDER = "python3 angon_tooling/scripts/angon.py render"
+INIT = ("run `/angon-init` (or `python3 angon_tooling/scripts/angon.py init-step`), answer the missing keys in "
+        f"{DRAFT_REL}, then apply-config, render and restart the Claude Code session")
 
 
 def quiet(fn, *args):
@@ -44,8 +47,13 @@ def findings(project_dir):
                     f"{DRAFT_REL}` and render"))
     manifest_path = project_dir / MANIFEST_REL
     manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
+    missing = []
     if validated:
         cfg, _, enabled = validated
+        missing = missing_keys(json.loads((project_dir / CONFIG_REL).read_text()), load_packages())
+        if missing:
+            keys = [m["key"] + (f" ({m['repo']})" if "repo" in m else "") for m in missing]
+            out.append((f"the config lacks keys this angon version asks for: {', '.join(keys)}", INIT))
         for path, name in missing_git_hooks(cfg, enabled, project_dir):
             if name is None:
                 out.append((f"{path}: core.hooksPath is set, so the angon git hooks are inactive there",
@@ -59,7 +67,9 @@ def findings(project_dir):
     if not manifest:
         out.append(("the instance was never rendered", f"run `{RENDER}`"))
     for reason in stale_reasons(str(project_dir), manifest):
-        out.append((f"the instance is stale: {reason}", f"run `{RENDER}`, then restart the Claude Code session"))
+        fix = ("answer the missing config keys first (see above), then render and restart the Claude Code session"
+               if missing else f"run `{RENDER}`, then restart the Claude Code session")
+        out.append((f"the instance is stale: {reason}", fix))
     return out
 
 

@@ -100,6 +100,13 @@ class Smoke:
         check((self.proj / "notes/angon.config.draft.json").is_file(), "no notes/angon.config.draft.json")
 
     def render(self):
+        """Answer the facts /angon-init asks (install.sh leaves them empty), then apply and render."""
+        draft = self.proj / "notes/angon.config.draft.json"
+        raw = json.loads(draft.read_text())
+        raw["project_description"] = "Smoke test project."
+        for repo in raw["repos"]:
+            repo.update(description="The app.", test_command="python3 -m pytest")
+        draft.write_text(json.dumps(raw, indent=2))
         self.angon("apply-config", "notes/angon.config.draft.json")
         self.angon("render")
 

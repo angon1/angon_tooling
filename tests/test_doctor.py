@@ -31,7 +31,7 @@ def doctor(project, version="2.1.400"):
 def healthy(tmp_path):
     project = Project(tmp_path)
     git_repo(tmp_path / "svc-api", {"a.txt": "x\n"})
-    project.config(components=["core", "git-guard", "tasks"], repos=[REPO])
+    project.config(components=["core", "git-guard", "tasks"], repos=[REPO], conventions={"git": "commit"})
     project.angon("render")
     return project
 
@@ -83,7 +83,8 @@ def test_outdated_override(tmp_path):
     local = tmp_path / "angon_local" / rel
     local.parent.mkdir(parents=True)
     local.write_text("# local copy\n")
-    project.config()
+    git_repo(tmp_path / "svc-api", {"a.txt": "x\n"})
+    project.config(repos=[REPO], conventions={"git": "commit"})
     project.angon("render")
     manifest_path = tmp_path / ".claude/angon/manifest.json"
     manifest = json.loads(manifest_path.read_text())
@@ -97,6 +98,21 @@ def test_stale_instance(healthy):
     path = healthy.root / ".claude/angon.config.json"
     path.write_text(json.dumps({**json.loads(path.read_text()), "project_description": "Changed."}))
     assert_one_finding(doctor(healthy), "angon.config.json changed since the last render")
+
+
+def test_config_lacks_keys_this_version_asks_for(healthy):
+    """After an update (W2): a key the new version asks for is missing; the stale fix points at init, not render."""
+    path = healthy.root / ".claude/angon.config.json"
+    cfg = json.loads(path.read_text())
+    del cfg["language"]
+    path.write_text(json.dumps(cfg))
+    proc = doctor(healthy)
+    assert proc.returncode == 1 and proc.stdout.startswith("angon doctor: 2 problem(s)"), proc.stdout
+    assert "- the config lacks keys this angon version asks for: language\n" in proc.stdout
+    assert "`/angon-init` (or `python3 angon_tooling/scripts/angon.py init-step`)" in proc.stdout
+    stale_fix = proc.stdout.split("the instance is stale")[1]
+    assert "answer the missing config keys first" in stale_fix and "restart the Claude Code session" in stale_fix
+    assert not (healthy.root / "notes/angon.config.draft.json").exists()
 
 
 def test_stale_tooling_is_its_commit_in_a_checkout_and_its_version_in_an_archive(tmp_path):
