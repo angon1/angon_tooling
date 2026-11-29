@@ -34,8 +34,9 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
             --contract / --contract-ref replace the key ('' removes it); a frozen contract hash cannot be removed)
   tasks.py test 0002 [--repo api] [--check test|lint|<close_check>]
            runs the repo's configured commands verbatim (default test and lint of every task repo) and records each
-           run in task.json (test_runs: repo, check, cmd, head_sha, tree of the working tree, ok, at), one line
-           under the memo's ## Tests and the output in logs/test_<alias>_<check>.log; prints {"runs", "ok"};
+           run in task.json (test_runs: repo, check, cmd, head_sha, tree of the working tree, ok, at, env:
+           VIRTUAL_ENV or CONDA_PREFIX when set), one line under the memo's ## Tests and the output in
+           logs/test_<alias>_<check>.log; prints {"runs", "ok"};
            exit 1 when a run is red (ADR 0017)
   tasks.py close 0002 [--additive items --reason "..."] [--skip CHECK --reason "..."]
            the one way to done (ADR 0013, 0017): an abandoned task is refused; a branch repo on its task branch

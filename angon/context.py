@@ -14,6 +14,8 @@ import json
 import os
 import sys
 
+from angon.sessions import safe_id
+
 DEFAULT_WARN_AT = (200_000, 400_000)
 BLIND_AT_BYTES = 1_000_000
 USAGE_KEYS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens")
@@ -52,7 +54,7 @@ def context_tokens(transcript_path):
 
 
 def state_file(project_dir, session_id):
-    return os.path.join(project_dir, ".claude/angon/state", f"handoff_{session_id}.json")
+    return os.path.join(project_dir, ".claude/angon/state", f"handoff_{safe_id(session_id)}.json")
 
 
 def say_blind(state_dir, state_file):

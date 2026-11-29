@@ -125,9 +125,11 @@ table gets no branch: work on its base branch. A task whose repos are all trunk 
   sequence, provider first (its committed source is what the consumer copies), unless the task has
   `contract_ref` for that contract.
 - Each subagent's final report lands in `tasks/<task>/reports/<alias>_<n>.md` (a SubagentStop hook; other agents:
-  `<agent_type>_<n>.md` while one task is in progress). Read it there and link it in the memo; do not retell it.
+  `<agent_type>_<n>.md`). The hook finds the task by the task dir the brief names, so **every brief names
+  `tasks/<dir>/`** (a specialist without it: the task on its repo's branch). Read the report there and link it in the
+  memo; do not retell it.
 - Keep all scratch work in the task dir (`scripts/`, `logs/`, `tmp/`).
-- Log progress briefly in `memo.md`. As you go, record what you touch:
+- Log progress briefly in `memo.md` after every step, and log each subagent launch there (what, for which step) before waiting on it. As you go, record what you touch:
   `python3 .claude/angon/bin/tasks.py update <id> --touch <repo/path> ...`
 
 ## 6. Test
@@ -145,12 +147,13 @@ What you do without asking follows each repo's `git` level ("Git rules" in CLAUD
   repo's level on that form (`cd <repo> && git push` follows the strictest level of all repos).
 - Stage only files belonging to this task. Never commit tooling files; task dirs, notes and docs only where the
   Layout says they are tracked (that repo's git rules apply).
-- **PR:** one per git root (`branch_dirs`), `gh pr create --base {{base_branch}}` from the task branch, body = the memo's goal, what changed,
-  tests. Base it on another task's branch (a stacked PR) only after telling the user that merging the child
+- **PR:** one per git root (`branch_dirs`), body = the memo's goal, what changed, tests. project_dir is not a git repo and `gh` has no `-C`
+  (`-R` alone fails there with "not a git repository"): run `cd <repo_path> && gh pr create --base {{base_branch}} --head <branch> --title "..." --body-file <file>`. Base it on another task's branch (a stacked PR) only after telling the user that merging the child
   merges it into the parent branch, not into {{base_branch}}; prefer merging the parent first, then retarget.
 - **CI:** wait for the checks with `.claude/angon/bin/prchecks <repo_path> <pr>` (polls up to 110 s, exit 2 = still pending: run it again; `gh pr checks
-  --watch` is not reliable). Failed checks are part of the task: read the log (`gh run view --log-failed`),
-  fix, push again.
+  --watch` is not reliable). Failed checks are part of the task: read the log (`gh run view -R <owner/repo> --log-failed`),
+  fix, push again. Read-only `gh` calls accept `-R` from project_dir. Checks that never run or stay pending
+  (no workflow, Actions minutes exhausted): report it once in the reply and move on; no polling loop.
 - Always put the PR URL(s) in your reply to the user, with the check result.
 - `gh pr edit --body-file` can fail on the "Projects (classic)" deprecation; use
   `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -F body=@<file>` instead.

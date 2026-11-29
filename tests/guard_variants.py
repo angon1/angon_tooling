@@ -621,6 +621,18 @@ TMP_GUARD_ROWS = [
     GuardRow("TMP38", "Bash", {"command": "ls a; cd /var/tmp"}, "block"),
     GuardRow("TMP39", "Bash", {"command": "touch \"$(dirname /tmp/x)/y\""}, "block"),
     GuardRow("TMP40", "Bash", {"command": "x=/tmp/a; touch $x"}, "block"),
+    # a shell keyword before the program (task 0195): the program after it decides
+    GuardRow("TMP41", "Bash", {"command": f"until grep -q done /tmp/claude-{os.getuid()}/-proj/s1/tasks/b1.output; "
+                                          "do sleep 5; done"}, "allow"),
+    GuardRow("TMP42", "Bash", {"command": f"while ! tail -n 1 /tmp/claude-{os.getuid()}/x | grep -q ok; do sleep 5; done"},
+             "allow"),
+    GuardRow("TMP43", "Bash", {"command": f"if ! cat /tmp/claude-{os.getuid()}/x; then echo no; fi"}, "allow"),
+    GuardRow("TMP44", "Bash", {"command": "if true; then echo x > /tmp/y; fi"}, "block"),
+    GuardRow("TMP45", "Bash", {"command": "while true; do cp a /tmp/b; done"}, "block"),
+    GuardRow("TMP46", "Bash", {"command": f"until cat /tmp/claude-{os.getuid()}/x > /tmp/claude-{os.getuid()}/y; do :; done"},
+             "block"),
+    GuardRow("TMP47", "Bash", {"command": "if mktemp -d; then :; fi"}, "block"),
+    GuardRow("TMP48", "Bash", {"command": "! touch /tmp/x"}, "block"),
 ]
 
 TOOLING_GUARD_ROWS = [

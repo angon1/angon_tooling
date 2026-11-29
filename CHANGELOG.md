@@ -4,6 +4,49 @@ All notable changes to angon_tooling. The format follows [Keep a Changelog](http
 versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
 version.
 
+## [0.12.3] - 2026-11-29
+Beta fixes from the feedback log triage (task #0191).
+
+### Added
+- doctor reports a valid config that lacks keys the current version asks for (the same check as `angon.py
+  init-step`), e.g. after an update, with the fix: answer the missing keys (`/angon-init`), apply-config, render,
+  restart the session (task #0197).
+- The test record (`task.json` `test_runs` and the memo's Tests line) names the env the run used: `env`, the path in
+  `VIRTUAL_ENV`, else `CONDA_PREFIX`, when one is set; no other env value is recorded (ADR 0017 note, task #0215).
+- A test that every `angon_tooling/<path>` named in a rendered prompt exists in the source tree (task #0134).
+
+### Changed
+- `/angon-new-task` step 7: the PR is created with `cd <repo_path> && gh pr create --base <base> --head <branch>`
+  (project_dir is not a git repo; `gh -R` alone failed there); checks that never run or stay pending are reported
+  once, no polling loop. Step 5: log each subagent launch in the memo and update the memo after every step
+  (task #0198).
+- README Updating: restart the Claude Code session after the render; a running session keeps the old skills and
+  hooks (task #0197).
+
+### Fixed
+- Specialist report capture (ADR 0018 and 0020 amended, task #0194): the report goes to the in-progress task whose
+  dir (`tasks/<dir>/`) the brief names; a specialist whose brief names none goes to the task on its repo's branch,
+  also with 2+ in-progress tasks on one repo (was: nothing written). Other subagents are captured only through
+  their brief (the "one task in progress" fallback is gone). A stop while waiting on a background run is no longer
+  blocked by the format gate (only handback text is gated) and is written only while that agent has no report yet,
+  so the later handback is captured as the report.
+- tmp-guard skips a leading shell keyword (`if`, `while`, `until`, `do`, `!`, ...): `until grep -q done
+  /tmp/claude-<uid>/.../x.output; do sleep 5; done` passes like the bare `grep`; a write after a keyword stays
+  blocked (task #0195).
+- The specialist brief says to wait for a background `tasks.py test` completion notification and never to poll it
+  with pgrep/ps loops (task #0195).
+- `session_status` without a session id no longer warns about the caller's own session as "another
+  coordinator session" (task #0196).
+- The handoff state file name uses the shared session id sanitizer (`sessions.safe_id`): a `session_id` with path
+  separators or `..` can no longer leave the state dir (task #0138).
+
+### Migration from 0.12.2
+No schema change. Update the tooling, re-render (`/angon-init --regenerate`), then restart the Claude Code session:
+the new report capture, tmp-guard and skills load only on restart. Run doctor to see config keys this version asks
+for. Name the task dir `tasks/<dir>/` in every subagent brief so its report lands in that task: a general-purpose
+(or other non-specialist) agent whose brief names none is not captured; a specialist without it goes to the task on
+its repo's branch.
+
 ## [0.12.2] - 2026-11-29
 README for new users (task #0189).
 

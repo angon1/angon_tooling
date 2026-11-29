@@ -22,9 +22,9 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0015 | [Hard checks over prompt rules: the M4 coverage table](0015-hard-checks-over-prompt-rules.md) | accepted | 2026-11-19 |
 | 0016 | [Contract model amendments: spanning tasks and a missing `contract_ref`](0016-contract-model-amendments.md) | accepted | 2026-11-19 |
 | 0017 | [Close gate: recorded check runs at the branch tree](0017-close-gate-recorded-check-runs-at-the-branch-tree.md) | accepted, amended by 0018, extended by 0019 | 2026-11-19 |
-| 0018 | [Specialist report capture: SubagentStop hook, close check `report`](0018-specialist-report-capture.md) | accepted, extended by 0020 | 2026-11-19 |
+| 0018 | [Specialist report capture: SubagentStop hook, close check `report`](0018-specialist-report-capture.md) | accepted, extended by 0020, amended by #0194 | 2026-11-19 |
 | 0019 | [Commit gate: the pre-commit hook requires the green record of ADR 0017](0019-commit-gate-pre-commit-hook-requires-the-green-record.md) | accepted | 2026-11-20 |
-| 0020 | [Report format gate: SubagentStop blocks a specialist report off the format once](0020-report-format-gate.md) | accepted | 2026-11-20 |
+| 0020 | [Report format gate: SubagentStop blocks a specialist report off the format once](0020-report-format-gate.md) | accepted, amended by #0194 | 2026-11-20 |
 | 0021 | [packages.json and config schema 3: packages, presets, components, stacks, tech](0021-packages-json-and-config-schema-3.md) | accepted, extended by 0023 | 2026-11-22 |
 | 0022 | [A disabled component leaves nothing: component sections and the `state` key](0022-disabled-component-leaves-nothing.md) | accepted, extended by 0023 | 2026-11-22 |
 | 0023 | [The install wizard is the config source; /angon-init checks completeness](0023-install-wizard-is-the-config-source.md) | accepted | 2026-11-23 |

@@ -288,7 +288,7 @@ def status(project_dir, session_id=None, source=None):
         lines.append(planned)
     lines += standing_order_lines(project_dir)
     sessions.touch(project_dir, session_id)
-    other = sessions.warning(project_dir, session_id) if source != "clear" else None  # after /clear: our old id
+    other = sessions.warning(project_dir, session_id) if session_id and source != "clear" else None  # no id: cannot tell ours from others; after /clear: our old id
     if other:
         lines.append(other)
     try:

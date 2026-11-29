@@ -4,8 +4,9 @@ reads it back (gate `report` row).
 File: tasks/NNNN_slug/reports/<prefix>_<n>.md, prefix = the repo alias for `angon-<alias>-specialist`, else the
 agent_type; n counts up from 1 and a file is never overwritten, except a blocked one by its re-stop. Content: a header
 written here (agent, repo, branch, head, dirty, captured, source; `format: off (...)` on a blocked report), a `---`
-line, then the agent's text verbatim. A specialist's report off the format (REPORT_HEADINGS) on an implementation stop
-is written, then blocked once (ADR 0020, task #0114).
+line, then the agent's text verbatim. A specialist's handback report off the format (REPORT_HEADINGS) on an
+implementation stop is written, then blocked once (ADR 0020, task #0114). The task: the one the agent's brief names,
+else for a specialist by repo and branch (task #0194).
 """
 import datetime as dt
 import json
@@ -60,6 +61,28 @@ def report_text(event: dict) -> tuple[str, str] | None:
     return (last, "last_message") if last and last.strip() else None
 
 
+def brief_text(event: dict) -> str:
+    """The agent's brief: the text of the first user message in agent_transcript_path, "" without one. A resumed
+    agent's transcript may start with a notification instead (then no task dir is named)."""
+    try:
+        with open(event.get("agent_transcript_path") or "") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                    if e.get("type") != "user":
+                        continue
+                    content = (e.get("message") or {}).get("content")
+                except (ValueError, AttributeError):
+                    continue
+                if isinstance(content, str):
+                    return content
+                return "\n".join(c.get("text", "") for c in content or []
+                                 if isinstance(c, dict) and c.get("type") == "text")
+    except OSError:
+        pass
+    return ""
+
+
 def in_progress(tasks_root: Path) -> list:
     """[(task dir, meta)] of the work tasks in progress, lowest id first."""
     out = []
@@ -70,25 +93,36 @@ def in_progress(tasks_root: Path) -> list:
     return out  # task_dirs is in id order
 
 
-def target(tasks_root: Path, cfg: dict, agent_type: str):
-    """Where a report of agent_type goes: (task dir, file prefix, repo name or None). A specialist maps by alias to
-    the single in-progress work task with that repo; any other type (not in SKIP_TYPES) to the single in-progress
-    work task of the project. No target: a str naming why (a specialist: shown as a warning) or None (silent)."""
+def target(tasks_root: Path, cfg: dict, agent_type: str, brief: str = ""):
+    """Where a report of agent_type goes: (task dir, file prefix, repo name or None). Any agent (not in SKIP_TYPES)
+    whose brief names exactly one in-progress work task dir (`tasks/<dir>`) goes there; other agents go nowhere. A
+    specialist (repo by alias) otherwise goes to the in-progress work task with that repo, among several the one whose
+    branch the repo is on. No target: a str naming why (a specialist: shown as a warning) or None (silent)."""
     if not agent_type or agent_type in SKIP_TYPES:
         return None
     tasks = in_progress(tasks_root)
+    named = [d for d, _ in tasks if re.search(rf"tasks/{re.escape(d.name)}(?![\w-])", brief)]
     m = SPECIALIST_RE.match(agent_type)
     if not m:
-        return (tasks[0][0], re.sub(r"[^\w.-]", "_", agent_type), None) if len(tasks) == 1 else None
+        return (named[0], re.sub(r"[^\w.-]", "_", agent_type), None) if len(named) == 1 else None
     repo = repo_names(cfg).get(m.group(1))
     if not repo:
         return f"no repo with alias {m.group(1)}"
-    hits = [(d, meta) for d, meta in tasks if repo in (meta.get("repos") or [])]
-    if len(hits) != 1:
-        return (f"{len(hits) or 'no'} work task{'s' * (len(hits) > 1)} in progress with repo {repo}"
-                + (f" ({', '.join(meta['id'] for _, meta in hits)})" if hits else ""))
-    alias = next((r.get("alias") or r["name"] for r in cfg.get("repos", []) if r["name"] == repo), repo)
-    return hits[0][0], alias, repo
+    entry = next(r for r in cfg.get("repos", []) if r["name"] == repo)
+    alias = entry.get("alias") or repo
+    if len(named) == 1:
+        return named[0], alias, repo
+    hits = [d for d, meta in tasks if repo in (meta.get("repos") or [])]
+    if not hits:
+        return f"no work task in progress with repo {repo}"
+    if len(hits) == 1:
+        return hits[0], alias, repo
+    on = _git(tasks_root.parent / (entry.get("path") or repo), "rev-parse", "--abbrev-ref", "HEAD")
+    mine = [d for d, meta in tasks if d in hits and meta.get("branch") == on]
+    if len(mine) == 1:
+        return mine[0], alias, repo
+    return (f"{len(hits)} work tasks in progress with repo {repo} ({', '.join(dir_id(d) for d in hits)}), "
+            f"{len(mine) or 'none'} on its branch {on}")
 
 
 def _git(path: Path, *args) -> str | None:
@@ -155,14 +189,15 @@ def code_changed(repo_dir: Path, head: str | None, dirty: str, prev_head: str | 
 
 def capture(project_dir: Path, event: dict) -> tuple[Path | None, str | None, str | None]:
     """Write the report of a SubagentStop event. Returns (written path or None, warning or None, block reason or
-    None). A specialist's implementation stop (code_changed) with a report off the format is written with a
+    None). A stop without a handback is written only while this agent has no report yet, and is never gated. A
+    specialist's implementation stop (code_changed) with a handback report off the format is written with a
     `format: off (...)` header line, then blocked once (the reason goes back to the agent; a block that does not
     resume it still leaves the report on disk). The re-stop (`stop_hook_active`) of the same agent overwrites that
     file: as-is with a warning when still off (ADR 0020, task #0114)."""
     agent_type = event.get("agent_type") or ""
     cfg = json.loads((project_dir / ".claude/angon.config.json").read_text()) \
         if (project_dir / ".claude/angon.config.json").exists() else {}
-    where = target(project_dir / "tasks", cfg, agent_type)
+    where = target(project_dir / "tasks", cfg, agent_type, brief_text(event))
     if not isinstance(where, tuple):
         return None, where and f"{agent_type}: {where}; report not saved", None
     task_dir, prefix, repo = where
@@ -175,6 +210,8 @@ def capture(project_dir: Path, event: dict) -> tuple[Path | None, str | None, st
     fields = [("agent", f"{agent_type} (agent_id {event.get('agent_id') or '?'})")]
     problems, block, blocked = [], None, None
     prev = numbered(folder, prefix)
+    if source != "handback" and any(header(p).get("agent") == fields[0][1] for _, p in prev):
+        return None, None, None  # a mid-work stop (e.g. waiting on a background run) after this agent's report
     if event.get("stop_hook_active") and prev and header(prev[0][1]).get("format", "").startswith("off") \
             and header(prev[0][1]).get("agent") == fields[0][1]:
         blocked, prev = prev[0][1], prev[1:]  # the re-stop replaces its blocked report
@@ -185,7 +222,7 @@ def capture(project_dir: Path, event: dict) -> tuple[Path | None, str | None, st
         fields += [("repo", repo), ("branch", _git(path, "rev-parse", "--abbrev-ref", "HEAD") or "?"),
                    ("head", head or "?"), ("dirty", dirty)]
         base = None if repo in trunk_repos(cfg) else base_branch(cfg, repo)
-        if code_changed(path, head, dirty, prev and header(prev[0][1]).get("head"), base):
+        if source == "handback" and code_changed(path, head, dirty, prev and header(prev[0][1]).get("head"), base):
             required = required_headings(cfg, repo, enabled_components(project_dir))
             problems = format_problems(text, required)
             if problems and not event.get("stop_hook_active"):

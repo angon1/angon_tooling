@@ -248,6 +248,7 @@ release tag: `git -C angon_tooling checkout vX.Y.Z`). Every generated file is re
 disabled component) are removed. Pre-existing files are never overwritten silently: `render` refuses, and
 `--adopt` backs them up to `notes/angon_backup/` first. Your own overrides go in `.claude/settings.local.json`
 and `CLAUDE.local.md`, which are never touched.
+Restart the Claude Code session after the render: a running session keeps the old skills and hooks until then.
 
 ## Uninstall
 Run from project_dir:

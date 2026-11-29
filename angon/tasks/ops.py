@@ -2,6 +2,7 @@
 rebuild), plus the composed reads `next` and `show`. Each returns the dict the CLI prints; a refusal raises
 TaskError before anything is written."""
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -386,7 +387,8 @@ def test_task(tasks_root, project_dir, task, repo=None, check_name=None):
     test | lint | a close_check) and record each run in test_runs plus one line under the memo's ## Tests. The tree
     and HEAD are taken before a run; the commands run without task_lock (they can be slow). Full output goes to
     the task's logs/test_<alias>_<check>.log. Returns {"runs": [record + log + summary (+ tail when red)], "ok": all
-    green}; summary: the last 3 non-empty output lines (the runner's counts line)."""
+    green}; summary: the last 3 non-empty output lines (the runner's counts line). With VIRTUAL_ENV or CONDA_PREFIX
+    set in the process env, the record and the memo line name it as `env` (that path only, no other env value)."""
     d = find_task(tasks_root, task)
     meta = read_meta(d) or {}
     cfg = load_config(project_dir)
@@ -416,6 +418,8 @@ def test_task(tasks_root, project_dir, task, repo=None, check_name=None):
         log.write_text(proc.stdout + proc.stderr)
         rec = {"repo": name, "check": c, "cmd": cmd, "head_sha": head, "tree": tree, "ok": proc.returncode == 0,
                "at": now()}
+        if tool_env := os.environ.get("VIRTUAL_ENV") or os.environ.get("CONDA_PREFIX"):
+            rec["env"] = tool_env
         lines = (proc.stdout + proc.stderr).splitlines()
         out = {**rec, "log": str(log.relative_to(project_dir)),
                "summary": "\n".join([x for x in lines if x.strip()][-3:])}
@@ -428,7 +432,8 @@ def test_task(tasks_root, project_dir, task, repo=None, check_name=None):
         write_meta(d, meta)
         append_to_section(d, "Tests", [
             f"- {rec['at'][:16].replace('T', ' ')} tasks.py test: {rec['repo']} {rec['check']} "
-            f"{'OK' if rec['ok'] else 'FAILED'} at {rec['head_sha'][:7]} — `{rec['cmd']}`" for rec, _ in runs])
+            f"{'OK' if rec['ok'] else 'FAILED'} at {rec['head_sha'][:7]} — `{rec['cmd']}`"
+            + (f" in env `{rec['env']}`" if rec.get("env") else "") for rec, _ in runs])
     return {"runs": [out for _, out in runs], "ok": all(rec["ok"] for rec, _ in runs)}
 
 
