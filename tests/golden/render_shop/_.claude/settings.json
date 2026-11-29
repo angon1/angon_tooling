@@ -58,6 +58,16 @@
           }
         ]
       }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/angon/hooks/session_status.py\""
+          }
+        ]
+      }
     ]
   },
   "permissions": {

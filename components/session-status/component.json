@@ -1,5 +1,5 @@
 {
-  "description": "SessionStart hook: compact status at session start — in-progress tasks, repo branches/cleanliness, stale database maps, stale tooling instance.",
+  "description": "SessionStart hook: compact status at session start — in-progress tasks, repo branches/cleanliness, stale database maps, stale tooling instance; SessionEnd clears the session heartbeat.",
   "requires": ["tasks"],
   "state": ["sessions/*"]
 }

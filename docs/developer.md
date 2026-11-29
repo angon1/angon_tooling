@@ -22,6 +22,7 @@ What lives where, and how to add a component or a stack. Layout rationale: ADR
 | `README.md` | user guide |
 | `CHANGELOG.md` | changes |
 | `VERSION` | the bare version |
+| `LICENSE` | MIT |
 | `BACKLOG.md` | ideas and planned work |
 | `.github/` | CI workflow (not the gate) |
 | `.gitignore` | `__pycache__/`, `*.pyc`, `dist/` |
@@ -60,8 +61,8 @@ Add `stacks/<name>.md` with frontmatter `description` and `tech_tokens` (matched
 - Suite: `uv run --no-project --python 3.13 --with pytest pytest -q tests`. The live-Postgres test of `dbmap`
   runs only with `ANGON_TEST_PG_URI` set to a throwaway database (it drops the `public` schema).
 - Matrix, the release gate (ADR 0002): `python3 scripts/test_matrix.py` (3.12, 3.13, 3.14).
-- Golden: `python3 scripts/golden.py record [shop|playground|tasks]` re-records the render snapshots (default) or
-  the `tasks.py` golden; review the diff.
+- Golden: `python3 scripts/golden.py record [shop|playground|tasks]` re-records render snapshots or the
+  `tasks.py` golden.
 - Fixture: `python3 scripts/make_fixture.py <target> [--render | --bare]`.
 - Evals (real model usage): `python3 scripts/run_evals.py <scenario> --out DIR`; see
   [evals/README.md](../evals/README.md).

@@ -60,11 +60,18 @@ Fill in `angon_tooling/components/core/templates/project_description.md` (same s
 replaced, the instruction paragraph removed). Show the user the path and a 5-line summary; apply their edits.
 
 ## 6. Scaffold
-1. Create each repo locally: `git init -b <base branch> <repo-name>` (in project_dir).
+1. Create each repo locally with a first commit on the base branch (in project_dir), so the first task has a
+   base to branch from and a PR target:
+   ```
+   git init -b <base branch> <repo-name>
+   printf '# <repo-name>\n\n<one-line purpose>\n' > <repo-name>/README.md
+   git -C <repo-name> add README.md && git -C <repo-name> commit -m "Initial commit with README"
+   ```
+   The git guard allows the first commit of a new repo; later commits go to task branches.
 2. Create remotes **only if the user explicitly asks** (`gh repo create <name> --private --source <dir>`).
-   Never push without an ask.
+   Never push without an ask: the base branch is pushed by the user (`! git -C <repo-name> push -u origin <base branch>`).
 3. Write the repos (name, path, stacks) and the project description into `notes/angon.config.draft.json`, then
    read `.claude/skills/angon-init/SKILL.md` and continue at its step 2, with `notes/project_description.md` as
    the source of the facts. init-step lists only what is still open.
 4. In the final report, after the restart note, offer to plan the first work with
-   `/angon-plan-tasks notes/project_description.md` (skeleton + MVP) once Claude has been restarted.
+   `/angon-plan-tasks --roadmap notes/project_description.md` (skeleton + MVP) once Claude has been restarted.

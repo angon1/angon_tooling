@@ -22,7 +22,7 @@ IGNORED = ("tests/", "fixtures/", "evals/", "dist/", "docs/baselines/", "docs/de
            "docs/architecture.md", "docs/developer.md", "docs/release.md",
            "BACKLOG.md", ".github/", "scripts/golden.py", "scripts/make_fixture.py", "scripts/run_evals.py",
            "scripts/test_matrix.py", "scripts/build_release.py", "scripts/smoke_release.py", ".gitattributes")
-KEPT = ("recipes/", "docs/how-to/", "docs/features/", "stacks/", "CHANGELOG.md", "options.json", "packages.json",
+KEPT = ("LICENSE", "recipes/", "docs/how-to/", "docs/features/", "stacks/", "CHANGELOG.md", "options.json", "packages.json",
         "install.sh", "uninstall.sh", "scripts/angon.py", "angon/", "components/")
 REF = re.compile(r"angon_tooling/([\w./-]*[\w/])")
 

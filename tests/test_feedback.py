@@ -126,8 +126,22 @@ def test_the_export_carries_the_numbers(seeded):
     assert "- [ ] I reviewed" in section(text, "Checklist")
 
 
-def test_feedback_before_the_install_is_left_out(seeded):
-    assert "before the install" not in feedback.build_export(seeded)
+def test_feedback_before_the_install_is_left_out_with_a_count(seeded):
+    """Review M7 §6 (task #0187): not dropped without a word; no line when nothing is left out."""
+    fb = section(feedback.build_export(seeded), "Feedback entries")
+    assert "2026-10-15" not in fb and "left out: 1 entries dated before the install" in fb
+    write(seeded, "notes/angon_feedback.md", "- 2026-11-02 [hook] after\n")
+    assert "left out" not in feedback.build_export(seeded)
+
+
+def test_process_numbers_count_severity_and_source(seeded):
+    """Task #0187: entries without `(severity, source)` (the agent rule's form) count as unknown."""
+    feedback.add_entry(seeded, ["skill"], "blocker", "human", "x", today="2026-11-04")
+    feedback.add_entry(seeded, ["hook"], "minor", "agent", "y", today="2026-11-04")
+    text = feedback.build_export(seeded)
+    fb = json.loads(re.search(r"```json\n(.*?)```", section(text, "Process numbers"), re.S).group(1))["outcome"]["feedback"]
+    assert fb["by_severity"] == {"blocker": 1, "minor": 1, "unknown": 3}
+    assert fb["by_source"] == {"human": 1, "agent": 1, "unknown": 3}
 
 
 def test_privacy_seeded_strings_appear_only_in_the_feedback_section(seeded):

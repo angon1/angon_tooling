@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SessionStart hook: print a compact project status (logic: angon/status.py)."""
+"""SessionStart hook: print a compact project status; SessionEnd: clear this session's heartbeat (logic: angon/status.py)."""
 import os
 import sys
 from pathlib import Path
