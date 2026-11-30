@@ -272,6 +272,19 @@ Refs: task #0111, task #0112, task #0132
 - **THEN** `<file>` has a heading or bold label `<Section>` and the path exists; otherwise the test fails with the
   file and the name
 
+### Requirement: Specialist files of a worktree repo point to the task's slot
+For a repo with `repos[].worktrees`, the specialist agent SHALL say to write only inside the worktree named in the
+brief (`worktrees/<root>-<k>[/<prefix>]/`), never in the main checkout, and to run git as
+`git -C worktrees/<root>-<k>[/<prefix>] ...`; the repo rule's `paths` SHALL also cover
+`worktrees/<root>-*[/<prefix>]/**`. Every other file renders as without the key.
+Refs: ADR 0029 decision 9, task #0212
+
+#### Scenario: only the keyed repo's files change
+- **GIVEN** the `shop` fixture, rendered without and with `worktrees: 2` on `api`
+- **WHEN** the two renders are compared
+- **THEN** only the config, `.claude/settings.json` (additions: the slot rules and the worktree guard hook),
+  `angon-api-specialist.md` and `angon-repo-api.md` differ
+
 ### Requirement: Render warns when CLAUDE.md is over its soft word limit
 Render SHALL print one warning line when the rendered `CLAUDE.md` (lines starting with `@` excluded) has more words
 than `core.claude_md_words_soft_limit` (default 3000), naming the count, the limit and the three largest `##`

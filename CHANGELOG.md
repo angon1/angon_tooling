@@ -21,6 +21,12 @@ version.
   checkout's repo (`git rev-parse --git-common-dir`), which closes the limit "a commit in a linked worktree matches
   no repo and passes". Reports, status and HUD still read the main checkout: do not set `repos[].worktrees` yet
   (task #0211).
+- Render for a `repos[].worktrees` repo: its read-only git and git level permission rules also for each slot
+  (`git -C worktrees/<root>-<k>[/<prefix>] ...`, no prompt at the repo's level), the specialist writes and runs git
+  in the worktree named in its brief, and the repo rule also covers `worktrees/<root>-*/...`. New file-tool hook
+  `worktree_guard.py` (git-guard, registered only with a worktree root): Edit/Write into the main checkout of a
+  worktree root is blocked (`..` and symlinks resolved; `<repo>/.env.local` and the hub repo root pass; Bash writes
+  are a documented limit). Repos without the key render as before (task #0212).
 
 ## [0.12.3] - 2026-11-29
 Beta fixes from the feedback log triage (task #0191).

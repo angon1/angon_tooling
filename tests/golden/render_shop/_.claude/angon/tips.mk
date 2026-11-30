@@ -57,6 +57,7 @@ else ifeq ($(m),git-guard)
 	@printf '%s\n' 'git-guard: PreToolUse hook enforcing git rules: no PR merges in any form, no …'
 	@printf '%s\n' 'hooks:'
 	@printf '%s\n' '  PreToolUse hook (Bash): blocks PR merges, merges into or pushes to the base branch, switching off pre-push and Claude co-author trailers.'
+	@printf '%s\n' '  PreToolUse hook (Edit/Write, only with repos[].worktrees): blocks edits in the main checkout of a worktree root.'
 else ifeq ($(m),tmp-guard)
 	@printf '%s\n' 'tmp-guard: PreToolUse hook blocking writes to /tmp and system temp; scratch work …'
 	@printf '%s\n' 'hooks:'
