@@ -237,3 +237,104 @@ def test_cli_worktree_add_and_remove_print_json(project):
     (project / "worktrees/web-1/x").unlink()
     out = cli("worktree", "remove", "1")
     assert out.returncode == 0 and json.loads(out.stdout)["removed"] == [{"root": "web", "slot": "worktrees/web-1"}]
+
+
+# --- readers on work_path (task #0211): test, uncommitted, close and the commit gate read the slot -----------------
+
+def commit(path):
+    run(["git", "-C", str(path), "add", "-A"])
+    run(["git", "-C", str(path), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "change"])
+
+
+@pytest.fixture
+def wt(tmp_path):
+    """Repo `web` (`worktrees: 2`, test_command `pwd`) with task 0001 in progress in slot worktrees/web-1."""
+    write_cfg(tmp_path, [{"name": "web", "path": "web", "worktrees": 2, "test_command": "pwd"}])
+    git_repo(tmp_path / "web", {"src/app.py": "x = 1\n", "tests/test_app.py": ""})
+    new(tmp_path)
+    add(tmp_path)
+    return tmp_path
+
+
+@pytest.fixture
+def mono_wt(tmp_path):
+    """Parts `web` and `api` of git root `mono` (`worktrees: 2`), task 0001 on both in slot worktrees/mono-1."""
+    write_cfg(tmp_path, [{"name": n, "path": f"mono/{n}", "worktrees": 2, "test_command": "true"}
+                         for n in ("web", "api")])
+    git_repo(tmp_path / "mono", {"web/src/a.py": "a\n", "web/tests/test_a.py": "", "api/src/b.py": "b\n"})
+    new(tmp_path, repos=["web", "api"])
+    add(tmp_path)
+    return tmp_path
+
+
+def run_test(project, **kw):
+    return ops.test_task(project / "tasks", project, "1", **kw)
+
+
+def close(project):
+    return ops.close_task(project / "tasks", project, "1")
+
+
+def test_work_root_is_the_slot_or_the_git_root(mono_wt):
+    cfg = store.load_config(mono_wt)
+    assert gate.work_root(mono_wt, cfg, meta(mono_wt), "web") == mono_wt / "worktrees/mono-1"
+    assert gate.work_root(mono_wt, cfg, {"repos": ["web"], "branch": "feature/x"}, "web") == mono_wt / "mono"
+
+
+def test_main_root_maps_a_linked_worktree_to_its_main_checkout(wt):
+    assert gate.main_root(wt / "worktrees/web-1") == (wt / "web").resolve()
+    assert gate.main_root(wt / "web") == wt / "web"
+
+
+def test_test_runs_in_the_slot_and_records_its_tree(wt):
+    slot = wt / "worktrees/web-1"
+    (slot / "src/app.py").write_text("x = 2\n")
+    run_ = run_test(wt)["runs"][0]
+    assert run_["ok"] and (wt / run_["log"]).read_text().strip() == str(slot)
+    assert run_["head_sha"] == git_out(slot, "rev-parse", "HEAD") and run_["tree"] == gate.tree_of(slot)
+
+
+def test_close_passes_for_a_task_in_a_worktree(wt):
+    slot = wt / "worktrees/web-1"
+    (slot / "src/app.py").write_text("x = 2\n")
+    (slot / "tests/test_app.py").write_text("# x\n")
+    commit(slot)
+    assert run_test(wt)["ok"]
+    assert close(wt)["status"] == "done"
+
+
+def test_uncommitted_reads_the_slot_not_the_main_checkout(wt):
+    slot = wt / "worktrees/web-1"
+    (wt / "web/stray.txt").write_text("main checkout\n")
+    cfg = store.load_config(wt)
+    assert gate.uncommitted_rows(wt, cfg, meta(wt)) == []
+    (slot / "src/app.py").write_text("x = 2\n")
+    assert [r["check"] for r in gate.uncommitted_rows(wt, cfg, meta(wt))] == ["uncommitted"]
+    with pytest.raises(TaskError, match="uncommitted"):
+        close(wt)
+
+
+def test_a_part_in_a_worktree_is_tested_and_closed_on_its_subtree(mono_wt):
+    slot = mono_wt / "worktrees/mono-1"
+    (slot / "web/src/a.py").write_text("a2\n")
+    (slot / "web/tests/test_a.py").write_text("# a\n")
+    commit(slot)
+    (slot / "api/src/b.py").write_text("dirty\n")
+    cfg = store.load_config(mono_wt)
+    assert [r["repo"] for r in gate.uncommitted_rows(mono_wt, cfg, meta(mono_wt))] == ["api"]
+    run(["git", "-C", str(slot), "checkout", "--", "api"])
+    assert run_test(mono_wt, repo="web")["ok"]
+    assert meta(mono_wt)["test_runs"][-1]["tree"] == gate.subtree(slot, "HEAD", "web")
+    assert close(mono_wt)["status"] == "done"
+
+
+@pytest.mark.parametrize("fixture,rel,repo", [("wt", "src/app.py", "web"), ("mono_wt", "web/src/a.py", "web")])
+def test_commit_gate_blocks_a_worktree_commit_until_the_tree_is_tested(request, fixture, rel, repo):
+    project = request.getfixturevalue(fixture)
+    slot = project / f"worktrees/{'web' if fixture == 'wt' else 'mono'}-1"
+    (slot / rel).write_text("changed\n")
+    run(["git", "-C", str(slot), "add", "-A"])
+    msg = gate.commit_gate(project, slot)
+    assert msg and "task 0001" in msg and "test: no run" in msg
+    run_test(project, repo=repo)
+    assert gate.commit_gate(project, slot) is None

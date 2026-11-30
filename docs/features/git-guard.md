@@ -351,8 +351,10 @@ of an open work task holding the repo, the hook SHALL reject the commit unless t
 `test` and of `lint` (when configured) is green with a `tree` equal to `git write-tree` of the index being committed;
 the message SHALL name the task, each failing check and `tasks.py test <id> --repo <alias>`. It SHALL pass on a branch
 with no open task, on detached HEAD, during a merge, rebase, cherry-pick or revert, and in a repo with no test or lint
-command.
-Refs: ADR 0019, ADR 0017, task #0121
+command. A commit in a linked worktree (a task's slot `worktrees/<root>-<k>`, ADR 0029) SHALL be checked as a commit
+of its main checkout's repo (the parent of `git rev-parse --git-common-dir`); a linked worktree of a submodule
+matches no repo and passes.
+Refs: ADR 0019, ADR 0017, ADR 0029, task #0121, task #0211
 
 #### Scenario: tested tree is committed
 - **GIVEN** task 0001 on `feature/0001-x` in a repo with a test command, and `tasks.py test 1` green on the working tree
@@ -365,6 +367,11 @@ Refs: ADR 0019, ADR 0017, task #0121
 - **WHEN** anyone commits on the task branch
 - **THEN** git rejects the commit; the message says `no run`, `red at <sha7>` or `stale` and names
   `python3 .claude/angon/bin/tasks.py test 0001 --repo <alias>`; only the user may bypass it with `--no-verify`
+
+#### Scenario: red commit in a worktree
+- **GIVEN** repo `svc-api` with `worktrees: 2` and task 0001 in slot `worktrees/svc-api-1`
+- **WHEN** anyone commits a change in the slot without a record, then after `tasks.py test 1 --repo api`
+- **THEN** git first rejects the commit (`no run`), then makes it
 
 #### Scenario: no task behind the branch
 - **GIVEN** a repo on its base branch, on a branch no open task holds, or on detached HEAD

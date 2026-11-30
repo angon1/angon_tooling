@@ -393,7 +393,8 @@ def test_task(tasks_root, project_dir, task, repo=None, check_name=None):
     test | lint | a close_check) and record each run in test_runs plus one line under the memo's ## Tests. The tree
     and HEAD are taken before a run; the commands run without task_lock (they can be slow). Full output goes to
     the task's logs/test_<alias>_<check>.log. Returns {"runs": [record + log + summary (+ tail when red)], "ok": all
-    green}; summary: the last 3 non-empty output lines (the runner's counts line). With VIRTUAL_ENV or CONDA_PREFIX
+    green}; the commands run in the task's working tree (gate.work_path: its worktree slot, ADR 0029); summary: the
+    last 3 non-empty output lines (the runner's counts line). With VIRTUAL_ENV or CONDA_PREFIX
     set in the process env, the record and the memo line name it as `env` (that path only, no other env value)."""
     d = find_task(tasks_root, task)
     meta = read_meta(d) or {}
@@ -415,7 +416,7 @@ def test_task(tasks_root, project_dir, task, repo=None, check_name=None):
                         "(repos[].test_command, lint_command, close_checks)")
     runs = []
     for name, c, cmd in plan:
-        path = gate.repo_path(project_dir, cfg, name)
+        path = gate.work_path(project_dir, cfg, meta, name)
         gate.require_git(path, name)
         head, tree = gate._git_out(path, "rev-parse", "HEAD"), gate.tree_of(path, gate.part_prefix(cfg, name))
         proc = check.run_command(project_dir, name, path, cmd)
