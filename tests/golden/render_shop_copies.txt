@@ -39,6 +39,7 @@
 .claude/angon/lib/angon/guards/__init__.py = angon/guards/__init__.py
 .claude/angon/lib/angon/guards/env.py = angon/guards/env.py
 .claude/angon/lib/angon/guards/git.py = angon/guards/git.py
+.claude/angon/lib/angon/guards/shell.py = angon/guards/shell.py
 .claude/angon/lib/angon/guards/tmp.py = angon/guards/tmp.py
 .claude/angon/lib/angon/guards/tooling.py = angon/guards/tooling.py
 .claude/angon/lib/angon/guards/worktree.py = angon/guards/worktree.py

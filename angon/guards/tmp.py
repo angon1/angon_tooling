@@ -15,8 +15,9 @@ offending path or the Bash command.
 import json
 import os
 import re
-import shlex
 import sys
+
+from angon.guards.shell import HEREDOC_RE, simple_commands
 
 FILE_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
 
@@ -48,13 +49,11 @@ def under_temp(path, project_dir):
     return any(inside(path, r) for r in temp_roots())
 
 
-HEREDOC_RE = re.compile(r"(<<-?\s*(['\"]?)(\w+)\2[^\n]*)\n.*?\n\s*\3[ \t]*(?=\n|$)", re.S)  # group 1 kept
 TEXT_CMDS = {"echo", "printf"}
 PATTERN_FIRST = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk"}
 CONTAINER_EXEC = {"docker", "podman", "kubectl"}
 READ_ONLY = {"cat", "head", "tail", "ls", "wc", "stat", "file", "grep", "egrep", "fgrep", "rg"}
 HARNESS_DIR = re.compile(r"/tmp/claude-%d/" % os.getuid())  # Claude Code's own dir (background task output)
-OPERATORS = {";", "&&", "||", "|", "&", "(", ")", ";;", "|&"}
 KEYWORDS = {"!", "if", "then", "elif", "else", "while", "until", "do", "{"}  # skipped: the program after them decides
 
 
@@ -64,27 +63,6 @@ def mentions_temp(text):
         if re.search(r"(?:^|(?<=[\s='\"`(<>:]))" + re.escape(root) + r"(?=/|$|[\s'\"`;|&)>:])", text):
             return root
     return None
-
-
-def simple_commands(command):
-    lex = shlex.shlex(command, posix=True, punctuation_chars=";&|()<>")
-    lex.whitespace_split = True
-    lex.commenters = ""
-    try:
-        tokens = list(lex)
-    except ValueError:
-        return None
-    out, cur = [], []
-    for t in tokens:
-        if t in OPERATORS:
-            if cur:
-                out.append(cur)
-            cur = []
-        elif cur or t not in KEYWORDS:
-            cur.append(t)
-    if cur:
-        out.append(cur)
-    return out
 
 
 def target_words(words):
@@ -128,7 +106,7 @@ def _target_words(words):
 def bash_offence(command, project_dir):
     command = command.replace(os.path.abspath(project_dir), "PROJECT_DIR")
     command = HEREDOC_RE.sub(r"\1", command)
-    commands = simple_commands(command)
+    commands = simple_commands(command, KEYWORDS)
     if commands is None:  # unparseable: strict text scan
         return mentions_temp(command)
     root = next((r for words in commands for w in target_words(words) for r in [mentions_temp(w)] if r), None)

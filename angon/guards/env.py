@@ -27,9 +27,10 @@ import fnmatch
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
+
+from angon.guards.shell import HEREDOC_RE, simple_commands
 
 EXAMPLE_SUFFIXES = (".example", ".sample", ".template")
 # an env-file token: .env, x.env, .env.local ... but not .env.example etc.
@@ -184,10 +185,8 @@ def block(reason, hint=None):
     sys.exit(2)
 
 
-HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2[ \t]*(?=\n|$)", re.S)
 SHELLS = {"sh", "bash", "zsh", "dash"}
 PATTERN_FIRST = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk"}  # first non-option arg is a pattern
-OPERATORS = {";", "&&", "||", "|", "&", "(", ")", ";;", "|&"}
 # rsync/tar/grep: the value names files NOT to touch (`--exclude=.env`, `--exclude .env`)
 EXCLUDE_FLAGS = ("--exclude", "--exclude-from", "--exclude-dir")
 
@@ -278,29 +277,6 @@ def check_glob_word(token, base, st):
         block(f"the glob `{token}` can match env files.", hint)
 
 
-def simple_commands(command):
-    """Split a command line into simple commands (lists of words), heredoc bodies removed. None = unparseable."""
-    command = HEREDOC_RE.sub("", command)
-    lex = shlex.shlex(command, posix=True, punctuation_chars=";&|()<>")
-    lex.whitespace_split = True
-    lex.commenters = ""
-    try:
-        tokens = list(lex)
-    except ValueError:
-        return None
-    out, cur = [], []
-    for t in tokens:
-        if t in OPERATORS:
-            if cur:
-                out.append(cur)
-            cur = []
-        else:
-            cur.append(t)
-    if cur:
-        out.append(cur)
-    return out
-
-
 def check_words(words, st):
     """st: project_dir, cwd, acc (access), secrets, strict (relative paths take the strictest mode), process
     (mode of the process env: the default, under envrun also the named repos), loaded (modes of envrun's repos)."""
@@ -370,7 +346,7 @@ def _git_c_dirs(args):
 
 
 def check_bash(command, st):
-    commands = simple_commands(command)
+    commands = simple_commands(HEREDOC_RE.sub("", command))
     if commands is None:  # unbalanced quotes etc.: fall back to the strict text scan
         mode = strictest(all_modes(st["acc"]))
         if (ENV_FILE_RE.search(command) or PROC_ENVIRON_RE.search(command)) and mode != "allowed":

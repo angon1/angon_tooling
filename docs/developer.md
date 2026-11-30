@@ -35,7 +35,7 @@ What lives where, and how to add a component or a stack. Layout rationale: ADR
 - `render/`: `render`, `apply-config`, `bootstrap`; overlay of `angon_local/`, settings, git hooks.
 - `tasks/`: the task API (store, graph, close gate, reports, stats, roadmap) behind `tasks.py`.
 - `contracts/`: the contract registry and its checks (ADR 0013).
-- `guards/`: the PreToolUse guards (`git`, `env`, `tmp`, `tooling`).
+- `guards/`: PreToolUse guards (`git`, `env`, `tmp`, `tooling`, `worktree`), `shell`.
 - `maps/`: the code index; `db/`: schema maps and the DB MCP launcher; `env/`: `envrun`.
 - Flat modules: validators (`components`, `packages`, `options`), `manifest`, `overlay`, hook logic and its state.
 
