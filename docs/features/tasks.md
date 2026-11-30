@@ -171,6 +171,23 @@ Refs: task #0027
 - **WHEN** `tasks.py update 1 --touch a --touch b,c d` runs
 - **THEN** `touched` of 0001 is `a, b, c, d`
 
+### Requirement: update promotes an idea to real work
+`tasks.py update <id> --type <type> --repos <a,b>` SHALL set the task's type and repos with the checks of `new`
+(an unknown type or repo, or a plan container with repos, exits 1 and writes nothing) and derive the branch as
+`new` does; a branch set by hand stays. The memo header line (Type / Repos / Branch) follows. The type SHALL
+change only while the task is an `idea` or `planned`.
+Refs: task #0233
+
+#### Scenario: promote an idea
+- **GIVEN** idea 0001 `some_idea` with no type and no repos
+- **WHEN** `tasks.py update 1 --status planned --repos api --type bugfix` runs
+- **THEN** 0001 has type `bugfix`, repos `svc-api` and branch `bugfix/0001-some-idea`, and `next` can pick it
+
+#### Scenario: type of started work
+- **GIVEN** task 0001 is `in_progress` with type `feature`
+- **WHEN** `tasks.py update 1 --type bugfix` runs
+- **THEN** it exits 1 and 0001 keeps type `feature`
+
 ### Requirement: cleanup deletes only listed candidates
 `tasks.py cleanup --delete <path> ...` SHALL remove exactly the paths that the plain `cleanup` lists, after
 validating all of them first; a path that is not a candidate SHALL make it exit 1 and delete nothing. A task's

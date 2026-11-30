@@ -168,6 +168,7 @@ def run(args, tasks_root, project_dir):
             tasks_root, project_dir, args.task, status=args.status, title=args.title, description=args.description,
             branch=args.branch,
             repos=[r.strip() for r in args.repos.split(",") if r.strip()] if args.repos is not None else None,
+            type=args.type,
             touch=[x.strip() for v in args.touch or [] for x in v.split(",")], parent=args.parent,
             depends_on=ids(args.depends_on), external_ref=args.external_ref,
             contract=[c.strip() for c in args.contract.split(",") if c.strip()] if args.contract is not None else None,
@@ -256,6 +257,8 @@ def tasks_main(argv=None, project_dir=None):
     u.add_argument("--description")
     u.add_argument("--branch")
     u.add_argument("--repos", help="comma-separated names or aliases, replaces the list ('' clears it)")
+    u.add_argument("--type", help="task type (only while the task is an idea or planned); "
+                                  "with --repos it turns an idea into real work")
     u.add_argument("--touch", nargs="+", action="extend",
                    help="paths/areas changed by this task (appended; repeatable, commas split)")
     u.add_argument("--parent", help="parent task id ('' clears it)")
