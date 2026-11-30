@@ -678,6 +678,43 @@ Refs: ADR 0029 · task #0209
 - **WHEN** `tasks.py next` runs
 - **THEN** `parallel` is `["0001"]` and the others are held `shares repo api with 0001`
 
+### Requirement: A task on a worktree root gets its own slot
+`tasks.py worktree add <id>` SHALL give each git root of the task with `repos[].worktrees: N` the lowest slot
+`worktrees/<root dir name>-<k>` (k <= N) that no unfinished task records and no dir occupies (after `git worktree
+prune`), create the task branch there from the base (or check out the existing branch) and record
+`worktree: {<root>: <slot>}` in task.json; a root already recorded with its slot dir present is kept. It SHALL refuse
+a task not in progress, a task with no such root, a full root (naming each slot's holder: a task, or a dir no task
+records) and a branch checked out in another checkout, writing nothing for that root. `tasks.py worktree remove
+<id>` SHALL run `git worktree remove` without force for each recorded slot, refuse a dirty slot (modified or
+untracked files; its record stays), prune a slot dir deleted by hand, keep the branch and drop `worktree` when no
+slot is left. `gate.work_path` SHALL resolve a repo to its slot plus its part prefix, else to the repo path. `new`
+and `show` SHALL print `worktree_dirs` (the `branch_dirs` on such roots) when the task has any; the new-task skill
+calls `worktree add` for them and `git checkout -b` for the other `branch_dirs`, and a parallel set may share a
+repo when `next` lists it under `parallel`.
+Refs: ADR 0029 · task #0210
+
+#### Scenario: first slot
+- **GIVEN** repo `web` with `worktrees: 2` and task 0001 on web `in_progress`
+- **WHEN** `tasks.py worktree add 1` runs
+- **THEN** `worktrees/web-1` is on `feature/0001-t` at main's commit, the main checkout stays on main, and task.json
+  records `worktree: {"web": "worktrees/web-1"}`
+
+#### Scenario: stale dir skipped
+- **GIVEN** `worktrees/web-1` exists and no task records it
+- **WHEN** a task runs `worktree add`
+- **THEN** it gets `worktrees/web-2`; with web-2 held by task 0001, a second task fails naming `worktrees/web-1: dir
+  exists, no task records it` and `worktrees/web-2: task 0001`
+
+#### Scenario: dirty remove refused
+- **GIVEN** an untracked file `x` in the task's slot
+- **WHEN** `tasks.py worktree remove 1` runs
+- **THEN** it exits 1 and the slot, the record and the branch stay; after deleting `x` the slot is gone, the branch
+  stays and task.json has no `worktree`
+
+#### Scenario: part prefix
+- **GIVEN** parts `mono/web` and `mono/api` with `worktrees: 2` and a task whose slot is `worktrees/mono-1`
+- **THEN** `work_path(..., "web")` is `worktrees/mono-1/web`; a repo without the key gives its repo path
+
 ### Requirement: Provider and consumer tasks pair only on a frozen contract
 With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a contract when one
 touches its provider repo and the other a consumer repo. They SHALL run together only when both hold the same

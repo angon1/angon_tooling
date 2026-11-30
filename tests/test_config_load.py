@@ -140,3 +140,15 @@ def test_parts_of_one_git_root_with_different_worktrees_stop(project):
     repos[1]["worktrees"] = 2
     project.config(repos=repos)
     assert [r["worktrees"] for r in load_config(project.root)["repos"]] == [2, 2]
+
+
+def test_worktree_roots_with_the_same_dir_name_stop(project):
+    """Slots are worktrees/<root dir name>-<k> (ADR 0029): two roots named `mono` would share slot names."""
+    repos = [{"name": "a", "path": "a/mono", "worktrees": 2}, {"name": "b", "path": "b/mono", "worktrees": 2}]
+    project.config(repos=repos)
+    out = project.angon("render", check=False)
+    assert out.returncode == 1
+    assert "git roots 'a/mono' and 'b/mono' both have worktrees and the dir name 'mono'" in out.stderr
+    repos[1].pop("worktrees")
+    project.config(repos=repos)
+    assert len(load_config(project.root)["repos"]) == 2

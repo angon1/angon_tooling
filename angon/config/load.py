@@ -147,7 +147,8 @@ def parts(project_dir, cfg):
 
 
 def worktrees(cfg):
-    """repos[].worktrees (ADR 0029): an int >= 2, not on a trunk repo, the same on every part of one git root."""
+    """repos[].worktrees (ADR 0029): an int >= 2, not on a trunk repo, the same on every part of one git root, and no
+    two worktree roots with one dir name (their slot names would collide)."""
     for r in cfg["repos"]:
         n = r.get("worktrees")
         if n is None:
@@ -166,6 +167,14 @@ def worktrees(cfg):
             die(f"parts of git root '{root}' have different worktrees: "
                 f"{', '.join(f'{name} ({n or 'none'})' for name, n in named)}; set the same repos[].worktrees on all "
                 f"of them")
+    names = {}  # slots are worktrees/<root dir name>-<k>: two roots with one dir name would share them
+    for root, named in by_root.items():
+        if named[0][1]:
+            other = names.setdefault(Path(root).name, root)
+            if other != root:
+                die(f"git roots '{other}' and '{root}' both have worktrees and the dir name '{Path(root).name}': "
+                    f"their slots worktrees/{Path(root).name}-<k> would collide; rename one dir or drop "
+                    f"repos[].worktrees on one of them")
 
 
 def close_checks(cfg):

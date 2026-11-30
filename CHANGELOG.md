@@ -11,6 +11,12 @@ version.
   the next one (`git root <root> full (N worktrees: ...)`); parts of one root share the cap and must carry the same
   value; not on trunk repos. Repos without the key queue as before. Scheduler only: worktree creation follows in
   M10, do not set the key yet (task #0209).
+- `tasks.py worktree add <id>`: each git root of an in-progress task with `repos[].worktrees` gets the lowest free
+  slot `worktrees/<root>-<k>` with the task branch from the base, recorded in task.json `worktree`; `worktree remove
+  <id>` removes it without force (a dirty slot is refused) and keeps the branch. `new`/`show` print `worktree_dirs`,
+  the new-task skill calls `worktree add` for them; `gate.work_path` resolves a repo to its slot. Config load stops
+  on two worktree roots with the same dir name. Readers still use the main checkout: do not set the key yet
+  (task #0210).
 
 ## [0.12.3] - 2026-11-29
 Beta fixes from the feedback log triage (task #0191).

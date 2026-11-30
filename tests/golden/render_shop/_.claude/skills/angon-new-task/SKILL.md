@@ -16,7 +16,8 @@ Start and drive a task. Arguments: `$ARGUMENTS`
   why ready tasks are `held` (busy repo, contract) and what the planned tasks are waiting on (`waiting`). If `needs_planning` lists a milestone, say so and run
   `/angon-plan-tasks --milestone <id>` yourself (it asks for approval before creating anything). A `message`
   (backlog done, or no tasks yet): relay it as `/angon-next` does. Then stop.
-- **Several ids (a parallel set):** they must not share a repo, and none may depend on another (check them
+- **Several ids (a parallel set):** they must not share a repo (unless `tasks.py next` lists them together in
+  `parallel`: a worktree root takes several tasks), and none may depend on another (check them
   against `tasks.py next` → `parallel`; `held` says why a task is not in it). If two collide, say which and start
   them one after another instead.
   - Run steps 1–4 for each task. Show the plans together and get one approval.
@@ -81,8 +82,11 @@ python3 .claude/angon/bin/tasks.py new --type <type> --slug <slug> --repos <r1,r
 The script prints the task dir and the branch name. It creates `task.json`, `memo.md`, `scripts/`, `logs/`
 and `tmp/`, and rebuilds `tasks/tasks_map.json`.
 
-Then, for each dir in the output's `branch_dirs`: `git -C <dir> checkout -b <branch>`. It lists one dir per git
-root: monorepo parts of one git repo share one branch (and later one PR). A repo marked **trunk** in the Repos
+Then create the branch. When the output has `worktree_dirs` (git roots with `repos[].worktrees`), run
+`python3 .claude/angon/bin/tasks.py worktree add <id>` once: it creates the branch in a free slot
+`worktrees/<root>-<k>` for each of them and prints it; the task's work happens there, the main checkout stays on
+main. For every other dir in `branch_dirs`: `git -C <dir> checkout -b <branch>`. `branch_dirs` lists one
+dir per git root: monorepo parts of one git repo share one branch (and later one PR). A repo marked **trunk** in the Repos
 table gets no branch: work on its base branch. A task whose repos are all trunk has `branch: null`.
 
 **Session name:** once the task dir exists, propose the session name ("Session name" in
