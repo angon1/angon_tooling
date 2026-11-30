@@ -167,7 +167,9 @@ validating all of them first; a path that is not a candidate SHALL make it exit 
 finished task is a candidate above 5 MB unless it holds `logs/KEEP`. A top-level directory candidate (a repo
 cloned but not configured, a data dir, the old `envs/`) is listed with "decide by hand" and SHALL NOT be deleted:
 `--delete` naming one exits 1 and deletes nothing. `worktrees/` (the task slots, ADR 0029) SHALL never be listed.
-Decided by: project owner, 2026-11-16, task #0027, task #0050 · task #0213
+The rule `.claude/rules/angon-tasks.md` ("Keep project_dir clean") SHALL let the coordinator delete the `tmp/` of a
+done task without asking and SHALL ask the user once for every other candidate.
+Decided by: project owner, 2026-11-16, task #0027, task #0050 · task #0213 · project owner, 2026-11-15, task #0228
 
 #### Scenario: deletes a listed candidate
 - **GIVEN** a finished task with a non-empty `tmp/` and a file in `notes/scratch/`
@@ -183,6 +185,12 @@ Decided by: project owner, 2026-11-16, task #0027, task #0050 · task #0213
 - **GIVEN** an unknown top-level directory `newrepo/` and a stray file `stray.txt`, both listed
 - **WHEN** `tasks.py cleanup --delete newrepo/ stray.txt` runs
 - **THEN** it exits 1 saying top-level directories are decided by hand, and neither is deleted
+
+#### Scenario: tmp of a done task goes without asking
+- **GIVEN** done task 0001 with a non-empty `tmp/` and a file in `notes/scratch/`
+- **WHEN** the coordinator runs the cleanup of "Keep project_dir clean" at a close or a handoff
+- **THEN** it deletes `tasks/0001_x/tmp/` without asking, asks the user about `notes/scratch/a.json`, and records
+  both outcomes in the memo
 
 #### Scenario: worktree slots
 - **GIVEN** task 0001 in slot `worktrees/web-1`

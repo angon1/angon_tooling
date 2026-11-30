@@ -339,6 +339,13 @@ covers the `shop` fixture and the same fixture with the recommended preset plus 
 "Environment variables" section is at most 110 words.
 Refs: ADR 0015 ("Where the remaining prompt rules live", "Carriers on demand (task #0139)"), tasks #0112, #0139
 
+#### Scenario: who renders after apply-config
+- **GIVEN** the core component
+- **WHEN** render runs
+- **THEN** the `/angon-init` routing row in `CLAUDE.md` says the skill is user-only and points to
+  `.claude/rules/angon-tooling.md`, which says once that the coordinator runs `angon.py render` itself after its own
+  apply-config or `angon_local/` change (task #0228)
+
 #### Scenario: env rules on demand
 - **GIVEN** the env component enabled
 - **WHEN** render runs

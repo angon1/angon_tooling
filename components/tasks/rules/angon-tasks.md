@@ -56,8 +56,10 @@ the tooling renders (CLAUDE.md, specialist descriptions, maps): the config draft
 ## Keep project_dir clean
 At the close of every task and before a switch to a new session:
 - copy the logs the memo cites into the task's own `logs/` first;
-- run `tasks.py cleanup` and show the user one list; for `logs/` over 5 MB ask: delete, or keep for good
+- run `tasks.py cleanup`; delete the `tmp/` of a done task without asking (what is worth keeping belongs in
+  `scripts/`, `logs/`, `decisions.md` or the memo);
+- show the user the other candidates in one list; for `logs/` over 5 MB ask: delete, or keep for good
   (`logs/KEEP` with the reason);
-- after the user's one ok delete with `tasks.py cleanup --delete <paths>` and record what was removed in the
-  memo; if it refuses a path, analyse what that path is and suggest to the user what to do with it;
+- delete with `tasks.py cleanup --delete <paths>` (the other candidates after the user's one ok) and record what was
+  removed in the memo; if it refuses a path, analyse what that path is and suggest to the user what to do with it;
 - never delete anything inside a repo, env files or data volumes this way.

@@ -19,9 +19,9 @@ ifeq ($(m),)
 else ifeq ($(m),core)
 	@printf '%s\n' 'core: Coordinator CLAUDE.md, config, angon-code-searcher agent, angon-init …'
 	@printf '%s\n' 'skills (use it when):'
-	@printf '%s\n' '  /angon-init — set up, re-init or re-render (regenerate) the tooling. User-only: do not do it by'
-	@printf '%s\n' '    hand, tell the user to type `/angon-init` (setup, missing keys only) or `/angon-init'
-	@printf '%s\n' '    --regenerate` (re-render as-is)'
+	@printf '%s\n' '  /angon-init — set up, re-init or re-render the tooling as-is. User-only: tell the user to type'
+	@printf '%s\n' '    `/angon-init` (setup, missing keys only) or `/angon-init --regenerate` (re-render as-is). Render'
+	@printf '%s\n' '    after your own config or `angon_local/` change: `.claude/rules/angon-tooling.md`'
 	@printf '%s\n' '  /angon-start — a brand-new project with nothing written down yet: interview → description → repos'
 	@printf '%s\n' '  /angon-adopt — bring angon into existing repos that have code but no config'
 	@printf '%s\n' '  /angon-get-setup-script — share the project / onboard a teammate / set it up on another machine'
