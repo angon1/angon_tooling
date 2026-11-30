@@ -4,6 +4,19 @@ All notable changes to angon_tooling. The format follows [Keep a Changelog](http
 versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
 version.
 
+## [Unreleased]
+
+### Changed
+- The `/angon-init` routing row and `.claude/rules/angon-tooling.md` now say once who renders: the skill is
+  user-only, but after its own apply-config or `angon_local/` change the coordinator runs `angon.py render` itself
+  (W9, task #0228).
+- "Keep project_dir clean" (`.claude/rules/angon-tasks.md`, used by the new-task close and the handoff): the `tmp/` of
+  a done task is deleted without asking; the user is asked once only about the other candidates (W10, task #0228).
+
+### Fixed
+- `tasks.py new-batch`: a task's memo `## Goal` is the plan entry's `goal` only; the `description` no longer leads it,
+  so a tag-like description (`[M0 | S | model]`) stays the one-liner in `task.json` (W11, task #0229).
+
 ## [0.13.0] - 2026-11-30
 Parallel work on git worktrees per task (milestone M10, ADR 0029): several tasks of one repo, or of disjoint parts
 of one monorepo, at once, each in its own worktree slot; stacked tasks; a per-repo base branch.

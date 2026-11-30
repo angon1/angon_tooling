@@ -181,7 +181,8 @@ def test_new_batch_creates_parent_children_and_memos(proj):
     assert m["0001_mvp"]["status"] == "planned" and m["0001_mvp"]["source"] == "materials"
     assert m["0003_api_skeleton"]["parent"] == "0001" and m["0003_api_skeleton"]["depends_on"] == ["0002"]
     memo = proj.read("tasks/0003_api_skeleton/memo.md")
-    assert "## Goal\nFastAPI app\n\nHealth endpoint and tooling." in memo
+    assert "## Goal\nHealth endpoint and tooling.\n\n## Acceptance" in memo  # goal only, not the description
+    assert "## Goal\nAPI contract\n" in proj.read("tasks/0002_contract/memo.md")  # no goal: the description
     assert "## Acceptance criteria\n- GET /api/v1/health -> ok\n- uv run pytest green" in memo
     assert "- docs/project-map.md" in memo and "<!-- testable" not in memo
     assert "<!-- testable" in proj.read("tasks/0004_web/memo.md")

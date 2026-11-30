@@ -49,7 +49,7 @@ working around it. A **user-only** row: reply with the exact command for the use
 
 | skill | use it when |
 |---|---|
-| `/angon-init` | set up, re-init or re-render (regenerate) the tooling. User-only: do not do it by hand, tell the user to type `/angon-init` (setup, missing keys only) or `/angon-init --regenerate` (re-render as-is) |
+| `/angon-init` | set up, re-init or re-render the tooling as-is. User-only: tell the user to type `/angon-init` (setup, missing keys only) or `/angon-init --regenerate` (re-render as-is). Render after your own config or `angon_local/` change: `.claude/rules/angon-tooling.md` |
 | `/angon-start` | a brand-new project with nothing written down yet: interview → description → repos |
 | `/angon-adopt` | bring angon into existing repos that have code but no config |
 | `/angon-get-setup-script` | share the project / onboard a teammate / set it up on another machine ("give me a setup script") |

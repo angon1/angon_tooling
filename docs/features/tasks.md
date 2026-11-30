@@ -134,6 +134,17 @@ Refs: task #0026
 - **WHEN** `tasks.py new-batch plan.json` runs
 - **THEN** it exits 1 with `use 1 for a batch ref or "0001" for an existing task` and creates nothing
 
+### Requirement: A batch task's memo Goal is the plan's goal
+A task created by `tasks.py new-batch` SHALL get under `## Goal` of its memo the plan entry's `goal` only; an
+entry without `goal` SHALL get its `description` there. The `description` SHALL stay the one-liner in
+`task.json`.
+Refs: task #0229
+
+#### Scenario: goal and a tag-like description
+- **GIVEN** a plan task with `"description": "[M0 | S | sonnet]"` and `"goal": "Health endpoint and tooling."`
+- **WHEN** `tasks.py new-batch plan.json` runs
+- **THEN** its memo's `## Goal` holds only `Health endpoint and tooling.` and `task.json` keeps the description
+
 ### Requirement: Concurrent writers lose no updates
 The write operations of the library (`new_task`, `new_batch`, `update_task`, used by `tasks.py new`,
 `new-batch` and `update`) SHALL hold an exclusive lock on `tasks/.lock` (POSIX `flock`, freed when the process
@@ -167,7 +178,9 @@ validating all of them first; a path that is not a candidate SHALL make it exit 
 finished task is a candidate above 5 MB unless it holds `logs/KEEP`. A top-level directory candidate (a repo
 cloned but not configured, a data dir, the old `envs/`) is listed with "decide by hand" and SHALL NOT be deleted:
 `--delete` naming one exits 1 and deletes nothing. `worktrees/` (the task slots, ADR 0029) SHALL never be listed.
-Decided by: project owner, 2026-11-16, task #0027, task #0050 · task #0213
+The rule `.claude/rules/angon-tasks.md` ("Keep project_dir clean") SHALL let the coordinator delete the `tmp/` of a
+done task without asking and SHALL ask the user once for every other candidate.
+Decided by: project owner, 2026-11-16, task #0027, task #0050 · task #0213 · project owner, 2026-11-15, task #0228
 
 #### Scenario: deletes a listed candidate
 - **GIVEN** a finished task with a non-empty `tmp/` and a file in `notes/scratch/`
@@ -183,6 +196,12 @@ Decided by: project owner, 2026-11-16, task #0027, task #0050 · task #0213
 - **GIVEN** an unknown top-level directory `newrepo/` and a stray file `stray.txt`, both listed
 - **WHEN** `tasks.py cleanup --delete newrepo/ stray.txt` runs
 - **THEN** it exits 1 saying top-level directories are decided by hand, and neither is deleted
+
+#### Scenario: tmp of a done task goes without asking
+- **GIVEN** done task 0001 with a non-empty `tmp/` and a file in `notes/scratch/`
+- **WHEN** the coordinator runs the cleanup of "Keep project_dir clean" at a close or a handoff
+- **THEN** it deletes `tasks/0001_x/tmp/` without asking, asks the user about `notes/scratch/a.json`, and records
+  both outcomes in the memo
 
 #### Scenario: worktree slots
 - **GIVEN** task 0001 in slot `worktrees/web-1`

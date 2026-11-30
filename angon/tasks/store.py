@@ -376,9 +376,8 @@ def create_task(tasks_root, project_dir, spec):
         for key in ("id", "title", "type", "branch", "description"):
             memo = memo.replace("{" + key + "}", str(meta[key] or ""))
         memo = memo.replace("{repos}", ", ".join(meta["repos"]) or "-").replace("{created}", meta["created"][:10])
-        if spec.get("goal"):
-            goal = "\n\n".join(x for x in (meta["description"], spec["goal"].strip()) if x)
-            memo = memo.replace("## Goal\n" + meta["description"], "## Goal\n" + goal, 1)
+        if spec.get("goal"):  # the goal replaces the description under ## Goal
+            memo = memo.replace("## Goal\n" + meta["description"], "## Goal\n" + spec["goal"].strip(), 1)
         bullets = lambda items: "\n".join(f"- {i}" for i in items)
         if spec.get("acceptance"):
             memo = memo.replace(ACCEPTANCE_HINT, bullets(spec["acceptance"]), 1)
