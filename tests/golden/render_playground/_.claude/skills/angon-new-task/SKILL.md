@@ -86,7 +86,7 @@ Then create the branch. When the output has `worktree_dirs` (git roots with `rep
 `python3 .claude/angon/bin/tasks.py worktree add <id>` once: it creates the branch in a free slot
 `worktrees/<root>-<k>` for each of them and prints it; the task's work happens there, the main checkout stays on
 its base branch. For every other dir in `branch_dirs` (`{dir: start}`, also printed by `update --status
-in_progress` and `show`): `git -C <dir> checkout -b <branch> <start>`. The start is the repo's own base branch, or
+in_progress` and `show`): `git -C <dir> checkout --no-track -b <branch> <start>`. The start is the repo's own base branch, or
 the branch of a `done` dependency not merged yet when the output has `start_point[<dir>]` (the task stacks on it;
 tell the user). A refusal naming "one parent only": ask the user which dependency to merge first. `branch_dirs`
 lists one

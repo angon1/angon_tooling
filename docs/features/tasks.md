@@ -761,11 +761,13 @@ Refs: ADR 0013 · ADR 0026 · ADR 0029 · task #0083 · task #0086 · task #0169
 
 ### Requirement: Worktree roots run up to N tasks
 For a git root with `repos[].worktrees: N`, `next` and `after_close` SHALL hold a ready task on that root only when
-N tasks (`in_progress` work tasks plus tasks already picked for `parallel`) touch that root; a task on several parts
-of the root counts once. The reason SHALL be `git root <root> full (N worktrees: <id> in progress|picked, ...)`.
+N tasks (`in_progress` work tasks plus tasks already picked for `parallel`) touch that root, counting as well every
+other task of any status (blocked, done, abandoned) whose task.json still records a `worktree` slot on that root (the
+slot is taken until `tasks.py worktree remove`); a task on several parts of the root counts once. The reason SHALL be
+`git root <root> full (N worktrees: <id> in progress|picked|<status> (holds <slot>), ...)`.
 Shared repos and shared parts of that root do not hold a task; contract conflicts (ADR 0013) and the coordinator
 slot still do; roots without the key keep the busy rule.
-Refs: ADR 0029 · task #0209
+Refs: ADR 0029 · task #0209 · task #0237
 
 #### Scenario: two tasks on one repo
 - **GIVEN** repo api with `worktrees: 2` and the ready tasks 0001, 0002, 0003 on api
@@ -780,6 +782,13 @@ Refs: ADR 0029 · task #0209
 - **THEN** `parallel` is `["0001", "0002"]` and 0003 is held `git root mono full (2 worktrees: 0001 picked, 0002
   picked)`
 
+#### Scenario: a blocked task holds its slot
+- **GIVEN** repo api with `worktrees: 2`, 0001 `blocked` recording `worktree: {"api": "worktrees/api-1"}`, 0002
+  `in_progress` on api and 0003 ready on api
+- **WHEN** `tasks.py next` runs
+- **THEN** 0003 is held `git root api full (2 worktrees: 0002 in progress, 0001 blocked (holds worktrees/api-1))`; the
+  same for a done or abandoned 0001 that still records the slot, and without the record 0003 is in `parallel`
+
 #### Scenario: a repo without the key
 - **GIVEN** the same three tasks on a repo api without `worktrees`
 - **WHEN** `tasks.py next` runs
@@ -788,11 +797,12 @@ Refs: ADR 0029 · task #0209
 ### Requirement: A task on a worktree root gets its own slot
 `tasks.py worktree add <id>` SHALL give each git root of the task with `repos[].worktrees: N` the lowest slot
 `worktrees/<root dir name>-<k>` (k <= N) that no unfinished task records and no dir occupies (after `git worktree
-prune`), create the task branch there from its start point (the recorded `start_point`, else the base; or check
-out the existing branch) and record
+prune`), create the task branch there with `--no-track` from its start point (the recorded `start_point`, else
+the base; or check out the existing branch) and record
 `worktree: {<root>: <slot>}` in task.json; a root already recorded with its slot dir present is kept. It SHALL refuse
-a task not in progress, a task with no such root, a full root (naming each slot's holder: a task, or a dir no task
-records) and a branch checked out in another checkout, writing nothing for that root. `tasks.py worktree remove
+a task not in progress, a task with no such root, a full root (naming each slot's holder: a task; a done or
+abandoned task that still records it, `task <id> (<status>) still records it (tasks.py worktree remove <id>)`; or a dir
+no task records) and a branch checked out in another checkout, writing nothing for that root. `tasks.py worktree remove
 <id>` SHALL run `git worktree remove` without force for each recorded slot, refuse a dirty slot (modified or
 untracked files; its record stays), prune a slot dir deleted by hand, keep the branch and drop `worktree` when no
 slot is left. `gate.work_path` SHALL resolve a repo to its slot plus its part prefix, else to the repo path. `new`
@@ -801,7 +811,7 @@ calls `worktree add` for them and `git checkout -b` for the other `branch_dirs`,
 repo when `next` lists it under `parallel`. `tasks.py update` SHALL refuse a `--repos` or `--branch` change that would
 leave a recorded slot behind (its root no longer a worktree dir of the task, or another branch), naming
 `tasks.py worktree remove <id>`, and write nothing.
-Refs: ADR 0029 · task #0210 · task #0213
+Refs: ADR 0029 · task #0210 · task #0213 · task #0237
 
 #### Scenario: first slot
 - **GIVEN** repo `web` with `worktrees: 2` and task 0001 on web `in_progress`
@@ -814,6 +824,11 @@ Refs: ADR 0029 · task #0210 · task #0213
 - **WHEN** a task runs `worktree add`
 - **THEN** it gets `worktrees/web-2`; with web-2 held by task 0001, a second task fails naming `worktrees/web-1: dir
   exists, no task records it` and `worktrees/web-2: task 0001`
+
+#### Scenario: a finished task still holds its slot
+- **GIVEN** `worktrees/web-1` recorded by task 0001, now `abandoned`, and `worktrees/web-2` held by task 0002
+- **WHEN** task 0003 runs `worktree add`
+- **THEN** it exits 1 naming `worktrees/web-1: task 0001 (abandoned) still records it (tasks.py worktree remove 0001)`
 
 #### Scenario: dirty remove refused
 - **GIVEN** an untracked file `x` in the task's slot
@@ -843,13 +858,14 @@ ref is the local branch, else `origin/<branch>` (no fetch); a branch on neither 
 abandoned dependencies and dependencies on other roots are ignored. Of several unmerged dependencies the one that
 contains the others wins; diverging ones are refused (exit 1, naming each, "one parent only"), and nothing is written.
 A root where the task branch already exists keeps its recorded start point. Without a stacked root there is no
-`start_point` (the base). `tasks.py worktree add` creates the branch from it; the new-task skill runs `git checkout -b
-<branch> <start>` (`branch_dirs`) for the other roots and, after telling the user, opens the child's PR against it (the
+`start_point` (the base). `tasks.py worktree add` creates the branch from it with `--no-track`; the new-task skill
+runs `git checkout --no-track -b <branch> <start>` (`branch_dirs`) for the other roots (so a branch started from
+`origin/<parent>` never gets the parent as its upstream) and, after telling the user, opens the child's PR against it (the
 start point, not the base; once the parent is merged the child's PR is retargeted to the base by hand). Limits: a
 dependency squash-merged into the base is not an ancestor, so it counts as unmerged while its branch exists; a merge
 done only on the remote counts after the next fetch (`angon-get-fresh-main.sh`), so fresh-main runs before a dependent
 task starts.
-Refs: ADR 0029 decision 11 · task #0200, task #0214
+Refs: ADR 0029 decision 11 · task #0200, task #0214, task #0237
 
 #### Scenario: done but unmerged dependency
 - **GIVEN** task 0001 on api `done` with `feature/0001-a` one commit ahead of main, and task 0002 depending on it
@@ -867,6 +883,11 @@ Refs: ADR 0029 decision 11 · task #0200, task #0214
 - **GIVEN** repo `web` with `worktrees: 2`, 0001 on web done and unmerged, 0002 depending on it and in progress
 - **WHEN** `tasks.py worktree add 2` runs
 - **THEN** the slot's HEAD is the commit of `feature/0001-a` and the output's `start` is that branch
+
+#### Scenario: start from origin has no upstream
+- **GIVEN** the dependency's branch only as `origin/feature/0001-a` (remote `origin`), and the child in progress on web
+- **WHEN** `tasks.py worktree add 2` runs
+- **THEN** the slot starts from `origin/feature/0001-a` and `branch.<child branch>.merge` is not set
 
 ### Requirement: Provider and consumer tasks pair only on a frozen contract
 With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a contract when one
@@ -907,10 +928,13 @@ Refs: ADR 0013 · ADR 0016 · task #0083 · task #0103
 root once, labeled `<root> (<parts>)`, ADR 0026) its current branch, read in the task's worktree slot when it has one
 (ADR 0029), against the task branch, clean or the number of uncommitted changes, ahead/behind its upstream (local refs, no fetch), and the
 task branch's pull request from `gh pr view` (number, state OPEN/MERGED/CLOSED, base, URL, CI `pass`/`fail`/`pending`
-with counts or `none`), plus `retarget` for an open PR whose base is neither the base branch nor an open PR's head. It
+with counts or `none`), plus `retarget to <base>: gh pr edit <n> --base <base>` for an open PR whose base is neither
+the base branch nor an open PR's head. For a stacked root (`start_point`, `origin/` dropped) with no PR yet, it SHALL ask
+`gh pr view <parent>` once and, when the parent's PR is MERGED, add `; parent <parent> (PR #<m>) is merged: open the PR
+with --base <base>` to the PR line. It
 SHALL exit 0 when `gh` is missing, offline or finds no PR, saying so in the PR line. The handoff pastes this output
 instead of recalling PR, CI or branch state.
-Refs: task #0108 · task #0170 · task #0213
+Refs: task #0108 · task #0170 · task #0213 · task #0237
 
 #### Scenario: open PR with green CI
 - **GIVEN** task 0001 on repo `r1`, branch `feature/0001-x` checked out, clean, one commit ahead of its upstream `main`,
@@ -932,7 +956,14 @@ Refs: task #0108 · task #0170 · task #0213
 #### Scenario: parent of a stacked PR merged
 - **GIVEN** the task's open PR has base `feature/0099-y` and no open PR has that head
 - **WHEN** `tasks.py pr-state 1` runs
-- **THEN** the PR line ends with `— retarget: base is neither main nor an open PR's head`
+- **THEN** the PR line ends with `— retarget to main: gh pr edit 83 --base main`
+
+#### Scenario: stacked child without a PR, parent merged
+- **GIVEN** task 0001 with `start_point: {"r1": "origin/feature/0099-y"}`, no PR for its branch, and PR #99 of
+  `feature/0099-y` MERGED
+- **WHEN** `tasks.py pr-state 1` runs
+- **THEN** the PR line is `  PR: none for feature/0001-x; parent feature/0099-y (PR #99) is merged: open the PR with
+  --base main`; with the parent's PR still OPEN it is `  PR: none for feature/0001-x`
 
 ### Requirement: Model per task
 A task MAY carry a `model` in `task.json`: one of the Agent tool's model aliases `sonnet`, `opus`, `haiku`, set with

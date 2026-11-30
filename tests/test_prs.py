@@ -276,8 +276,21 @@ def test_pr_state_retarget(tmp_path, monkeypatch):
     fake_gh(tmp_path, monkeypatch, gh_router({**VIEW, "baseRefName": "feature/0099-y"}, listing=[STACK[3]]))
     root = task_project(tmp_path)
     assert prs.pr_state(root / "tasks", root, "1")[2] == (
-        "  PR #83 OPEN base feature/0099-y https://x/83 — CI pass 2/2 — retarget: base is neither main "
-        "nor an open PR's head")
+        "  PR #83 OPEN base feature/0099-y https://x/83 — CI pass 2/2 — retarget to main: gh pr edit 83 --base main")
+
+
+@pytest.mark.parametrize("parent_state, hint", [("MERGED", True), ("OPEN", False)])
+def test_pr_state_stacked_child_without_pr_whose_parent_merged(tmp_path, monkeypatch, parent_state, hint):
+    """Task #0237: the child's PR must be opened against the base once its start point's PR is merged."""
+    parent = {**VIEW, "number": 99, "state": parent_state, "baseRefName": "main"}
+    fake_gh(tmp_path, monkeypatch, 'case "$3" in\nfeature/0099-y)\n' + gh_prints(parent) + '\n;;\n*)\n'
+            'echo \'no pull requests found for branch "feature/0001-x"\' >&2; exit 1\n;;\nesac')
+    root = task_project(tmp_path)
+    meta_path = root / "tasks/0001_x/task.json"
+    meta_path.write_text(json.dumps({**json.loads(meta_path.read_text()), "start_point": {"r1": "origin/feature/0099-y"}}))
+    assert prs.pr_state(root / "tasks", root, "1")[2] == (
+        "  PR: none for feature/0001-x" + ("; parent feature/0099-y (PR #99) is merged: open the PR with "
+                                           "--base main" if hint else ""))
 
 
 def test_pr_state_stacked_on_open_pr_is_fine(tmp_path, monkeypatch):

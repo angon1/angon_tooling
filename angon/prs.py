@@ -219,10 +219,17 @@ def branch_line(repo, repo_dir, expected):
     return f"{repo}: {where}, {state}, {tracking}"
 
 
-def pr_line(repo_dir, branch, base):
-    """`  PR #N STATE base B url — CI ...` (+ ` — retarget: ...` for an open PR on a vanished base) or `  PR: <reason>`."""
+def pr_line(repo_dir, branch, base, parent=None):
+    """`  PR #N STATE base B url — CI ...` (+ ` — retarget to <base>: ...` for an open PR on a vanished base) or
+    `  PR: <reason>`; with no PR and a stacked `parent` branch (start_point, task #0237) whose PR is merged, the
+    reason adds that the PR is opened against the base."""
     pr, reason = pr_view(repo_dir, branch)
     if pr is None:
+        if parent and reason.startswith("none for "):
+            parent_pr, _ = pr_view(repo_dir, parent)
+            if parent_pr and parent_pr.get("state") == "MERGED":
+                reason += (f"; parent {parent} (PR #{parent_pr.get('number')}) is merged: open the PR with "
+                           f"--base {base}")
         return f"  PR: {reason}"
     line = (f"  PR #{pr.get('number')} {pr.get('state')} base {pr.get('baseRefName')} {pr.get('url')} — "
             + ci_summary(pr.get("statusCheckRollup")))
@@ -230,7 +237,7 @@ def pr_line(repo_dir, branch, base):
     if pr.get("state") == "OPEN" and pr_base != base:
         heads = {p["branch"] for p in fetch_repo(repo_dir, base)}
         if needs_retarget(pr_base, base, heads):
-            line += f" — retarget: base is neither {base} nor an open PR's head"
+            line += f" — retarget to {base}: gh pr edit {pr.get('number')} --base {base}"
     return line
 
 
@@ -252,7 +259,9 @@ def pr_state(tasks_root, project_dir, task):
         label = f"{root} ({', '.join(repos)})" if len(repos) > 1 else repo
         base, branch = base_branch(cfg, repo), task_branch(cfg, meta, repo)
         lines.append(branch_line(label, repo_dir, branch))
-        lines.append("  PR: trunk repo (no task branch)" if branch == base else pr_line(repo_dir, branch, base))
+        parent = (meta.get("start_point") or {}).get(gate.root_key(cfg, repo))
+        parent = parent.removeprefix("origin/") if parent else None
+        lines.append("  PR: trunk repo (no task branch)" if branch == base else pr_line(repo_dir, branch, base, parent))
     return lines
 
 

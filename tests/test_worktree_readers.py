@@ -81,6 +81,14 @@ def test_status_warns_for_a_slot_on_another_branch_or_missing(wt):
     assert "  - web slot worktrees/web-2 (task 0002_u): MISSING (no worktree at worktrees/web-2/)" in out
 
 
+def test_status_warns_when_the_main_checkout_of_a_worktree_root_is_off_its_base(wt):
+    """Task #0237: ADR 0029 decision 3 (the base is never checked out in a slot) holds only while it stays on main."""
+    run(["git", "-C", str(wt / "web"), "checkout", "-q", "-b", "stray"])
+    out = status.status(str(wt))
+    assert ("  - web: stray, clean — ⚠ main checkout of a worktree root is off its base main (tasks work in "
+            "worktrees/; git -C web checkout main)\n") in out
+
+
 def test_status_of_a_part_slot(mono_wt):
     out = status.status(str(mono_wt))
     assert "expects branch" not in out
@@ -102,7 +110,7 @@ def test_hud_git_lines_use_the_configured_repo_path(tmp_path):
 
 
 def test_pr_state_reads_the_slot(wt, monkeypatch):
-    monkeypatch.setattr(prs, "pr_line", lambda repo_dir, branch, base: f"  PR at {repo_dir}")
+    monkeypatch.setattr(prs, "pr_line", lambda repo_dir, branch, base, parent=None: f"  PR at {repo_dir}")
     lines = prs.pr_state(wt / "tasks", wt, "1")
     assert lines[1].startswith(f"web: {meta(wt)['branch']} (task branch), clean")
     assert lines[2] == f"  PR at {wt / 'worktrees/web-1'}"

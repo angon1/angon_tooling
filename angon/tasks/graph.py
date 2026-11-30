@@ -115,7 +115,8 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
     with one of them (ADR 0013 section 3; only when cfg has `contracts`), or, against the tasks already picked for
     the parallel set, a shared repo or git root, the one coordinator slot, a contract conflict. A git root in `cap`
     ({git root: N}, repos[].worktrees, ADR 0029) is never busy or shared: it holds the task only when N running or
-    picked tasks touch it (a task on several of its parts takes one slot)."""
+    picked tasks touch it (a task on several of its parts takes one slot), counting as well every other task that
+    records a slot on it (`worktree`: blocked, done, abandoned; the slot is taken until `worktree remove`)."""
     name = lambda r: alias.get(r, r)
     root = root or {}
     cap = cap or {}
@@ -123,10 +124,12 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
     repos = task.get("repos", [])
     for g in dict.fromkeys(roots(task)):
         if g in cap:
-            users = [o for o in running + picked if g in roots(o)]
+            users = [f"{o['id']} {'in progress' if o in running else 'picked'}" for o in running + picked
+                     if g in roots(o)]
+            users += [f"{o['id']} {o.get('status')} (holds {o['worktree'][g]})" for o in metas.values()
+                      if o is not task and o not in running and g in (o.get("worktree") or {})]
             if len(users) >= cap[g]:
-                return f"git root {g} full ({cap[g]} worktrees: " + ", ".join(
-                    f"{o['id']} {'in progress' if o in running else 'picked'}" for o in users) + ")"
+                return f"git root {g} full ({cap[g]} worktrees: " + ", ".join(users) + ")"
     for other in running:
         shared = [r for r in repos if r in other.get("repos", []) and root.get(r, r) not in cap]
         if shared:
