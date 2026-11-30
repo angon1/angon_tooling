@@ -10,8 +10,8 @@ Blocks (exit 2):
     `printenv QA_DB_URL`; under `envrun <repo> --` the names in `<repo>/.env` count too. `docker compose
     config|convert` (also `docker-compose`) prints the resolved values and is blocked unless a names-only flag
     is given. Using one in a command (`curl -H "X-Key: $API_KEY"`) is fine. Prose inside quotes,
-    heredoc bodies and grep/sed patterns that merely mention `.env` are not paths and pass (shlex-based;
-    unparseable commands are checked strictly).
+    heredoc bodies, grep/sed patterns and the values of `--exclude`, `--exclude-from`, `--exclude-dir` that merely
+    mention `.env` are not paths and pass (shlex-based; unparseable commands are checked strictly).
 Env access modes (ADR 0007): `env.access` (project default) and `repos[].env_access`: `forbidden` (default, all of
 the above), `local` (only a top-level, gitignored `<repo>/.env.local` is open), `allowed` (the repo's env files,
 dumps and names are open). A file takes its repo's mode, a file outside every repo and the process env take the
@@ -188,6 +188,8 @@ HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2[ \t]*(?=\n|$)
 SHELLS = {"sh", "bash", "zsh", "dash"}
 PATTERN_FIRST = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk"}  # first non-option arg is a pattern
 OPERATORS = {";", "&&", "||", "|", "&", "(", ")", ";;", "|&"}
+# rsync/tar/grep: the value names files NOT to touch (`--exclude=.env`, `--exclude .env`)
+EXCLUDE_FLAGS = ("--exclude", "--exclude-from", "--exclude-dir")
 
 
 def env_path_token(token):
@@ -345,6 +347,9 @@ def check_words(words, st):
     j = 0
     while j < len(args):
         a = args[j]
+        if a in EXCLUDE_FLAGS or a.split("=", 1)[0] in EXCLUDE_FLAGS:
+            j += 1 if "=" in a else 2
+            continue
         if skip_pattern and a in ("-e", "--regexp", "-f"):
             j += 2
             continue
