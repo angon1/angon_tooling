@@ -4,7 +4,9 @@ All notable changes to angon_tooling. The format follows [Keep a Changelog](http
 versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
 version.
 
-## [Unreleased]
+## [0.13.0] - 2026-11-30
+Parallel work on git worktrees per task (milestone M10, ADR 0029): several tasks of one repo, or of disjoint parts
+of one monorepo, at once, each in its own worktree slot; stacked tasks; a per-repo base branch.
 
 ### Added
 - `repos[].base_branch` is validated (a non-empty branch name), registered in `options.json` and documented; the git
@@ -40,6 +42,24 @@ version.
   remove`). `tasks.py update` refuses a `--repos`/`--branch` change that would orphan a slot; `cleanup` never lists
   `worktrees/`; fresh-main runs `git worktree prune`. The `CLAUDE.md` "two writers" line names the worktree repos
   only when there are any (task #0213).
+- An end-to-end test of M10 on a rendered instance with real git and the installed hooks: two tasks of one repo and
+  two parts of one monorepo in parallel slots, gated commits, close removing the slot (and refusing a dirty one), a
+  repo without the key as before, and a dependent task starting on its unmerged dependency's branch (task #0214).
+- README "Parallel work on worktrees": setup, flow, limits and stacked tasks (task #0214).
+
+### Fixed
+- Report capture derives each repo's git root as config load does: a monorepo part's report in a worktree slot was
+  read from the main checkout (branch = the base), so close refused it. `contracts.py check --task` had the same
+  raw config read: a part's generate/codegen ran in the main checkout and the check refused "check out <branch>"
+  (task #0214).
+
+### Migration from 0.12.3
+No schema change and no apply-config migration: `repos[].worktrees` and `repos[].base_branch` are optional, and a
+project without them works as before. Update the tooling, re-render (`/angon-init --regenerate`), then restart the
+Claude Code session. To run tasks in parallel on a repo or monorepo, set `repos[].worktrees: N` (N >= 2, the same
+value on all parts of a root, not on trunk repos), apply-config, render and restart; the new-task skill then puts
+each task in a slot `worktrees/<root>-<k>/`. Run `make fresh-main` before starting a task that depends on an
+unmerged one. A repo with its own `base_branch` is now guarded by the git guard and pre-push hook on that branch.
 
 ## [0.12.3] - 2026-11-29
 Beta fixes from the feedback log triage (task #0191).

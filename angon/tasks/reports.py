@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 from angon.manifest import enabled_components
-from angon.tasks.store import PLANNING_TYPES, base_branch, dir_id, read_meta, repo_names, task_dirs, trunk_repos
+from angon.tasks.store import PLANNING_TYPES, base_branch, dir_id, load_config, read_meta, repo_names, task_dirs, trunk_repos
 
 # helper and locator agents never write a report worth keeping; `fork` inherits the coordinator's context
 SKIP_TYPES = ("Explore", "angon-code-searcher", "angon-log-reader", "claude-code-guide", "statusline-setup", "fork")
@@ -195,8 +195,7 @@ def capture(project_dir: Path, event: dict) -> tuple[Path | None, str | None, st
     resume it still leaves the report on disk). The re-stop (`stop_hook_active`) of the same agent overwrites that
     file: as-is with a warning when still off (ADR 0020, task #0114)."""
     agent_type = event.get("agent_type") or ""
-    cfg = json.loads((project_dir / ".claude/angon.config.json").read_text()) \
-        if (project_dir / ".claude/angon.config.json").exists() else {}
+    cfg = load_config(project_dir)  # with each repo's git_root: a part's slot is keyed by its root (ADR 0026/0029)
     where = target(project_dir / "tasks", cfg, agent_type, brief_text(event))
     if not isinstance(where, tuple):
         return None, where and f"{agent_type}: {where}; report not saved", None

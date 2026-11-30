@@ -137,8 +137,46 @@ propose the parts when 2 or more subdirs have their own manifest.
   `base_branch` stop config load), and fresh-main, the git hooks, the session status line and the PR cache run
   once.
 - Paths must not overlap: the root itself cannot be a repo next to its parts.
-- v1 is sequential: the parts of one root are one busy unit, so `tasks.py next` holds a task on one part while
-  another part of the same root is in progress. Parallel parts (a worktree per task) are planned after 1.0.
+- Without `repos[].worktrees` the parts of one root are one busy unit: `tasks.py next` holds a task on one part
+  while another part of the same root is in progress. With the key, tasks on its parts run in parallel, each in its
+  own worktree (next section).
+
+## Parallel work on worktrees
+By default one task at a time works in a git repo (or in the parts of one monorepo). `repos[].worktrees: N` (an
+integer >= 2) lets up to N tasks of that git root run at once, each in its own git worktree and branch (ADR 0029):
+```json
+"repos": [{"name": "svc-api", "alias": "api", "path": "svc-api", "test_command": "uv run pytest", "worktrees": 2}]
+```
+All parts of one monorepo set the same value; trunk repos cannot have it. Then apply-config, render and restart the
+Claude Code session. Repos without the key work as before.
+
+Flow:
+- `/angon-next` proposes up to N ready tasks of the root as a parallel set; the next one is held with
+  `git root <root> full (N worktrees: ...)`.
+- `/angon-new-task` runs `tasks.py worktree add <id>`: the task gets the lowest free slot
+  `worktrees/<root>-<k>/` in project_dir, with its branch from the base (or from its start point, below). The main
+  checkout stays on the base branch; git itself never lets the base be checked out in a slot.
+- The specialist writes, tests and commits in its slot. `tasks.py test`, the commit gate, report capture, session
+  status, HUD and `pr-state` read the slot; the git permission rules of the repo's level also cover
+  `git -C worktrees/<root>-<k> ...`, so git in a slot asks no more than in the repo.
+- `tasks.py close` removes the slot after the checks pass and keeps the branch. A dirty slot refuses close.
+  An abandoned task keeps its slot until `tasks.py worktree remove <id>`.
+
+Limits:
+- Edit/Write into the main checkout of the root are blocked (`worktree_guard.py`), but Bash writes are not.
+  Nor is a write from one slot into another task's slot.
+- The hub repo (`layout.home`) root is skipped by that guard, since `tasks/`, `notes/` and `docs/` link into it.
+- `close` removes the slot with everything in it, including the files git ignores there (virtualenvs, builds,
+  `node_modules`). A slot needs its own dependency install.
+- Brief each specialist with its task dir (`tasks/<dir>/`): with two tasks on one repo, that is how its report
+  finds its task.
+
+**Stacked tasks** (with or without worktrees): a task whose `done` dependency's branch is not merged into the base
+yet starts from that branch (task.json `start_point`), and its PR targets that branch after the coordinator tells
+you; merge the parent first, then retarget the child's PR to the base. One parent only: diverging unmerged
+dependencies are refused. A dependency squash-merged into the base still counts as unmerged while its branch
+exists (delete the merged branch), and a merge done only on GitHub counts after the next fetch: run `make
+fresh-main` before starting a dependent task.
 
 ## Claude files inside your repos
 Claude Code runs from project_dir, so a repo's own Claude files are nested ones. Probed on Claude Code

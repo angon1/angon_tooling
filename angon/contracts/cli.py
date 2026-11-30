@@ -11,7 +11,7 @@ from angon.contracts import check, openapi
 from angon.contracts.check import frozen_path, git, git_show, repo_dir
 from angon.contracts.registry import ContractError, load
 from angon.tasks import gate
-from angon.tasks.store import TaskError, base_branch, find_task, read_meta
+from angon.tasks.store import TaskError, base_branch, find_task, git_root, read_meta
 
 CONFIG_REL = Path(".claude/angon.config.json")
 
@@ -109,6 +109,8 @@ def main(argv=None, project_dir=None) -> int:
             cfg = json.loads((root / CONFIG_REL).read_text())
         except (OSError, ValueError) as exc:
             raise ContractError(f"cannot read {root / CONFIG_REL}: {exc}")
+        for r in cfg.get("repos", []):  # as config load does: a part's slot is keyed by its git root (ADR 0026/0029)
+            r["git_root"] = git_root(root, r.get("path", r["name"]))
         contracts = load(cfg)
         if args.cmd == "check":
             return run_check(root, cfg, args.task)

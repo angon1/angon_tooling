@@ -338,3 +338,23 @@ def test_commit_gate_blocks_a_worktree_commit_until_the_tree_is_tested(request, 
     assert msg and "task 0001" in msg and "test: no run" in msg
     run_test(project, repo=repo)
     assert gate.commit_gate(project, slot) is None
+
+
+def test_contracts_check_task_reads_a_parts_slot(tmp_path, capsys):
+    """`contracts.py check --task` derives the parts' git root like config load (task #0214: it read the raw config,
+    so a part's codegen ran in the main checkout, on main, and the check refused "check out <branch>")."""
+    from angon.contracts import cli
+    from test_contracts_check import SPEC
+    write_cfg(tmp_path, [{"name": n, "path": f"mono/{n}", "worktrees": 2} for n in ("api", "web")])
+    cfg = json.loads((tmp_path / ".claude/angon.config.json").read_text())
+    cfg["contracts"] = {"items": {"type": "openapi", "provider": "api", "source": "openapi.json",
+                                  "consumers": [{"repo": "web", "copy": "api.json", "codegen": "true"}]}}
+    (tmp_path / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    git_repo(tmp_path / "mono", {"api/openapi.json": SPEC, "web/api.json": SPEC, "web/src/a.ts": "a\n"})
+    new(tmp_path, repos=["web"])
+    add(tmp_path)
+    slot = tmp_path / "worktrees/mono-1"
+    (slot / "web/src/a.ts").write_text("b\n")
+    commit(slot)
+    assert cli.main(["--project-dir", str(tmp_path), "check", "--task", "1"]) == 0, capsys.readouterr()
+    assert "codegen" in capsys.readouterr().out

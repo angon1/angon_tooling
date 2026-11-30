@@ -441,7 +441,7 @@ repo, `branch`, `head` and `dirty` read from git at capture in the task's checko
 `last_message`), then a `---` line. A specialist with no task, an unknown alias or no text SHALL write nothing and
 print one `[angon report]` systemMessage. The hook SHALL always exit 0 (a format block is a stdout decision, see
 the report format gate): bad input or any error writes nothing and prints nothing.
-Refs: ADR 0018, ADR 0020, ADR 0029 · task #0107, task #0122, task #0194, task #0213
+Refs: ADR 0018, ADR 0020, ADR 0029 · task #0107, task #0122, task #0194, task #0213, task #0214
 
 #### Scenario: one task with the repo
 - **GIVEN** task 0001 in progress with repo web (alias w) and `reports/w_1.md`
@@ -466,6 +466,12 @@ Refs: ADR 0018, ADR 0020, ADR 0029 · task #0107, task #0122, task #0194, task #
 - **WHEN** `angon-web-specialist` stops with a brief that names `tasks/0002_<slug>/`
 - **THEN** the report is written to 0002 with the branch, HEAD and dirty state of `worktrees/web-2`; with no task
   dir in the brief both slots are on their branch, nothing is written and the warning says `2 on their branch`
+
+#### Scenario: a monorepo part in a worktree slot
+- **GIVEN** parts web and api of git root `mono` (`worktrees: 2`) and task 0001 on web in slot `worktrees/mono-1`
+- **WHEN** `angon-web-specialist` stops
+- **THEN** the header has the branch and HEAD of `worktrees/mono-1` (the part's git root is derived as on config
+  load), not those of the main checkout on main, and close accepts the report
 
 #### Scenario: the brief names the task
 - **GIVEN** tasks 0001 and 0002 in progress and a general-purpose agent whose brief names `tasks/0002_<slug>/`
@@ -778,8 +784,12 @@ abandoned dependencies and dependencies on other roots are ignored. Of several u
 contains the others wins; diverging ones are refused (exit 1, naming each, "one parent only"), and nothing is written.
 A root where the task branch already exists keeps its recorded start point. Without a stacked root there is no
 `start_point` (the base). `tasks.py worktree add` creates the branch from it; the new-task skill runs `git checkout -b
-<branch> <start_point>` for the other roots and, after telling the user, opens the child's PR against it.
-Refs: ADR 0029 decision 11 · task #0200
+<branch> <start_point>` for the other roots and, after telling the user, opens the child's PR against it (the
+start point, not the base; once the parent is merged the child's PR is retargeted to the base by hand). Limits: a
+dependency squash-merged into the base is not an ancestor, so it counts as unmerged while its branch exists; a merge
+done only on the remote counts after the next fetch (`angon-get-fresh-main.sh`), so fresh-main runs before a dependent
+task starts.
+Refs: ADR 0029 decision 11 · task #0200, task #0214
 
 #### Scenario: done but unmerged dependency
 - **GIVEN** task 0001 on api `done` with `feature/0001-a` one commit ahead of main, and task 0002 depending on it

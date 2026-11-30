@@ -39,6 +39,14 @@ def test_report_header_reads_the_task_slot(wt):
     assert reports.close_row(path.parent.parent, "web", "web", meta(wt)["branch"])["ok"]
 
 
+def test_report_header_of_a_part_reads_the_root_slot(mono_wt):
+    """Capture derives the parts' git root like config load does (task #0214: it read the raw config, so a part's
+    report was taken from the main checkout, on the base branch, and close refused it)."""
+    path, warning, _ = capture(mono_wt)
+    assert warning is None and reports.header(path)["branch"] == meta(mono_wt)["branch"]
+    assert reports.header(path)["head"] == git_out(mono_wt / "worktrees/mono-1", "rev-parse", "HEAD")
+
+
 def test_two_worktree_tasks_on_one_repo_report_to_the_named_task(wt):
     m2 = second_task(wt)
     path, warning, _ = capture(wt, brief="Task dir: tasks/0002_u/ ...")
