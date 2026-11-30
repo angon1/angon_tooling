@@ -7,6 +7,9 @@ version.
 ## [Unreleased]
 
 ### Added
+- Session status: a git repo directly in project_dir that the config does not list gets one `Unlisted repo` line
+  telling the coordinator to ask the user whether to add it to the config; `layout.keep_in_project_dir` silences it
+  (task #0240).
 - HUD: a PostToolUse(Bash) hook `pr_cache.py` marks the PR cache due for refresh after `gh pr create` (and `gh pr
   ready|edit|close|reopen`), so a new PR shows on the next status line render instead of after up to 60 s of cache TTL
   plus the harness `refreshInterval` (W13, task #0232).
