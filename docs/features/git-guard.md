@@ -80,9 +80,11 @@ Refs: ADR 0001, ADR 0004, task #0014, task #0016, task #0045
 The guard and the pre-push hook SHALL guard each repo's own base branch (`repos[].base_branch`, else
 `conventions.base_branch`, else `main`). The guard SHALL find it from the git repo the command runs in: a task
 worktree counts as its main checkout (the parent of `git rev-parse --git-common-dir`), a monorepo part as its git
-root, and a repo outside the config gets the project base. A `gh api` ref write names no local repo, so every
-configured base counts there. Render SHALL write each git root's base into its pre-push hook.
-Refs: task #0040
+root, and a repo outside the config gets the project base. Trunk detection (`workflow: trunk`) SHALL use the same
+lookup: a git root is trunk when every configured repo in it is (a root with any task-branch part stays guarded).
+A `gh api` ref write names no local repo, so every configured base counts there. Render SHALL write each git root's
+base into its pre-push hook.
+Refs: task #0040, task #0236
 
 #### Scenario: a repo on develop
 - **GIVEN** repo `svc-dev` with `base_branch: develop` on `develop`, and the project base `main`
@@ -94,6 +96,12 @@ Refs: task #0040
 - **GIVEN** the same repo
 - **WHEN** the agent runs `git push origin main`, or `git switch main && git commit -m x`
 - **THEN** the guard lets the command through; in another repo a push of `develop` passes too
+
+#### Scenario: trunk monorepo parts
+- **GIVEN** parts `mono/web` and `mono/api` of git root `mono`, both `workflow: trunk`, on `main`
+- **WHEN** the agent runs `git commit -m x` in `mono/web`
+- **THEN** the guard lets it through; `git push --force origin main` is blocked; with one part on task branches the
+  commit is blocked
 
 #### Scenario: a task worktree
 - **GIVEN** a worktree slot of `svc-dev` on a task branch

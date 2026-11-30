@@ -215,8 +215,9 @@ not there):
 - `layout.keep_in_project_dir: ["count_loc.py"]` — top-level names `tasks.py cleanup` never lists.
 - `repos[].lint_command` — runs before every commit next to `test_command` (Repos table, specialists, allowlist).
 - `repos[].base_branch: "develop"` (default `conventions.base_branch`, else `main`) — the repo's own base branch:
-  the git guard, the pre-push hook, fresh-main, the setup script and worktree slots (`tasks.py worktree add`) use it.
-  Not yet the new-task skill: a task branch outside a slot and its PR still start from `conventions.base_branch`.
+  the git guard, the pre-push hook, fresh-main, the setup script, worktree slots (`tasks.py worktree add`), and the
+  task branches and their PRs of the new-task skill (`branch_dirs` of `tasks.py show` gives each dir's start) use it;
+  the CLAUDE.md Repos table shows it. `conventions.base_branch` must be a non-empty name when set.
   Parts of one git root must share it.
 - `repos[].close_checks: [{"name": "e2e", "command": "make e2e", "paths": ["src/*"]}]` (default `[]`) — extra checks
   `tasks.py close` requires (ADR 0017) when the task branch's diff matches `paths` (globs, `*` crosses `/`; no

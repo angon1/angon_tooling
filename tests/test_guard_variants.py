@@ -89,6 +89,18 @@ def test_git_guard_uses_the_base_of_monorepo_parts(tmp_path):
     assert run_git_guard(project, "mono/web", "git switch main && git commit -m x").returncode == 0
 
 
+@pytest.mark.parametrize("workflows,trunk", [(("trunk", "trunk"), True), (("trunk", "branches"), False)])
+def test_git_guard_finds_trunk_monorepo_parts(tmp_path, workflows, trunk):
+    """is_trunk_repo uses the lookup of repo_base: a part is inside the git root; a root with a non-trunk part is guarded."""
+    project = Project(tmp_path)
+    git_repo(tmp_path / "mono", {"web/a.txt": "a\n", "api/b.txt": "b\n"})
+    project.config(components=["core", "git-guard"],
+                   repos=[{"name": n, "path": f"mono/{n}", "workflow": w} for n, w in zip(("web", "api"), workflows)])
+    project.angon("render")
+    assert run_git_guard(project, "mono/web", "git commit -m x").returncode == (0 if trunk else 2)
+    assert run_git_guard(project, "mono/web", "git push --force origin main").returncode == 2
+
+
 @pytest.mark.parametrize("cwd,command,expected", [
     ("svc-web", "git reset --soft HEAD~1",
      ["Do not run it", "`! git reset --soft HEAD~1`", "`! git reset --hard origin/main`", "`! git switch -c <branch>`"]),

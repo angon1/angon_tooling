@@ -30,9 +30,9 @@ Nothing under `.claude/` is edited by agents — the harness guards it, and ango
 ## Repos
 | repo | alias | path | tech | test command | lint command | branches | git |
 |---|---|---|---|---|---|---|---|
-| pg-api | api | `pg-api/` | python | `uv run pytest` | — | task branches | push |
-| pg-web | web | `pg-web/` | node | `npm test` | — | task branches | commit |
-| pg-docs | docs | `pg-docs/` | ? | `true` | — | trunk (no task branch) | ask |
+| pg-api | api | `pg-api/` | python | `uv run pytest` | — | task branches from `main` | push |
+| pg-web | web | `pg-web/` | node | `npm test` | — | task branches from `main` | commit |
+| pg-docs | docs | `pg-docs/` | ? | `true` | — | trunk on `main` (no task branch) | ask |
 
 ## Your role: coordinator
 - You run in project_dir. You plan, delegate, integrate and report. Keep your own context lean.
@@ -74,8 +74,8 @@ working around it. A **user-only** row: reply with the exact command for the use
 - Existing code may violate these rules — don't propagate it, and don't refactor it unasked.
 
 ## Git rules
-- Base branch: `main`. A repo marked "trunk" in the Repos table has no task branches: work happens
-  directly on the base branch.
+- Base branch: each repo's own (Repos table, column `branches`; default `main`). A repo marked "trunk"
+  in the Repos table has no task branches: work happens directly on the base branch.
 - How much git you do without asking is set **per repo** (column `git` in the Repos table):
   - `ask`: commit and push **only when the user explicitly asks, every single time**. An earlier "push it" does
     not carry forward.

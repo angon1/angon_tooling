@@ -389,9 +389,11 @@ Refs: ADR 0017 · ADR 0029 · task #0106 · task #0114 · task #0211 · task #02
 For a monorepo part (ADR 0026) the gate SHALL look only at the part: the diff (`-- <part>`, paths relative to the
 part), the `uncommitted` row (`git status -- <part>`), the recorded `tree` of `tasks.py test`, the branch tree the
 close gate compares it with, and the pre-commit gate (each part the staged change touches, at its subtree). A
-plain repo keeps the whole-repo behavior. `tasks.py new` and `show` SHALL print `branch_dirs`: one dir per git
-root of the task's branch repos, where `angon-new-task` creates the one task branch (and one PR).
-Refs: ADR 0026 · task #0170
+plain repo keeps the whole-repo behavior. `tasks.py new`, `show` and `update --status in_progress` SHALL print
+`branch_dirs: {dir: start}`: one dir per git root of the task's branch repos, where `angon-new-task` creates the one
+task branch (`git checkout -b <branch> <start>`) and opens one PR (`--base <start>` without `origin/`). The start is
+the recorded stacked `start_point` of that root, else the repo's own base branch (`repos[].base_branch`).
+Refs: ADR 0026 · task #0170, task #0236
 
 #### Scenario: a change in another part
 - **GIVEN** parts `web` (`mono/web`) and `api` (`mono/api`), task 0001 on both, green `test` records for both
@@ -405,7 +407,13 @@ Refs: ADR 0026 · task #0170
 
 #### Scenario: one branch dir per root
 - **GIVEN** task 0001 on `web` and `api`
-- **THEN** `tasks.py show 1` has `branch_dirs: ["mono"]`; a task on two plain repos lists both repo dirs
+- **THEN** `tasks.py show 1` has `branch_dirs: {"mono": "main"}`; a task on two plain repos lists both repo dirs
+
+#### Scenario: a repo on develop
+- **GIVEN** repo `web` with `base_branch: develop`, repo `api` on main, task 0002 on both depending on `done` task
+  0001 whose `feature/0001-a` on api is not merged
+- **WHEN** `tasks.py update 2 --status in_progress` runs
+- **THEN** the output has `branch_dirs: {"api": "feature/0001-a", "web": "develop"}`, and `show 2` the same
 
 ### Requirement: Whole-repo operations run once per git root
 Operations on a whole git repo SHALL run once per git root, not per monorepo part (ADR 0026), labeled like
@@ -836,7 +844,7 @@ abandoned dependencies and dependencies on other roots are ignored. Of several u
 contains the others wins; diverging ones are refused (exit 1, naming each, "one parent only"), and nothing is written.
 A root where the task branch already exists keeps its recorded start point. Without a stacked root there is no
 `start_point` (the base). `tasks.py worktree add` creates the branch from it; the new-task skill runs `git checkout -b
-<branch> <start_point>` for the other roots and, after telling the user, opens the child's PR against it (the
+<branch> <start>` (`branch_dirs`) for the other roots and, after telling the user, opens the child's PR against it (the
 start point, not the base; once the parent is merged the child's PR is retargeted to the base by hand). Limits: a
 dependency squash-merged into the base is not an ancestor, so it counts as unmerged while its branch exists; a merge
 done only on the remote counts after the next fetch (`angon-get-fresh-main.sh`), so fresh-main runs before a dependent
