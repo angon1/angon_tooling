@@ -7,6 +7,10 @@ version.
 ## [Unreleased]
 
 ### Added
+- Stacked start point (W8, ADR 0029 decision 11): starting a task (`update --status in_progress`, `new`) records
+  task.json `start_point {root: ref}` when a `done` dependency's branch on that root is not merged into the base;
+  `worktree add` and the new-task skill's `checkout -b` start the branch there, and a stacked child's PR targets it
+  after telling the user. Diverging unmerged dependencies are refused (one parent only) (task #0200).
 - `repos[].worktrees: N` (int >= 2, ADR 0029): `tasks.py next` runs up to N tasks at once on that git root and holds
   the next one (`git root <root> full (N worktrees: ...)`); parts of one root share the cap and must carry the same
   value; not on trunk repos. Repos without the key queue as before (task #0209).

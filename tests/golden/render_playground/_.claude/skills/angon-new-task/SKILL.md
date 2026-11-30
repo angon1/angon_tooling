@@ -85,7 +85,10 @@ and `tmp/`, and rebuilds `tasks/tasks_map.json`.
 Then create the branch. When the output has `worktree_dirs` (git roots with `repos[].worktrees`), run
 `python3 .claude/angon/bin/tasks.py worktree add <id>` once: it creates the branch in a free slot
 `worktrees/<root>-<k>` for each of them and prints it; the task's work happens there, the main checkout stays on
-main. For every other dir in `branch_dirs`: `git -C <dir> checkout -b <branch>`. `branch_dirs` lists one
+main. For every other dir in `branch_dirs`: `git -C <dir> checkout -b <branch> <start>`, where `<start>`
+is the output's `start_point[<dir>]` when present (a `done` dependency not merged yet: the task stacks on its
+branch; tell the user), else main. A refusal naming "one parent only": ask the user which dependency to
+merge first. `branch_dirs` lists one
 dir per git root: monorepo parts of one git repo share one branch (and later one PR). A repo marked **trunk** in the Repos
 table gets no branch: work on its base branch. A task whose repos are all trunk has `branch: null`.
 
@@ -152,8 +155,10 @@ What you do without asking follows each repo's `git` level ("Git rules" in CLAUD
 - Stage only files belonging to this task. Never commit tooling files; task dirs, notes and docs only where the
   Layout says they are tracked (that repo's git rules apply).
 - **PR:** one per git root (`branch_dirs`), body = the memo's goal, what changed, tests. project_dir is not a git repo and `gh` has no `-C`
-  (`-R` alone fails there with "not a git repository"): run `cd <repo_path> && gh pr create --base main --head <branch> --title "..." --body-file <file>`. Base it on another task's branch (a stacked PR) only after telling the user that merging the child
-  merges it into the parent branch, not into main; prefer merging the parent first, then retarget.
+  (`-R` alone fails there with "not a git repository"): run `cd <repo_path> && gh pr create --base main --head <branch> --title "..." --body-file <file>`.
+  A task with `start_point` for that root (`tasks.py show <id>`) is stacked: `--base <start_point>` (without
+  `origin/`), only after telling the user that merging the child merges it into the parent branch, not into
+  main; prefer merging the parent first, then retarget.
 - **CI:** wait for the checks with `.claude/angon/bin/prchecks <repo_path> <pr>` (polls up to 110 s, exit 2 = still pending: run it again; `gh pr checks
   --watch` is not reliable). Failed checks are part of the task: read the log (`gh run view -R <owner/repo> --log-failed`),
   fix, push again. Read-only `gh` calls accept `-R` from project_dir. Checks that never run or stay pending

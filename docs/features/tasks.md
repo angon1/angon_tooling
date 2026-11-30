@@ -722,7 +722,8 @@ Refs: ADR 0029 · task #0209
 ### Requirement: A task on a worktree root gets its own slot
 `tasks.py worktree add <id>` SHALL give each git root of the task with `repos[].worktrees: N` the lowest slot
 `worktrees/<root dir name>-<k>` (k <= N) that no unfinished task records and no dir occupies (after `git worktree
-prune`), create the task branch there from the base (or check out the existing branch) and record
+prune`), create the task branch there from its start point (the recorded `start_point`, else the base; or check
+out the existing branch) and record
 `worktree: {<root>: <slot>}` in task.json; a root already recorded with its slot dir present is kept. It SHALL refuse
 a task not in progress, a task with no such root, a full root (naming each slot's holder: a task, or a dir no task
 records) and a branch checked out in another checkout, writing nothing for that root. `tasks.py worktree remove
@@ -767,6 +768,35 @@ Refs: ADR 0029 · task #0210 · task #0213
 - **GIVEN** slot `worktrees/web-2` deleted by hand and a dirty `worktrees/web-1`
 - **WHEN** `angon-get-fresh-main.sh` runs
 - **THEN** `git worktree list` no longer shows web-2, web-1 and its change stay, and the main checkout is updated
+
+### Requirement: A task stacks on an unmerged dependency
+`tasks.py update <id> --status in_progress` and `tasks.py new` (status in_progress) SHALL record in task.json
+`start_point: {<git root>: <ref>}` for each branch root of the task with a `done` dependency on the same root whose
+branch is not merged: not an ancestor (`git merge-base --is-ancestor`) of the local base nor of `origin/<base>`. The
+ref is the local branch, else `origin/<branch>` (no fetch); a branch on neither counts as merged. Unfinished and
+abandoned dependencies and dependencies on other roots are ignored. Of several unmerged dependencies the one that
+contains the others wins; diverging ones are refused (exit 1, naming each, "one parent only"), and nothing is written.
+A root where the task branch already exists keeps its recorded start point. Without a stacked root there is no
+`start_point` (the base). `tasks.py worktree add` creates the branch from it; the new-task skill runs `git checkout -b
+<branch> <start_point>` for the other roots and, after telling the user, opens the child's PR against it.
+Refs: ADR 0029 decision 11 · task #0200
+
+#### Scenario: done but unmerged dependency
+- **GIVEN** task 0001 on api `done` with `feature/0001-a` one commit ahead of main, and task 0002 depending on it
+- **WHEN** `tasks.py update 2 --status in_progress` runs
+- **THEN** task.json of 0002 has `start_point: {"api": "feature/0001-a"}`; after merging 0001 into main (or into
+  `origin/main`) it has none
+
+#### Scenario: diverging dependencies refused
+- **GIVEN** 0001 and 0002 `done`, both unmerged, neither containing the other, and 0003 depending on both
+- **WHEN** 0003 is started
+- **THEN** it exits 1 naming both branches and "one parent only", and 0003 stays planned; when 0002 was built on
+  0001 instead, 0003 records `feature/0002-b`
+
+#### Scenario: worktree slot from the start point
+- **GIVEN** repo `web` with `worktrees: 2`, 0001 on web done and unmerged, 0002 depending on it and in progress
+- **WHEN** `tasks.py worktree add 2` runs
+- **THEN** the slot's HEAD is the commit of `feature/0001-a` and the output's `start` is that branch
 
 ### Requirement: Provider and consumer tasks pair only on a frozen contract
 With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a contract when one

@@ -20,8 +20,51 @@ def slot_dir(root: str, k: int) -> str:
 
 
 def start_point(cfg: dict, meta: dict, repo: str) -> str:
-    """The ref a new task branch starts from: the base branch (the seam for the parent-branch start point, W8)."""
-    return base_branch(cfg, repo)
+    """The ref a new task branch starts from: the task's recorded `start_point` of the repo's git root (stack_start),
+    else the base branch."""
+    return (meta.get("start_point") or {}).get(gate.root_key(cfg, repo)) or base_branch(cfg, repo)
+
+
+def stack_start(project_dir: Path, cfg: dict, metas: dict, meta: dict) -> dict:
+    """{git root: ref} of the task's branch roots that stack on a dependency (ADR 0029 decision 11, W8): a `done`
+    dependency with a branch on the same root that is not merged (not an ancestor of the local base, nor of
+    `origin/<base>`). The ref is the local branch, else `origin/<branch>` (no fetch); a branch on neither: merged and
+    deleted. Dependencies in other roots, unfinished or abandoned ones are ignored. Several unmerged ones: the one
+    that contains the others; diverging ones are refused (TaskError: one parent only). A root where the task branch
+    already exists keeps its recorded start point (a resumed task is not re-stacked)."""
+    out = {}
+    deps = [metas[i] for i in meta.get("depends_on") or [] if metas.get(i, {}).get("status") == "done"]
+    for root in gate.branch_dirs(cfg, meta):
+        path = Path(project_dir) / root
+        if _has_ref(path, meta["branch"]):
+            if (meta.get("start_point") or {}).get(root):
+                out[root] = meta["start_point"][root]
+            continue
+        repo = next(r for r in meta["repos"] if gate.root_key(cfg, r) == root)
+        bases = [b for b in (base_branch(cfg, repo), f"origin/{base_branch(cfg, repo)}") if _has_ref(path, b)]
+        refs = {}
+        for dep in deps:
+            if root not in gate.branch_dirs(cfg, dep):
+                continue
+            ref = next((r for r in (dep["branch"], f"origin/{dep['branch']}") if _has_ref(path, r)), None)
+            if ref and not any(_is_ancestor(path, ref, b) for b in bases):
+                refs[ref] = dep["id"]
+        tips = [r for r in refs if not any(o != r and _is_ancestor(path, r, o) for o in refs)]
+        if len(tips) > 1:
+            raise TaskError(f"task {meta['id']}: dependencies " + ", ".join(f"{refs[r]} ({r})" for r in tips)
+                            + f" are done but not merged into {base_branch(cfg, repo)} on {root}, and they diverge: "
+                            "a task stacks on one parent only (ADR 0029); merge all but one first")
+        if tips:
+            out[root] = tips[0]
+    return out
+
+
+def _has_ref(path: Path, ref: str) -> bool:
+    return git(path, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}").returncode == 0
+
+
+def _is_ancestor(path: Path, ref: str, of: str) -> bool:
+    return git(path, "merge-base", "--is-ancestor", ref, of).returncode == 0
 
 
 def free_slot(project_dir: Path, metas: dict, root: str, n: int) -> str:

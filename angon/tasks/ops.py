@@ -72,6 +72,11 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
         if type in PLANNING_TYPES and repos:
             raise TaskError(f"a {type} is a plan container: it has no repos (its tasks do)")
         src = check_materials(tasks_root, project_dir, cfg, materials) if materials else None
+        stacked = {}
+        if status == "in_progress" and deps:  # W8: refuse diverging dependencies before anything is created
+            draft = {"id": "new", "type": type, "slug": slug, "repos": normalize_repos(cfg, repos), "depends_on": deps}
+            draft["branch"] = branch or derive_branch(draft, cfg)
+            stacked = worktree.stack_start(project_dir, cfg, all_meta(tasks_root), draft)
         if source == "chat" and (src or ticket is not None):
             source = "materials" if src else None  # a ticket task defaults to source tracker (create_task)
         d, meta = create_task(tasks_root, project_dir, {
@@ -82,6 +87,9 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
             "context": [f"materials/ (moved from {src})"] if src else None})
         if src:
             shutil.move(src, d / "materials")
+        if stacked:
+            meta["start_point"] = stacked
+            write_meta(d, meta)
         out = {"task_dir": str(d.relative_to(project_dir)), **meta, **branch_output(load_config(project_dir), meta)}
         started, not_started = start_ancestors(tasks_root, meta)
         if started:
@@ -312,6 +320,11 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
         for t in touch or []:
             if t and t not in meta["touched"]:
                 meta["touched"].append(t)
+        if status == "in_progress":  # W8: the start point of a branch not created yet (ADR 0029 decision 11)
+            stacked = worktree.stack_start(project_dir, cfg, all_meta(tasks_root), meta)
+            meta.pop("start_point", None)
+            if stacked:
+                meta["start_point"] = stacked
         write_meta(d, meta)
         refresh_memo_header(d, meta)
         started, not_started = start_ancestors(tasks_root, meta)
