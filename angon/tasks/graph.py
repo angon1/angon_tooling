@@ -28,6 +28,25 @@ def pending_deps(metas, tid):
     return sorted(set(deps), key=id_key)
 
 
+def unblocks(metas):
+    """{id: how many unfinished tasks (ideas excluded) wait on it, directly or through other tasks}; ids nobody
+    waits on are absent. A wait is pending_deps (own and inherited), so a task under milestone M2 counts for what M2
+    waits on."""
+    count = {}
+    for tid, m in metas.items():
+        if m.get("status") in FINISHED or m.get("status") == "idea":
+            continue
+        seen, stack = set(), pending_deps(metas, tid)
+        while stack:
+            d = stack.pop()
+            if d not in seen and d in metas:
+                seen.add(d)
+                stack += pending_deps(metas, d)
+        for d in seen:
+            count[d] = count.get(d, 0) + 1
+    return count
+
+
 def check_links(metas, task_id, parent, depends_on):
     """TaskError when the parent or the dependencies would make task_id its own parent or dependency."""
     if parent == task_id or task_id in depends_on:
@@ -131,8 +150,8 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
 
 
 def queue(metas, scope=None, cfg=None):
-    """The planning queue (same rules as `next`): every ready task with a one-line reason; the parallel set,
-    picked greedily in id order: ready tasks that touch no repo of an in-progress work task (1 agent per repo;
+    """The planning queue (same rules as `next`): every ready task with a one-line reason, ordered by how many tasks
+    wait on it (unblocks(), most first) then by id; the parallel set, picked greedily in that order: ready tasks that touch no repo of an in-progress work task (1 agent per repo;
     parts of one git root count as one repo, ADR 0026; a root with repos[].worktrees: N takes up to N tasks,
     ADR 0029), share no repo or git root with each other (tasks without repos share the coordinator's slot) and, with `contracts` in
     cfg, have no contract conflict with an in-progress or picked task (ADR 0013 section 3); first = the first
@@ -169,6 +188,11 @@ def queue(metas, scope=None, cfg=None):
             why = (f"dependencies done ({', '.join(own)})" if own else "no dependencies") + \
                   (f"; repos {', '.join(alias.get(r, r) for r in repos)}" if repos else "; no repo (coordinator work)")
             ready.append({**entry, "type": meta.get("type"), "repos": repos, "why": why})
+    counts = unblocks(metas)
+    ready.sort(key=lambda t: -counts.get(t["id"], 0))  # stable: ties keep id order
+    for t in ready:
+        if n := counts.get(t["id"]):
+            t["why"] += f"; unblocks {n}"
     running = [m for tid, m in sorted(metas.items(), key=lambda kv: id_key(kv[0])) if m.get("status") == "in_progress"
                and m.get("type") not in PLANNING_TYPES and tid not in parents]
     parallel, held, picked = [], {}, []

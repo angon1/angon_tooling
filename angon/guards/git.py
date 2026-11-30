@@ -627,27 +627,26 @@ def base_branch(cfg, repo=None):
     return entry.get("base_branch") or cfg.get("conventions", {}).get("base_branch") or "main"
 
 
-def repo_base(cfg, project_dir, git):
-    """The base branch of the git repo a command runs in: that of the configured repo at its main checkout (the
-    parent of the common git dir, so a worktree slot counts as its root) or inside it (a monorepo part); else the
-    project base."""
+def root_repos(cfg, project_dir, git):
+    """The configured repos of the git repo a command runs in: the one at its main checkout (the parent of the common
+    git dir, so a worktree slot counts as its root) or the monorepo parts inside it; [] for an unconfigured repo."""
     common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
-    top = os.path.dirname(os.path.realpath(common)) if common else None
-    for r in cfg.get("repos", []):
-        path = os.path.realpath(os.path.join(project_dir, r.get("path", r["name"])))
-        if top and (path == top or path.startswith(top + os.sep)):
-            return base_branch(cfg, r["name"])
-    return base_branch(cfg)
+    if not common:
+        return []
+    top = os.path.dirname(os.path.realpath(common))
+    return [r for r in cfg.get("repos", [])
+            if (path := os.path.realpath(os.path.join(project_dir, r.get("path", r["name"])))) == top
+            or path.startswith(top + os.sep)]
 
 
-def is_trunk_repo(cfg, project_dir, cwd, global_opts):
-    top = git_out(cwd, global_opts, "rev-parse", "--show-toplevel")
-    if not top:
-        return False
-    top = os.path.realpath(top)
-    return any(r.get("workflow") == "trunk"
-               and os.path.realpath(os.path.join(project_dir, r.get("path", r["name"]))) == top
-               for r in cfg.get("repos", []))
+def repo_base(cfg, repos):
+    """The base branch of root_repos (parts of one root share it: config load checks it), else the project base."""
+    return base_branch(cfg, repos[0]["name"]) if repos else base_branch(cfg)
+
+
+def is_trunk_repo(repos):
+    """True when every repo of root_repos is a trunk repo (a root with any task-branch part stays guarded)."""
+    return bool(repos) and all(r.get("workflow") == "trunk" for r in repos)
 
 
 ASK_USER = "If the user explicitly wants this, ask them to run it themselves (`! <command>`). Do not work around the guard."
@@ -700,14 +699,15 @@ def check_git(state, seg, toks, cfg, project_dir):
     if where is None or sub not in HANDLED:
         return  # a repo the guard cannot resolve passes (L2 still checks a push)
     key = git("rev-parse", "--absolute-git-dir") or where
-    base = repo_base(cfg, project_dir, git)
+    repos = root_repos(cfg, project_dir, git)
+    base = repo_base(cfg, repos)
     branch = state["heads"][key] if key in state["heads"] else current_branch(cwd, global_opts) or ""
-    trunk = lambda: is_trunk_repo(cfg, project_dir, cwd, global_opts)
+    trunk = is_trunk_repo(repos)
     if sub == "push":
         targets, rewrites = push_targets(args, branch or None, git)
-        if not targets & {base, ALL, UNRESOLVED} or trunk() and not rewrites & {base, ALL}:
+        if not targets & {base, ALL, UNRESOLVED} or trunk and not rewrites & {base, ALL}:
             return
-        if trunk():
+        if trunk:
             block(f"force-push or deletion of the base branch `{base}` (trunk repo: plain pushes only).")
         if hooks_off(global_opts, args):
             block("`git push --no-verify` or a `core.hooksPath` override switches off the pre-push hook (layer L2) "
@@ -716,7 +716,7 @@ def check_git(state, seg, toks, cfg, project_dir):
             block(f"`git push` that updates or deletes the base branch `{base}` — changes reach `{base}` only through "
                   f"a reviewed PR.")
         return  # an unresolved target is left to L2
-    if base in moved_branches(sub, args, branch, base, git, where) and not trunk():
+    if base in moved_branches(sub, args, branch, base, git, where) and not trunk:
         block_move(sub, seg, base)
     track_branch(state, key, where, sub, args, branch, git)
 

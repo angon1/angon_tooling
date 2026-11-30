@@ -15,14 +15,25 @@ version.
   an idea or planned. `update --repos` on a milestone/roadmap is now refused like `new` (task #0233).
 
 ### Changed
+- `tasks.py next` (and `after_close`): ready tasks are ordered by how many unfinished tasks wait on them (directly or
+  transitively), then by id, so a task that unblocks others is proposed before a lower-id leaf; `parallel` is picked
+  in that order and a ready task's `why` ends with `; unblocks N` (task #0235).
 - The `/angon-init` routing row and `.claude/rules/angon-tooling.md` now say once who renders: the skill is
   user-only, but after its own apply-config or `angon_local/` change the coordinator runs `angon.py render` itself
   (W9, task #0228).
 - "Keep project_dir clean" (`.claude/rules/angon-tasks.md`, used by the new-task close and the handoff): the `tmp/` of
   a done or abandoned task is deleted without asking; the user is asked once only about the other candidates (W10,
   task #0228, task #0247).
+- Per-repo base branch (`repos[].base_branch`) reaches the new-task skill and CLAUDE.md: `tasks.py new`, `show` and
+  `update --status in_progress` print `branch_dirs` as `{dir: start}` (was a list; the start is the stacked
+  dependency branch, else the repo's own base), and the skill uses it for `git checkout -b` and `gh pr create
+  --base`. The Repos table `branches` column names each repo's base (``task branches from `develop` ``), and the
+  Git rules "Base branch" line points there. The git guard finds trunk repos with the same lookup as the base
+  (worktree slots, monorepo parts; a root is trunk only when all its parts are) (task #0236).
 
 ### Fixed
+- An empty or non-string `conventions.base_branch` now stops config load (apply-config, render) instead of
+  silently meaning `main` (task #0236).
 - patterns: calls of angon's own generated script `angon-get-fresh-main.sh` (run by the `/angon-new-task`
   pre-flight, `make fresh-main`, `/angon-ops`) are no longer counted as a pattern key, so it is not proposed as a
   skill; `.claude/angon/bin/*` stays skipped (task #0234).

@@ -29,9 +29,9 @@ Nothing under `.claude/` is edited by agents — the harness guards it, and ango
 ## Repos
 | repo | alias | path | tech | test command | lint command | branches | git |
 |---|---|---|---|---|---|---|---|
-| api | api | `api/` | python | `python3 -m unittest discover -s tests -t .` | — | task branches | commit |
-| web | web | `web/` | python | `python3 -m unittest discover -s tests -t .` | — | task branches | commit |
-| worker | worker | `worker/` | python | `python3 -m unittest discover -s tests -t .` | — | task branches | commit |
+| api | api | `api/` | python | `python3 -m unittest discover -s tests -t .` | — | task branches from `main` | commit |
+| web | web | `web/` | python | `python3 -m unittest discover -s tests -t .` | — | task branches from `main` | commit |
+| worker | worker | `worker/` | python | `python3 -m unittest discover -s tests -t .` | — | task branches from `main` | commit |
 
 ## Your role: coordinator
 - You run in project_dir. You plan, delegate, integrate and report. Keep your own context lean.
@@ -70,8 +70,8 @@ working around it. A **user-only** row: reply with the exact command for the use
 - Existing code may violate these rules — don't propagate it, and don't refactor it unasked.
 
 ## Git rules
-- Base branch: `main`. A repo marked "trunk" in the Repos table has no task branches: work happens
-  directly on the base branch.
+- Base branch: each repo's own (Repos table, column `branches`; default `main`). A repo marked "trunk"
+  in the Repos table has no task branches: work happens directly on the base branch.
 - How much git you do without asking is set **per repo** (column `git` in the Repos table):
   - `commit`: commit each green logical step of a task without asking (green: the repo's test and lint
     commands pass). Push only when the user asks.

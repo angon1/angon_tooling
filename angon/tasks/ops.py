@@ -342,7 +342,7 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
         refresh_memo_header(d, meta)
         started, not_started = start_ancestors(tasks_root, meta)
         build_map(tasks_root, project_dir)
-        out = dict(meta)
+        out = {**meta, **branch_output(cfg, meta)} if status == "in_progress" else dict(meta)
         if started:
             out["containers_started"] = started
         if not_started:
@@ -385,7 +385,7 @@ def start_ancestors(tasks_root, meta):
 
 
 def next_report(tasks_root, project_dir, parent=None):
-    """`next`: the first planned work task (lowest id) whose dependencies (own + ancestors') are done and that can
+    """`next`: the first planned work task (most tasks unblocked, then lowest id: graph.unblocks) whose dependencies (own + ancestors') are done and that can
     start now (no busy repo, no contract conflict: graph.queue), plus the queue. Parents and planning items (roadmap, milestone) are never next; a ready milestone without tasks is
     in needs_planning. parent limits it to that task's descendants."""
     metas = all_meta(tasks_root) if tasks_root.exists() else {}
@@ -416,8 +416,10 @@ def show_task(tasks_root, project_dir, task):
 
 
 def branch_output(cfg, meta):
-    """{"branch_dirs": gate.branch_dirs} plus "worktree_dirs" (gate.worktree_dirs, ADR 0029) when it is non-empty."""
-    out = {"branch_dirs": gate.branch_dirs(cfg, meta)}
+    """{"branch_dirs": {dir: start point}} (gate.branch_dirs; the start: worktree.start_point, the stacked dependency
+    branch or the repo's base) plus "worktree_dirs" (gate.worktree_dirs, ADR 0029) when it is non-empty."""
+    repo_of = {gate.root_key(cfg, r): r for r in reversed(meta.get("repos") or [])}
+    out = {"branch_dirs": {d: worktree.start_point(cfg, meta, repo_of[d]) for d in gate.branch_dirs(cfg, meta)}}
     wt = gate.worktree_dirs(cfg, meta)
     return {**out, "worktree_dirs": wt} if wt else out
 
