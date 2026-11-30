@@ -6,6 +6,11 @@ version.
 
 ## [Unreleased]
 
+### Added
+- HUD: a PostToolUse(Bash) hook `pr_cache.py` marks the PR cache due for refresh after `gh pr create` (and `gh pr
+  ready|edit|close|reopen`), so a new PR shows on the next status line render instead of after up to 60 s of cache TTL
+  plus the harness `refreshInterval` (W13, task #0232).
+
 ### Changed
 - The `/angon-init` routing row and `.claude/rules/angon-tooling.md` now say once who renders: the skill is
   user-only, but after its own apply-config or `angon_local/` change the coordinator runs `angon.py render` itself

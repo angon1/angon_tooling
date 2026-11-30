@@ -342,3 +342,67 @@ def test_refresh_fetches_each_git_root_once_at_its_path(tmp_path, monkeypatch):
     assert list(json.loads(prs.state_path(root).read_text())["repos"]) == ["mono (web, api)", "r1"]
     cwds = [line.split()[0] for line in log.read_text().splitlines()]
     assert cwds == [str(root / "mono"), str(root / "sub/r1")]
+
+
+# ---- invalidation after a PR change (task #0232)
+
+@pytest.mark.parametrize("command,expected", [
+    ("gh pr create --base main --title x --body y", True),
+    ("cd repo && gh pr create -f", True),
+    ("git -C r push -u origin b && gh  pr ready 12", True),
+    ("gh pr edit 12 --base main", True),
+    ("gh pr view 12", False),
+    ("gh pr list", False),
+    ("git commit -m 'gh pr create later'", True),  # a cheap substring-level match: a false hit only refreshes early
+    ("ls -la", False),
+    ("", False),
+])
+def test_changes_prs(command, expected):
+    assert prs.changes_prs(command) is expected
+
+
+def test_invalidate_keeps_data_shown_but_due_for_refresh(tmp_path):
+    root = project(tmp_path)
+    prs.state_path(root).parent.mkdir(parents=True)
+    prs.state_path(root).write_text(json.dumps({"written_at": 1000.0, "repos": {"r1": [{"number": 1}]}}))
+    prs.marker_path(root).touch()
+    assert prs.invalidate(root, now=1010.0) is True
+    data = prs.load(root)
+    assert data["repos"] == {"r1": [{"number": 1}]}
+    assert 1010.0 - data["written_at"] >= prs.TTL
+    assert prs.read(root, now=1010.0) == {"r1": [{"number": 1}]}  # still shown until the refresher replaces it
+    assert not prs.marker_path(root).exists()  # the storm guard does not hold the refresh back
+
+
+def test_invalidate_without_cache_is_a_noop(tmp_path):
+    root = project(tmp_path)
+    assert prs.invalidate(root, now=1010.0) is False
+    assert not prs.state_path(root).exists()
+
+
+@pytest.fixture
+def rendered(project):
+    from conftest import ALL_COMPONENTS
+    project.config(components=ALL_COMPONENTS + ["hud"], repos=[])
+    project.angon("render")
+    return project
+
+
+def test_pr_cache_hook_registered_for_bash(rendered):
+    groups = json.loads(rendered.read(".claude/settings.json"))["hooks"]["PostToolUse"]
+    assert any(g.get("matcher") == "Bash" and any("pr_cache.py" in h["command"] for h in g["hooks"]) for g in groups)
+    assert rendered.exists(".claude/angon/hooks/pr_cache.py")
+
+
+@pytest.mark.parametrize("command,invalidated", [("gh pr create --fill", True), ("ls", False)])
+def test_pr_cache_hook(rendered, tmp_path, monkeypatch, command, invalidated):
+    log = fake_gh(tmp_path, monkeypatch, gh_prints([]))
+    path = prs.state_path(rendered.root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    written = time.time()
+    path.write_text(json.dumps({"written_at": written, "repos": {}}))
+    proc = rendered.hook("pr_cache.py", {"hook_event_name": "PostToolUse", "tool_name": "Bash",
+                                         "tool_input": {"command": command}})
+    assert proc.returncode == 0 and proc.stdout == ""
+    assert (prs.load(rendered.root)["written_at"] < written) is invalidated
+    assert not log.exists()  # invalidation only: no gh call from the hook
