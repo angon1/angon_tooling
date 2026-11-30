@@ -377,6 +377,57 @@ def test_busy_repos_without_contracts():
     assert graph.after_close(m, {}, m["0003"])["held"]["0004"] == "repo svc-api busy (0003 in progress)"
 
 
+WT = {"repos": [{"name": "svc-api", "alias": "api", "worktrees": 2}, {"name": "svc-web", "alias": "web"}]}
+
+
+def test_worktree_repo_runs_n_tasks_and_holds_the_next():
+    m = metas(meta("0001", repos=["svc-api"]), meta("0002", repos=["svc-api"]), meta("0003", repos=["svc-api"]))
+    q = graph.queue(m, cfg=WT)
+    assert q["parallel"] == ["0001", "0002"]
+    assert q["held"] == {"0003": "git root svc-api full (2 worktrees: 0001 picked, 0002 picked)"}
+    m["0001"]["status"] = "in_progress"
+    q = graph.queue(m, cfg=WT)
+    assert q["parallel"] == ["0002"]
+    assert q["held"] == {"0003": "git root svc-api full (2 worktrees: 0001 in progress, 0002 picked)"}
+    m["0002"]["status"] = "in_progress"
+    q = graph.queue(m, cfg=WT)
+    assert q["parallel"] == [] and q["held"] == {"0003": "git root svc-api full (2 worktrees: 0001 in progress, "
+                                                         "0002 in progress)"}
+
+
+def test_repo_without_worktrees_queues_as_today():
+    m = metas(meta("0001", repos=["svc-api"]), meta("0002", repos=["svc-api"]), meta("0003", repos=["svc-api"]))
+    q = graph.queue(m, cfg={"repos": [{"name": "svc-api", "alias": "api"}]})
+    assert q["parallel"] == ["0001"]
+    assert q["held"] == {"0002": "shares repo api with 0001", "0003": "shares repo api with 0001"}
+    m = metas(meta("0001", "in_progress", repos=["svc-web"]), meta("0002", repos=["svc-web"]),
+              meta("0003", repos=["svc-api", "svc-web"]), meta("0004", repos=["svc-api"]))
+    q = graph.queue(m, cfg=WT)
+    assert q["parallel"] == ["0004"]
+    assert q["held"] == {"0002": "repo web busy (0001 in progress)", "0003": "repo web busy (0001 in progress)"}
+
+
+def test_worktree_root_counts_monorepo_parts_together():
+    cfg = {"repos": [{"name": "web", "git_root": "mono", "worktrees": 2}, {"name": "api", "git_root": "mono",
+                                                                            "worktrees": 2}]}
+    m = metas(meta("0001", repos=["web"]), meta("0002", repos=["api"]), meta("0003", repos=["web"]))
+    q = graph.queue(m, cfg=cfg)
+    assert q["parallel"] == ["0001", "0002"]
+    assert q["held"] == {"0003": "git root mono full (2 worktrees: 0001 picked, 0002 picked)"}
+    m = metas(meta("0001", "in_progress", repos=["web"]), meta("0004", repos=["web", "api"]))
+    q = graph.queue(m, cfg=cfg)
+    assert q["parallel"] == ["0004"] and q["held"] == {}  # two parts of one root: one slot
+
+
+def test_worktree_root_keeps_contract_conflicts():
+    cfg = {**SHOP, "repos": [{**r, "worktrees": 2} if r["name"] == "api" else r for r in SHOP["repos"]]}
+    m = metas(meta("0010", "in_progress", repos=["api"]) | {"contract": {"items": None}},
+              meta("0003", repos=["api"]), meta("0004", repos=["web"]))
+    q = graph.queue(m, cfg=cfg)
+    assert q["parallel"] == ["0003"]  # a slot is free on api; 0003 does not touch the contract
+    assert q["held"] == {"0004": "contract items with 0010 (no shared frozen ref)"}
+
+
 def test_gate_invalid_registry_is_a_task_error():
     with pytest.raises(TaskError, match="contracts: the registry is invalid"):
         graph.queue(metas(meta("0001", repos=["api"])), cfg={**SHOP, "contracts": {"items": {"type": "x"}}})

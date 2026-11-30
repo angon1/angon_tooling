@@ -632,9 +632,10 @@ work task (planning containers and parents with work children do not hold repos;
 held this way), whatever `--parent` scope is asked. `parallel` is picked in id order: a task joins when it shares
 no repo with an earlier pick (tasks without repos share one coordinator slot). Monorepo parts of one git root
 (ADR 0026) count as one repo: a task on another part of a busy or picked root is held, and the reason names the
-root. `next` SHALL be the first task of `parallel` (null when it is empty), and `held` SHALL give `{id: reason}` for every other ready task. The session
+root. A git root whose repos set `repos[].worktrees` is exempt from this rule and follows "Worktree roots run up to
+N tasks" (ADR 0029 decision 6). `next` SHALL be the first task of `parallel` (null when it is empty), and `held` SHALL give `{id: reason}` for every other ready task. The session
 status queue line SHALL count them (`, N held (reasons: /angon-next)`).
-Refs: ADR 0013 · ADR 0026 · task #0083 · task #0086 · task #0169
+Refs: ADR 0013 · ADR 0026 · ADR 0029 · task #0083 · task #0086 · task #0169 · task #0209
 
 #### Scenario: busy repo
 - **GIVEN** task 0003 on api is `in_progress` and the ready tasks 0004 (api, web), 0005 (web), 0006 (web), 0007
@@ -650,6 +651,32 @@ Refs: ADR 0013 · ADR 0026 · task #0083 · task #0086 · task #0169
 - **WHEN** `tasks.py next` runs
 - **THEN** `parallel` is `["0001", "0003"]` and `held` is `{"0002": "shares git root mono with 0001"}`; with 0001
   `in_progress`, `held` is `{"0002": "git root mono busy (0001 in progress)"}`
+
+### Requirement: Worktree roots run up to N tasks
+For a git root with `repos[].worktrees: N`, `next` and `after_close` SHALL hold a ready task on that root only when
+N tasks (`in_progress` work tasks plus tasks already picked for `parallel`) touch that root; a task on several parts
+of the root counts once. The reason SHALL be `git root <root> full (N worktrees: <id> in progress|picked, ...)`.
+Shared repos and shared parts of that root do not hold a task; contract conflicts (ADR 0013) and the coordinator
+slot still do; roots without the key keep the busy rule.
+Refs: ADR 0029 · task #0209
+
+#### Scenario: two tasks on one repo
+- **GIVEN** repo api with `worktrees: 2` and the ready tasks 0001, 0002, 0003 on api
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001", "0002"]` and `held` is `{"0003": "git root api full (2 worktrees: 0001 picked,
+  0002 picked)"}`; with 0001 `in_progress` the reason reads `0001 in progress, 0002 picked`
+
+#### Scenario: parts share the cap
+- **GIVEN** parts web and api of git root `mono`, both `worktrees: 2`, and the ready tasks 0001 (web), 0002 (api),
+  0003 (web)
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001", "0002"]` and 0003 is held `git root mono full (2 worktrees: 0001 picked, 0002
+  picked)`
+
+#### Scenario: a repo without the key
+- **GIVEN** the same three tasks on a repo api without `worktrees`
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001"]` and the others are held `shares repo api with 0001`
 
 ### Requirement: Provider and consumer tasks pair only on a frozen contract
 With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a contract when one

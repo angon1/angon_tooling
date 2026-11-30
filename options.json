@@ -127,6 +127,7 @@
     {"key": "repos[].model", "component": "specialists", "ask": "advanced"},
     {"key": "repos[].rules", "component": "specialists", "ask": "advanced"},
     {"key": "repos[].close_checks", "component": "tasks", "ask": "advanced"},
-    {"key": "repos[].test_paths", "component": "tasks", "ask": "advanced"}
+    {"key": "repos[].test_paths", "component": "tasks", "ask": "advanced"},
+    {"key": "repos[].worktrees", "component": "tasks", "ask": "advanced"}
   ]
 }

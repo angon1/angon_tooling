@@ -90,29 +90,38 @@ def readiness(metas, tid, parents=None):
     return ("waiting", pending) if pending else ("ready", [])
 
 
-def held_reason(cfg, task, running, picked, metas, alias, root=None):
+def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
     """Why a ready task cannot start now, or None: a repo or git root busy with an in-progress work task (running,
     id order; `root`: {repo name: git root}, parts of one root are one busy unit, ADR 0026), a contract conflict
     with one of them (ADR 0013 section 3; only when cfg has `contracts`), or, against the tasks already picked for
-    the parallel set, a shared repo or git root, the one coordinator slot, a contract conflict."""
+    the parallel set, a shared repo or git root, the one coordinator slot, a contract conflict. A git root in `cap`
+    ({git root: N}, repos[].worktrees, ADR 0029) is never busy or shared: it holds the task only when N running or
+    picked tasks touch it (a task on several of its parts takes one slot)."""
     name = lambda r: alias.get(r, r)
     root = root or {}
+    cap = cap or {}
     roots = lambda t: [root.get(r, r) for r in t.get("repos", [])]
     repos = task.get("repos", [])
+    for g in dict.fromkeys(roots(task)):
+        if g in cap:
+            users = [o for o in running + picked if g in roots(o)]
+            if len(users) >= cap[g]:
+                return f"git root {g} full ({cap[g]} worktrees: " + ", ".join(
+                    f"{o['id']} {'in progress' if o in running else 'picked'}" for o in users) + ")"
     for other in running:
-        shared = [r for r in repos if r in other.get("repos", [])]
+        shared = [r for r in repos if r in other.get("repos", []) and root.get(r, r) not in cap]
         if shared:
             return f"repo {name(shared[0])} busy ({other['id']} in progress)"
-        if same := [g for g in roots(task) if g in roots(other)]:
+        if same := [g for g in roots(task) if g in roots(other) and g not in cap]:
             return f"git root {same[0]} busy ({other['id']} in progress)"
     gated = bool(cfg.get("contracts"))
     contract = lambda other: registry.conflicts(cfg, task, other, metas) if gated else []
     for other in running + picked:
         if other in picked:
-            shared = [r for r in repos if r in other.get("repos", [])]
+            shared = [r for r in repos if r in other.get("repos", []) and root.get(r, r) not in cap]
             if shared:
                 return f"shares repo {name(shared[0])} with {other['id']}"
-            if same := [g for g in roots(task) if g in roots(other)]:
+            if same := [g for g in roots(task) if g in roots(other) and g not in cap]:
                 return f"shares git root {same[0]} with {other['id']}"
             if not repos and not other.get("repos"):
                 return f"coordinator slot taken by {other['id']}"
@@ -124,7 +133,8 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None):
 def queue(metas, scope=None, cfg=None):
     """The planning queue (same rules as `next`): every ready task with a one-line reason; the parallel set,
     picked greedily in id order: ready tasks that touch no repo of an in-progress work task (1 agent per repo;
-    parts of one git root count as one repo, ADR 0026), share no repo or git root with each other (tasks without repos share the coordinator's slot) and, with `contracts` in
+    parts of one git root count as one repo, ADR 0026; a root with repos[].worktrees: N takes up to N tasks,
+    ADR 0029), share no repo or git root with each other (tasks without repos share the coordinator's slot) and, with `contracts` in
     cfg, have no contract conflict with an in-progress or picked task (ADR 0013 section 3); first = the first
     of that set; held: {id: reason} for every other ready task; what the rest wait on, ready milestones without tasks, ideas (not plannable work yet), and replan:
     unfinished tasks with a dependency that is abandoned or does not exist (never waited on, never unblocked).
@@ -133,6 +143,7 @@ def queue(metas, scope=None, cfg=None):
     cfg = cfg or {}
     alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
     root = {r["name"]: r.get("git_root") or r.get("path", r["name"]) for r in cfg.get("repos", [])}
+    cap = {root[r["name"]]: r["worktrees"] for r in cfg.get("repos", []) if r.get("worktrees")}
     if cfg.get("contracts"):
         try:
             registry.load(cfg)
@@ -162,7 +173,7 @@ def queue(metas, scope=None, cfg=None):
                and m.get("type") not in PLANNING_TYPES and tid not in parents]
     parallel, held, picked = [], {}, []
     for t in ready:
-        why = held_reason(cfg, metas[t["id"]], running, picked, metas, alias, root)
+        why = held_reason(cfg, metas[t["id"]], running, picked, metas, alias, root, cap)
         if why:
             held[t["id"]] = why
         else:
