@@ -86,6 +86,9 @@ def load_config(project_dir, path=None, partial=False):
     if conv_git not in GIT_LEVELS:
         die(f"conventions.git must be one of {', '.join(GIT_LEVELS)} (the project's default git level; a repo's "
             f"own `git` overrides it), not {conv_git!r}")
+    conv_base = (cfg.get("conventions") or {}).get("base_branch")
+    if conv_base is not None and not (isinstance(conv_base, str) and conv_base):
+        die("conventions.base_branch must be a non-empty branch name (absent: main)")
     for r in cfg["repos"]:
         r.setdefault("git", conv_git)  # in memory only: apply-config and export-setup write the file as written
         for old, new in RENAMED_REPO_KEYS.items():

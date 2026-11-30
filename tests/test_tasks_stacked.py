@@ -142,3 +142,16 @@ def test_resuming_a_task_whose_branch_exists_keeps_its_start_point(project):
     git(project / "api", "merge", "-q", "--no-ff", "-m", "merge", dep["branch"])
     ops.update_task(project / "tasks", project, child["id"], status="blocked")
     assert start(project, child["id"])["start_point"] == {"api": dep["branch"]}
+
+
+def test_branch_dirs_give_the_start_point_of_each_dir(project):
+    """`branch_dirs` {dir: start}: the stacked dependency branch, else the repo's own base (task #0236)."""
+    cfg = json.loads((project / ".claude/angon.config.json").read_text())
+    cfg["repos"][0]["base_branch"] = "develop"
+    (project / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    dep = done_dep(project, "a")
+    child = new(project, "b", repos=("api", "web"), status="planned", depends_on=[dep["id"]])
+    assert child["branch_dirs"] == {"api": "main", "web": "develop"}
+    started = start(project, child["id"])
+    assert started["branch_dirs"] == {"api": dep["branch"], "web": "develop"}
+    assert ops.show_task(project / "tasks", project, child["id"])["branch_dirs"] == started["branch_dirs"]
