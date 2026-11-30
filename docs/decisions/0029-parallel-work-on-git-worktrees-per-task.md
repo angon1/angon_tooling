@@ -1,6 +1,6 @@
 # 0029 — Parallel work on git worktrees per task
 
-- **Status:** accepted
+- **Status:** accepted. Amended 2026-11-30 by task #0221: decision 11, stacked PR target.
 - **Date:** 2026-11-30
 - **Decided by:** project owner, 2026-11-29, task #0192 (design review, M10 plan) / #0208
 - **Supersedes:** for worktree-enabled git roots only: [0013](0013-contract-model.md) section 3 (the busy-repo
@@ -85,8 +85,11 @@ names the opt-in `repos[].parallel: "worktree"`; this ADR replaces that wording.
 11. **W8 stacked start point and PR target.** Close does not wait for the merge, so a dependency can be `done`
     with its PR still open. A dependent task starts from the dependency's branch when that branch is not an
     ancestor of the base (`git merge-base --is-ancestor`), else from the base; the start point is recorded in
-    task.json. The PR target rule is unchanged: the child's PR targets the base. One parent only. This works
-    without worktrees too.
+    task.json. One parent only. This works without worktrees too.
+    **Amended 2026-11-30 by task #0221** (decided by: project owner, 2026-11-30, task #0192): the child's PR
+    targets its start point (the parent's branch), not the base, so its diff shows only the child's work; once the
+    parent is merged, the child's PR is retargeted to the base by hand (the HUD and session status flag it
+    `retarget`, ADR 0015 Y12-4). Was: "the child's PR targets the base".
 
 ## Consequences
 - Two tasks on one repo, or on two disjoint parts of one monorepo, run in parallel with no change for repos
