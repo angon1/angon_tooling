@@ -62,6 +62,17 @@ def test_git_rules_explain_only_the_levels_in_use(project):
     assert "  - `commit`: commit each green" not in claude
 
 
+@pytest.mark.parametrize("language, shown", [("Polish", True), ("English", False), ("english", False)])
+def test_communication_style_only_for_a_non_english_language(project, language, shown):
+    """Task #0241: technical terms, tone and code-as-snippet rules render only when the user talks a non-English language."""
+    project.config(language=language)
+    project.angon("render")
+    claude = project.read("CLAUDE.md")
+    assert ("- Technical terms stay in English inside Polish text, untranslated" in claude) is shown
+    assert ("- Code goes in code blocks" in claude) is shown
+    assert "\n\n## Layout" in claude and "\n\n\n## Layout" not in claude
+
+
 def test_template_variables_and_generated_note(project):
     full(project)
     project.angon("render")

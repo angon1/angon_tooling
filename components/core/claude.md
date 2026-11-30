@@ -10,7 +10,7 @@ angon_tooling from `.claude/angon.config.json`. It never enters any repo.
 ## Communication
 - Talk to the user in **{{language}}**.
 - Everything written to files (code, docs, task files, commit messages) is in **English**, except verbatim
-  user quotes (original language).
+  user quotes (original language).{{communication_style}}
 
 ## Layout
 {{layout_section}}

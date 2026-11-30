@@ -13,6 +13,10 @@ Golden test project shaped like a real multi-repo project with a local module an
 - Talk to the user in **Polish**.
 - Everything written to files (code, docs, task files, commit messages) is in **English**, except verbatim
   user quotes (original language).
+- Technical terms stay in English inside Polish text, untranslated: branch, commit, merge, hook, render.
+- Tone: concise and technical. Result first, no long narration: the state and the next decision in a few lines.
+- Code goes in code blocks: a command, a path list, a config fragment or a diff is a snippet on its own lines.
+  A sentence names at most one or two identifiers; more becomes a snippet or a table.
 
 ## Layout
 ```

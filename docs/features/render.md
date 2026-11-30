@@ -369,6 +369,24 @@ Refs: ADR 0015 ("Where the remaining prompt rules live", "Carriers on demand (ta
 - **WHEN** `tests/test_prompt_text.py` runs
 - **THEN** it fails and names the file
 
+### Requirement: Communication style rules for a non-English language
+When the config `language` is not English (case-insensitive), the "Communication" section of `CLAUDE.md` SHALL add
+three rules: technical terms stay in English inside text in that language, a concise technical tone with the result
+first, and code (commands, path lists, config fragments, diffs) as snippets with at most one or two identifiers per
+sentence. With English it SHALL add nothing. No config key turns them on or off.
+Refs: tasks #0042, #0241
+
+#### Scenario: non-English project
+- **GIVEN** a config with language `Polish`
+- **WHEN** render runs
+- **THEN** "Communication" in `CLAUDE.md` has "Technical terms stay in English inside Polish text" and "Code goes in
+  code blocks" (golden `render_playground`)
+
+#### Scenario: English project
+- **GIVEN** a config with language `English` or `english`
+- **WHEN** render runs
+- **THEN** "Communication" ends with the files-in-English rule, followed by one blank line (golden `render_shop`)
+
 ### Requirement: An own skill lives in a local component
 A skill of the project SHALL live in a whole component `angon_local/components/<name>/` with a `skills` map in its
 `component.json`, enabled by its name in `components`. Render SHALL generate the skill and its routing row in the
