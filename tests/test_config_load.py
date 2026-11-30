@@ -105,6 +105,19 @@ def test_parts_of_one_git_root_with_different_base_branches_stop(project):
     assert [r["git_root"] for r in load_config(project.root)["repos"]] == ["mono", "mono"]
 
 
+@pytest.mark.parametrize("value", ["", 3, ["develop"], True])
+def test_base_branch_must_be_a_branch_name(project, value):
+    project.config(repos=[{"name": "api", "path": "api", "base_branch": value}])
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and "repo 'api': base_branch must be a non-empty branch name" in out.stderr
+
+
+def test_base_branch_loads(project):
+    git_repo(project.root / "api")
+    project.config(repos=[{"name": "api", "path": "api", "base_branch": "develop"}, {"name": "web", "path": "web"}])
+    assert [r.get("base_branch") for r in load_config(project.root)["repos"]] == ["develop", None]
+
+
 @pytest.mark.parametrize("value", [1, 0, -2, "2", 2.0, True])
 def test_worktrees_must_be_an_int_of_at_least_2(project, value):
     project.config(repos=[{"name": "api", "path": "api", "worktrees": value}])

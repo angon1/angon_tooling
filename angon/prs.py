@@ -15,8 +15,9 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from angon.contracts.check import base_branch, git, task_branch
-from angon.tasks.store import find_task, load_config, read_meta, root_groups, root_label
+from angon.contracts.check import git, task_branch
+from angon.tasks import gate
+from angon.tasks.store import base_branch, find_task, load_config, read_meta, root_groups, root_label
 
 TTL = 60            # seconds after which the cache is refreshed
 GUARD = 30          # seconds between two refresher spawns (storm guard, marker file)
@@ -196,7 +197,8 @@ def pr_line(repo_dir, branch, base):
 
 def pr_state(tasks_root, project_dir, task):
     """Lines of `tasks.py pr-state <id>`: a header with the time, then per git root of the task repos (a plain repo,
-    or the monorepo of its parts: `mono (web, api)`, ADR 0026) its branch line and PR line."""
+    or the monorepo of its parts: `mono (web, api)`, ADR 0026) its branch line, read in the task's worktree slot when
+    it has one (ADR 0029), and PR line."""
     meta = read_meta(find_task(tasks_root, task)) or {}
     cfg = load_config(project_dir)
     lines = [f"pr-state {meta.get('id')} at {datetime.now().strftime('%Y-%m-%d %H:%M')}"]
@@ -207,7 +209,7 @@ def pr_state(tasks_root, project_dir, task):
         entry = next((r for r in cfg.get("repos", []) if r["name"] == repo), {"name": repo})
         roots.setdefault(entry.get("git_root") or entry.get("path", repo), []).append(repo)
     for root, repos in roots.items():
-        repo, repo_dir = repos[0], Path(project_dir) / root
+        repo, repo_dir = repos[0], gate.work_root(project_dir, cfg, meta, repos[0])  # the task's slot (ADR 0029)
         label = f"{root} ({', '.join(repos)})" if len(repos) > 1 else repo
         base, branch = base_branch(cfg, repo), task_branch(cfg, meta, repo)
         lines.append(branch_line(label, repo_dir, branch))

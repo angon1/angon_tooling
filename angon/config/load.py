@@ -4,10 +4,9 @@ import re
 from pathlib import Path
 
 from angon.config.base import CONFIG_REL, WORK_DIRS, die
-from angon.contracts.check import base_branch
 from angon.contracts import registry
 from angon.tasks.gate import RESERVED
-from angon.tasks.store import git_root
+from angon.tasks.store import base_branch, git_root
 
 
 SCHEMA_VERSION = 3
@@ -98,6 +97,8 @@ def load_config(project_dir, path=None, partial=False):
         if git_level(r) not in GIT_LEVELS:
             die(f"repo '{r['name']}': git must be one of {', '.join(GIT_LEVELS)} (how much git the agents do "
                 f"without asking; default commit)")
+        if r.get("base_branch") is not None and not (isinstance(r["base_branch"], str) and r["base_branch"]):
+            die(f"repo '{r['name']}': base_branch must be a non-empty branch name (or null: conventions.base_branch)")
         if r.get("lint_command") is not None and not isinstance(r["lint_command"], str):
             die(f"repo '{r['name']}': lint_command must be a command string (or null)")
         if r.get("model") is not None:

@@ -137,8 +137,46 @@ propose the parts when 2 or more subdirs have their own manifest.
   `base_branch` stop config load), and fresh-main, the git hooks, the session status line and the PR cache run
   once.
 - Paths must not overlap: the root itself cannot be a repo next to its parts.
-- v1 is sequential: the parts of one root are one busy unit, so `tasks.py next` holds a task on one part while
-  another part of the same root is in progress. Parallel parts (a worktree per task) are planned after 1.0.
+- Without `repos[].worktrees` the parts of one root are one busy unit: `tasks.py next` holds a task on one part
+  while another part of the same root is in progress. With the key, tasks on its parts run in parallel, each in its
+  own worktree (next section).
+
+## Parallel work on worktrees
+By default one task at a time works in a git repo (or in the parts of one monorepo). `repos[].worktrees: N` (an
+integer >= 2) lets up to N tasks of that git root run at once, each in its own git worktree and branch (ADR 0029):
+```json
+"repos": [{"name": "svc-api", "alias": "api", "path": "svc-api", "test_command": "uv run pytest", "worktrees": 2}]
+```
+All parts of one monorepo set the same value; trunk repos cannot have it. Then apply-config, render and restart the
+Claude Code session. Repos without the key work as before.
+
+Flow:
+- `/angon-next` proposes up to N ready tasks of the root as a parallel set; the next one is held with
+  `git root <root> full (N worktrees: ...)`.
+- `/angon-new-task` runs `tasks.py worktree add <id>`: the task gets the lowest free slot
+  `worktrees/<root>-<k>/` in project_dir, with its branch from the base (or from its start point, below). The main
+  checkout stays on the base branch; git itself never lets the base be checked out in a slot.
+- The specialist writes, tests and commits in its slot. `tasks.py test`, the commit gate, report capture, session
+  status, HUD and `pr-state` read the slot; the git permission rules of the repo's level also cover
+  `git -C worktrees/<root>-<k> ...`, so git in a slot asks no more than in the repo.
+- `tasks.py close` removes the slot after the checks pass and keeps the branch. A dirty slot refuses close.
+  An abandoned task keeps its slot until `tasks.py worktree remove <id>`.
+
+Limits:
+- Edit/Write into the main checkout of the root are blocked (`worktree_guard.py`), but Bash writes are not.
+  Nor is a write from one slot into another task's slot.
+- The hub repo (`layout.home`) root is skipped by that guard, since `tasks/`, `notes/` and `docs/` link into it.
+- `close` removes the slot with everything in it, including the files git ignores there (virtualenvs, builds,
+  `node_modules`). A slot needs its own dependency install.
+- Brief each specialist with its task dir (`tasks/<dir>/`): with two tasks on one repo, that is how its report
+  finds its task.
+
+**Stacked tasks** (with or without worktrees): a task whose `done` dependency's branch is not merged into the base
+yet starts from that branch (task.json `start_point`), and its PR targets that branch after the coordinator tells
+you; merge the parent first, then retarget the child's PR to the base. One parent only: diverging unmerged
+dependencies are refused. A dependency squash-merged into the base still counts as unmerged while its branch
+exists (delete the merged branch), and a merge done only on GitHub counts after the next fetch: run `make
+fresh-main` before starting a dependent task.
 
 ## Claude files inside your repos
 Claude Code runs from project_dir, so a repo's own Claude files are nested ones. Probed on Claude Code
@@ -174,6 +212,9 @@ Project knobs (all optional; every config key is listed in `options.json`, and `
 not there):
 - `layout.keep_in_project_dir: ["count_loc.py"]` — top-level names `tasks.py cleanup` never lists.
 - `repos[].lint_command` — runs before every commit next to `test_command` (Repos table, specialists, allowlist).
+- `repos[].base_branch: "develop"` (default `conventions.base_branch`, else `main`) — the repo's own base branch:
+  the git guard, the pre-push hook, fresh-main, the setup script and the task branches use it. Parts of one git root
+  must share it.
 - `repos[].close_checks: [{"name": "e2e", "command": "make e2e", "paths": ["src/*"]}]` (default `[]`) — extra checks
   `tasks.py close` requires (ADR 0017) when the task branch's diff matches `paths` (globs, `*` crosses `/`; no
   `paths`: any change); recorded with `tasks.py test <id> --check e2e`, skipped with `--skip e2e --reason`. Name
@@ -300,8 +341,8 @@ Each component in `components/<name>/` is self-contained and optional (`core` is
 | `handoff` | UserPromptSubmit hook warning at context sizes (default 200k and 400k tokens) + `angon-handoff` skill |
 | `maps` | `docs/project-map.md` (@imported: product, request flow, local run) + `angon-update-project-map` skill; `bin/code_index.py` (deterministic code index: `build`, `query`, `explain`; ADR 0014) |
 | `specialists` | `angon-<alias>-specialist` agent per repo + path-scoped `.claude/rules/angon-repo-<alias>.md`, built from the repo's stacks (`repos[].stacks`): stack rules and `repos[].rules` go only into the repo rule (it loads for any agent that reads the repo's files; the agent points to it), stack knowledge only into the agent |
-| `git-guard` | Git hooks installed by render in every repo with task branches: `pre-push` (L2: rejects pushes that update or delete the base branch) `commit-msg` (on a task branch `{type}/{NNNN}-...`, rejects a subject that does not match `conventions.commit_format`; merge/revert/fixup subjects pass; a format with no known pattern is not checked) and, with the `tasks` component, `pre-commit` (ADR 0019: on a task branch the commit's tree needs a green `tasks.py test` record of test and lint; off with `git_guard.commit_gate: false`; a commit in a linked worktree, such as a task's slot `worktrees/<root>-<k>`, is checked as a commit of its main checkout's repo). All apply to human commits and pushes too, `--no-verify` is the human way out; an existing hook is chained, `core.hooksPath` skips them with a warning, trunk repos get none. Plus a PreToolUse hook: no PR merges (`gh pr merge`, `gh api` REST/GraphQL; plus `permissions.deny` rules for `gh pr merge`), no switching off the pre-push hook (`--no-verify` / `core.hooksPath` on a push that may reach the base, `core.hooksPath` writes, `send-pack`, `http-push`) or the commit hooks (`git commit --no-verify` / `-n`, `-c core.hooksPath` on a commit), no local moves of the base branch (merge, rebase, cherry-pick, commit, reset, `branch -f`; trunk repos exempt), no pushes that update or delete it (trunk repos: no force-push or deletion of it), no Claude co-author trailers and hides Claude Code attribution (both off with `git_guard.hide_attribution: false`); it also looks behind wrappers, `VAR=` prefixes, one level of `sh -c` / `eval` and xargs; plausible mistakes only, what it cannot read passes (ADR 0004) |
-| `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command; the git level as `ask`/`allow` rules for commit, push and `gh pr create` (ADR 0005); plus `permissions.allow/ask/deny` from the config |
+| `git-guard` | Git hooks installed by render in every repo with task branches: `pre-push` (L2: rejects pushes that update or delete the base branch) `commit-msg` (on a task branch `{type}/{NNNN}-...`, rejects a subject that does not match `conventions.commit_format`; merge/revert/fixup subjects pass; a format with no known pattern is not checked) and, with the `tasks` component, `pre-commit` (ADR 0019: on a task branch the commit's tree needs a green `tasks.py test` record of test and lint; off with `git_guard.commit_gate: false`; a commit in a linked worktree, such as a task's slot `worktrees/<root>-<k>`, is checked as a commit of its main checkout's repo). All apply to human commits and pushes too, `--no-verify` is the human way out; an existing hook is chained, `core.hooksPath` skips them with a warning, trunk repos get none. Plus a PreToolUse hook: no PR merges (`gh pr merge`, `gh api` REST/GraphQL; plus `permissions.deny` rules for `gh pr merge`), no switching off the pre-push hook (`--no-verify` / `core.hooksPath` on a push that may reach the base, `core.hooksPath` writes, `send-pack`, `http-push`) or the commit hooks (`git commit --no-verify` / `-n`, `-c core.hooksPath` on a commit), no local moves of the base branch (merge, rebase, cherry-pick, commit, reset, `branch -f`; trunk repos exempt), no pushes that update or delete it (trunk repos: no force-push or deletion of it), no Claude co-author trailers and hides Claude Code attribution (both off with `git_guard.hide_attribution: false`); it also looks behind wrappers, `VAR=` prefixes, one level of `sh -c` / `eval` and xargs; plausible mistakes only, what it cannot read passes (ADR 0004). With a `repos[].worktrees` root, a file-tool hook blocks Edit/Write in that root's main checkout (tasks work in their slot `worktrees/<root>-<k>`; Bash writes pass, ADR 0029) |
+| `permissions` | allowlist: read-only git per repo, `tasks.py`, each repo's test command; the git level as `ask`/`allow` rules for commit, push and `gh pr create` (ADR 0005), for a `repos[].worktrees` repo also in each slot `worktrees/<root>-<k>`; plus `permissions.allow/ask/deny` from the config |
 | `session-status` | SessionStart hook: in-progress tasks (+ newest handoff), the queue, standing orders of in-progress milestones, another coordinator session active in the last 10 min, repo branches (trunk repos may be dirty), stale database maps, stale instance |
 | `hud` | opt-in status line (`statusLine` entry + `bin/statusline.py`, ADR 0012): in-progress task(s) with the next unchecked step of the memo's Plan, model, context % (yellow 70, red 85), branch of the task's repos (`*` dirty, `≠` wrong branch), 5h / weekly usage when Claude Code sends it, plus a `UserPromptSubmit` hook that warns before the 5h limit; never fails, fits `COLUMNS`; `hud.max_tasks` sets how many tasks it lists. Needs `tasks` |
 | `feedback` | the coordinator logs tooling friction to `notes/angon_feedback.md` by itself (package `feedback`, off in `recommended` except in the tester archive; your own entries: `/angon-feedback`, always on) |

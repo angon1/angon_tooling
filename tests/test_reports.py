@@ -128,7 +128,7 @@ def test_specialist_maps_by_alias_or_name_to_the_single_task_with_the_repo(proje
 
 @pytest.mark.parametrize("tasks, why", [((), "no work task in progress with repo web"),
                                         (("a", "b"), "2 work tasks in progress with repo web (0001, 0002), none on "
-                                                     "its branch main")])
+                                                     "their branch: name the task dir (tasks/<dir>) in the brief")])
 def test_specialist_without_a_single_task_names_why(project, tasks, why):
     for slug in tasks:
         ops.new_task(project / "tasks", project, slug=slug, type="feature", repos=["web"], status="in_progress")

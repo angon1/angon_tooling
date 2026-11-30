@@ -73,7 +73,7 @@ def test_rendered_hook_accepts_matching_subject_per_pattern(tmp_path, name):
     """The rendered hook itself (not only the regex) on a message file, for every known format."""
     hook = tmp_path / "commit-msg"
     cfg = {"conventions": {"commit_format": proposed_format(name)}}
-    hook.write_text(git_hook_text("commit-msg", cfg, tmp_path))
+    hook.write_text(git_hook_text("commit-msg", cfg, tmp_path, "main"))
     git_repo_dir = tmp_path / "repo"
     run(["git", "init", "-q", "-b", "feature/0001-x", str(git_repo_dir)])
     msg = tmp_path / "msg"
@@ -155,7 +155,7 @@ def test_ticket_child_subject_passes_the_rendered_hook(tmp_path):
     subject = fmt.replace("{ticket}", store.ticket_of(child)).replace("{short description}", "Add endpoint")
     assert subject == "JB#3241 Add endpoint"
     hook = tmp_path / "commit-msg"
-    hook.write_text(git_hook_text("commit-msg", {"conventions": {"commit_format": fmt}}, tmp_path))
+    hook.write_text(git_hook_text("commit-msg", {"conventions": {"commit_format": fmt}}, tmp_path, "main"))
     repo = tmp_path / "repo"
     run(["git", "init", "-q", "-b", "feature/3241-1-api-x", str(repo)])
     msg = tmp_path / "msg"

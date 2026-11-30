@@ -166,8 +166,8 @@ validating all of them first; a path that is not a candidate SHALL make it exit 
 `tmp/` or `logs/` is removed whole, a `notes/scratch/` file or a top-level stray file alone. `logs/` of a
 finished task is a candidate above 5 MB unless it holds `logs/KEEP`. A top-level directory candidate (a repo
 cloned but not configured, a data dir, the old `envs/`) is listed with "decide by hand" and SHALL NOT be deleted:
-`--delete` naming one exits 1 and deletes nothing.
-Decided by: project owner, 2026-11-16, task #0027, task #0050
+`--delete` naming one exits 1 and deletes nothing. `worktrees/` (the task slots, ADR 0029) SHALL never be listed.
+Decided by: project owner, 2026-11-16, task #0027, task #0050 · task #0213
 
 #### Scenario: deletes a listed candidate
 - **GIVEN** a finished task with a non-empty `tmp/` and a file in `notes/scratch/`
@@ -183,6 +183,11 @@ Decided by: project owner, 2026-11-16, task #0027, task #0050
 - **GIVEN** an unknown top-level directory `newrepo/` and a stray file `stray.txt`, both listed
 - **WHEN** `tasks.py cleanup --delete newrepo/ stray.txt` runs
 - **THEN** it exits 1 saying top-level directories are decided by hand, and neither is deleted
+
+#### Scenario: worktree slots
+- **GIVEN** task 0001 in slot `worktrees/web-1`
+- **WHEN** `tasks.py cleanup` runs, then `tasks.py cleanup --delete worktrees/`
+- **THEN** `worktrees/` is not listed, the delete exits 1 naming it as not a candidate, and the slot stays
 
 ### Requirement: closing a task records when
 `tasks.py close <id>` SHALL write a `closed` timestamp (ISO, seconds) to `task.json`; a later `update --status`
@@ -200,13 +205,29 @@ the map and prints the task with `after_close`, the output `update --status done
 be refused with a pointer to `close`; `abandoned` and every other status stay on `update`. A work task passes the
 close gate first (requirements below), also without a `contracts` registry; containers (roadmap, milestone) run no
 checks. A task that is already done, or abandoned, is refused (abandoned is final: `update --status in_progress`
-reopens it).
-Refs: ADR 0013 · ADR 0017 · task #0084 · task #0106 · task #0114
+reopens it). A task with a `worktree` record SHALL have its slots removed after the checks pass and before `done` is
+written (`git worktree remove`, never forced; the branch stays; listed as `worktree_removed`): a slot it cannot remove
+(dirty outside what the gate reads, e.g. outside a monorepo part) refuses close and writes nothing else. An
+abandoned task keeps its slot (`tasks.py worktree remove <id>` removes it).
+Refs: ADR 0013 · ADR 0017 · ADR 0029 · task #0084 · task #0106 · task #0114 · task #0213
 
 #### Scenario: abandoned task refused
 - **GIVEN** task 0001 set to `abandoned` with `update`
 - **WHEN** `tasks.py close 1` runs
 - **THEN** it exits 1 naming `abandoned`, and the task stays abandoned
+
+#### Scenario: close removes the worktree
+- **GIVEN** task 0001 in slot `worktrees/web-1`, tested and committed there
+- **WHEN** `tasks.py close 1` runs
+- **THEN** 0001 is done without `worktree`, `worktrees/web-1` is gone, the branch stays, and the output has
+  `worktree_removed: [{"root": "web", "slot": "worktrees/web-1"}]`; a slot dir deleted by hand is listed with
+  `missing: true`
+
+#### Scenario: dirty slot refused
+- **GIVEN** task 0001 in slot `worktrees/mono-1` of parts web and api, with an untracked `stray.txt` at the slot root
+- **WHEN** `tasks.py close 1` runs
+- **THEN** it exits 1 naming `worktree remove worktrees/mono-1 failed`, the task stays in progress and keeps its slot
+  and record; a modified tracked file fails `uncommitted` first
 
 #### Scenario: update done refused
 - **GIVEN** an in-progress task 0001
@@ -351,9 +372,10 @@ Refs: ADR 0026 · task #0170
 ### Requirement: Whole-repo operations run once per git root
 Operations on a whole git repo SHALL run once per git root, not per monorepo part (ADR 0026), labeled like
 `pr-state` (`<root> (<parts>)`; a single repo keeps its name): `angon-get-fresh-main.sh` (one row, one
-checkout/fetch/fast-forward), the git hooks render installs (`manifest.git_hooks` lists the root), the session status
+checkout/fetch/fast-forward, after `git worktree prune`, which drops only the metadata of task slots whose dir is
+gone, ADR 0029), the git hooks render installs (`manifest.git_hooks` lists the root), the session status
 `Repos:` line, and the HUD's PR cache (`prs.refresh` runs `gh pr list` in the root dir). Plain repos are unchanged.
-Refs: ADR 0026 · task #0171
+Refs: ADR 0026 · task #0171 · task #0213
 
 #### Scenario: a monorepo with two parts
 - **GIVEN** parts `web` (`mono/web`) and `api` (`mono/api`) of the git repo `mono`, with no remote
@@ -411,15 +433,15 @@ With the `tasks` component, a `SubagentStop` event of `angon-<alias>-specialist`
 verbatim to `tasks/NNNN_slug/reports/<alias>_<n>.md` (n = 1 + the highest existing n; a file is never overwritten,
 except a blocked report by its re-stop) of its task: the single in-progress work task whose dir (`tasks/<dir>`) the
 agent's brief (its first user message) names; else the in-progress work task with that repo, among several the one
-whose branch the repo is on. Any other agent (not a locator/helper type) SHALL be captured to
+whose own checkout (its worktree slot, else the repo, ADR 0029) is on its branch. Any other agent (not a locator/helper type) SHALL be captured to
 `<agent_type>_<n>.md` only in the task its brief names. The text is the last `SubagentHandback` message in the
 agent transcript, else `last_assistant_message`; a stop without a handback SHALL be written only while that agent
 (agent_id) has no report in the task yet. A header written by the hook comes first: agent and agent_id,
-repo, `branch`, `head` and `dirty` read from git at capture, `captured` (UTC), `source` (`handback` |
+repo, `branch`, `head` and `dirty` read from git at capture in the task's checkout (its slot when it has one), `captured` (UTC), `source` (`handback` |
 `last_message`), then a `---` line. A specialist with no task, an unknown alias or no text SHALL write nothing and
 print one `[angon report]` systemMessage. The hook SHALL always exit 0 (a format block is a stdout decision, see
 the report format gate): bad input or any error writes nothing and prints nothing.
-Refs: ADR 0018, ADR 0020 · task #0107, task #0122, task #0194
+Refs: ADR 0018, ADR 0020, ADR 0029 · task #0107, task #0122, task #0194, task #0213, task #0214
 
 #### Scenario: one task with the repo
 - **GIVEN** task 0001 in progress with repo web (alias w) and `reports/w_1.md`
@@ -436,8 +458,20 @@ Refs: ADR 0018, ADR 0020 · task #0107, task #0122, task #0194
 - **GIVEN** tasks 0001 and 0002 in progress with repo web, web checked out on the branch of 0002
 - **WHEN** `angon-w-specialist` stops with a brief that names no task dir
 - **THEN** the report is written to 0002; with web on neither branch no file is written and one
-  `[angon report] ... 2 work tasks in progress with repo web (0001, 0002), none on its branch <branch>` warning is
-  printed
+  `[angon report] ... 2 work tasks in progress with repo web (0001, 0002), none on their branch: name the task dir
+  (tasks/<dir>) in the brief` warning is printed
+
+#### Scenario: two tasks on one worktree repo
+- **GIVEN** tasks 0001 and 0002 in progress with repo web (`worktrees: 2`) in slots `worktrees/web-1` and `web-2`
+- **WHEN** `angon-web-specialist` stops with a brief that names `tasks/0002_<slug>/`
+- **THEN** the report is written to 0002 with the branch, HEAD and dirty state of `worktrees/web-2`; with no task
+  dir in the brief both slots are on their branch, nothing is written and the warning says `2 on their branch`
+
+#### Scenario: a monorepo part in a worktree slot
+- **GIVEN** parts web and api of git root `mono` (`worktrees: 2`) and task 0001 on web in slot `worktrees/mono-1`
+- **WHEN** `angon-web-specialist` stops
+- **THEN** the header has the branch and HEAD of `worktrees/mono-1` (the part's git root is derived as on config
+  load), not those of the main checkout on main, and close accepts the report
 
 #### Scenario: the brief names the task
 - **GIVEN** tasks 0001 and 0002 in progress and a general-purpose agent whose brief names `tasks/0002_<slug>/`
@@ -694,7 +728,8 @@ Refs: ADR 0029 · task #0209
 ### Requirement: A task on a worktree root gets its own slot
 `tasks.py worktree add <id>` SHALL give each git root of the task with `repos[].worktrees: N` the lowest slot
 `worktrees/<root dir name>-<k>` (k <= N) that no unfinished task records and no dir occupies (after `git worktree
-prune`), create the task branch there from the base (or check out the existing branch) and record
+prune`), create the task branch there from its start point (the recorded `start_point`, else the base; or check
+out the existing branch) and record
 `worktree: {<root>: <slot>}` in task.json; a root already recorded with its slot dir present is kept. It SHALL refuse
 a task not in progress, a task with no such root, a full root (naming each slot's holder: a task, or a dir no task
 records) and a branch checked out in another checkout, writing nothing for that root. `tasks.py worktree remove
@@ -703,8 +738,10 @@ untracked files; its record stays), prune a slot dir deleted by hand, keep the b
 slot is left. `gate.work_path` SHALL resolve a repo to its slot plus its part prefix, else to the repo path. `new`
 and `show` SHALL print `worktree_dirs` (the `branch_dirs` on such roots) when the task has any; the new-task skill
 calls `worktree add` for them and `git checkout -b` for the other `branch_dirs`, and a parallel set may share a
-repo when `next` lists it under `parallel`.
-Refs: ADR 0029 · task #0210
+repo when `next` lists it under `parallel`. `tasks.py update` SHALL refuse a `--repos` or `--branch` change that would
+leave a recorded slot behind (its root no longer a worktree dir of the task, or another branch), naming
+`tasks.py worktree remove <id>`, and write nothing.
+Refs: ADR 0029 · task #0210 · task #0213
 
 #### Scenario: first slot
 - **GIVEN** repo `web` with `worktrees: 2` and task 0001 on web `in_progress`
@@ -727,6 +764,49 @@ Refs: ADR 0029 · task #0210
 #### Scenario: part prefix
 - **GIVEN** parts `mono/web` and `mono/api` with `worktrees: 2` and a task whose slot is `worktrees/mono-1`
 - **THEN** `work_path(..., "web")` is `worktrees/mono-1/web`; a repo without the key gives its repo path
+
+#### Scenario: update would orphan the slot
+- **GIVEN** task 0001 on web (`worktrees: 2`, slot `worktrees/web-1`) and api
+- **WHEN** `tasks.py update 1 --repos api` or `--branch feature/other` runs
+- **THEN** it exits 1 naming `tasks.py worktree remove 0001`, and task.json is unchanged
+
+#### Scenario: stale metadata pruned by fresh-main
+- **GIVEN** slot `worktrees/web-2` deleted by hand and a dirty `worktrees/web-1`
+- **WHEN** `angon-get-fresh-main.sh` runs
+- **THEN** `git worktree list` no longer shows web-2, web-1 and its change stay, and the main checkout is updated
+
+### Requirement: A task stacks on an unmerged dependency
+`tasks.py update <id> --status in_progress` and `tasks.py new` (status in_progress) SHALL record in task.json
+`start_point: {<git root>: <ref>}` for each branch root of the task with a `done` dependency on the same root whose
+branch is not merged: not an ancestor (`git merge-base --is-ancestor`) of the local base nor of `origin/<base>`. The
+ref is the local branch, else `origin/<branch>` (no fetch); a branch on neither counts as merged. Unfinished and
+abandoned dependencies and dependencies on other roots are ignored. Of several unmerged dependencies the one that
+contains the others wins; diverging ones are refused (exit 1, naming each, "one parent only"), and nothing is written.
+A root where the task branch already exists keeps its recorded start point. Without a stacked root there is no
+`start_point` (the base). `tasks.py worktree add` creates the branch from it; the new-task skill runs `git checkout -b
+<branch> <start_point>` for the other roots and, after telling the user, opens the child's PR against it (the
+start point, not the base; once the parent is merged the child's PR is retargeted to the base by hand). Limits: a
+dependency squash-merged into the base is not an ancestor, so it counts as unmerged while its branch exists; a merge
+done only on the remote counts after the next fetch (`angon-get-fresh-main.sh`), so fresh-main runs before a dependent
+task starts.
+Refs: ADR 0029 decision 11 · task #0200, task #0214
+
+#### Scenario: done but unmerged dependency
+- **GIVEN** task 0001 on api `done` with `feature/0001-a` one commit ahead of main, and task 0002 depending on it
+- **WHEN** `tasks.py update 2 --status in_progress` runs
+- **THEN** task.json of 0002 has `start_point: {"api": "feature/0001-a"}`; after merging 0001 into main (or into
+  `origin/main`) it has none
+
+#### Scenario: diverging dependencies refused
+- **GIVEN** 0001 and 0002 `done`, both unmerged, neither containing the other, and 0003 depending on both
+- **WHEN** 0003 is started
+- **THEN** it exits 1 naming both branches and "one parent only", and 0003 stays planned; when 0002 was built on
+  0001 instead, 0003 records `feature/0002-b`
+
+#### Scenario: worktree slot from the start point
+- **GIVEN** repo `web` with `worktrees: 2`, 0001 on web done and unmerged, 0002 depending on it and in progress
+- **WHEN** `tasks.py worktree add 2` runs
+- **THEN** the slot's HEAD is the commit of `feature/0001-a` and the output's `start` is that branch
 
 ### Requirement: Provider and consumer tasks pair only on a frozen contract
 With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a contract when one
@@ -764,13 +844,13 @@ Refs: ADR 0013 · ADR 0016 · task #0083 · task #0103
 
 ### Requirement: PR state from a command
 `tasks.py pr-state <id>` SHALL print, as plain text with a dated header, for each task repo (monorepo parts of one git
-root once, labeled `<root> (<parts>)`, ADR 0026) its current branch against
-the task branch, clean or the number of uncommitted changes, ahead/behind its upstream (local refs, no fetch), and the
+root once, labeled `<root> (<parts>)`, ADR 0026) its current branch, read in the task's worktree slot when it has one
+(ADR 0029), against the task branch, clean or the number of uncommitted changes, ahead/behind its upstream (local refs, no fetch), and the
 task branch's pull request from `gh pr view` (number, state OPEN/MERGED/CLOSED, base, URL, CI `pass`/`fail`/`pending`
 with counts or `none`), plus `retarget` for an open PR whose base is neither the base branch nor an open PR's head. It
 SHALL exit 0 when `gh` is missing, offline or finds no PR, saying so in the PR line. The handoff pastes this output
 instead of recalling PR, CI or branch state.
-Refs: task #0108 · task #0170
+Refs: task #0108 · task #0170 · task #0213
 
 #### Scenario: open PR with green CI
 - **GIVEN** task 0001 on repo `r1`, branch `feature/0001-x` checked out, clean, one commit ahead of its upstream `main`,
@@ -778,6 +858,11 @@ Refs: task #0108 · task #0170
 - **WHEN** `tasks.py pr-state 1` runs
 - **THEN** it prints `r1: feature/0001-x (task branch), clean, upstream main ahead 1 behind 0` and
   `  PR #83 OPEN base main https://… — CI pass 2/2`
+
+#### Scenario: task in a worktree slot
+- **GIVEN** task 0001 on repo web in slot `worktrees/web-1`, the main checkout on `main`
+- **WHEN** `tasks.py pr-state 1` runs
+- **THEN** the branch line reads `web: feature/0001-t (task branch), clean, ...` and `gh pr view` runs in the slot
 
 #### Scenario: no gh
 - **GIVEN** `gh` is not installed

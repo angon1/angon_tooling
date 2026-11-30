@@ -30,8 +30,11 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
             (ideas aside) are all finished,
             the queue, and `replan`: tasks whose dependency is abandoned or missing;
             --status in_progress also starts planned ancestors, listed in containers_started; idea/blocked
-            ancestors stay as they are and are listed in containers_not_started;
-            --contract / --contract-ref replace the key ('' removes it); a frozen contract hash cannot be removed)
+            ancestors stay as they are and are listed in containers_not_started; it (and new) also records
+            start_point {git root: ref} when a done dependency's branch on that root is not merged into the
+            base (ADR 0029 decision 11): create the task branch from it; diverging unmerged dependencies: exit 1;
+            --contract / --contract-ref replace the key ('' removes it); a frozen contract hash cannot be removed;
+            --repos/--branch that would leave a recorded worktree slot behind are refused: worktree remove first)
   tasks.py test 0002 [--repo api] [--check test|lint|<close_check>]
            runs the repo's configured commands verbatim (default test and lint of every task repo) and records each
            run in task.json (test_runs: repo, check, cmd, head_sha, tree of the working tree, ok, at, env:
@@ -49,14 +52,15 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
            provider source change (agent decision line in the task's decisions.md; breaking never passes); --skip
            a check by name (test-paths, spec, report, generate, codegen, a close_check; never test, lint or
            uncommitted; stored in close_skipped, listed as `skipped`). Green: a contract task freezes its contracts, the task is done (closed, after_close as
-           above), the contracts state file is rewritten
+           above), the contracts state file is rewritten; the task's worktree slots are removed first (never
+           --force: a dirty slot refuses close, nothing written; branch kept; `worktree_removed`, ADR 0029)
   tasks.py commit-gate <repo dir>
            run by the git pre-commit hook (ADR 0019): exit 1 with the reason on stderr when the open task of the
            repo's current branch has no green test (and lint) record at the tree being committed (`git write-tree`);
            exit 0 for detached HEAD, a merge/rebase/cherry-pick/revert in progress, a branch with no open task
   tasks.py worktree add 0002     (ADR 0029) each git root of an in-progress task with repos[].worktrees: N gets the
                                   lowest free slot worktrees/<root dir name>-<k> (k <= N: no unfinished task records
-                                  it, no dir there), the task branch from the base (or the existing branch checked
+                                  it, no dir there), the task branch from start_point, else the base (or the existing branch checked
                                   out), recorded in task.json `worktree` {root: slot}; prints {id, worktree, added};
                                   a full root, a branch checked out elsewhere or a task not in progress: exit 1,
                                   nothing written for that root

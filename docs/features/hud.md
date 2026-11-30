@@ -48,9 +48,10 @@ Refs: task #0066
 The HUD SHALL print the model name and the context use (`Opus · ctx 34%`, green below 70 %, yellow from 70 %, bold red
 from 85 %, no colour with `NO_COLOR`), `ctx -` when the use is unknown, and the branch (`*` when tracked files changed) of
 each repo of the shown tasks, at most two, marking a repo that is on another branch than its task's
-(`src main ≠ task branch feature/0066-x`). With no
-task it SHALL show the branch of the working directory's repo. Git SHALL be called once per repo with a 1 s timeout.
-Refs: ADR 0012 · task #0066 · task #0076
+(`src main ≠ task branch feature/0066-x`). Each repo SHALL be read in its task's checkout: the worktree slot when
+task.json records one (label `src#1`, one line per slot), else the configured repo path (ADR 0029). With no
+task it SHALL show the branch of the working directory's repo. Git SHALL be called once per checkout with a 1 s timeout.
+Refs: ADR 0012, ADR 0029 · task #0066 · task #0076 · task #0213
 
 #### Scenario: context not known yet
 - **GIVEN** stdin with `"used_percentage": null`
@@ -61,6 +62,11 @@ Refs: ADR 0012 · task #0066 · task #0076
 - **GIVEN** task `0001` expects `feature/0001-t` and its repo is on `main`
 - **WHEN** the status line runs
 - **THEN** the git line reads `src main ≠ task branch feature/0001-t`
+
+#### Scenario: two tasks on one worktree repo
+- **GIVEN** tasks 0001 and 0002 on repo web (`worktrees: 2`) in slots `worktrees/web-1` and `web-2`, web-2 dirty
+- **WHEN** the status line runs
+- **THEN** the git lines read `web#1 feature/0001-t` and `web#2 feature/0002-u*`, with no `≠ task branch`
 
 ### Requirement: Usage line
 The HUD SHALL append the usage of the 5h and the weekly window to the model/context line as `5h 72% ↻14:30 · 7d 31%`

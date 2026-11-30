@@ -374,6 +374,24 @@ Refs: ADR 0026 · task #0169
 - **GIVEN** repos with paths `mono/web` and `mono/webapp`
 - **THEN** the config loads
 
+### Requirement: repos[].base_branch names a repo's own base branch
+`repos[].base_branch` SHALL be a non-empty branch name (absent or null: `conventions.base_branch`, else `main`).
+Config load SHALL stop when it is anything else, naming the repo. Every reader of the base branch (the git guard,
+the pre-push hook, fresh-main, the setup script, the tasks code and the contract checks) SHALL use the repo's
+effective base through one helper (`angon.tasks.store.base_branch`); the git guard, which imports only its own
+module, keeps a copy of it. It is an `advanced` key in `options.json`; no
+schema change. A config without the key renders as before.
+Refs: task #0040
+
+#### Scenario: an empty or non-string value
+- **GIVEN** `base_branch: ""` (or `3`, `["develop"]`, `true`) on repo `api`
+- **WHEN** render runs
+- **THEN** it exits 1 with `repo 'api': base_branch must be a non-empty branch name`
+
+#### Scenario: one repo on develop
+- **GIVEN** repo `api` with `base_branch: develop` and repo `web` without the key
+- **THEN** the config loads, `api`'s base branch is `develop` and `web`'s is `main`
+
 ### Requirement: Parts of one git root share a base branch
 Config load SHALL stop when repos with one git root have different effective base branches (`repos[].base_branch`,
 else `conventions.base_branch`, else `main`), naming the root and each repo with its base branch: fresh-main and

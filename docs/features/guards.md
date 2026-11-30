@@ -1,7 +1,7 @@
 # guards
 
 ## Purpose
-The PreToolUse guard hooks (`tooling_guard.py` in core, `env_guard.py`, `git_guard.py`, `tmp_guard.py`) block an
+The PreToolUse guard hooks (`tooling_guard.py` in core, `env_guard.py`, `git_guard.py`, `worktree_guard.py`, `tmp_guard.py`) block an
 agent's tool call by exiting 2. Claude Code treats any other non-zero exit as non-blocking, so a guard that crashes
 would let the call through; this capability makes every guard fail closed. The rules of each guard live in its own
 file ([env-guard.md](env-guard.md), [git-guard.md](git-guard.md)); tmp-guard and tooling-guard are below.

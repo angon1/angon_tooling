@@ -4,11 +4,14 @@ import re
 import shutil
 from pathlib import Path
 
+from angon.tasks.worktree import SLOTS_DIR
 from angon.tasks.store import CONFIG_REL, FINISHED, TaskError, all_meta, find_task, id_key, load_config
 
 LARGE_LOGS = 5 * 1024 * 1024  # logs/ of a finished task above this size is a cleanup candidate
 LOGS_KEEP = "KEEP"  # logs/KEEP (one line: why) marks a large logs/ as kept on purpose: never listed again
-KEEP_IN_PROJECT_DIR = {"CLAUDE.md", "CLAUDE.local.md", "angon_tooling", "angon_local", "tasks", "notes", "docs"}
+# worktrees/: the task slots (ADR 0029), never listed: removed only through `tasks.py worktree remove` or close
+KEEP_IN_PROJECT_DIR = {"CLAUDE.md", "CLAUDE.local.md", "angon_tooling", "angon_local", "tasks", "notes", "docs",
+                       SLOTS_DIR}
 
 
 def by_hand(project_dir, path):

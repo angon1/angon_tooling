@@ -28,6 +28,7 @@ from pathlib import Path
 
 from angon import prs, sessions, usage
 from angon.contracts import check
+from angon.tasks import gate
 from angon.tasks.current import in_progress
 from angon.tasks.store import load_config
 
@@ -141,15 +142,22 @@ def repo_labels(project_dir):
 
 
 def git_lines(project_dir, tasks, cwd, color=True):
-    """One line per repo (max 2): the repos of the shown in-progress tasks with the branch the task expects, or the
-    cwd repo when there is no task. `src feature/0066-x*`; a branch other than the task's:
+    """One line per checkout (max 2): the repos of the shown in-progress tasks, each read in the task's worktree slot
+    (label `src#1`) or the configured repo path, with the branch the task expects, or the cwd repo when there is no
+    task. `src feature/0066-x*`; a branch other than the task's:
     `src main* ≠ task branch feature/0066-x`. Label dim, branch green (bold red when wrong), `*` yellow."""
-    wanted = {}  # repo name -> expected branch (first task wins)
+    cfg = load_config(project_dir)
+    labels = repo_labels(project_dir)
+    targets, seen = [], set()  # one per checkout: a task's slot (ADR 0029), else the repo (first task wins)
     for meta, _ in tasks:
         for repo in meta.get("repos") or []:
-            wanted.setdefault(repo, meta.get("branch") or None)
-    labels = repo_labels(project_dir)
-    targets = [(labels.get(repo, repo), project_dir / repo, expected) for repo, expected in wanted.items()]
+            path = gate.work_path(project_dir, cfg, meta, repo)
+            if path in seen:
+                continue
+            seen.add(path)
+            slot = (meta.get("worktree") or {}).get(gate.root_key(cfg, repo))
+            label = labels.get(repo, repo) + (f"#{slot.rsplit('-', 1)[1]}" if slot else "")
+            targets.append((label, path, meta.get("branch") or None))
     if not targets and cwd:
         targets = [(Path(cwd).name, Path(cwd), None)]
     out = []

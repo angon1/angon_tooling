@@ -9,6 +9,8 @@ from angon.config.load import (DB_COMPONENT_ENVS, DEFAULT_LANGUAGE, GIT_LEVELS, 
 from angon.render import overlay
 from angon.render.githooks import wanted_git_hooks
 from angon.render.overlay import component_meta
+from angon.tasks.gate import part_prefix
+from angon.tasks.worktree import slot_dir
 
 
 STACKS_DIR = TOOLING_ROOT / "stacks"
@@ -110,12 +112,30 @@ def build_context(cfg, enabled):
         ctx["repos_table"] = "_No repos yet._"
         ctx["repos_layout"] = "- _(no repos yet)_"
         ctx["specialists_list"] = "- _(no repos yet)_"
+    wt_repos = [repo_alias(r) for r in repos if r.get("worktrees")]
+    ctx["parallel_writers"] = (
+        "Repos can be worked on in parallel, never with two writers in one checkout: a repo with "
+        f"`repos[].worktrees` ({', '.join(wt_repos)}) takes one writer per task slot (`worktrees/<root>-<k>/`, named "
+        "in the brief)." if wt_repos else "Repos can be worked on in parallel, never with two writers in one repo.")
     ctx["openspec_command"] = (cfg.get("openspec") or {}).get("command", "openspec")
     ctx["openspec_repos"] = ", ".join(f"`{r.get('path', r['name'])}/` ({repo_alias(r)})" for r in repos
                                       if r.get("spec") == "openspec") or "_none yet (repos[].spec)_"
     ctx["specialist_model"] = models(cfg)["specialists"]
     ctx["helper_model"] = models(cfg)["helpers"]
     return ctx
+
+
+def git_paths(cfg, repo):
+    """The literal `git -C` targets of a repo: its path, then its path in each worktree slot (ADR 0029 decision 10)."""
+    path = repo.get("path", repo["name"])
+    return [path] + [worktree_path(cfg, repo, k) for k in range(1, (repo.get("worktrees") or 0) + 1)]
+
+
+def worktree_path(cfg, repo, k):
+    """The repo's dir in slot k of its git root (`k` may be a placeholder such as `<k>` or `*`)."""
+    prefix = part_prefix(cfg, repo["name"])
+    slot = slot_dir(repo.get("git_root") or repo.get("path", repo["name"]), k)
+    return f"{slot}/{prefix}" if prefix else slot
 
 
 def git_level_rules(cfg):
@@ -142,7 +162,8 @@ def git_level_rules(cfg):
         (granted if push else ask).extend(rules(f"{prefix} push"))
 
     for repo in cfg["repos"]:
-        add(git_level(repo), f"git -C {repo.get('path', repo['name'])}")
+        for path in git_paths(cfg, repo):
+            add(git_level(repo), f"git -C {path}")
     strictest = min((git_level(r) for r in cfg["repos"]), key=GIT_LEVELS.index)
     add(strictest, "git", may_allow=False)
     (allow if strictest == "push" else ask).extend(rules("gh pr create"))
@@ -281,6 +302,7 @@ def repo_context(ctx, cfg, repo, stacks):
                   for n in names if stacks[n][part]]
         return "\n\n".join(blocks) or "_No stacks configured for this repo._"
 
+    path = repo.get("path", repo["name"])
     rctx = dict(ctx)
     rctx.update({
         "repo_name": repo["name"],
@@ -292,7 +314,13 @@ def repo_context(ctx, cfg, repo, stacks):
         "repo_lint_command": repo.get("lint_command") or "none configured (use the lint/format checks of the stack rules)",
         "repo_git": git_level(repo),
         "repo_workflow": ("trunk: work directly on the base branch, no task branch" if repo.get("workflow") == "trunk"
-                          else "a task branch per task"),
+                          else f"a task branch per task, checked out in that worktree: run git as "
+                               f"`git -C {worktree_path(cfg, repo, '<k>')} ...`, never in `{path}/`"
+                          if repo.get("worktrees") else "a task branch per task"),
+        "repo_write_scope": (f"the worktree named in your brief (`{worktree_path(cfg, repo, '<k>')}/`), never the main "
+                             f"checkout `{path}/`, which stays on the base branch (a guard blocks edits there)"
+                             if repo.get("worktrees") else f"`{path}/`"),
+        "repo_worktree_glob": f'\n  - "{worktree_path(cfg, repo, "*")}/**"' if repo.get("worktrees") else "",
         "repo_stacks": ", ".join(names) or "none",
         "repo_stacks_rules": joined("rules"),
         "repo_stacks_knowledge": joined("knowledge"),

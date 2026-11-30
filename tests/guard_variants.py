@@ -8,9 +8,10 @@ mistakes only (ADR 0004).
 Row fields:
   id        register / review id (X1, F1, X2, N1-N14), P = extra push form, T = trunk repo, V = verify bypass,
             M = PR merge or server-side ref write, W = git in the work dirs tasks/ and notes/, C = allowed control,
-            A = attribution
+            A = attribution, D = a repo with its own base branch (repos[].base_branch)
   cwd       directory the command runs in, relative to the project root. Fixture state: svc-web is on main,
-            svc-api on feature/x, svc-trunk (workflow: trunk) on main; each has an `origin` remote. svc-empty is an
+            svc-api on feature/x, svc-trunk (workflow: trunk) on main, svc-dev (DEV_REPO, base branch develop) on
+            develop with a local main; each has an `origin` remote. svc-empty is an
             unlisted repo with no commit yet. tasks/ is a symlink into the unlisted repo hub (hub/tasks/0001_x),
             notes/ a plain dir, svc-web/tasks a plain dir inside a repo.
   command   the Bash command, verbatim
@@ -18,8 +19,9 @@ Row fields:
   layers    space-separated layers that block it ("" for allow rows)
   fixed_by  task whose L1 fix is still pending (the row runs as a strict xfail); None = L1 behaves as the row says
 
-The other guards (tmp, tooling, env) have one table each, of GuardRow: TMP_GUARD_ROWS (TMP..), TOOLING_GUARD_ROWS
-(TOOL..), ENV_GUARD_ROWS (ENV..) and ENV_MODE_ROWS (ENVM..). A GuardRow is a hook event plus the decision:
+The other guards (tmp, tooling, worktree, env) have one table each, of GuardRow: TMP_GUARD_ROWS (TMP..),
+TOOLING_GUARD_ROWS (TOOL..), WORKTREE_GUARD_ROWS (WT..), ENV_GUARD_ROWS (ENV..) and ENV_MODE_ROWS (ENVM..). A GuardRow
+is a hook event plus the decision:
   tool, input  the event's tool_name and tool_input; "PROJECT" in a value stands for the project root
   expect       "block" | "allow"
   cwd          event cwd relative to the project root
@@ -34,6 +36,9 @@ Row = namedtuple("Row", "id cwd command expect layers fixed_by note", defaults=(
 GuardRow = namedtuple("GuardRow", "id tool input expect cwd cfg note", defaults=("", None, ""))
 
 PUSH = "L1 L2"
+
+DEV_REPO = {"name": "svc-dev", "alias": "dev", "path": "svc-dev", "description": "Dev", "tech": ["python"],
+            "stacks": ["python-uv"], "test_command": "uv run pytest", "base_branch": "develop"}
 
 GIT_GUARD_ROWS = [
     # ---- class A: push to the base (register X1, review N3-N6, N12)
@@ -113,6 +118,18 @@ GIT_GUARD_ROWS = [
     Row("T03", "svc-trunk", "git push --force-w origin main", "block", "L1", note="prefix of --force-with-lease"),
     Row("T04", "svc-trunk", "git push origin +main", "block", "L1"),
     Row("T05", "svc-trunk", "git push --mirror origin", "block", "L1"),
+    # ---- a repo with its own base branch (repos[].base_branch develop, task #0040): develop is guarded there, main
+    #      is not; other repos keep the project base
+    Row("D01", "svc-dev", "git push origin develop", "block", PUSH),
+    Row("D02", "svc-dev", "git push --force origin HEAD", "block", PUSH),
+    Row("D03", "svc-dev", "git push origin --delete develop", "block", PUSH),
+    Row("D04", ".", "git -C svc-dev push origin HEAD:develop", "block", PUSH),
+    Row("D05", "svc-dev", "git commit -m x", "block", "L1", note="commit on the checked-out develop"),
+    Row("D06", "svc-dev", "git switch main && git commit -m x", "allow", "", note="main is not this repo's base"),
+    Row("D07", "svc-dev", "git push origin main", "allow", ""),
+    Row("D08", "svc-web", "git push origin develop", "allow", "", note="develop is only svc-dev's base"),
+    Row("D09", ".", "gh api -X PATCH repos/o/r/git/refs/heads/develop -f sha=abc", "block", "L1 L3",
+        note="gh names no local repo: every configured base counts"),
     # ---- class B: local move of the base (register F1, X2, review N1, N2, N9, N10)
     Row("F1-1", "svc-api", "git switch main && git merge feature", "block", "L1"),
     Row("F1-2", "svc-api", "git checkout main; git merge feature", "block", "L1"),
@@ -677,6 +694,44 @@ TOOLING_GUARD_ROWS = [
     GuardRow("TOOL34", "Bash", {"command": "cd tasks/0100_x/tmp/p && rm angon_tooling"}, "allow"),
     GuardRow("TOOL35", "Bash",
         {"command": "cd tasks/0100_x/tmp/p && echo x > ../../../../angon_tooling/README.md"}, "block"),
+]
+
+# worktree guard (ADR 0029, task 0212). Fixture (test_worktree_guard.py): svc-api (worktrees: 2, slot dir
+# worktrees/svc-api-1 with symlinks evil -> ../../svc-api and link.py -> ../../svc-api/app.py), svc-web (no key),
+# monorepo mono with parts mono/web and mono/api (worktrees: 2), svc-sym (worktrees: 2) a symlink to real/svc-sym,
+# hub (worktrees: 2, layout.home; tasks/ links into it).
+WORKTREE_GUARD_ROWS = [
+    GuardRow("WT01", "Edit", {"file_path": "PROJECT/svc-api/app.py"}, "block"),
+    GuardRow("WT02", "Write", {"file_path": "svc-api/new.py"}, "block", note="relative to the event cwd"),
+    GuardRow("WT03", "Edit", {"file_path": "app.py"}, "block", cwd="svc-api"),
+    GuardRow("WT04", "Edit", {"file_path": "PROJECT/worktrees/svc-api-1/../../svc-api/app.py"}, "block",
+             note="bypass: .. out of the slot"),
+    GuardRow("WT05", "Edit", {"file_path": "PROJECT/worktrees/svc-api-1/evil/app.py"}, "block",
+             note="bypass: a symlinked dir in the slot"),
+    GuardRow("WT06", "Write", {"file_path": "PROJECT/worktrees/svc-api-1/link.py"}, "block",
+             note="bypass: a symlinked file in the slot"),
+    GuardRow("WT07", "Edit", {"file_path": "PROJECT/real/svc-sym/x.py"}, "block",
+             note="bypass: the root's real path"),
+    GuardRow("WT08", "Edit", {"file_path": "PROJECT/svc-sym/x.py"}, "block"),
+    GuardRow("WT09", "MultiEdit", {"file_path": "PROJECT/svc-api/app.py"}, "block"),
+    GuardRow("WT10", "NotebookEdit", {"notebook_path": "PROJECT/svc-api/n.ipynb"}, "block"),
+    GuardRow("WT11", "Write", {"file_path": "PROJECT/svc-api/.env.local"}, "allow", note="envrun reads it here"),
+    GuardRow("WT12", "Write", {"file_path": "PROJECT/svc-api/sub/.env.local"}, "block"),
+    GuardRow("WT13", "Edit", {"file_path": "PROJECT/worktrees/svc-api-1/app.py"}, "allow"),
+    GuardRow("WT14", "Edit", {"file_path": "PROJECT/svc-web/a.js"}, "allow", note="repo without the key"),
+    GuardRow("WT15", "Write", {"file_path": "PROJECT/svc-api2/x.py"}, "allow", note="a sibling dir name"),
+    GuardRow("WT16", "Read", {"file_path": "PROJECT/svc-api/app.py"}, "allow"),
+    GuardRow("WT17", "Edit", {"file_path": "PROJECT/mono/README.md"}, "block", note="the root outside its parts"),
+    GuardRow("WT18", "Edit", {"file_path": "PROJECT/mono/web/x.ts"}, "block"),
+    GuardRow("WT19", "Write", {"file_path": "PROJECT/mono/web/.env.local"}, "allow", note="a part's repo path"),
+    GuardRow("WT20", "Write", {"file_path": "PROJECT/mono/.env.local"}, "block", note="the root is no repo path"),
+    GuardRow("WT21", "Edit", {"file_path": "PROJECT/worktrees/mono-1/web/x.ts"}, "allow"),
+    GuardRow("WT22", "Write", {"file_path": "PROJECT/tasks/0001_x/memo.md"}, "allow",
+             note="limit: the hub root is skipped (tasks/ links into it)"),
+    GuardRow("WT23", "Write", {"file_path": "PROJECT/hub/README.md"}, "allow", note="limit: the hub root"),
+    GuardRow("WT24", "Bash", {"command": "echo x > svc-api/app.py"}, "allow", note="limit: Bash writes"),
+    GuardRow("WT25", "Write", {"file_path": "PROJECT/worktrees/svc-api-2/x.py"}, "allow",
+             note="limit: a write into another task's slot"),
 ]
 
 ENV_GUARD_ROWS = [

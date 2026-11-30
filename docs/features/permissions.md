@@ -44,6 +44,24 @@ Refs: ADR 0005, ADR 0008, task #0023, task #0050
 - **WHEN** the project is rendered
 - **THEN** no commit or push rules are written; the level is only text in CLAUDE.md and the agent prompts
 
+### Requirement: Worktree slots get the repo's git rules
+For a repo with `repos[].worktrees: N`, render SHALL write the repo's read-only git rules and its git level rules
+(`git -C <path> commit|add|push`) also for its path in each slot `k = 1..N`: `worktrees/<root dir name>-<k>`, plus
+`/<prefix>` for a monorepo part (no rule for the bare slot root, as there is none for the bare git root). Repos
+without the key render exactly as before.
+Refs: ADR 0029 decision 10, task #0212
+
+#### Scenario: git in a slot at level push
+- **GIVEN** repo `svc-api` with `"git": "push"` and `worktrees: 2`
+- **WHEN** the project is rendered
+- **THEN** `git -C worktrees/svc-api-1 status|...` and `git -C worktrees/svc-api-{1,2} commit|add|push` are
+  `allow` rules, so git in a slot needs no prompt; at level `ask` the slot's commit and push are `ask` rules
+
+#### Scenario: monorepo part
+- **GIVEN** parts `mono/web` and `mono/api` with `worktrees: 2`
+- **WHEN** the project is rendered
+- **THEN** the rules name `worktrees/mono-1/web`, `worktrees/mono-2/web` (and the same for `api`)
+
 ### Requirement: Config rules pass through
 Render SHALL append `permissions.allow`, `permissions.ask` and `permissions.deny` from the config to the
 rendered rules, and keep the `ask` rules of other components (db write servers) next to the git level rules.

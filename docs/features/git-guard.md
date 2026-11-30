@@ -76,6 +76,30 @@ Refs: ADR 0001, ADR 0004, task #0014, task #0016, task #0045
 - **WHEN** the agent runs `git push origin main`, `git push` or `git push --all origin`
 - **THEN** the guard lets the command through; with `--force`, `+main`, `--mirror` or `--delete main` it blocks
 
+### Requirement: The base branch is the repo's own
+The guard and the pre-push hook SHALL guard each repo's own base branch (`repos[].base_branch`, else
+`conventions.base_branch`, else `main`). The guard SHALL find it from the git repo the command runs in: a task
+worktree counts as its main checkout (the parent of `git rev-parse --git-common-dir`), a monorepo part as its git
+root, and a repo outside the config gets the project base. A `gh api` ref write names no local repo, so every
+configured base counts there. Render SHALL write each git root's base into its pre-push hook.
+Refs: task #0040
+
+#### Scenario: a repo on develop
+- **GIVEN** repo `svc-dev` with `base_branch: develop` on `develop`, and the project base `main`
+- **WHEN** the agent runs `git push origin develop`, `git push --force origin HEAD`, `git push origin --delete
+  develop` or `git commit -m x` there
+- **THEN** the guard blocks the command and names `develop`, and the pre-push hook rejects the pushes
+
+#### Scenario: main is not that repo's base
+- **GIVEN** the same repo
+- **WHEN** the agent runs `git push origin main`, or `git switch main && git commit -m x`
+- **THEN** the guard lets the command through; in another repo a push of `develop` passes too
+
+#### Scenario: a task worktree
+- **GIVEN** a worktree slot of `svc-dev` on a task branch
+- **WHEN** the agent runs `git push origin HEAD:develop` there
+- **THEN** the guard blocks it; `git push origin HEAD:main` passes
+
 ### Requirement: Render installs a pre-push hook that rejects base-branch updates
 Render SHALL install a git pre-push hook in every configured repo that takes task branches, which rejects any
 `git push` that updates or deletes the base branch, whatever started the push; an existing pre-push hook SHALL be
@@ -454,6 +478,39 @@ Refs: task #0110
 - **WHEN** the agent runs `git -C <repo> commit -m x`
 - **THEN** the guard blocks the command, says git did not answer, and tells the agent to ask the user to run it
   themselves (`! <command>`)
+
+### Requirement: The main checkout of a worktree root takes no file edits
+With the `tasks` component and a git root with `repos[].worktrees`, render SHALL register the PreToolUse hook
+`worktree_guard.py` (matcher `Edit|Write|MultiEdit|NotebookEdit`); without such a root it is not registered. The hook
+SHALL block (exit 2) an edit whose path lies in the main checkout of a worktree root (the whole git root, also outside
+its parts): the path resolves against the event cwd, `..` is normalised, symlinks are followed (the last component
+too), and the root matches by its path and its real path. The message SHALL name the slot path to use instead
+(`worktrees/<root>-<k>/<path inside the root>`). `<repo path>/.env.local` of a configured repo SHALL pass (envrun
+reads it from there). Documented limits (ADR 0029 decision 7, ADR 0004): Bash writes, a write from one slot into
+another task's slot, and the hub repo (`layout.home`): its root is skipped, since `tasks/`, `notes/` and `docs/`
+link into it. Variant table: `WORKTREE_GUARD_ROWS` (WT01-WT25) in `tests/guard_variants.py`.
+Refs: ADR 0029, task #0212
+
+#### Scenario: edit in the main checkout
+- **GIVEN** repo `svc-api` with `worktrees: 2`
+- **WHEN** an agent edits `svc-api/app.py`, relative or absolute, or through `worktrees/svc-api-1/../../svc-api/`
+  or a symlink in the slot that points into `svc-api/`
+- **THEN** the edit is blocked and the message names `worktrees/svc-api-<k>/app.py`
+
+#### Scenario: edit in the slot
+- **GIVEN** the same repo with task 0001 in slot `worktrees/svc-api-1`
+- **WHEN** the agent edits `worktrees/svc-api-1/app.py`
+- **THEN** the edit passes
+
+#### Scenario: env file and repos without the key
+- **GIVEN** the same project, and repo `svc-web` without the key
+- **WHEN** an agent writes `svc-api/.env.local` or edits `svc-web/a.js`
+- **THEN** both pass; `svc-api/sub/.env.local` is blocked
+
+#### Scenario: hub repo with worktrees
+- **GIVEN** the hub repo (`layout.home`) with `worktrees: 2` and `tasks/` linked into it
+- **WHEN** an agent writes `tasks/0001_x/memo.md`
+- **THEN** it passes (the hub root is skipped, a documented limit)
 
 ## Known limits of L1
 L1 covers plausible mistakes only (ADR 0004). What it does not see is blocked by L2 (a push) or L3 (a PR merge,

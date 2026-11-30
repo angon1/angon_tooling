@@ -83,3 +83,23 @@ Refs: ADR 0025 · tasks #0165, #0167 · `tests/test_patterns.py`
 - **GIVEN** invalid JSON in `notes/angon_patterns.json`
 - **WHEN** a session starts
 - **THEN** the block renders with a one-line `Patterns unavailable: …` note
+
+### Requirement: Worktree slots in the Repos lines
+For a task with a `worktree` record (ADR 0029), the main checkout of that git root SHALL NOT be checked against the
+task's branch (it stays on the base); instead each slot SHALL get its own line after the root's line:
+`  - <repo> slot <slot> (task <dir>): <branch>, clean|N uncommitted change(s)`, with
+` — ⚠ in-progress task expects branch <b>` when the slot is on another branch, or `MISSING (no worktree at <slot>/)`
+when its dir is gone.
+Refs: ADR 0029 · task #0213
+
+#### Scenario: task in a slot
+- **GIVEN** task 0001 on repo web (`worktrees: 2`) in slot `worktrees/web-1` with one changed file, web on `main`
+- **WHEN** a session starts
+- **THEN** the block has `  - web: main, clean` with no `expects branch`, and
+  `  - web slot worktrees/web-1 (task 0001_t): feature/0001-t, 1 uncommitted change(s)`
+
+#### Scenario: slot on another branch or gone
+- **GIVEN** slot `worktrees/web-1` switched to `other` and the dir of task 0002's slot `worktrees/web-2` deleted
+- **WHEN** a session starts
+- **THEN** the web-1 line ends with `⚠ in-progress task expects branch feature/0001-t` and the web-2 line reads
+  `MISSING (no worktree at worktrees/web-2/)`

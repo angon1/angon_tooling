@@ -4,13 +4,22 @@ All notable changes to angon_tooling. The format follows [Keep a Changelog](http
 versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
 version.
 
-## [Unreleased]
+## [0.13.0] - 2026-11-30
+Parallel work on git worktrees per task (milestone M10, ADR 0029): several tasks of one repo, or of disjoint parts
+of one monorepo, at once, each in its own worktree slot; stacked tasks; a per-repo base branch.
 
 ### Added
+- `repos[].base_branch` is validated (a non-empty branch name), registered in `options.json` and documented; the git
+  guard and the pre-push hook now guard each repo's own base (the guard finds it from the repo a command runs in, a
+  task worktree counting as its main checkout; a `gh api` ref write checks every configured base) instead of
+  `conventions.base_branch` only. All readers go through `angon.tasks.store.base_branch` (task #0040).
+- Stacked start point (W8, ADR 0029 decision 11): starting a task (`update --status in_progress`, `new`) records
+  task.json `start_point {root: ref}` when a `done` dependency's branch on that root is not merged into the base;
+  `worktree add` and the new-task skill's `checkout -b` start the branch there, and a stacked child's PR targets it
+  after telling the user. Diverging unmerged dependencies are refused (one parent only) (task #0200).
 - `repos[].worktrees: N` (int >= 2, ADR 0029): `tasks.py next` runs up to N tasks at once on that git root and holds
   the next one (`git root <root> full (N worktrees: ...)`); parts of one root share the cap and must carry the same
-  value; not on trunk repos. Repos without the key queue as before. Scheduler only: worktree creation follows in
-  M10, do not set the key yet (task #0209).
+  value; not on trunk repos. Repos without the key queue as before (task #0209).
 - `tasks.py worktree add <id>`: each git root of an in-progress task with `repos[].worktrees` gets the lowest free
   slot `worktrees/<root>-<k>` with the task branch from the base, recorded in task.json `worktree`; `worktree remove
   <id>` removes it without force (a dirty slot is refused) and keeps the branch. `new`/`show` print `worktree_dirs`,
@@ -19,8 +28,38 @@ version.
 - Test runs, the close gate's `uncommitted` rows and the contract HEAD and `generate`/`codegen` checks read the
   task's worktree slot (`gate.work_path`); the pre-commit gate maps a commit in a linked worktree to its main
   checkout's repo (`git rev-parse --git-common-dir`), which closes the limit "a commit in a linked worktree matches
-  no repo and passes". Reports, status and HUD still read the main checkout: do not set `repos[].worktrees` yet
-  (task #0211).
+  no repo and passes" (task #0211).
+- Render for a `repos[].worktrees` repo: its read-only git and git level permission rules also for each slot
+  (`git -C worktrees/<root>-<k>[/<prefix>] ...`, no prompt at the repo's level), the specialist writes and runs git
+  in the worktree named in its brief, and the repo rule also covers `worktrees/<root>-*/...`. New file-tool hook
+  `worktree_guard.py` (git-guard, registered only with a worktree root): Edit/Write into the main checkout of a
+  worktree root is blocked (`..` and symlinks resolved; `<repo>/.env.local` and the hub repo root pass; Bash writes
+  are a documented limit). Repos without the key render as before (task #0212).
+- Report headers and the report branch fallback, the session status `Repos:` lines (one per task slot, no
+  `expects branch` for the main checkout of a worktree root), the HUD git lines (`src#1`) and `pr-state` read the
+  task's worktree slot. `tasks.py close` removes the task's slots after the checks pass (never forced: a dirty slot
+  refuses close; the branch stays; `worktree_removed`); an abandoned task keeps its slot (`tasks.py worktree
+  remove`). `tasks.py update` refuses a `--repos`/`--branch` change that would orphan a slot; `cleanup` never lists
+  `worktrees/`; fresh-main runs `git worktree prune`. The `CLAUDE.md` "two writers" line names the worktree repos
+  only when there are any (task #0213).
+- An end-to-end test of M10 on a rendered instance with real git and the installed hooks: two tasks of one repo and
+  two parts of one monorepo in parallel slots, gated commits, close removing the slot (and refusing a dirty one), a
+  repo without the key as before, and a dependent task starting on its unmerged dependency's branch (task #0214).
+- README "Parallel work on worktrees": setup, flow, limits and stacked tasks (task #0214).
+
+### Fixed
+- Report capture derives each repo's git root as config load does: a monorepo part's report in a worktree slot was
+  read from the main checkout (branch = the base), so close refused it. `contracts.py check --task` had the same
+  raw config read: a part's generate/codegen ran in the main checkout and the check refused "check out <branch>"
+  (task #0214).
+
+### Migration from 0.12.3
+No schema change and no apply-config migration: `repos[].worktrees` and `repos[].base_branch` are optional, and a
+project without them works as before. Update the tooling, re-render (`/angon-init --regenerate`), then restart the
+Claude Code session. To run tasks in parallel on a repo or monorepo, set `repos[].worktrees: N` (N >= 2, the same
+value on all parts of a root, not on trunk repos), apply-config, render and restart; the new-task skill then puts
+each task in a slot `worktrees/<root>-<k>/`. Run `make fresh-main` before starting a task that depends on an
+unmerged one. A repo with its own `base_branch` is now guarded by the git guard and pre-push hook on that branch.
 
 ## [0.12.3] - 2026-11-29
 Beta fixes from the feedback log triage (task #0191).

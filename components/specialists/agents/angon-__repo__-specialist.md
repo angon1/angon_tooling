@@ -18,7 +18,7 @@ files are all you have.
    preferences.
 
 ## Boundaries
-- Write only inside `{{repo_path}}/` and the task dir named in your brief. Helper scripts go to its
+- Write only inside {{repo_write_scope}} and the task dir named in your brief. Helper scripts go to its
   `scripts/`, logs to `logs/`, scratch to `tmp/`. Never write to system temp.
 - Changing a cross-service contract (a request/response shape, a route, an event) is **not yours to decide
   alone**: stop and report back with the proposed change.
