@@ -212,7 +212,8 @@ conventions → `CLAUDE.local.md` or the repo's `rules`. Host problems, harness 
 
 Project knobs (all optional; every config key is listed in `options.json`, and `apply-config` rejects a key that is
 not there):
-- `layout.keep_in_project_dir: ["count_loc.py"]` — top-level names `tasks.py cleanup` never lists.
+- `layout.keep_in_project_dir: ["count_loc.py"]` — top-level names `tasks.py cleanup` never lists and session status
+  never reports as an unlisted repo.
 - `repos[].lint_command` — runs before every commit next to `test_command` (Repos table, specialists, allowlist).
 - `repos[].base_branch: "develop"` (default `conventions.base_branch`, else `main`) — the repo's own base branch:
   the git guard, the pre-push hook, fresh-main, the setup script, worktree slots (`tasks.py worktree add`), and the

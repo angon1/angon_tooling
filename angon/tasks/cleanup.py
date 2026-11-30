@@ -20,6 +20,14 @@ def by_hand(project_dir, path):
     return "/" not in path and (path == "envs" or (project_dir / path).is_dir())
 
 
+def layout_names(cfg, manifest):
+    """Top-level names in project_dir that belong to the project layout: tooling dirs, rendered and seeded entries
+    (setup scripts, the seeded Makefile), layout.keep_in_project_dir, the first path segment of every configured repo."""
+    keep = KEEP_IN_PROJECT_DIR | set(manifest.get("root_entries", []))
+    keep |= set((cfg.get("layout") or {}).get("keep_in_project_dir") or [])
+    return keep | {Path(r.get("path", r["name"])).parts[0] for r in cfg.get("repos", [])}
+
+
 def cleanup_candidates(tasks_root, project_dir):
     """Cleanup candidates as (path relative to project_dir, reason): unexpected top-level entries, old render
     backups, an applied config draft, notes/scratch files, tmp/ and large logs/ of finished tasks."""
@@ -30,10 +38,7 @@ def cleanup_candidates(tasks_root, project_dir):
     except (OSError, ValueError):
         manifest = {}
     rendered = manifest_path.stat().st_mtime if manifest_path.exists() else None
-    # project-owned files are never candidates: setup scripts, the seeded Makefile, layout.keep_in_project_dir
-    keep = KEEP_IN_PROJECT_DIR | set(manifest.get("root_entries", []))
-    keep |= set((cfg.get("layout") or {}).get("keep_in_project_dir") or [])
-    keep |= {Path(r.get("path", r["name"])).parts[0] for r in cfg.get("repos", [])}
+    keep = layout_names(cfg, manifest)
     out = []
     for p in sorted(project_dir.iterdir()):
         if p.name.startswith(".") or p.name in keep or re.fullmatch(r"setup_\w+\.sh", p.name):

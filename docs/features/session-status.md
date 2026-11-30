@@ -112,3 +112,29 @@ Refs: ADR 0029 · task #0213 · task #0237
 - **WHEN** a session starts
 - **THEN** the block has `  - web: stray, clean — ⚠ main checkout of a worktree root is off its base main (tasks work
   in worktrees/; git -C web checkout main)`
+
+### Requirement: Unlisted repos
+The block SHALL hold one line `Unlisted repo <dir>/: ...` for each directory directly in project_dir that has its own
+`.git` (dir or file) and is not part of the layout: not the first path segment of a configured repo, not a tooling dir
+(`angon_tooling`, `angon_local`, `tasks`, `notes`, `docs`, `worktrees`), not a rendered or seeded entry, not a
+dot-dir, and not in `layout.keep_in_project_dir`. The line SHALL tell the coordinator to ask the user whether to add
+the repo to the config (config draft → apply-config → render) and, if not, to add its name to
+`layout.keep_in_project_dir`. Detection reads the file system only (no git call); the line shows after `/compact`
+and `/clear` too.
+Refs: task #0240 (idea #0041)
+
+#### Scenario: new clone
+- **GIVEN** repos svc-api, svc-web in the config and a git repo `svc-new/` in project_dir
+- **WHEN** a session starts
+- **THEN** the block has exactly one line starting `Unlisted repo svc-new/:` and none for svc-api or svc-web
+
+#### Scenario: not reported
+- **GIVEN** `angon_tooling/.git`, `worktrees/svc-web-1/.git`, `data/` without `.git`, `.hidden/.git`, and a monorepo
+  part `mono/api` in the config with `mono/.git`
+- **WHEN** a session starts
+- **THEN** the block has no `Unlisted repo` line for any of them
+
+#### Scenario: kept on purpose
+- **GIVEN** `svc-new/` with `.git` and `layout.keep_in_project_dir: ["svc-new"]`
+- **WHEN** a session starts
+- **THEN** the block has no `Unlisted repo` line
