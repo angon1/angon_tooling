@@ -5,7 +5,7 @@ waiting: {id: [dep]}, needs_planning: [{id, title}], ideas: [{id, title}], repla
 reads or writes files.
 """
 from angon.contracts import registry
-from angon.tasks.store import FINISHED, PLANNING_TYPES, TaskError, id_key
+from angon.tasks.store import BACKLOG, FINISHED, PLANNING_TYPES, TaskError, id_key
 
 
 def ancestors(metas, tid):
@@ -213,11 +213,11 @@ def queue(metas, scope=None, cfg=None):
 
 def after_close(metas, cfg, meta):
     """What closing this task unlocks: its parent when every child is finished (the coordinator checks the
-    parent's exit criteria and closes it; ideas under it do not count), plus the queue
+    parent's exit criteria and closes it; ideas under it do not count; never the Backlog, ADR 0030), plus the queue
     (ready/parallel/held/needs_planning) and replan: tasks whose dependency is abandoned or missing."""
     out = {"parent_complete": None}
     parent = meta.get("parent")
-    if parent and metas.get(parent, {}).get("status") not in FINISHED:
+    if parent and metas.get(parent, {}).get("status") not in FINISHED and metas.get(parent, {}).get("type") != BACKLOG:
         kids = [m for m in metas.values() if m.get("parent") == parent and m.get("status") != "idea"]
         if kids and all(m.get("status") in FINISHED for m in kids):
             p = metas[parent]

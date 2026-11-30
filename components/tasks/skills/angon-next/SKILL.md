@@ -54,7 +54,8 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
     notes/project_description.md` when that file exists, else `/angon-new-task` or a plan from a description.
 - **Ideas** (if any): one line, "N ideas: NNNN title, …". Never start one from here: it becomes work with
   `tasks.py update <id> --status planned --type <type> --repos <a,b>` (type and repos when it has none; after a
-  plan-only pass or `/angon-plan-tasks`, when it needs one).
+  plan-only pass or `/angon-plan-tasks`, when it needs one). New ideas sit under the Backlog; one moves to a
+  milestone only when the user agrees: `tasks.py update <id> --parent <milestone id>`.
 - **Open problems** (if any has no task): one line, "N open problems without a task: OP-x, OP-y", and offer
   to plan them (as tasks in the active milestone, or at the next milestone planning). Don't solve them here.
 - Anything from the status block that needs attention: a dirty repo, a branch that doesn't match its task, a

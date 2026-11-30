@@ -102,3 +102,4 @@ replace upstream files at render.
 - [0027 Release archives: dev and tester, built from `git archive`; the source is the publication form](decisions/0027-release-archives-dev-and-tester-from-git-archive.md)
 - [0028 The tooling collects and sends no data; network calls only where the user asked for one](decisions/0028-the-tooling-collects-and-sends-no-data.md)
 - [0029 Parallel work on git worktrees per task](decisions/0029-parallel-work-on-git-worktrees-per-task.md)
+- [0030 Ideas live under a code-created Backlog container](decisions/0030-ideas-live-under-a-code-created-backlog-container.md)

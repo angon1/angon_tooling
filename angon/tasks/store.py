@@ -21,10 +21,12 @@ import os
 import re
 from pathlib import Path
 
-# idea: suggested, not decided or not planned enough to start (never "next"; `update --status planned` makes it work)
+# idea: suggested, not decided or not planned enough to start (never "next"; `update --status planned` makes it work);
+# an idea created without a parent goes under the Backlog (ensure_backlog, ADR 0030)
 STATUSES = ("idea", "planned", "in_progress", "blocked", "done", "abandoned")
 NEW_STATUSES = ("idea", "planned", "in_progress")
-PLANNING_TYPES = ("roadmap", "milestone")  # plan containers: never worked on directly, no repos, no branch
+BACKLOG = "backlog"  # the code-created container of ideas and work under no milestone (ensure_backlog); no user type
+PLANNING_TYPES = ("roadmap", "milestone", BACKLOG)  # plan containers: never worked on directly, no repos, no branch
 SOURCES = ("chat", "materials", "tracker")  # where the task came from; "tracker" pairs with external_ref
 ID_RE = re.compile(r"\d{4,}(?:-[1-9]\d*)?")  # canonical task id: local or ticket number, optional child suffix
 TASK_DIR_RE = re.compile(rf"^({ID_RE.pattern})_([a-z0-9][a-z0-9_]*)$")
@@ -106,8 +108,9 @@ def normalize_repos(cfg, repos):
 
 
 def task_types(cfg):
-    """Allowed task types: conventions.task_types (or the defaults) plus the plan containers."""
-    return tuple((cfg.get("conventions") or {}).get("task_types") or DEFAULT_TASK_TYPES) + PLANNING_TYPES
+    """Allowed task types: conventions.task_types (or the defaults) plus the plan containers but the Backlog."""
+    return tuple((cfg.get("conventions") or {}).get("task_types") or DEFAULT_TASK_TYPES) + tuple(
+        t for t in PLANNING_TYPES if t != BACKLOG)
 
 
 def check_type(cfg, typ, where=""):
@@ -385,3 +388,15 @@ def create_task(tasks_root, project_dir, spec):
             memo = memo.replace(CONTEXT_HINT, bullets(spec["context"]), 1)
         (d / "memo.md").write_text(memo)
     return d, meta
+
+
+def ensure_backlog(tasks_root, project_dir):
+    """The id of the Backlog (the lowest-id unfinished task of type backlog), created when there is none (ADR 0030).
+    The caller holds task_lock."""
+    for tid, meta in sorted(all_meta(tasks_root).items(), key=lambda kv: id_key(kv[0])):
+        if meta.get("type") == BACKLOG and meta.get("status") not in FINISHED:
+            return tid
+    _, meta = create_task(tasks_root, project_dir, {
+        "slug": "backlog", "title": "Backlog", "type": BACKLOG, "status": "planned",
+        "description": "Ideas and work not assigned to a milestone; tasks.py new --status idea puts ideas here."})
+    return meta["id"]

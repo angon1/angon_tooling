@@ -113,7 +113,9 @@ Repos are validated against .claude/angon.config.json (an alias is stored as the
 
 Planned tasks (from angon-plan-tasks) are started by setting --status in_progress (planned parents follow).
 An idea (--status idea) is a suggestion that is not decided or needs planning first: listed in `next` (ideas),
-never started from there; `update --status planned` turns it into work.
+never started from there; `update --status planned` turns it into work. An idea created without --parent (not a
+roadmap/milestone) goes under the Backlog: a container of type backlog the code creates once and reuses (no user
+type; never started, never next, never parent_complete; ADR 0030). `update --parent <milestone>` moves it.
 """
 import argparse
 import json

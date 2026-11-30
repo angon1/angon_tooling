@@ -34,3 +34,4 @@ supersedes or narrows an old one, and both statuses are updated.
 | 0027 | [Release archives: dev and tester, built from `git archive`; the source is the publication form](0027-release-archives-dev-and-tester-from-git-archive.md) | accepted | 2026-11-29 |
 | 0028 | [The tooling collects and sends no data; network calls only where the user asked for one](0028-the-tooling-collects-and-sends-no-data.md) | accepted | 2026-11-29 |
 | 0029 | [Parallel work on git worktrees per task](0029-parallel-work-on-git-worktrees-per-task.md) | accepted | 2026-11-30 |
+| 0030 | [Ideas live under a code-created Backlog container](0030-ideas-live-under-a-code-created-backlog-container.md) | accepted | 2026-11-30 |
