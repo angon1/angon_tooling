@@ -212,7 +212,7 @@ def gate_rows(project_dir: Path, cfg: dict, meta: dict, changed: dict, skip=()) 
         for name in required:
             run = newest_run(meta, repo, name)
             if run and run["ok"] and run["tree"] == tree:
-                rows.append({"repo": repo, "check": name, "ok": True, "detail": f"green (run at {run['head_sha'][:7]})"})
+                rows.append({"repo": repo, "check": name, "ok": True, "detail": f"green (tree of {ref} HEAD)"})
                 continue
             state = ("no run" if not run else f"red at {run['head_sha'][:7]}" if not run["ok"]
                      else f"stale (run at {run['head_sha'][:7]}, {ref} changed since)")

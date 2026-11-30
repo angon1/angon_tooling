@@ -16,6 +16,8 @@ version.
 ### Fixed
 - `tasks.py new-batch`: a task's memo `## Goal` is the plan entry's `goal` only; the `description` no longer leads it,
   so a tag-like description (`[M0 | S | model]`) stays the one-liner in `task.json` (W11, task #0229).
+- `tasks.py close`: a passing test/lint check reads `green (tree of <branch> HEAD)`, the tree it validated, instead of
+  `green (run at <sha>)`, whose sha (HEAD at run time, often the pre-commit parent) looked stale (W14, task #0230).
 
 ## [0.13.0] - 2026-11-30
 Parallel work on git worktrees per task (milestone M10, ADR 0029): several tasks of one repo, or of disjoint parts

@@ -316,19 +316,20 @@ For every task repo with a diff (`git diff <base>...<task branch>` of the commit
 refused), `tasks.py close` SHALL require for `test` (when `test_command` is set) and `lint` (when `lint_command` is
 set) a newest record that is green and whose `tree` equals the committed tree of the task branch (trunk: base). A
 missing, red or stale record fails as `<repo> <check>: no run | red at <sha> | stale (...)` with the exact
-`tasks.py test <id> --repo <alias> --check <check>` to run. A branch repo that is on its task branch with a dirty
-working tree (tracked changes or untracked, non-ignored files) SHALL fail as `<repo> uncommitted: uncommitted work
+`tasks.py test <id> --repo <alias> --check <check>` to run; a passing one reads `green (tree of <branch> HEAD)`.
+A branch repo that is on its task branch with a dirty working tree (tracked changes or untracked, non-ignored files) SHALL fail as `<repo> uncommitted: uncommitted work
 on <branch>: commit or stash, then tasks.py test <id>`, also when it has no diff; a task with a worktree slot
 is read there, not in the main checkout (ADR 0029). `--skip <check> --reason "..."`
 SHALL accept the check in every repo of the task, append `{check, reason, at}` to `close_skipped` and list the
 skipped checks of the call as `skipped` in the output; `test`, `lint` and `uncommitted` are never skipped, and a
 name that is no check, or that matches no row of the task, is refused. Close runs no test command.
-Refs: ADR 0017 · ADR 0029 · task #0106 · task #0114 · task #0211
+Refs: ADR 0017 · ADR 0029 · task #0106 · task #0114 · task #0211 · task #0230
 
 #### Scenario: test, then commit
 - **GIVEN** task 0001 whose changes are tested with `tasks.py test 1` before they are committed
 - **WHEN** they are committed exactly as tested and `tasks.py close 1` runs
-- **THEN** the task is done and `checks` lists `web test` green
+- **THEN** the task is done and `checks` lists `web test` as `green (tree of <task branch> HEAD)`, the tree it
+  validated, not the sha the run was made at
 
 #### Scenario: a later commit makes the run stale
 - **GIVEN** a green run, then another commit that changes a file
