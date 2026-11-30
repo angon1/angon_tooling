@@ -79,12 +79,13 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                        "depends_on": [<earlier ref> | "<existing id>"], "description": ...,
                        "goal": ..., "acceptance": [...], "context": [...], "external_ref": ...,
                        "contract": ["<contract id>"], "contract_ref": {"<contract id>": <earlier ref> | "<id>" | "base"},
-                       "model": "sonnet" | "opus" | "haiku"}]}
+                       "model": "sonnet" | "opus" | "haiku", "status": "planned" | "idea"}]}
            ("parent_id": "0007" instead of "parent" adds children to an existing task)
            Contract: ref is an int; depends_on is a list of ints (earlier refs) and id strings (existing
            ids in canonical form, "0007" or "3241-1"; "7" is rejected); type (optional, no branch without it) is one of conventions.task_types
-           or roadmap/milestone; contract_ref refs follow the depends_on rule and are added to depends_on. The whole
-           plan is validated before the first task is created.
+           or roadmap/milestone; contract_ref refs follow the depends_on rule and are added to depends_on; status
+           (optional, default planned) is planned or idea, and an idea that is not a roadmap/milestone needs the
+           batch's parent. The whole plan is validated before the first task is created.
   tasks.py stats [--as-of DATE|DATETIME] [--json]
                                   read-only process and outcome metrics (closed/code tasks, tests in memo, plan,
                                   decisions, user decisions with a quote, feedback per 10 tasks)

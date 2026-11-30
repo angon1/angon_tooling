@@ -30,6 +30,12 @@ version.
   (PR #m) is merged: open the PR with --base <base>` (one extra `gh pr view`, task #0237).
 
 ### Changed
+- angon-plan-tasks `--roadmap`: an existing codebase, or a blueprint that already defines milestones and their
+  dependencies, keeps its milestone DAG as given (no walking skeleton, no forced chain); every milestone with no
+  unmet dependency is decomposed, not only M1 (with more than 3, the skill asks which); a tentative milestone is
+  created as an `idea`. `tasks.py new-batch` takes an optional `"status": "planned" | "idea"` per task (an idea that
+  is not a roadmap/milestone needs the batch's parent). The DAG needed no other code: batch refs are topological and
+  `next` already lists every unblocked milestone (W12, task #0243).
 - Guards: env, tmp and tooling share one shell splitter (`angon/guards/shell.py`) instead of three copies; no
   behavior change (task #0239).
 - Worktree polish from the M10 review (task #0237, ADR 0029):

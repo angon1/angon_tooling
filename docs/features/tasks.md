@@ -115,6 +115,23 @@ Refs: task #0076
 - **WHEN** `tasks.py next` runs
 - **THEN** 0001 is ready
 
+### Requirement: Milestones form a DAG
+`next` SHALL list in `needs_planning` every planned milestone with no pending dependency, so parallel roots are
+planned together; a milestone with several dependencies SHALL wait for all of them. A milestone with status `idea`
+SHALL never be in `needs_planning` (it is listed under `ideas`).
+Refs: task #0243
+
+#### Scenario: parallel roots
+- **GIVEN** a roadmap batch with milestones 0002 and 0003 without dependencies, 0004 depending on both and an
+  `idea` milestone 0005, all without tasks
+- **WHEN** `tasks.py next` runs
+- **THEN** `needs_planning` lists 0002 and 0003, and `ideas` lists 0005
+
+#### Scenario: join
+- **GIVEN** 0002 and its task are done, 0003 has a planned task
+- **WHEN** `tasks.py next` runs
+- **THEN** 0004 is not in `needs_planning`; once 0003 is done too, it is
+
 ### Requirement: Starting a task starts its containers
 Setting a task `in_progress` (by `update`, or `new` under a parent) SHALL set its `planned` ancestors to
 `in_progress` and list them, nearest first, in `containers_started`. Ancestors in any other status are left
@@ -147,9 +164,11 @@ Refs: task #0025
 
 ### Requirement: A batch is validated whole before anything is created
 `tasks.py new-batch` SHALL check every task of the plan and its parent (slug, `ref`, `depends_on`, `type`,
-repos) before it creates the first task dir; a plan with any error SHALL create nothing. A dependency SHALL be
-an int (an earlier ref) or an existing task id in canonical form (`0007`, `3241`, `3241-1`; ADR 0024).
-Refs: task #0026
+repos, `status`) before it creates the first task dir; a plan with any error SHALL create nothing. A dependency
+SHALL be an int (an earlier ref) or an existing task id in canonical form (`0007`, `3241`, `3241-1`; ADR 0024).
+A task's optional `status` SHALL be `planned` (the default) or `idea`; an `idea` that is not a roadmap or milestone
+SHALL be refused in a batch without `parent` or `parent_id` (ADR 0030: a parentless idea lives under the Backlog).
+Refs: task #0026, #0243
 
 #### Scenario: a bad third task
 - **GIVEN** a plan whose third task has the slug `!!!`
@@ -165,6 +184,17 @@ Refs: task #0026
 - **GIVEN** task 0001 exists and a plan task has `"depends_on": ["1"]`
 - **WHEN** `tasks.py new-batch plan.json` runs
 - **THEN** it exits 1 with `use 1 for a batch ref or "0001" for an existing task` and creates nothing
+
+#### Scenario: an idea milestone
+- **GIVEN** a roadmap plan whose milestone has `"status": "idea"`
+- **WHEN** `tasks.py new-batch plan.json` runs
+- **THEN** that milestone is created as `idea` and the others as `planned`
+
+#### Scenario: a batch idea without a parent
+- **GIVEN** a plan without `parent` or `parent_id` whose feature task has `"status": "idea"` (or another task has
+  `"status": "done"`)
+- **WHEN** `tasks.py new-batch plan.json` runs
+- **THEN** it exits 1 with `an idea needs a parent in a batch` (`status must be planned or idea`) and creates nothing
 
 ### Requirement: A batch task's memo Goal is the plan's goal
 A task created by `tasks.py new-batch` SHALL get under `## Goal` of its memo the plan entry's `goal` only; an

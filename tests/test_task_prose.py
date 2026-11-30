@@ -56,3 +56,13 @@ def test_a_project_description_means_roadmap_mode_and_start_points_there():
     start = flat(TOOLING / "components/core/skills/angon-start/SKILL.md")
     assert "/angon-plan-tasks --roadmap notes/project_description.md" in start
     assert 'commit -m "Initial commit with README"' in start and "first commit of a new repo" in start
+
+
+def test_roadmap_mode_takes_a_blueprint_dag():
+    """W12 (task #0243): an existing codebase keeps the blueprint's milestone DAG; every unblocked milestone is
+    decomposed; a tentative milestone is an idea; new-task names every milestone a close unblocks."""
+    plan = flat(SKILLS / "angon-plan-tasks/SKILL.md")
+    assert "Existing codebase, or a blueprint that already defines milestones" in plan
+    assert "every milestone with no unmet dependency" in plan and '"status": "idea"' in plan
+    assert "never depends on an `idea` milestone" in plan
+    assert "say which are now unblocked" in flat(SKILLS / "angon-new-task/SKILL.md")

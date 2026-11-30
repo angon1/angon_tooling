@@ -384,6 +384,50 @@ def test_roadmap_milestones_and_inherited_dependencies(proj):
     assert nxt()["needs_planning"] == [{"id": "0004", "title": "m3 polish"}]
 
 
+DAG_ROADMAP = {"parent": {"slug": "dag-roadmap", "type": "roadmap"},
+               "tasks": [{"ref": 1, "slug": "m0", "type": "milestone", "title": "M0"},
+                         {"ref": 2, "slug": "m1", "type": "milestone", "title": "M1"},
+                         {"ref": 3, "slug": "m2", "type": "milestone", "title": "M2", "depends_on": [1, 2]},
+                         {"ref": 4, "slug": "m3", "type": "milestone", "title": "M3", "status": "idea"}]}
+
+
+def test_roadmap_milestones_as_a_dag(proj):
+    """W12 (task #0243): parallel roots are planned together, a join waits for all its deps, an idea milestone is
+    never needs_planning."""
+    out = json.loads(proj.tasks("new-batch", plan_file(proj, DAG_ROADMAP)).stdout)
+    assert [t["depends_on"] for t in out["tasks"]] == [[], [], ["0002", "0003"], []]
+    nxt = lambda: json.loads(proj.tasks("next").stdout)
+    first = nxt()
+    assert first["needs_planning"] == [{"id": "0002", "title": "M0"}, {"id": "0003", "title": "M1"}]
+    assert first["ideas"] == [{"id": "0005", "title": "M3"}]
+    proj.tasks("new-batch", plan_file(proj, {"parent_id": "2", "tasks": [{"ref": 1, "slug": "a", "type": "feature"}]}))
+    proj.tasks("new-batch", plan_file(proj, {"parent_id": "3", "tasks": [{"ref": 1, "slug": "b", "type": "feature"}]}))
+    for t in ("6", "2"):
+        proj.tasks("close", t)
+    assert nxt()["needs_planning"] == []  # M2 still waits on M1
+    for t in ("7", "3"):
+        proj.tasks("close", t)
+    assert nxt()["needs_planning"] == [{"id": "0004", "title": "M2"}]
+
+
+def test_new_batch_status_idea(proj):
+    """Task #0243: optional status planned | idea per batch task; an idea needs a parent in the batch."""
+    out = json.loads(proj.tasks("new-batch", plan_file(proj, DAG_ROADMAP)).stdout)
+    statuses = {t["id"]: json.loads(proj.tasks("show", t["id"]).stdout)["status"] for t in out["tasks"]}
+    assert statuses == {"0002": "planned", "0003": "planned", "0004": "planned", "0005": "idea"}
+    out = json.loads(proj.tasks("new-batch", plan_file(proj, {"parent_id": "2", "tasks": [
+        {"ref": 1, "slug": "later", "type": "feature", "status": "idea"}]})).stdout)
+    meta = json.loads(proj.tasks("show", out["tasks"][0]["id"]).stdout)
+    assert meta["status"] == "idea" and meta["parent"] == "0002"
+    before = sorted(p.name for p in (proj.root / "tasks").glob("0*"))
+    bad = proj.tasks("new-batch", plan_file(proj, {"tasks": [{"ref": 1, "slug": "x", "status": "done"}]}), check=False)
+    assert bad.returncode == 1 and "status must be planned or idea" in bad.stderr
+    orphan = {"tasks": [{"ref": 1, "slug": "ok"}, {"ref": 2, "slug": "y", "type": "feature", "status": "idea"}]}
+    bad = proj.tasks("new-batch", plan_file(proj, orphan), check=False)
+    assert bad.returncode == 1 and "an idea needs a parent in a batch" in bad.stderr
+    assert sorted(p.name for p in (proj.root / "tasks").glob("0*")) == before
+
+
 def test_planning_types_have_no_repos(proj):
     assert "plan container" in proj.tasks("new", "--slug", "m", "--type", "milestone", "--repos", "api",
                                           check=False).stderr
