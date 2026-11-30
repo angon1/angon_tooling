@@ -22,6 +22,9 @@ def guard_project(root):
     subprocess.run(["git", "init", "-q", "-b", "main", str(root / "svc-empty")], check=True)
     subprocess.run(["git", "init", "-q", "-b", "main", str(root / "hub")], check=True)
     (root / "hub/tasks/0001_x").mkdir(parents=True)
+    git_repo(root / "hub/tasks/0001_x/tmp/probe", {"a.txt": "x\n"})
+    (root / "hub/tasks/0001_x/tmp/plain").mkdir()
+    (root / "hub/tasks/0001_x/tmp/out").symlink_to("..")
     (root / "tasks").rmdir()  # render made it a plain dir: a hub layout links it into the hub repo instead
     (root / "tasks").symlink_to("hub/tasks")
     (root / "svc-web/tasks").mkdir()

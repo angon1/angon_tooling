@@ -18,6 +18,7 @@ ROOT_BOOTSTRAP = "sys.path.insert(0, str(Path(os.path.abspath(__file__)).parents
 CALLS = ("sys.exit({name}())",  # F1: argv, stdin and CLAUDE_PROJECT_DIR are read by the library
          "sys.exit({name}(project_dir=Path(os.path.abspath(__file__)).parents[3]))")  # F2: project_dir from the path
 GUARDS = ("tooling", "tmp", "env", "git")
+SHELL_USERS = {"tooling", "tmp", "env"}  # they also load the shared splitter (task #0239)
 
 
 def entry_scripts(root):
@@ -130,7 +131,8 @@ def loaded_angon_modules(module):
 
 @pytest.mark.parametrize("guard", GUARDS)
 def test_a_guard_imports_only_its_own_module(guard):
-    assert loaded_angon_modules(f"angon.guards.{guard}") == ["angon", "angon.guards", f"angon.guards.{guard}"]
+    own = ["angon", "angon.guards", f"angon.guards.{guard}"] + (["angon.guards.shell"] if guard in SHELL_USERS else [])
+    assert loaded_angon_modules(f"angon.guards.{guard}") == sorted(own)
 
 
 def test_the_pattern_counter_imports_only_its_own_module():
