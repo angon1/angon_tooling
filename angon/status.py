@@ -262,13 +262,32 @@ def stale_reasons(project_dir, manifest):
     return stale
 
 
+def slot_lines(project_dir, label, slots):
+    """One line per task worktree slot of a git root (ADR 0029): its branch and dirty state, a warning when it is
+    not on the task's branch, MISSING when its dir is gone."""
+    out = []
+    for name, expected, slot in slots:
+        path = os.path.join(project_dir, slot)
+        if not os.path.isdir(path):
+            out.append(f"  - {label} slot {slot} (task {name}): MISSING (no worktree at {slot}/)")
+            continue
+        branch = git(path, "branch", "--show-current") or "(detached)"
+        dirty = git(path, "status", "--porcelain")
+        note = "clean" if not dirty else f"{len(dirty.splitlines())} uncommitted change(s)"
+        if expected and branch != expected:
+            note += f" — ⚠ in-progress task expects branch {expected}"
+        out.append(f"  - {label} slot {slot} (task {name}): {branch}, {note}")
+    return out
+
+
 def status(project_dir, session_id=None, source=None):
     cfg = load_json(os.path.join(project_dir, ".claude/angon.config.json")) or {}
     lines = []
 
     every_task = all_tasks(project_dir)
     tasks = [(n, m) for n, m in every_task if m.get("status") in ("in_progress", "blocked")]
-    expected_branch = {}  # repo name -> [(task, branch)]
+    expected_branch = {}  # repo name -> [(task, branch, git roots the task has a slot on)]
+    slots = {}  # git root -> [(task, branch, slot)]
     if tasks:
         lines.append("Tasks in progress:")
         for name, meta in tasks:
@@ -276,8 +295,11 @@ def status(project_dir, session_id=None, source=None):
             lines.append(f"  - {name} [{meta.get('status')}] {meta.get('title', '')}"
                          f" — branch {meta.get('branch') or '-'}, repos {', '.join(meta.get('repos', [])) or '-'}"
                          + (f"; newest handoff {handoff}" if handoff else ""))
+            slotted = meta.get("worktree") or {}  # {git root: slot}: those roots are read in the slot (ADR 0029)
+            for root, slot in slotted.items():
+                slots.setdefault(root, []).append((name, meta.get("branch"), slot))
             for r in meta.get("repos", []):
-                expected_branch.setdefault(r, []).append((name, meta.get("branch")))
+                expected_branch.setdefault(r, []).append((name, meta.get("branch"), set(slotted)))
     else:
         lines.append("Tasks in progress: none")
     try:
@@ -317,11 +339,12 @@ def status(project_dir, session_id=None, source=None):
             note += " (trunk repo: work in progress on the base branch is normal)"
         if head is None:
             note += ", no commits yet"
-        wanted = [b for r in group for _, b in expected_branch.get(r["name"], [])
-                  + expected_branch.get(r.get("alias") or r["name"], []) if b]
+        wanted = [b for r in group for _, b, slotted in expected_branch.get(r["name"], [])
+                  + expected_branch.get(r.get("alias") or r["name"], []) if b and root not in slotted]
         if wanted and branch not in wanted and not trunk:
             note += f" — ⚠ in-progress task expects branch {' or '.join(dict.fromkeys(wanted))}"
         repo_lines.append(f"  - {label}: {branch}, {note}")
+        repo_lines += slot_lines(project_dir, label, slots.get(root, []))
         for r in group:
             spec = spec_line(r, os.path.join(project_dir, r.get("path", r["name"])))
             if spec:

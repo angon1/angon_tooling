@@ -7,13 +7,15 @@ touched at all and the dirty repos are listed (exit 1). A repo whose base cannot
 and left as it is (exit 1). Empty repos (no commits) and repos without a remote are reported, not errors.
 The base branch is the repo's `base_branch` in the config, else conventions.base_branch, else main.
 Monorepo parts of one git repo are updated once, as one row `<root> (<parts>)` (ADR 0026).
+`git worktree prune` drops the metadata of task worktree slots whose dir is gone (ADR 0029); slots themselves, and
+their uncommitted changes, are never touched: the main checkout stays on the base branch.
 """
 import json
 import subprocess
 import sys
 from pathlib import Path
 
-from angon.tasks.store import root_groups, root_label
+from angon.tasks.store import base_branch, root_groups, root_label
 
 PROJECT_DIR = None  # set by main(): the project_dir of the entry script
 
@@ -47,7 +49,6 @@ def main(argv=None, project_dir=None):
         cfg = json.loads((PROJECT_DIR / ".claude/angon.config.json").read_text())
     except (OSError, ValueError) as exc:
         sys.exit(f"angon-get-fresh-main: cannot read .claude/angon.config.json: {exc}")
-    default_base = cfg.get("conventions", {}).get("base_branch", "main")
     repos = select(cfg, argv)
 
     plan, dirty, rows = [], [], []
@@ -64,7 +65,7 @@ def main(argv=None, project_dir=None):
         if status:
             dirty.append((r["name"], status.splitlines()))
             continue
-        plan.append((r, path, r.get("base_branch") or default_base))
+        plan.append((r, path, base_branch(cfg, group[0]["name"])))
 
     if dirty:
         print("angon-get-fresh-main: uncommitted changes — nothing was changed in any repo. Commit, stash or discard them "
@@ -76,6 +77,7 @@ def main(argv=None, project_dir=None):
 
     failed = False
     for r, path, base in plan:
+        git(path, "worktree", "prune")  # metadata of task slots whose dir is gone (ADR 0029); live slots untouched
         _, was_on = git(path, "branch", "--show-current")
         code, out = git(path, "checkout", "-q", base)
         if code != 0:

@@ -374,6 +374,24 @@ Refs: ADR 0026 · task #0169
 - **GIVEN** repos with paths `mono/web` and `mono/webapp`
 - **THEN** the config loads
 
+### Requirement: repos[].base_branch names a repo's own base branch
+`repos[].base_branch` SHALL be a non-empty branch name (absent or null: `conventions.base_branch`, else `main`).
+Config load SHALL stop when it is anything else, naming the repo. Every reader of the base branch (the git guard,
+the pre-push hook, fresh-main, the setup script, the tasks code and the contract checks) SHALL use the repo's
+effective base through one helper (`angon.tasks.store.base_branch`); the git guard, which imports only its own
+module, keeps a copy of it. It is an `advanced` key in `options.json`; no
+schema change. A config without the key renders as before.
+Refs: task #0040
+
+#### Scenario: an empty or non-string value
+- **GIVEN** `base_branch: ""` (or `3`, `["develop"]`, `true`) on repo `api`
+- **WHEN** render runs
+- **THEN** it exits 1 with `repo 'api': base_branch must be a non-empty branch name`
+
+#### Scenario: one repo on develop
+- **GIVEN** repo `api` with `base_branch: develop` and repo `web` without the key
+- **THEN** the config loads, `api`'s base branch is `develop` and `web`'s is `main`
+
 ### Requirement: Parts of one git root share a base branch
 Config load SHALL stop when repos with one git root have different effective base branches (`repos[].base_branch`,
 else `conventions.base_branch`, else `main`), naming the root and each repo with its base branch: fresh-main and
@@ -388,6 +406,35 @@ Refs: ADR 0026 · task #0173
 #### Scenario: the same base set two ways
 - **GIVEN** both parts with `base_branch: develop`, and `conventions.base_branch: main`
 - **THEN** the config loads
+
+### Requirement: repos[].worktrees opts a git root into parallel tasks
+`repos[].worktrees` SHALL be an integer >= 2 (absent or null: one task at a time). Config load SHALL stop when it is
+anything else, when it is set on a trunk repo (`workflow: "trunk"`), or when repos of one git root carry different
+values (absent counts as a value), naming the repo or the root with each repo's value. It SHALL also stop when two git
+roots with the key have the same dir name (their slots `worktrees/<dir name>-<k>` would collide), naming both roots.
+It is an `advanced` key in `options.json`; no schema change.
+Refs: ADR 0029 · task #0209 · task #0210
+
+#### Scenario: a value below 2
+- **GIVEN** `worktrees: 1` (or `"2"`, `2.0`, `true`)
+- **WHEN** render runs
+- **THEN** it exits 1 with `worktrees must be an integer >= 2`
+
+#### Scenario: a trunk repo
+- **GIVEN** `workflow: "trunk"` and `worktrees: 2`
+- **WHEN** render runs
+- **THEN** it exits 1 naming the repo as a trunk repo that cannot have worktrees
+
+#### Scenario: mixed values per root
+- **GIVEN** parts `mono/web` (`worktrees: 2`) and `mono/api` (none) of git root `mono`
+- **WHEN** render runs
+- **THEN** it exits 1 naming git root `mono` and `mono-web (2), mono-api (none)`; with both at 2 the config loads
+
+#### Scenario: two roots with one dir name
+- **GIVEN** repos `a/mono` and `b/mono`, both with `worktrees: 2`
+- **WHEN** render runs
+- **THEN** it exits 1 naming git roots `a/mono` and `b/mono` and the dir name `mono`; without the key on `b/mono` the
+  config loads
 
 ### Requirement: Adopt and the wizard propose monorepo parts
 `discover` SHALL report as subprojects the dirs of a repo with their own project manifest (`package.json`,

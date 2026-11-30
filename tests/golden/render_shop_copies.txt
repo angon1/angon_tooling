@@ -11,6 +11,7 @@
 .claude/angon/hooks/session_status.py = components/session-status/hooks/session_status.py
 .claude/angon/hooks/tmp_guard.py = components/tmp-guard/hooks/tmp_guard.py
 .claude/angon/hooks/tooling_guard.py = components/core/hooks/tooling_guard.py
+.claude/angon/hooks/worktree_guard.py = components/git-guard/hooks/worktree_guard.py
 .claude/angon/lib/angon/__init__.py = angon/__init__.py
 .claude/angon/lib/angon/__main__.py = angon/__main__.py
 .claude/angon/lib/angon/cli.py = angon/cli.py
@@ -40,6 +41,7 @@
 .claude/angon/lib/angon/guards/git.py = angon/guards/git.py
 .claude/angon/lib/angon/guards/tmp.py = angon/guards/tmp.py
 .claude/angon/lib/angon/guards/tooling.py = angon/guards/tooling.py
+.claude/angon/lib/angon/guards/worktree.py = angon/guards/worktree.py
 .claude/angon/lib/angon/hud.py = angon/hud.py
 .claude/angon/lib/angon/manifest.py = angon/manifest.py
 .claude/angon/lib/angon/maps/__init__.py = angon/maps/__init__.py
@@ -75,6 +77,7 @@
 .claude/angon/lib/angon/tasks/roadmap_render.py = angon/tasks/roadmap_render.py
 .claude/angon/lib/angon/tasks/stats.py = angon/tasks/stats.py
 .claude/angon/lib/angon/tasks/store.py = angon/tasks/store.py
+.claude/angon/lib/angon/tasks/worktree.py = angon/tasks/worktree.py
 .claude/angon/lib/angon/uninstall.py = angon/uninstall.py
 .claude/angon/lib/angon/usage.py = angon/usage.py
 .claude/angon/lib/angon/usage_guard.py = angon/usage_guard.py

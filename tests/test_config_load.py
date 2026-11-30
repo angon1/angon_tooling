@@ -3,6 +3,8 @@ writers of the config (apply-config, export-setup) keep the file as written."""
 import json
 import sys
 
+import pytest
+
 from angon.config.load import git_level, load_config
 from conftest import TOOLING, TWO_REPOS, git_repo, run
 
@@ -101,3 +103,65 @@ def test_parts_of_one_git_root_with_different_base_branches_stop(project):
     repos[0]["base_branch"] = "develop"
     project.config(conventions={"base_branch": "main"}, repos=repos)
     assert [r["git_root"] for r in load_config(project.root)["repos"]] == ["mono", "mono"]
+
+
+@pytest.mark.parametrize("value", ["", 3, ["develop"], True])
+def test_base_branch_must_be_a_branch_name(project, value):
+    project.config(repos=[{"name": "api", "path": "api", "base_branch": value}])
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and "repo 'api': base_branch must be a non-empty branch name" in out.stderr
+
+
+def test_base_branch_loads(project):
+    git_repo(project.root / "api")
+    project.config(repos=[{"name": "api", "path": "api", "base_branch": "develop"}, {"name": "web", "path": "web"}])
+    assert [r.get("base_branch") for r in load_config(project.root)["repos"]] == ["develop", None]
+
+
+@pytest.mark.parametrize("value", [1, 0, -2, "2", 2.0, True])
+def test_worktrees_must_be_an_int_of_at_least_2(project, value):
+    project.config(repos=[{"name": "api", "path": "api", "worktrees": value}])
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and "repo 'api': worktrees must be an integer >= 2" in out.stderr
+
+
+def test_worktrees_of_2_or_more_load(project):
+    git_repo(project.root / "api")
+    project.config(repos=[{"name": "api", "path": "api", "worktrees": 2}, {"name": "web", "path": "web", "worktrees": 3}])
+    assert [r["worktrees"] for r in load_config(project.root)["repos"]] == [2, 3]
+
+
+def test_worktrees_on_a_trunk_repo_stop(project):
+    project.config(repos=[{"name": "docs", "path": "docs", "workflow": "trunk", "worktrees": 2}])
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and "repo 'docs': a trunk repo" in out.stderr and "cannot have worktrees" in out.stderr
+
+
+def test_parts_of_one_git_root_with_different_worktrees_stop(project):
+    git_repo(project.root / "mono")
+    (project.root / "mono/web").mkdir()
+    (project.root / "mono/api").mkdir()
+    repos = mono_repos("mono/web", "mono/api")
+    for api, shown in ((3, "mono-web (2), mono-api (3)"), (None, "mono-web (2), mono-api (none)")):
+        repos[0]["worktrees"] = 2
+        repos[1].pop("worktrees", None)
+        if api:
+            repos[1]["worktrees"] = api
+        project.config(repos=repos)
+        out = project.angon("render", check=False)
+        assert out.returncode == 1 and "git root 'mono'" in out.stderr and shown in out.stderr
+    repos[1]["worktrees"] = 2
+    project.config(repos=repos)
+    assert [r["worktrees"] for r in load_config(project.root)["repos"]] == [2, 2]
+
+
+def test_worktree_roots_with_the_same_dir_name_stop(project):
+    """Slots are worktrees/<root dir name>-<k> (ADR 0029): two roots named `mono` would share slot names."""
+    repos = [{"name": "a", "path": "a/mono", "worktrees": 2}, {"name": "b", "path": "b/mono", "worktrees": 2}]
+    project.config(repos=repos)
+    out = project.angon("render", check=False)
+    assert out.returncode == 1
+    assert "git roots 'a/mono' and 'b/mono' both have worktrees and the dir name 'mono'" in out.stderr
+    repos[1].pop("worktrees")
+    project.config(repos=repos)
+    assert len(load_config(project.root)["repos"]) == 2

@@ -122,11 +122,13 @@
     {"key": "repos[].lint_command", "component": "core", "ask": "advanced"},
     {"key": "repos[].git", "component": "core", "ask": "advanced"},
     {"key": "repos[].workflow", "component": "core", "ask": "advanced"},
+    {"key": "repos[].base_branch", "component": "core", "ask": "advanced"},
     {"key": "repos[].spec", "component": "core", "ask": "advanced"},
     {"key": "repos[].env_access", "component": "env", "ask": "advanced"},
     {"key": "repos[].model", "component": "specialists", "ask": "advanced"},
     {"key": "repos[].rules", "component": "specialists", "ask": "advanced"},
     {"key": "repos[].close_checks", "component": "tasks", "ask": "advanced"},
-    {"key": "repos[].test_paths", "component": "tasks", "ask": "advanced"}
+    {"key": "repos[].test_paths", "component": "tasks", "ask": "advanced"},
+    {"key": "repos[].worktrees", "component": "tasks", "ask": "advanced"}
   ]
 }

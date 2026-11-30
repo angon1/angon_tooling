@@ -10,10 +10,11 @@ import subprocess
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from angon.contracts.check import base_branch, dirty, git, task_branch
+from angon.contracts.check import dirty, git, task_branch
 from angon.manifest import enabled_components
 from angon.tasks import reports
-from angon.tasks.store import FINISHED, PLANNING_TYPES, TaskError, all_meta, find_task, load_config, trunk_repos
+from angon.tasks.store import (FINISHED, PLANNING_TYPES, TaskError, all_meta, base_branch, find_task, load_config,
+                               trunk_repos)
 
 # check names a close_check cannot take: the built-in checks and the contract command checks
 RESERVED = ("test", "lint", "uncommitted", "test-paths", "spec", "report", "generate", "codegen")
@@ -56,11 +57,41 @@ def branch_dirs(cfg: dict, meta: dict) -> list:
     for repo in meta.get("repos") or []:
         if repo in trunk_repos(cfg) or task_branch(cfg, meta, repo) == base_branch(cfg, repo):
             continue
-        entry = repo_entry(cfg, repo)
-        root = _norm(entry.get("git_root") or entry.get("path", repo))
+        root = root_key(cfg, repo)
         if root not in out:
             out.append(root)
     return out
+
+
+def root_key(cfg: dict, repo: str) -> str:
+    """The repo's git root relative to project_dir, the key of `branch_dirs` and task.json `worktree` (ADR 0026)."""
+    entry = repo_entry(cfg, repo)
+    return _norm(entry.get("git_root") or entry.get("path", repo))
+
+
+def worktree_roots(cfg: dict) -> dict:
+    """{git root: N} of the roots whose repos set repos[].worktrees (ADR 0029)."""
+    return {root_key(cfg, r["name"]): r["worktrees"] for r in cfg.get("repos", []) if r.get("worktrees")}
+
+
+def worktree_dirs(cfg: dict, meta: dict) -> list:
+    """The task's `branch_dirs` whose git root has repos[].worktrees: each gets a slot (`tasks.py worktree add`)."""
+    roots = worktree_roots(cfg)
+    return [d for d in branch_dirs(cfg, meta) if d in roots]
+
+
+def work_root(project_dir: Path, cfg: dict, meta: dict, repo: str) -> Path:
+    """The task's checkout of the repo's git root: its slot (task.json `worktree`, keyed by git root), else
+    root_path (sequential repo, or no worktree recorded)."""
+    slot = (meta.get("worktree") or {}).get(root_key(cfg, repo))
+    return Path(project_dir) / slot if slot else root_path(project_dir, cfg, repo)
+
+
+def work_path(project_dir: Path, cfg: dict, meta: dict, repo: str) -> Path:
+    """The task's working tree of `repo` (ADR 0029): work_root plus the part prefix (ADR 0026); every working-tree
+    reader (test runs, uncommitted, contract commands) goes through it."""
+    root, prefix = work_root(project_dir, cfg, meta, repo), part_prefix(cfg, repo)
+    return root / prefix if prefix else root
 
 
 def subtree(path: Path, tree_ish: str, prefix: str) -> str:
@@ -144,15 +175,16 @@ def changed_paths(project_dir: Path, cfg: dict, meta: dict) -> dict:
 
 def uncommitted_rows(project_dir: Path, cfg: dict, meta: dict) -> list:
     """A failing row `uncommitted` for every branch repo of the task that is on its task branch with a dirty working
-    tree (tracked changes or untracked, non-ignored files; a monorepo part: only under the part, ADR 0026):
-    uncommitted work is not delivered work (ADR 0017)."""
+    tree (tracked changes or untracked, non-ignored files; a monorepo part: only under the part, ADR 0026), read in
+    the task's worktree slot when it has one (work_path, ADR 0029): uncommitted work is not delivered work
+    (ADR 0017)."""
     rows = []
     for repo in meta.get("repos") or []:
-        path, branch = repo_path(project_dir, cfg, repo), task_branch(cfg, meta, repo)
+        path, branch = work_path(project_dir, cfg, meta, repo), task_branch(cfg, meta, repo)
         if repo in trunk_repos(cfg) or branch == base_branch(cfg, repo) or not path.exists():
             continue
         require_git(path, repo)
-        root, prefix = root_path(project_dir, cfg, repo), part_prefix(cfg, repo)
+        root, prefix = work_root(project_dir, cfg, meta, repo), part_prefix(cfg, repo)
         if git(root, "symbolic-ref", "-q", "--short", "HEAD").stdout.decode().strip() == branch and dirty(root, prefix):
             rows.append({"repo": repo, "check": "uncommitted", "ok": False,
                          "detail": f"uncommitted work on {branch}: commit or stash, then tasks.py test {meta['id']}"})
@@ -213,6 +245,13 @@ def gate_rows(project_dir: Path, cfg: dict, meta: dict, changed: dict, skip=()) 
 IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")  # under the git dir
 
 
+def main_root(repo_dir: Path) -> Path:
+    """The main checkout of a linked worktree (the parent of `--git-common-dir`, ADR 0029), else `repo_dir`."""
+    git_dir, common = _git_out(repo_dir, "rev-parse", "--git-dir", "--git-common-dir").splitlines()
+    git_dir, common = (Path(repo_dir, p).resolve() for p in (git_dir, common))
+    return common.parent if git_dir != common else Path(repo_dir)
+
+
 def tasks_for_branch(project_dir: Path, cfg: dict, repo_dir: Path, branch: str) -> list:
     """[(meta, repo name)] of the open work task whose branch is `branch`, one per configured branch repo with its
     git root at `repo_dir` (a plain repo, or the parts of a monorepo, ADR 0026); [] for an unconfigured or trunk
@@ -234,7 +273,8 @@ def commit_gate(project_dir: Path, repo_dir: Path) -> str | None:
     """None when a commit in `repo_dir` may proceed, else the blocked message. The commit's tree (`git write-tree` of
     the index git hands the hook, also for `commit -a` / `commit <paths>`) needs, for the task of the current branch,
     the newest test and lint record (when configured) green at that tree; in a monorepo, each part the commit touches
-    against its own records at its subtree (ADR 0026). Passes: detached HEAD, a merge, rebase,
+    against its own records at its subtree (ADR 0026); a linked worktree counts as its main checkout's repo
+    (main_root, ADR 0029). Passes: detached HEAD, a merge, rebase,
     cherry-pick or revert in progress, a branch with no open task, a repo with no test or lint command."""
     proc = git(repo_dir, "symbolic-ref", "-q", "--short", "HEAD")
     if proc.returncode != 0:
@@ -244,7 +284,7 @@ def commit_gate(project_dir: Path, repo_dir: Path) -> str | None:
     cfg = load_config(Path(project_dir))
     staged = _git_out(repo_dir, "write-tree")
     blocked = []
-    for meta, repo in tasks_for_branch(project_dir, cfg, repo_dir, proc.stdout.decode().strip()):
+    for meta, repo in tasks_for_branch(project_dir, cfg, main_root(repo_dir), proc.stdout.decode().strip()):
         required = [n for n in ("test", "lint") if n in commands(repo_entry(cfg, repo))]
         prefix = part_prefix(cfg, repo)
         if not required or prefix and not _git_out(repo_dir, "diff", "--cached", "--name-only", "--", prefix):

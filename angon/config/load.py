@@ -4,10 +4,9 @@ import re
 from pathlib import Path
 
 from angon.config.base import CONFIG_REL, WORK_DIRS, die
-from angon.contracts.check import base_branch
 from angon.contracts import registry
 from angon.tasks.gate import RESERVED
-from angon.tasks.store import git_root
+from angon.tasks.store import base_branch, git_root
 
 
 SCHEMA_VERSION = 3
@@ -98,6 +97,8 @@ def load_config(project_dir, path=None, partial=False):
         if git_level(r) not in GIT_LEVELS:
             die(f"repo '{r['name']}': git must be one of {', '.join(GIT_LEVELS)} (how much git the agents do "
                 f"without asking; default commit)")
+        if r.get("base_branch") is not None and not (isinstance(r["base_branch"], str) and r["base_branch"]):
+            die(f"repo '{r['name']}': base_branch must be a non-empty branch name (or null: conventions.base_branch)")
         if r.get("lint_command") is not None and not isinstance(r["lint_command"], str):
             die(f"repo '{r['name']}': lint_command must be a command string (or null)")
         if r.get("model") is not None:
@@ -107,6 +108,7 @@ def load_config(project_dir, path=None, partial=False):
     if not isinstance((cfg.get("openspec") or {}).get("command", "openspec"), str):
         die('openspec.command must be a command string (e.g. "openspec" or "npx -y @fission-ai/openspec@1.14.1")')
     parts(project_dir, cfg)
+    worktrees(cfg)
     close_checks(cfg)
     system_env(cfg)
     env_access(cfg)
@@ -143,6 +145,37 @@ def parts(project_dir, cfg):
             die(f"parts of git root '{root}' have different base branches: "
                 f"{', '.join(f'{name} ({base})' for name, base in named)}; one git repo has one base branch, so "
                 f"set the same repos[].base_branch (or conventions.base_branch) on all of them")
+
+
+def worktrees(cfg):
+    """repos[].worktrees (ADR 0029): an int >= 2, not on a trunk repo, the same on every part of one git root, and no
+    two worktree roots with one dir name (their slot names would collide)."""
+    for r in cfg["repos"]:
+        n = r.get("worktrees")
+        if n is None:
+            continue
+        if not isinstance(n, int) or n < 2:  # True is 1: rejected too; null = absent
+            die(f"repo '{r['name']}': worktrees must be an integer >= 2 (tasks at once on its git root, each in its "
+                f"own worktree; absent = one at a time)")
+        if r.get("workflow") == "trunk":
+            die(f"repo '{r['name']}': a trunk repo (workflow \"trunk\") works on the base branch and cannot have "
+                f"worktrees")
+    by_root = {}
+    for r in cfg["repos"]:
+        by_root.setdefault(r["git_root"], []).append((r["name"], r.get("worktrees")))
+    for root, named in by_root.items():
+        if len({n for _, n in named}) > 1:
+            die(f"parts of git root '{root}' have different worktrees: "
+                f"{', '.join(f'{name} ({n or 'none'})' for name, n in named)}; set the same repos[].worktrees on all "
+                f"of them")
+    names = {}  # slots are worktrees/<root dir name>-<k>: two roots with one dir name would share them
+    for root, named in by_root.items():
+        if named[0][1]:
+            other = names.setdefault(Path(root).name, root)
+            if other != root:
+                die(f"git roots '{other}' and '{root}' both have worktrees and the dir name '{Path(root).name}': "
+                    f"their slots worktrees/{Path(root).name}-<k> would collide; rename one dir or drop "
+                    f"repos[].worktrees on one of them")
 
 
 def close_checks(cfg):

@@ -16,7 +16,8 @@ Start and drive a task. Arguments: `$ARGUMENTS`
   why ready tasks are `held` (busy repo, contract) and what the planned tasks are waiting on (`waiting`). If `needs_planning` lists a milestone, say so and run
   `/angon-plan-tasks --milestone <id>` yourself (it asks for approval before creating anything). A `message`
   (backlog done, or no tasks yet): relay it as `/angon-next` does. Then stop.
-- **Several ids (a parallel set):** they must not share a repo, and none may depend on another (check them
+- **Several ids (a parallel set):** they must not share a repo (unless `tasks.py next` lists them together in
+  `parallel`: a worktree root takes several tasks), and none may depend on another (check them
   against `tasks.py next` → `parallel`; `held` says why a task is not in it). If two collide, say which and start
   them one after another instead.
   - Run steps 1–4 for each task. Show the plans together and get one approval.
@@ -81,8 +82,14 @@ python3 .claude/angon/bin/tasks.py new --type <type> --slug <slug> --repos <r1,r
 The script prints the task dir and the branch name. It creates `task.json`, `memo.md`, `scripts/`, `logs/`
 and `tmp/`, and rebuilds `tasks/tasks_map.json`.
 
-Then, for each dir in the output's `branch_dirs`: `git -C <dir> checkout -b <branch>`. It lists one dir per git
-root: monorepo parts of one git repo share one branch (and later one PR). A repo marked **trunk** in the Repos
+Then create the branch. When the output has `worktree_dirs` (git roots with `repos[].worktrees`), run
+`python3 .claude/angon/bin/tasks.py worktree add <id>` once: it creates the branch in a free slot
+`worktrees/<root>-<k>` for each of them and prints it; the task's work happens there, the main checkout stays on
+main. For every other dir in `branch_dirs`: `git -C <dir> checkout -b <branch> <start>`, where `<start>`
+is the output's `start_point[<dir>]` when present (a `done` dependency not merged yet: the task stacks on its
+branch; tell the user), else main. A refusal naming "one parent only": ask the user which dependency to
+merge first. `branch_dirs` lists one
+dir per git root: monorepo parts of one git repo share one branch (and later one PR). A repo marked **trunk** in the Repos
 table gets no branch: work on its base branch. A task whose repos are all trunk has `branch: null`.
 
 **Session name:** once the task dir exists, propose the session name ("Session name" in
@@ -113,6 +120,8 @@ table gets no branch: work on its base branch. A task whose repos are all trunk 
 ## 5. Implement
 - Delegate repo work to the right specialist subagent if one exists; otherwise do it directly.
   Different repos can be worked on in parallel.
+- **Worktree:** a task with a `worktree` (`tasks.py show <id>`, or the `worktree add` output): the brief names its
+  slot path (`worktrees/<root>-<k>/`) as where the specialist writes and runs `git -C`, never the main checkout.
 - **Model:** when `tasks.py show <id>` has a `model` (sonnet, opus, haiku), pass it as the Agent tool's `model`
   parameter for the specialist. Without one, the specialist runs on its default.
 - **Contracts** (config `contracts`): a brief for a task with `contract_ref` carries the contract: for
@@ -141,13 +150,15 @@ A specialist runs it for its repo itself; do not re-run a green record.
 ## 7. Commit, push, PR (per the repo's `git` level)
 What you do without asking follows each repo's `git` level ("Git rules" in CLAUDE.md).
 - Before each commit: `tasks.py test <id>` is green (step 6). Message format: `[{task_id}] {short description}`.
-- Run them from project_dir as `git -C <repo_path> add|commit|push`: the rendered permission rules match each
+- Run them from project_dir as `git -C <repo_path> add|commit|push` (a task with a `worktree`: `git -C <slot path>`): the rendered permission rules match each
   repo's level on that form (`cd <repo> && git push` follows the strictest level of all repos).
 - Stage only files belonging to this task. Never commit tooling files; task dirs, notes and docs only where the
   Layout says they are tracked (that repo's git rules apply).
 - **PR:** one per git root (`branch_dirs`), body = the memo's goal, what changed, tests. project_dir is not a git repo and `gh` has no `-C`
-  (`-R` alone fails there with "not a git repository"): run `cd <repo_path> && gh pr create --base main --head <branch> --title "..." --body-file <file>`. Base it on another task's branch (a stacked PR) only after telling the user that merging the child
-  merges it into the parent branch, not into main; prefer merging the parent first, then retarget.
+  (`-R` alone fails there with "not a git repository"): run `cd <repo_path> && gh pr create --base main --head <branch> --title "..." --body-file <file>`.
+  A task with `start_point` for that root (`tasks.py show <id>`) is stacked: `--base <start_point>` (without
+  `origin/`), only after telling the user that merging the child merges it into the parent branch, not into
+  main; prefer merging the parent first, then retarget.
 - **CI:** wait for the checks with `.claude/angon/bin/prchecks <repo_path> <pr>` (polls up to 110 s, exit 2 = still pending: run it again; `gh pr checks
   --watch` is not reliable). Failed checks are part of the task: read the log (`gh run view -R <owner/repo> --log-failed`),
   fix, push again. Read-only `gh` calls accept `-R` from project_dir. Checks that never run or stay pending
@@ -174,8 +185,10 @@ What you do without asking follows each repo's `git` level ("Git rules" in CLAUD
    with contracts it also runs their checks. Red (exit 1, nothing written): run what it names, fix, close again.
    Pass `--additive <contract> --reason "..."` only for an additive provider source change, and
    `--skip <check> --reason "..."` only when that check cannot apply or run here; `test`, `lint` and
-   `uncommitted` are never skipped. A breaking change needs a new contract task. `abandoned` or `blocked` stay on
-   `update <id> --status ...`; an abandoned task is never closed. The output ends with `after_close`.
+   `uncommitted` are never skipped. A breaking change needs a new contract task. A task with a `worktree`: commit
+   and push first; green close then removes its slots (never forced: a dirty slot refuses close; the branch stays).
+   `abandoned` or `blocked` stay on `update <id> --status ...`; an abandoned task is never closed and keeps its slot
+   (`tasks.py worktree remove <id>` when its work is not wanted). The output ends with `after_close`.
    `after_close.replan` not empty → resolve each task as the "Replan" step of `/angon-next` says; never leave
    one.
 3. **Cleanup:** as "Keep project_dir clean" in .claude/rules/angon-tasks.md says; record the removals in the memo's

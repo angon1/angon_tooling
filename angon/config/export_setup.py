@@ -12,6 +12,7 @@ from angon.config.load import ENV_NAME_RE, databases, layout, load_config, syste
 from angon.render import overlay
 from angon.render.context import db_env_names
 from angon.render.overlay import use_local_overlay
+from angon.tasks.store import base_branch
 from angon.render.plan import plan_outputs
 
 
@@ -148,13 +149,12 @@ def cmd_export_setup(args):
     tooling_url = "" if version else args.tooling_url or git_origin(TOOLING_ROOT, warnings)
     if not version and not tooling_url:
         die("angon_tooling has no 'origin' remote: push it somewhere shareable, or pass --tooling-url")
-    default_base = cfg.get("conventions", {}).get("base_branch", "main")
     repos, missing = [], []
     for r in cfg["repos"]:
         path = r.get("path", r["name"])
         url = git_origin(project_dir / path, warnings) if (project_dir / path / ".git").exists() else ""
         if url:
-            repos.append((path, url, r.get("base_branch") or default_base))
+            repos.append((path, url, base_branch(cfg, r["name"])))
         else:
             missing.append(path)
     if missing and not args.allow_missing:

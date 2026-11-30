@@ -12,17 +12,12 @@ from pathlib import Path, PurePosixPath
 
 from angon.contracts import openapi, registry
 from angon.contracts.registry import ContractError
-from angon.tasks.store import FINISHED, TaskError, all_meta, find_task, load_config, task_id_of, trunk_repos, write_meta
+from angon.tasks.store import (FINISHED, TaskError, all_meta, base_branch, find_task, load_config, task_id_of,
+                               trunk_repos, write_meta)
 
 STATE_REL = Path(".claude/angon/state/contracts.json")
 ENVRUN_REL = Path(".claude/angon/bin/envrun")
 FAILING = ("drift", "missing")  # binding statuses that make `contracts check` exit 1
-
-
-def base_branch(cfg: dict, repo: str) -> str:
-    """repos[].base_branch, else conventions.base_branch, else "main"."""
-    entry = next((r for r in cfg.get("repos", []) if r["name"] == repo), {})
-    return entry.get("base_branch") or cfg.get("conventions", {}).get("base_branch") or "main"
 
 
 def repo_dir(project_dir: Path, cfg: dict, repo: str) -> Path:
@@ -234,7 +229,8 @@ def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = No
     and nothing runs. skip: command checks (generate, codegen) not to run: their rows are ok with `skipped`, and
     they need no HEAD. A task holding the provider of C and no contract_ref.C (ADR 0016): its copy rows expect the
     provider's source on the task branch, and its source row accepts a change when every consumer of C is in the
-    task. changed: the repos with a diff (ADR 0017): generate/codegen rows only for those (None: every repo)."""
+    task. changed: the repos with a diff (ADR 0017): generate/codegen rows only for those (None: every repo). HEAD and
+    the commands are read in the task's working tree (gate.work_path, ADR 0029); the other rows read committed refs."""
     metas = task_metas(project_dir) if metas is None else metas
     repos = set(meta.get("repos") or [])
     held, refs = meta.get("contract") or {}, meta.get("contract_ref") or {}
@@ -251,10 +247,11 @@ def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = No
                 plan.append((c, con.repo, "copy", con.copy))
                 if con.codegen and runs_in(con.repo):
                     plan.append((c, con.repo, "codegen", con.codegen))
+    from angon.tasks.gate import work_path  # gate imports this module
     runs = {repo for _, repo, check, _ in plan if check in ("generate", "codegen") and check not in skip}
     for repo in sorted(runs):
         want = task_branch(cfg, meta, repo)
-        head = git(repo_dir(project_dir, cfg, repo), "symbolic-ref", "--quiet", "--short", "HEAD")
+        head = git(work_path(project_dir, cfg, meta, repo), "symbolic-ref", "--quiet", "--short", "HEAD")
         head = head.stdout.decode().strip() if head.returncode == 0 else "detached"
         if head != want:
             raise ContractError(f"{repo}: check out {want} (HEAD is {head})")
@@ -265,7 +262,7 @@ def task_check(project_dir: Path, cfg: dict, meta: dict, metas: dict | None = No
         if check in skip:
             row.update(ok=True, detail="skipped", skipped=True)
         elif check in ("generate", "codegen"):
-            row["ok"], row["detail"] = no_diff(project_dir, repo, path, payload)
+            row["ok"], row["detail"] = no_diff(project_dir, repo, work_path(project_dir, cfg, meta, repo), payload)
         else:
             branch = task_branch(cfg, meta, repo)
             rel = c.source if check == "source" else payload

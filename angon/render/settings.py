@@ -3,7 +3,8 @@ import json
 
 from angon.config.base import die
 from angon.config.load import databases, env_deny_rules, models
-from angon.render.context import git_level_rules
+from angon.render.context import git_level_rules, git_paths
+from angon.tasks.gate import worktree_roots
 
 
 READONLY_GIT = ("status", "diff", "log", "show", "branch --show-current", "rev-parse")
@@ -58,9 +59,8 @@ def dynamic_settings(cfg, enabled):
                       "Bash(python3 .claude/angon/bin/patterns.py decide *)"]
         allow += [f"Bash(git {sub} *)" for sub in READONLY_GIT]
         for repo in cfg["repos"]:
-            # literal repo path: a `*` before the git subcommand would trigger a Claude Code startup warning
-            path = repo.get("path", repo["name"])
-            allow += [f"Bash(git -C {path} {sub} *)" for sub in READONLY_GIT]
+            # literal repo and slot paths: a `*` before the git subcommand would trigger a Claude Code startup warning
+            allow += [f"Bash(git -C {path} {sub} *)" for path in git_paths(cfg, repo) for sub in READONLY_GIT]
             for cmd in (repo.get("test_command"), repo.get("lint_command")):
                 if cmd:
                     allow += [f"Bash({cmd})", f"Bash({cmd} *)"]
@@ -85,6 +85,10 @@ def dynamic_settings(cfg, enabled):
     if "openspec" in enabled and "permissions" in enabled:  # read-only CLI calls; new / archive stay prompted
         cmd = (cfg.get("openspec") or {}).get("command", "openspec")
         out["permissions"]["allow"] += [f"Bash({cmd} {sub} *)" for sub in OPENSPEC_READONLY]
+    if "git-guard" in enabled and "tasks" in enabled and worktree_roots(cfg):  # ADR 0029: only with a worktree root
+        hook = {"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/angon/hooks/worktree_guard.py\""}
+        out.setdefault("hooks", {}).setdefault("PreToolUse", []).append(
+            {"matcher": "Edit|Write|MultiEdit|NotebookEdit", "hooks": [hook]})
     if "git-guard" in enabled and cfg.get("git_guard", {}).get("hide_attribution", True):
         # object form (not `false`) so older Claude Code versions accept the file too
         out["attribution"] = {"commit": "", "pr": "", "sessionUrl": False}

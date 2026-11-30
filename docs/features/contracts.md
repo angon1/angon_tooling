@@ -268,7 +268,9 @@ Refs: ADR 0013 · ADR 0016 · task #0080 · task #0081 · task #0103
 In a project with a `contracts` registry, `tasks.py close <id>` of a work task SHALL first run the task contract
 check (after the close gate of ADR 0017, whose rows it reports together); `generate`/`codegen` SHALL run only in
 the task repos with a diff (`git diff <base>...<task branch>`; trunk: `touched`), also in
-`contracts.py check --task`, while the hash rows run as before. When a row fails it SHALL exit 1 naming every failing check as `<contract> <repo> <check>: <detail>` and write
+`contracts.py check --task`, while the hash rows run as before. The HEAD check and the `generate`/`codegen`
+commands SHALL use the task's working tree (its worktree slot when task.json records one, ADR 0029); the hash rows
+read committed refs. When a row fails it SHALL exit 1 naming every failing check as `<contract> <repo> <check>: <detail>` and write
 nothing (no status, no freeze, no state file). The checks run before the tasks lock is taken. On green a contract
 task's contracts are frozen (`freeze`), the task becomes done and the binding check rewrites the state file.
 - `--additive <contract> --reason "..."` SHALL accept a failing `source` row only when its classification is
@@ -278,7 +280,7 @@ task's contracts are frozen (`freeze`), the task becomes done and the binding ch
 - `--skip generate|codegen --reason "..."` SHALL not run that command check (its repo then needs no HEAD check)
   and append `{check, reason, at}` to `task.json` `close_skipped`, shown by `tasks.py show`. Hash checks (`source`,
   `copy`) cannot be skipped; a skip that matches no check of the task is refused.
-Refs: ADR 0013 · ADR 0017 · task #0084 · task #0106
+Refs: ADR 0013 · ADR 0017 · ADR 0029 · task #0084 · task #0106 · task #0211
 
 #### Scenario: Broken consumer copy blocks done
 - **GIVEN** task 0001 on `web` whose branch commits a broken `api.json`
@@ -320,6 +322,13 @@ Refs: ADR 0013 · ADR 0017 · task #0084 · task #0106
 - **GIVEN** provider task 0001 whose branch removes an operation
 - **WHEN** `tasks.py close 1 --additive items --reason "..."` runs
 - **THEN** it exits 1 saying the change is breaking, and nothing is written
+
+#### Scenario: Provider task in a worktree
+- **GIVEN** provider `api` with `worktrees: 2`, contract task 0001 in slot `worktrees/api-1` with a regenerated
+  `openapi.json` committed there, and the main checkout on `main`
+- **WHEN** `tasks.py close 1` runs
+- **THEN** the HEAD check passes and `generate` runs in the slot with no diff; an uncommitted change in the slot
+  fails `generate` with `working tree not clean`
 
 #### Scenario: Skipped command check
 - **GIVEN** task 0001 on `web` whose `codegen` cannot run here

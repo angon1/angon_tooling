@@ -1,6 +1,6 @@
 ---
 paths:
-  - "{{repo_path}}/**"
+  - "{{repo_path}}/**"{{repo_worktree_glob}}
 ---
 
 # Rules for {{repo_name}} (`{{repo_path}}/`)

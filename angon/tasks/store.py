@@ -8,6 +8,8 @@ Data shapes (plain dicts, no classes):
   set, no migration): contract {contract id: sha256 | null} (a contract task; the hash once frozen),
   contract_ref {contract id: contract task id | "base"}, close_skipped [{check, reason, at}];
   (ADR 0017) test_runs [{repo, check, cmd, head_sha, tree, ok, at, env?}] appended by `tasks.py test`.
+  (ADR 0029) worktree {git root: slot} (both relative to project_dir, e.g. {"mono": "worktrees/mono-1"}),
+  written by `tasks.py worktree add|remove`; absent when the task has no worktree.
 - metas: {id: meta} (all_meta).
 A refused operation raises TaskError; the CLI prints it as `tasks: error: <message>` and exits 1.
 """
@@ -117,6 +119,14 @@ def check_model(model, where=""):
     """None is "no model" (the specialist's default); anything else must be one of MODELS."""
     if model is not None and model not in MODELS:
         raise TaskError(f"{where}model must be one of {MODELS}, not {model!r}")
+
+
+def base_branch(cfg, repo=None):
+    """The repo's base branch: repos[].base_branch, else conventions.base_branch, else "main" (the project base:
+    repo None). Every reader of the base branch goes through here (the pre-push hook too); the git guard keeps a copy,
+    since a guard imports only its own module."""
+    entry = next((r for r in cfg.get("repos", []) if r["name"] == repo), {})
+    return entry.get("base_branch") or cfg.get("conventions", {}).get("base_branch") or "main"
 
 
 def trunk_repos(cfg):

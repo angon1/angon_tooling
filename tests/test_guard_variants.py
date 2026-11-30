@@ -3,7 +3,7 @@ import subprocess
 import pytest
 
 from conftest import TWO_REPOS, Project, git_repo
-from guard_variants import GIT_GUARD_ROWS, check_row
+from guard_variants import DEV_REPO, GIT_GUARD_ROWS, check_row
 
 TRUNK_REPO = {"name": "svc-trunk", "alias": "trunk", "path": "svc-trunk", "description": "Trunk", "tech": ["python"],
               "stacks": ["python-uv"], "test_command": "uv run pytest", "workflow": "trunk"}
@@ -11,12 +11,13 @@ TRUNK_REPO = {"name": "svc-trunk", "alias": "trunk", "path": "svc-trunk", "descr
 
 def guard_project(root):
     project = Project(root)
-    for name in ("svc-api", "svc-web", "svc-trunk"):
+    for name in ("svc-api", "svc-web", "svc-trunk", "svc-dev"):
         git_repo(root / name, {"a.txt": "x\n"})
-    project.config(components=["core", "git-guard"], repos=TWO_REPOS + [TRUNK_REPO])
+    project.config(components=["core", "git-guard"], repos=TWO_REPOS + [TRUNK_REPO, DEV_REPO])
     project.angon("render")
     subprocess.run(["git", "-C", str(root / "svc-api"), "checkout", "-qb", "feature/x"], check=True)
-    for name in ("svc-api", "svc-web", "svc-trunk"):
+    subprocess.run(["git", "-C", str(root / "svc-dev"), "checkout", "-qb", "develop"], check=True)
+    for name in ("svc-api", "svc-web", "svc-trunk", "svc-dev"):
         subprocess.run(["git", "-C", str(root / name), "remote", "add", "origin", "../remote.git"], check=True)
     subprocess.run(["git", "init", "-q", "-b", "main", str(root / "svc-empty")], check=True)
     subprocess.run(["git", "init", "-q", "-b", "main", str(root / "hub")], check=True)
@@ -68,10 +69,31 @@ def test_git_guard_push_follows_repo_push_config(tmp_path, config, blocked):
     assert proc.returncode == (2 if blocked else 0), proc.stderr
 
 
+def test_git_guard_finds_the_repo_base_from_a_worktree_slot(tmp_path):
+    """A task worktree (ADR 0029) has its own top level: its base is the main checkout's (repos[].base_branch)."""
+    proj = guard_project(tmp_path)
+    subprocess.run(["git", "-C", str(proj.root / "svc-dev"), "worktree", "add", "-qb", "feature/0001-x",
+                    str(proj.root / "worktrees/svc-dev-1")], check=True)
+    assert run_git_guard(proj, "worktrees/svc-dev-1", "git push origin HEAD:develop").returncode == 2
+    assert run_git_guard(proj, "worktrees/svc-dev-1", "git push origin HEAD:main").returncode == 0
+
+
+def test_git_guard_uses_the_base_of_monorepo_parts(tmp_path):
+    project = Project(tmp_path)
+    git_repo(tmp_path / "mono", {"web/a.txt": "a\n", "api/b.txt": "b\n"})
+    subprocess.run(["git", "-C", str(tmp_path / "mono"), "checkout", "-qb", "develop"], check=True)
+    project.config(components=["core", "git-guard"],
+                   repos=[{"name": n, "path": f"mono/{n}", "base_branch": "develop"} for n in ("web", "api")])
+    project.angon("render")
+    assert run_git_guard(project, "mono/web", "git commit -m x").returncode == 2
+    assert run_git_guard(project, "mono/web", "git switch main && git commit -m x").returncode == 0
+
+
 @pytest.mark.parametrize("cwd,command,expected", [
     ("svc-web", "git reset --soft HEAD~1",
      ["Do not run it", "`! git reset --soft HEAD~1`", "`! git reset --hard origin/main`", "`! git switch -c <branch>`"]),
     ("svc-web", "git commit -m x", ["task branch", "`git switch -c <branch>`"]),
+    ("svc-dev", "git push origin develop", ["base branch `develop`"]),
     (".", "gh api -X PUT repos/o/r/pulls/12/merge", ["merging PRs is a human action"]),
     ("svc-api", 'git push --no-verify origin "$B"', ["--no-verify", "pre-push"]),
     ("svc-api", "git send-pack ../remote.git feature/x", ["`git push`"]),
@@ -82,3 +104,16 @@ def test_git_guard_block_message_tells_what_to_do(guard_proj, cwd, command, expe
     assert proc.returncode == 2
     for text in expected:
         assert text in proc.stderr
+
+
+@pytest.mark.parametrize("cfg,repo", [
+    ({}, None), ({"conventions": {"base_branch": "trunk"}}, None),
+    ({"conventions": {"base_branch": "trunk"}, "repos": [{"name": "a", "base_branch": "develop"}]}, "a"),
+    ({"conventions": {"base_branch": "trunk"}, "repos": [{"name": "a"}]}, "a"),
+    ({"repos": [{"name": "a", "base_branch": None}]}, "a"),
+])
+def test_git_guard_base_branch_copy_matches_the_helper(cfg, repo):
+    """The guard keeps its own copy of tasks.store.base_branch (a guard imports only its own module)."""
+    from angon.tasks.store import base_branch
+    from angon.guards import git
+    assert git.base_branch(cfg, repo) == base_branch(cfg, repo)
