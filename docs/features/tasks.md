@@ -226,7 +226,8 @@ Refs: ADR 0013 · ADR 0017 · task #0084 · task #0106 · task #0114
 ### Requirement: test records a configured check run
 `tasks.py test <id> [--repo R] [--check NAME]` SHALL run the configured command of each selected check verbatim in
 the repo (default: `test` and `lint` of every task repo that configures them; `--check`: `test`, `lint` or a
-`repos[].close_checks` name) and append `{repo, check, cmd, head_sha, tree, ok, at}` to `task.json` `test_runs`
+`repos[].close_checks` name; in the task's working tree: its worktree slot when task.json records one, ADR 0029)
+and append `{repo, check, cmd, head_sha, tree, ok, at}` to `task.json` `test_runs`
 (`tree`: the working tree incl. uncommitted and untracked files; plus `env`, the path in `VIRTUAL_ENV` or else
 `CONDA_PREFIX` when one is set, and no other env value), one line per run under the memo's `## Tests`
 (``<time> tasks.py test: <repo> <check> OK|FAILED at <sha7> — `<cmd>` ``, plus `` in env `<env>` `` with `env`) and the output to
@@ -234,7 +235,7 @@ the repo (default: `test` and `lint` of every task repo that configures them; `-
 as `summary` (a red run adds the last 20 output lines as `tail`) and exit 1 when a run is red. A repo outside the task or a check no selected repo configures is refused.
 The newest `test` and `lint` records SHALL also gate commits on the task branch (`tasks.py commit-gate`, run by the
 git pre-commit hook: see git-guard).
-Refs: ADR 0017, ADR 0019 · task #0106, task #0121, task #0122, task #0215
+Refs: ADR 0017, ADR 0019, ADR 0029 · task #0106, task #0121, task #0122, task #0215, task #0211
 
 #### Scenario: the record gates a commit
 - **GIVEN** task 0001 on `web` with its branch checked out and a staged change
@@ -246,6 +247,11 @@ Refs: ADR 0017, ADR 0019 · task #0106, task #0121, task #0122, task #0215
 - **WHEN** `tasks.py test 1` runs
 - **THEN** it exits 0, `test_runs` holds one record with the tree of the working tree, the memo's Tests section
   has ``web test OK at <sha7> — `true` ``, and `logs/test_w_test.log` exists
+
+#### Scenario: a task in a worktree is tested in its slot
+- **GIVEN** repo `web` with `worktrees: 2` and task 0001 in slot `worktrees/web-1` (main checkout on `main`)
+- **WHEN** `tasks.py test 1` runs
+- **THEN** the command runs in `worktrees/web-1` and the record holds that slot's HEAD and working tree
 
 #### Scenario: run in a tool env names it
 - **GIVEN** `VIRTUAL_ENV` (or `CONDA_PREFIX`) set to an env path in the environment of `tasks.py test`
@@ -272,11 +278,12 @@ set) a newest record that is green and whose `tree` equals the committed tree of
 missing, red or stale record fails as `<repo> <check>: no run | red at <sha> | stale (...)` with the exact
 `tasks.py test <id> --repo <alias> --check <check>` to run. A branch repo that is on its task branch with a dirty
 working tree (tracked changes or untracked, non-ignored files) SHALL fail as `<repo> uncommitted: uncommitted work
-on <branch>: commit or stash, then tasks.py test <id>`, also when it has no diff. `--skip <check> --reason "..."`
+on <branch>: commit or stash, then tasks.py test <id>`, also when it has no diff; a task with a worktree slot
+is read there, not in the main checkout (ADR 0029). `--skip <check> --reason "..."`
 SHALL accept the check in every repo of the task, append `{check, reason, at}` to `close_skipped` and list the
 skipped checks of the call as `skipped` in the output; `test`, `lint` and `uncommitted` are never skipped, and a
 name that is no check, or that matches no row of the task, is refused. Close runs no test command.
-Refs: ADR 0017 · task #0106 · task #0114
+Refs: ADR 0017 · ADR 0029 · task #0106 · task #0114 · task #0211
 
 #### Scenario: test, then commit
 - **GIVEN** task 0001 whose changes are tested with `tasks.py test 1` before they are committed
@@ -307,6 +314,12 @@ Refs: ADR 0017 · task #0106 · task #0114
 - **GIVEN** a task branch without commits, checked out, with an uncommitted change or an untracked file
 - **WHEN** `tasks.py close 1` runs
 - **THEN** it exits 1 with `web uncommitted` and the fix (commit or stash, then `tasks.py test`), and writes nothing
+
+#### Scenario: a task in a worktree closes from its slot
+- **GIVEN** task 0001 in slot `worktrees/web-1` whose changes are tested and committed there, and an untracked file
+  in the main checkout `web/`
+- **WHEN** `tasks.py close 1` runs
+- **THEN** the task is done; with an uncommitted change in the slot instead, it exits 1 with `web uncommitted`
 
 #### Scenario: trunk repo
 - **GIVEN** a trunk repo `web` and a task with `touched: ["web/src/app.py"]`

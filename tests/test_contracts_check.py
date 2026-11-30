@@ -9,7 +9,7 @@ import pytest
 from angon.contracts import check as ck
 from angon.contracts import cli
 from angon.contracts.registry import ContractError
-from angon.tasks import ops, store
+from angon.tasks import ops, store, worktree
 from conftest import git_repo, run
 
 SPEC = '{"paths": {"/items": {}}}\n'
@@ -502,3 +502,31 @@ def test_frozen_path_of_short_and_child_ids(tmp_path):
     (tmp_path / "tasks/3241_parent").mkdir()
     with pytest.raises(ContractError, match="tasks/3241_parent/contract"):
         ck.frozen_path(tmp_path, c, "3241")
+
+
+# --- worktree slots (ADR 0029, task #0211): HEAD and no-diff read the task's worktree --------------------------------
+
+@pytest.fixture
+def wt_task(project):
+    """api with `worktrees: 2`; contract task 0001 on api in progress in slot worktrees/api-1, main checkout on main."""
+    cfg = json.loads((project / ".claude/angon.config.json").read_text())
+    cfg["repos"][0]["worktrees"] = 2
+    (project / ".claude/angon.config.json").write_text(json.dumps(cfg))
+    new_task(project, "items-v2", ["api"], contract=["items"], status="in_progress")
+    worktree.add(project / "tasks", project, "1")
+    slot = project / "worktrees/api-1"
+    (slot / "spec.src").write_text(SPEC2)
+    (slot / "openapi.json").write_text(SPEC2)
+    commit(slot)
+    return slot
+
+
+def test_generate_runs_in_the_task_worktree(project, wt_task):
+    assert rows(project, "1") == [("items", "svc-api", "generate", True)]
+
+
+def test_generate_on_a_dirty_worktree_is_refused(project, wt_task):
+    (wt_task / "spec.src").write_text("dirty\n")
+    found = ck.task_check(project, cfg_of(project), store.read_meta(store.find_task(project / "tasks", "1")))
+    assert [(r["check"], r["ok"]) for r in found] == [("generate", False)]
+    assert "commit or stash" in found[0]["detail"]

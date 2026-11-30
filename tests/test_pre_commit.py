@@ -113,3 +113,22 @@ def test_missing_tasks_py_warns_and_passes(gp):
     (gp.root / ".claude/angon/bin/tasks.py").unlink()
     proc = try_commit(gp)
     assert proc.returncode == 0 and "angon pre-commit: warning" in proc.stderr
+
+
+def test_commit_in_a_worktree_is_gated(tmp_path):
+    """A commit in the task's worktree slot (ADR 0029, task #0211) maps to its main checkout's repo: red is blocked,
+    the tree `tasks.py test` recorded in the slot passes."""
+    project = Project(tmp_path)
+    git_repo(tmp_path / "svc-api", {"a.txt": "a\n"})
+    project.config(components=["core", "tasks", "git-guard"], repos=[{**REPO, "worktrees": 2}])
+    project.angon("render")
+    project.tasks("new", "--slug", "x", "--title", "X", "--type", "feature", "--repos", "api",
+                  "--status", "in_progress")
+    project.tasks("worktree", "add", "1")
+    slot = tmp_path / "worktrees/svc-api-1"
+    (slot / "a.txt").write_text("b\n")
+    git(slot, "add", "a.txt")
+    proc = git(slot, "commit", "-q", "-m", "[0001] change", check=False)
+    assert proc.returncode != 0 and BLOCKED in proc.stderr
+    record(project)
+    assert git(slot, "commit", "-q", "-m", "[0001] change", check=False).returncode == 0

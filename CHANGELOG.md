@@ -15,8 +15,12 @@ version.
   slot `worktrees/<root>-<k>` with the task branch from the base, recorded in task.json `worktree`; `worktree remove
   <id>` removes it without force (a dirty slot is refused) and keeps the branch. `new`/`show` print `worktree_dirs`,
   the new-task skill calls `worktree add` for them; `gate.work_path` resolves a repo to its slot. Config load stops
-  on two worktree roots with the same dir name. Readers still use the main checkout: do not set the key yet
-  (task #0210).
+  on two worktree roots with the same dir name (task #0210).
+- Test runs, the close gate's `uncommitted` rows and the contract HEAD and `generate`/`codegen` checks read the
+  task's worktree slot (`gate.work_path`); the pre-commit gate maps a commit in a linked worktree to its main
+  checkout's repo (`git rev-parse --git-common-dir`), which closes the limit "a commit in a linked worktree matches
+  no repo and passes". Reports, status and HUD still read the main checkout: do not set `repos[].worktrees` yet
+  (task #0211).
 
 ## [0.12.3] - 2026-11-29
 Beta fixes from the feedback log triage (task #0191).
