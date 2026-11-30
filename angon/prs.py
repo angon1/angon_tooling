@@ -4,11 +4,14 @@ The statusLine only reads it (`read`, `ensure_fresh`); the one writer is the det
 `python3 -m angon.prs <project_dir>` (`refresh`), which asks `gh` per repo and replaces the file atomically.
 Nothing here raises for a missing or failing gh: such a repo simply has no PRs.
 An open PR whose base is neither the repo's base branch nor the head of another open PR (its parent was merged or
-closed) gets status `retarget` (task #0108). `pr_state` is the text of `tasks.py pr-state <id>`: branch, PR and CI
+closed) gets status `retarget` (task #0108). A Bash call that changes PRs (`gh pr create|ready|edit|close|reopen`)
+makes the PostToolUse hook `pr_cache.py` call `invalidate`: the cache stays shown but is due, so the next statusLine
+render starts the refresher without waiting for TTL (task #0232). `pr_state` is the text of `tasks.py pr-state <id>`: branch, PR and CI
 state of a task's repos from git and gh, for handoffs and memos.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -28,6 +31,7 @@ FIELDS = "number,title,url,isDraft,mergeable,headRefName,baseRefName"
 VIEW_FIELDS = "number,url,state,baseRefName,statusCheckRollup"
 CI_PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED", ""}  # as components/tasks/bin/prchecks
 CI_OK = {"SUCCESS", "SKIPPED", "NEUTRAL"}
+PR_CHANGE = re.compile(r"\bgh\s+pr\s+(create|ready|edit|close|reopen)\b")
 
 
 def state_path(project_dir):
@@ -124,6 +128,41 @@ def ensure_fresh(project_dir, now=None):
     subprocess.Popen([sys.executable, "-m", "angon.prs", str(project_dir)], stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=env)
     return True
+
+
+def changes_prs(command):
+    """True when a Bash command line contains a gh call that creates or changes a PR (a plain text match)."""
+    return bool(PR_CHANGE.search(command or ""))
+
+
+def invalidate(project_dir, now=None):
+    """Make an existing cache due for refresh (written_at at most now - TTL) while it stays shown, and drop the
+    refresher marker so GUARD does not hold the refresh back. Returns False when there is no cache to invalidate."""
+    now = time.time() if now is None else now
+    data = load(project_dir)
+    written = data.get("written_at")
+    if isinstance(written, bool) or not isinstance(written, (int, float)):
+        return False
+    data["written_at"] = min(written, now - TTL)
+    path = state_path(project_dir)
+    tmp = path.with_name(f"prs.json.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data))
+    os.replace(tmp, path)
+    marker_path(project_dir).unlink(missing_ok=True)
+    return True
+
+
+def hook_main():
+    """PostToolUse(Bash) hook `pr_cache.py`: invalidate the cache after a PR-changing command. Prints nothing,
+    never calls gh, fails open."""
+    try:
+        event = json.load(sys.stdin)
+        command = ((event.get("tool_input") or {}).get("command") or "") if isinstance(event, dict) else ""
+        if changes_prs(command):
+            invalidate(os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd())
+    except Exception:
+        pass
+    return 0
 
 
 def ci_summary(rollup):

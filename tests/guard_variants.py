@@ -841,6 +841,22 @@ ENV_GUARD_ROWS = [
     GuardRow("ENV90", "Bash", {"command": "cat ~/.e*"}, "block", note="outside the repos: project default"),
     GuardRow("ENV91", "Glob", {"pattern": "**/.env*"}, "block"),
     GuardRow("ENV92", "Bash", {"command": "ls /proc/self/"}, "allow"),
+    # task 0231: an exclude pattern names files NOT to touch (feedback 2026-11-18)
+    GuardRow("ENV93", "Bash", {"command": "rsync -a --exclude='.env' svc-api/ backup/"}, "allow"),
+    GuardRow("ENV94", "Bash", {"command": "rsync -a --exclude=.env --exclude=.env.* svc-api/ backup/"}, "allow"),
+    GuardRow("ENV95", "Bash", {"command": "rsync -a --exclude \".env\" --exclude '*.env' svc-api/ backup/"}, "allow"),
+    GuardRow("ENV96", "Bash", {"command": "tar czf src.tgz --exclude=.env --exclude .env.local svc-api"}, "allow"),
+    GuardRow("ENV97", "Bash", {"command": "grep -rn KEY --exclude=.env --exclude '*.env' svc-api"}, "allow"),
+    GuardRow("ENV98", "Bash", {"command": "grep -rn --exclude .env KEY svc-api"}, "allow"),
+    GuardRow("ENV99", "Bash",
+        {"command": "rsync -a --exclude-from=ignore.txt --exclude=.env svc-api/ backup/"}, "allow"),
+    GuardRow("ENV100", "Bash",
+        {"command": "rsync -a --exclude-from ignore.txt --exclude .env svc-api/ backup/"}, "allow"),
+    GuardRow("ENV101", "Bash", {"command": "rsync -a --exclude=.env svc-api/.env.prod host:"}, "block"),
+    GuardRow("ENV102", "Bash", {"command": "tar czf x.tgz --exclude=.env.local svc-api/.env"}, "block"),
+    GuardRow("ENV103", "Bash", {"command": "grep -r --exclude .env KEY svc-api/.env"}, "block"),
+    GuardRow("ENV104", "Bash", {"command": "rsync --include=.env svc-api/ backup/"}, "block",
+             note="only exclude flags are skipped"),
 ]
 
 ENV_MODE_ROWS = [

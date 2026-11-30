@@ -6,6 +6,11 @@ version.
 
 ## [Unreleased]
 
+### Added
+- HUD: a PostToolUse(Bash) hook `pr_cache.py` marks the PR cache due for refresh after `gh pr create` (and `gh pr
+  ready|edit|close|reopen`), so a new PR shows on the next status line render instead of after up to 60 s of cache TTL
+  plus the harness `refreshInterval` (W13, task #0232).
+
 ### Changed
 - The `/angon-init` routing row and `.claude/rules/angon-tooling.md` now say once who renders: the skill is
   user-only, but after its own apply-config or `angon_local/` change the coordinator runs `angon.py render` itself
@@ -19,6 +24,9 @@ version.
   so a tag-like description (`[M0 | S | model]`) stays the one-liner in `task.json` (W11, task #0229).
 - `tasks.py close`: a passing test/lint check reads `green (tree of <branch> HEAD)`, the tree it validated, instead of
   `green (run at <sha>)`, whose sha (HEAD at run time, often the pre-commit parent) looked stale (W14, task #0230).
+- env guard: the value of `--exclude`, `--exclude-from` and `--exclude-dir` is no longer taken for an env file
+  path, so `rsync -a --exclude='.env' src/ dst/` and `tar --exclude .env` pass; a real env path in the same
+  command is still blocked (W15, task #0231).
 
 ## [0.13.0] - 2026-11-30
 Parallel work on git worktrees per task (milestone M10, ADR 0029): several tasks of one repo, or of disjoint parts

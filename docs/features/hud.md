@@ -158,6 +158,26 @@ Refs: ADR 0012 · task #0067, #0073, #0108
 - **WHEN** the refresher runs
 - **THEN** `f3` has status `retarget`, `f1` and `f2` keep theirs
 
+### Requirement: Refresh right after a PR change
+The `hud` component SHALL register a `PostToolUse` hook with matcher `Bash` (`pr_cache.py`) that, when the command
+contains `gh pr create`, `ready`, `edit`, `close` or `reopen` (a text match), makes an existing `prs.json` due for
+refresh: its `written_at` becomes at most now − 60 s (still shown, since it is younger than 300 s) and the marker
+`prs.started` is removed, so the next status line run starts the refresher without waiting for the TTL or the guard.
+The hook SHALL NOT call `gh`, SHALL print nothing, SHALL leave the cache alone for any other command and SHALL fail
+open. The new PR then appears once the refresher has finished and the harness renders the status line again (on the
+next conversation update, at the latest after `refreshInterval` 30 s).
+Refs: task #0232
+
+#### Scenario: gh pr create
+- **GIVEN** a fresh `prs.json` and a `prs.started` marker younger than 30 s
+- **WHEN** a Bash call `gh pr create --fill` completes
+- **THEN** `prs.json` keeps its PRs with `written_at` at least 60 s old, the marker is gone, and `gh` is not called by the hook
+
+#### Scenario: unrelated command
+- **GIVEN** a fresh `prs.json`
+- **WHEN** a Bash call `ls` completes
+- **THEN** `prs.json` is unchanged and `gh` is not called
+
 ### Requirement: Retarget reminder at session start
 Session status SHALL list the open PRs the cache flags `retarget` (`<repo> #N <url> (base <branch>)`) under
 `PRs to retarget`, reading only the cache (no `gh` call) and nothing when the cache is older than 300 s.
