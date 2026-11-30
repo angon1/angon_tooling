@@ -150,7 +150,7 @@ A specialist runs it for its repo itself; do not re-run a green record.
 ## 7. Commit, push, PR (per the repo's `git` level)
 What you do without asking follows each repo's `git` level ("Git rules" in CLAUDE.md).
 - Before each commit: `tasks.py test <id>` is green (step 6). Message format: `[{task_id}] {short description}`.
-- Run them from project_dir as `git -C <repo_path> add|commit|push`: the rendered permission rules match each
+- Run them from project_dir as `git -C <repo_path> add|commit|push` (a task with a `worktree`: `git -C <slot path>`): the rendered permission rules match each
   repo's level on that form (`cd <repo> && git push` follows the strictest level of all repos).
 - Stage only files belonging to this task. Never commit tooling files; task dirs, notes and docs only where the
   Layout says they are tracked (that repo's git rules apply).
