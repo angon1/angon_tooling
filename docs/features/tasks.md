@@ -711,16 +711,30 @@ Refs: ADR 0013 · task #0082
 - **WHEN** `tasks.py update <id> --contract ''` runs
 - **THEN** it exits 1 (frozen, immutable) and the hash is unchanged
 
+### Requirement: Ready tasks are ranked by what they unblock
+`next` and `after_close` SHALL order `ready` by the number of unfinished tasks (ideas excluded) that wait on the
+task, directly or through other waiting tasks (own and inherited dependencies), most first, then by id; that order
+drives `next` and the greedy `parallel` pick. A ready task that unblocks N > 0 tasks SHALL end its `why` with
+`; unblocks N`.
+Refs: task #0235
+
+#### Scenario: a blocker comes before a lower-id leaf
+- **GIVEN** ready tasks 0001, 0002, 0003 and 0006 (no repos), 0004 waiting on 0003, 0005 waiting on 0004 and 0007
+  waiting on 0006
+- **WHEN** `tasks.py next` runs
+- **THEN** `ready` is 0003, 0006, 0001, 0002, `next` is 0003 and its `why` ends with `; unblocks 2`
+
 ### Requirement: One agent per repo in the queue
 `next` and `after_close` SHALL keep out of `parallel` every ready task that touches a repo of an `in_progress`
 work task (planning containers and parents with work children do not hold repos; tasks without repos are never
-held this way), whatever `--parent` scope is asked. `parallel` is picked in id order: a task joins when it shares
+held this way), whatever `--parent` scope is asked. `parallel` is picked in `ready` order ("Ready tasks are ranked by
+what they unblock"): a task joins when it shares
 no repo with an earlier pick (tasks without repos share one coordinator slot). Monorepo parts of one git root
 (ADR 0026) count as one repo: a task on another part of a busy or picked root is held, and the reason names the
 root. A git root whose repos set `repos[].worktrees` is exempt from this rule and follows "Worktree roots run up to
 N tasks" (ADR 0029 decision 6). `next` SHALL be the first task of `parallel` (null when it is empty), and `held` SHALL give `{id: reason}` for every other ready task. The session
 status queue line SHALL count them (`, N held (reasons: /angon-next)`).
-Refs: ADR 0013 · ADR 0026 · ADR 0029 · task #0083 · task #0086 · task #0169 · task #0209
+Refs: ADR 0013 · ADR 0026 · ADR 0029 · task #0083 · task #0086 · task #0169 · task #0209 · task #0235
 
 #### Scenario: busy repo
 - **GIVEN** task 0003 on api is `in_progress` and the ready tasks 0004 (api, web), 0005 (web), 0006 (web), 0007

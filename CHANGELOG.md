@@ -15,6 +15,9 @@ version.
   an idea or planned. `update --repos` on a milestone/roadmap is now refused like `new` (task #0233).
 
 ### Changed
+- `tasks.py next` (and `after_close`): ready tasks are ordered by how many unfinished tasks wait on them (directly or
+  transitively), then by id, so a task that unblocks others is proposed before a lower-id leaf; `parallel` is picked
+  in that order and a ready task's `why` ends with `; unblocks N` (task #0235).
 - The `/angon-init` routing row and `.claude/rules/angon-tooling.md` now say once who renders: the skill is
   user-only, but after its own apply-config or `angon_local/` change the coordinator runs `angon.py render` itself
   (W9, task #0228).

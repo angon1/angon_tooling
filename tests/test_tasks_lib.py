@@ -36,11 +36,25 @@ def test_queue_ready_waiting_parallel_and_lanes():
               meta("0005"), meta("0006"),
               meta("0007", deps=["0003"]))
     q = graph.queue(m, cfg={"repos": [{"name": "svc-api", "alias": "api"}]})
-    assert q["first"] == "0002"
-    assert [t["id"] for t in q["ready"]] == ["0002", "0003", "0004", "0005", "0006"]
-    assert q["ready"][0]["why"] == "dependencies done (0001); repos api"
-    assert q["parallel"] == ["0002", "0004", "0005"]  # one api lane, one web lane, one coordinator lane
+    assert q["first"] == "0003"  # 0007 waits on it
+    assert [t["id"] for t in q["ready"]] == ["0003", "0002", "0004", "0005", "0006"]
+    assert q["ready"][1]["why"] == "dependencies done (0001); repos api"
+    assert q["parallel"] == ["0003", "0004", "0005"]  # one api lane, one web lane, one coordinator lane
     assert q["waiting"] == {"0007": ["0003"]}
+
+
+def test_queue_ranks_ready_by_transitive_unblocks_then_id():
+    m = metas(meta("0001"), meta("0002"),                  # leaves
+              meta("0003"), meta("0004", deps=["0003"]),   # 0003 unblocks 0004 and, through it, 0005
+              meta("0005", deps=["0004"]),
+              meta("0006"), meta("0007", deps=["0006"]),   # 0006 unblocks one
+              meta("0008"), meta("0009", "done", deps=["0008"]), meta("0010", "idea", deps=["0008"]))
+    q = graph.queue(m)
+    assert [t["id"] for t in q["ready"]] == ["0003", "0006", "0001", "0002", "0008"]
+    assert q["first"] == "0003" and q["parallel"] == ["0003"]  # coordinator slot: the top-ranked task
+    assert q["ready"][0]["why"] == "no dependencies; no repo (coordinator work); unblocks 2"
+    assert q["ready"][2]["why"] == "no dependencies; no repo (coordinator work)"  # leaf: no count
+    assert graph.unblocks(m) == {"0003": 2, "0004": 1, "0006": 1}  # done and idea dependents do not count
 
 
 def test_queue_replan_ideas_needs_planning_and_scope():

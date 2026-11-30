@@ -385,7 +385,7 @@ def start_ancestors(tasks_root, meta):
 
 
 def next_report(tasks_root, project_dir, parent=None):
-    """`next`: the first planned work task (lowest id) whose dependencies (own + ancestors') are done and that can
+    """`next`: the first planned work task (most tasks unblocked, then lowest id: graph.unblocks) whose dependencies (own + ancestors') are done and that can
     start now (no busy repo, no contract conflict: graph.queue), plus the queue. Parents and planning items (roadmap, milestone) are never next; a ready milestone without tasks is
     in needs_planning. parent limits it to that task's descendants."""
     metas = all_meta(tasks_root) if tasks_root.exists() else {}
