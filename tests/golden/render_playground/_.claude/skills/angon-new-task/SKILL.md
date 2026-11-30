@@ -202,10 +202,10 @@ What you do without asking follows each repo's `git` level ("Git rules" in CLAUD
    - If the roadmap's `roadmap.md` has a status column, update that milestone's row.
    - Repeat one level up: the roadmap is done when all its milestones are.
 5. **What's next.** Don't wait to be asked:
-   - **A milestone was just closed** and the new `after_close.needs_planning` lists the next one: say
-     "milestone <name> is done — planning the next one: <name>", then invoke
-     `/angon-plan-tasks --milestone <id>` right away. The planning skill shows its plan and waits for
-     approval.
+   - **A milestone was just closed** and the new `after_close.needs_planning` lists milestones: say
+     "milestone <name> is done — planning the next one: <name>" (with several, say which are now unblocked),
+     then invoke `/angon-plan-tasks --milestone <id>` for the first right away; the others follow after its
+     approval, in the order the user picks. The planning skill shows its plan and waits for approval.
    - **Otherwise:** name the `after_close.parallel` set (one line each, as `/angon-next` does) and ask
      whether to start it, unless a `Standing orders` line covers starting the next task (see `/angon-next`):
      then name that order and start it. A standing order never widens a repo's git level and never allows a merge.

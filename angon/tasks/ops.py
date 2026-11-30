@@ -18,7 +18,7 @@ from angon.tasks.store import (BACKLOG, FINISHED, ID_RE, PLANNING_TYPES, SOURCES
                                task_lock, ticket_of, write_meta)
 
 BATCH_KEYS = {"ref", "slug", "title", "type", "repos", "depends_on", "description", "goal", "acceptance",
-              "context", "external_ref", "contract", "contract_ref", "model"}
+              "context", "external_ref", "contract", "contract_ref", "model", "status"}
 
 
 def contract_registry(cfg):
@@ -172,6 +172,11 @@ def _validate_batch(tasks_root, cfg, plan, children):
         slugify(t["slug"])
         check_type(cfg, t.get("type"), f"{where}: ")
         check_model(t.get("model"), f"{where}: ")
+        if t.get("status", "planned") not in ("planned", "idea"):
+            raise TaskError(f"{where}: status must be planned or idea")
+        if t.get("status") == "idea" and t.get("type") not in PLANNING_TYPES and not (
+                plan.get("parent") or plan.get("parent_id")):  # ADR 0030: a parentless idea lives under the Backlog
+            raise TaskError(f"{where}: an idea needs a parent in a batch (or tasks.py new --status idea: Backlog)")
         if parent_ticket and t.get("external_ref") not in (None, parent_ticket):
             raise TaskError(f"{where}: a task under ticket {parent_ticket} has external_ref {parent_ticket}, "
                             f"not {t['external_ref']!r}")
@@ -246,7 +251,7 @@ def new_batch(tasks_root, project_dir, plan):
             deps = sorted({ids[d] if isinstance(d, int) else d for d in t.get("depends_on", [])} | ref_tasks(cref),
                           key=id_key)
             d, meta = create_task(tasks_root, project_dir, {
-                **t, "status": "planned", "parent": parent_id, "depends_on": deps, "source": source,
+                **t, "status": t.get("status", "planned"), "parent": parent_id, "depends_on": deps, "source": source,
                 "contract": dict.fromkeys(t.get("contract", [])), "contract_ref": cref})
             ids[t["ref"]] = meta["id"]
             rows.append({"ref": t["ref"], "id": meta["id"], "task_dir": str(d.relative_to(project_dir)),
