@@ -82,8 +82,7 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
             "context": [f"materials/ (moved from {src})"] if src else None})
         if src:
             shutil.move(src, d / "materials")
-        out = {"task_dir": str(d.relative_to(project_dir)), **meta,
-               "branch_dirs": gate.branch_dirs(load_config(project_dir), meta)}
+        out = {"task_dir": str(d.relative_to(project_dir)), **meta, **branch_output(load_config(project_dir), meta)}
         started, not_started = start_ancestors(tasks_root, meta)
         if started:
             out["containers_started"] = started
@@ -375,11 +374,18 @@ def next_report(tasks_root, project_dir, parent=None):
 
 
 def show_task(tasks_root, project_dir, task):
-    """task.json of one task plus its task_dir (relative to project_dir) and branch_dirs (gate.branch_dirs)."""
+    """task.json of one task plus its task_dir (relative to project_dir), branch_dirs and worktree_dirs
+    (branch_output)."""
     d = find_task(tasks_root, task)
     meta = read_meta(d) or {}
-    return {"task_dir": str(d.relative_to(project_dir)), **meta,
-            "branch_dirs": gate.branch_dirs(load_config(project_dir), meta)}
+    return {"task_dir": str(d.relative_to(project_dir)), **meta, **branch_output(load_config(project_dir), meta)}
+
+
+def branch_output(cfg, meta):
+    """{"branch_dirs": gate.branch_dirs} plus "worktree_dirs" (gate.worktree_dirs, ADR 0029) when it is non-empty."""
+    out = {"branch_dirs": gate.branch_dirs(cfg, meta)}
+    wt = gate.worktree_dirs(cfg, meta)
+    return {**out, "worktree_dirs": wt} if wt else out
 
 
 def test_task(tasks_root, project_dir, task, repo=None, check_name=None):

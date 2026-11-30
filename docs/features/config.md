@@ -392,9 +392,10 @@ Refs: ADR 0026 · task #0173
 ### Requirement: repos[].worktrees opts a git root into parallel tasks
 `repos[].worktrees` SHALL be an integer >= 2 (absent or null: one task at a time). Config load SHALL stop when it is
 anything else, when it is set on a trunk repo (`workflow: "trunk"`), or when repos of one git root carry different
-values (absent counts as a value), naming the repo or the root with each repo's value. It is an `advanced` key in
-`options.json`; no schema change.
-Refs: ADR 0029 · task #0209
+values (absent counts as a value), naming the repo or the root with each repo's value. It SHALL also stop when two git
+roots with the key have the same dir name (their slots `worktrees/<dir name>-<k>` would collide), naming both roots.
+It is an `advanced` key in `options.json`; no schema change.
+Refs: ADR 0029 · task #0209 · task #0210
 
 #### Scenario: a value below 2
 - **GIVEN** `worktrees: 1` (or `"2"`, `2.0`, `true`)
@@ -410,6 +411,12 @@ Refs: ADR 0029 · task #0209
 - **GIVEN** parts `mono/web` (`worktrees: 2`) and `mono/api` (none) of git root `mono`
 - **WHEN** render runs
 - **THEN** it exits 1 naming git root `mono` and `mono-web (2), mono-api (none)`; with both at 2 the config loads
+
+#### Scenario: two roots with one dir name
+- **GIVEN** repos `a/mono` and `b/mono`, both with `worktrees: 2`
+- **WHEN** render runs
+- **THEN** it exits 1 naming git roots `a/mono` and `b/mono` and the dir name `mono`; without the key on `b/mono` the
+  config loads
 
 ### Requirement: Adopt and the wizard propose monorepo parts
 `discover` SHALL report as subprojects the dirs of a repo with their own project manifest (`package.json`,

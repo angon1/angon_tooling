@@ -54,6 +54,14 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
            run by the git pre-commit hook (ADR 0019): exit 1 with the reason on stderr when the open task of the
            repo's current branch has no green test (and lint) record at the tree being committed (`git write-tree`);
            exit 0 for detached HEAD, a merge/rebase/cherry-pick/revert in progress, a branch with no open task
+  tasks.py worktree add 0002     (ADR 0029) each git root of an in-progress task with repos[].worktrees: N gets the
+                                  lowest free slot worktrees/<root dir name>-<k> (k <= N: no unfinished task records
+                                  it, no dir there), the task branch from the base (or the existing branch checked
+                                  out), recorded in task.json `worktree` {root: slot}; prints {id, worktree, added};
+                                  a full root, a branch checked out elsewhere or a task not in progress: exit 1,
+                                  nothing written for that root
+  tasks.py worktree remove 0002  git worktree remove (never --force) of each recorded slot, the record cleared, the
+                                  branch kept; a dirty slot: exit 1, its record stays; prints {id, removed, branch_kept}
   tasks.py show 0002
   tasks.py pr-state 0002          per task repo: current vs task branch, clean/dirty, ahead/behind its upstream (local
                                   refs), and the task branch's PR from gh (number, state, base, url, CI pass/fail/
@@ -78,7 +86,7 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                                   from tasks/ and notes/angon_feedback.md; a date alone means end of that day;
                                   a task is closed at its `closed` timestamp (set by close; `updated`
                                   for older tasks)
-Writers (new, new-batch, update, test, close) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
+Writers (new, new-batch, update, test, close, worktree) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
   tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done and that
                                   can start now, plus every ready task with a one-line reason (ready), the ready
                                   tasks that can start together (parallel: no repo of an in_progress task, no
@@ -108,7 +116,7 @@ import sys
 from pathlib import Path
 
 from angon import patterns, prs
-from angon.tasks import cleanup, gate, ops, roadmap, stats
+from angon.tasks import cleanup, gate, ops, roadmap, stats, worktree
 from angon.tasks.mapfile import ROADMAP_HTML, build_map, write_roadmap_html
 from angon.tasks.roadmap_render import render_md, render_text, terminal_width
 from angon.tasks.store import NEW_STATUSES, SOURCES, STATUSES, TaskError, read_meta, task_dirs
@@ -173,6 +181,8 @@ def run(args, tasks_root, project_dir):
     elif args.cmd == "close":
         dump(ops.close_task(tasks_root, project_dir, args.task, additive=args.additive or [], skip=args.skip or [],
                             reason=args.reason))
+    elif args.cmd == "worktree":
+        dump((worktree.add if args.action == "add" else worktree.remove)(tasks_root, project_dir, args.task))
     elif args.cmd == "show":
         print(json.dumps(ops.show_task(tasks_root, project_dir, args.task), indent=2))
     elif args.cmd == "pr-state":
@@ -265,6 +275,10 @@ def tasks_main(argv=None, project_dir=None):
     t.add_argument("task", help="task id (e.g. 0002 or 2)")
     t.add_argument("--repo", help="only this task repo (name or alias)")
     t.add_argument("--check", help="test, lint or a repos[].close_checks name (default: test and lint)")
+
+    w = sub.add_parser("worktree")
+    w.add_argument("action", choices=("add", "remove"))
+    w.add_argument("task", help="task id (e.g. 0002 or 2)")
 
     s = sub.add_parser("show")
     s.add_argument("task")

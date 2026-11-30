@@ -75,6 +75,7 @@
 .claude/angon/lib/angon/tasks/roadmap_render.py = angon/tasks/roadmap_render.py
 .claude/angon/lib/angon/tasks/stats.py = angon/tasks/stats.py
 .claude/angon/lib/angon/tasks/store.py = angon/tasks/store.py
+.claude/angon/lib/angon/tasks/worktree.py = angon/tasks/worktree.py
 .claude/angon/lib/angon/uninstall.py = angon/uninstall.py
 .claude/angon/lib/angon/usage.py = angon/usage.py
 .claude/angon/lib/angon/usage_guard.py = angon/usage_guard.py

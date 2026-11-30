@@ -56,11 +56,37 @@ def branch_dirs(cfg: dict, meta: dict) -> list:
     for repo in meta.get("repos") or []:
         if repo in trunk_repos(cfg) or task_branch(cfg, meta, repo) == base_branch(cfg, repo):
             continue
-        entry = repo_entry(cfg, repo)
-        root = _norm(entry.get("git_root") or entry.get("path", repo))
+        root = root_key(cfg, repo)
         if root not in out:
             out.append(root)
     return out
+
+
+def root_key(cfg: dict, repo: str) -> str:
+    """The repo's git root relative to project_dir, the key of `branch_dirs` and task.json `worktree` (ADR 0026)."""
+    entry = repo_entry(cfg, repo)
+    return _norm(entry.get("git_root") or entry.get("path", repo))
+
+
+def worktree_roots(cfg: dict) -> dict:
+    """{git root: N} of the roots whose repos set repos[].worktrees (ADR 0029)."""
+    return {root_key(cfg, r["name"]): r["worktrees"] for r in cfg.get("repos", []) if r.get("worktrees")}
+
+
+def worktree_dirs(cfg: dict, meta: dict) -> list:
+    """The task's `branch_dirs` whose git root has repos[].worktrees: each gets a slot (`tasks.py worktree add`)."""
+    roots = worktree_roots(cfg)
+    return [d for d in branch_dirs(cfg, meta) if d in roots]
+
+
+def work_path(project_dir: Path, cfg: dict, meta: dict, repo: str) -> Path:
+    """The task's working tree of `repo`: its slot (task.json `worktree`, keyed by git root) plus the part prefix
+    (ADR 0026), else repo_path (sequential repo, or no worktree recorded)."""
+    slot = (meta.get("worktree") or {}).get(root_key(cfg, repo))
+    if not slot:
+        return repo_path(project_dir, cfg, repo)
+    prefix = part_prefix(cfg, repo)
+    return Path(project_dir) / slot / prefix if prefix else Path(project_dir) / slot
 
 
 def subtree(path: Path, tree_ish: str, prefix: str) -> str:
