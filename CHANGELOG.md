@@ -7,6 +7,10 @@ version.
 ## [Unreleased]
 
 ### Added
+- `repos[].base_branch` is validated (a non-empty branch name), registered in `options.json` and documented; the git
+  guard and the pre-push hook now guard each repo's own base (the guard finds it from the repo a command runs in, a
+  task worktree counting as its main checkout; a `gh api` ref write checks every configured base) instead of
+  `conventions.base_branch` only. All readers go through `angon.tasks.store.base_branch` (task #0040).
 - Stacked start point (W8, ADR 0029 decision 11): starting a task (`update --status in_progress`, `new`) records
   task.json `start_point {root: ref}` when a `done` dependency's branch on that root is not merged into the base;
   `worktree add` and the new-task skill's `checkout -b` start the branch there, and a stacked child's PR targets it

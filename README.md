@@ -174,6 +174,9 @@ Project knobs (all optional; every config key is listed in `options.json`, and `
 not there):
 - `layout.keep_in_project_dir: ["count_loc.py"]` — top-level names `tasks.py cleanup` never lists.
 - `repos[].lint_command` — runs before every commit next to `test_command` (Repos table, specialists, allowlist).
+- `repos[].base_branch: "develop"` (default `conventions.base_branch`, else `main`) — the repo's own base branch:
+  the git guard, the pre-push hook, fresh-main, the setup script and the task branches use it. Parts of one git root
+  must share it.
 - `repos[].close_checks: [{"name": "e2e", "command": "make e2e", "paths": ["src/*"]}]` (default `[]`) — extra checks
   `tasks.py close` requires (ADR 0017) when the task branch's diff matches `paths` (globs, `*` crosses `/`; no
   `paths`: any change); recorded with `tasks.py test <id> --check e2e`, skipped with `--skip e2e --reason`. Name

@@ -121,6 +121,14 @@ def check_model(model, where=""):
         raise TaskError(f"{where}model must be one of {MODELS}, not {model!r}")
 
 
+def base_branch(cfg, repo=None):
+    """The repo's base branch: repos[].base_branch, else conventions.base_branch, else "main" (the project base:
+    repo None). Every reader of the base branch goes through here (the pre-push hook too); the git guard keeps a copy,
+    since a guard imports only its own module."""
+    entry = next((r for r in cfg.get("repos", []) if r["name"] == repo), {})
+    return entry.get("base_branch") or cfg.get("conventions", {}).get("base_branch") or "main"
+
+
 def trunk_repos(cfg):
     return {r["name"] for r in cfg.get("repos", []) if r.get("workflow") == "trunk"}
 

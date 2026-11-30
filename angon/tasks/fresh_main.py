@@ -15,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from angon.tasks.store import root_groups, root_label
+from angon.tasks.store import base_branch, root_groups, root_label
 
 PROJECT_DIR = None  # set by main(): the project_dir of the entry script
 
@@ -49,7 +49,6 @@ def main(argv=None, project_dir=None):
         cfg = json.loads((PROJECT_DIR / ".claude/angon.config.json").read_text())
     except (OSError, ValueError) as exc:
         sys.exit(f"angon-get-fresh-main: cannot read .claude/angon.config.json: {exc}")
-    default_base = cfg.get("conventions", {}).get("base_branch", "main")
     repos = select(cfg, argv)
 
     plan, dirty, rows = [], [], []
@@ -66,7 +65,7 @@ def main(argv=None, project_dir=None):
         if status:
             dirty.append((r["name"], status.splitlines()))
             continue
-        plan.append((r, path, r.get("base_branch") or default_base))
+        plan.append((r, path, base_branch(cfg, group[0]["name"])))
 
     if dirty:
         print("angon-get-fresh-main: uncommitted changes — nothing was changed in any repo. Commit, stash or discard them "

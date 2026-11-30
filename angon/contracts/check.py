@@ -12,17 +12,12 @@ from pathlib import Path, PurePosixPath
 
 from angon.contracts import openapi, registry
 from angon.contracts.registry import ContractError
-from angon.tasks.store import FINISHED, TaskError, all_meta, find_task, load_config, task_id_of, trunk_repos, write_meta
+from angon.tasks.store import (FINISHED, TaskError, all_meta, base_branch, find_task, load_config, task_id_of,
+                               trunk_repos, write_meta)
 
 STATE_REL = Path(".claude/angon/state/contracts.json")
 ENVRUN_REL = Path(".claude/angon/bin/envrun")
 FAILING = ("drift", "missing")  # binding statuses that make `contracts check` exit 1
-
-
-def base_branch(cfg: dict, repo: str) -> str:
-    """repos[].base_branch, else conventions.base_branch, else "main"."""
-    entry = next((r for r in cfg.get("repos", []) if r["name"] == repo), {})
-    return entry.get("base_branch") or cfg.get("conventions", {}).get("base_branch") or "main"
 
 
 def repo_dir(project_dir: Path, cfg: dict, repo: str) -> Path:

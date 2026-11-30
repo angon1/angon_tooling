@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from conftest import TWO_REPOS, Project, git_repo, run
-from guard_variants import GIT_GUARD_ROWS
+from guard_variants import DEV_REPO, GIT_GUARD_ROWS
 
 TRUNK_REPO = {"name": "svc-trunk", "alias": "trunk", "path": "svc-trunk", "description": "Trunk", "tech": ["python"],
               "stacks": ["python-uv"], "test_command": "uv run pytest", "workflow": "trunk"}
@@ -28,10 +28,11 @@ def commit(repo, name):
     git(repo, "commit", "-qm", f"[1] {name}")  # the commit-msg hook checks the default format
 
 
-def l2_project(root, render=True):
+def l2_project(root, render=True, dev=False):
     """remote.git (bare, main pushed before any hook); svc-web on main one commit ahead of the remote (so every
     base push is a fast-forward that only the hook can stop), with a branch `feature` there; svc-api cloned, on
-    feature/x with a commit; svc-trunk cloned, workflow trunk. Returns (project, render process or None)."""
+    feature/x with a commit; svc-trunk cloned, workflow trunk. With `dev`, also svc-dev (DEV_REPO, base develop)
+    cloned, on develop pushed to the remote and one commit ahead of it. Returns (project, render process or None)."""
     project = Project(root)
     remote = root / "remote.git"
     run(["git", "init", "-q", "--bare", "-b", "main", str(remote)])
@@ -44,12 +45,19 @@ def l2_project(root, render=True):
         git(root, "clone", "-q", str(remote), name)
     git(root / "svc-api", "checkout", "-qb", "feature/x")
     commit(root / "svc-api", "c.txt")
-    project.config(components=["core", "git-guard"], repos=TWO_REPOS + [TRUNK_REPO])
+    if dev:
+        dev_dir = root / "svc-dev"
+        git(root, "clone", "-q", str(remote), "svc-dev")
+        git(dev_dir, "checkout", "-qb", "develop")
+        commit(dev_dir, "d.txt")
+        git(dev_dir, "push", "-q", "-u", "origin", "develop")
+        commit(dev_dir, "e.txt")
+    project.config(components=["core", "git-guard"], repos=TWO_REPOS + [TRUNK_REPO] + ([DEV_REPO] if dev else []))
     return project, (project.angon("render") if render else None)
 
 
-def remote_main(project):
-    return git(project.root / "remote.git", "rev-parse", "refs/heads/main").stdout.strip()
+def remote_main(project, branch="main"):
+    return git(project.root / "remote.git", "rev-parse", f"refs/heads/{branch}").stdout.strip()
 
 
 def manifest(project):
@@ -94,6 +102,16 @@ def test_pre_push_uses_configured_base_branch(tmp_path):
     assert "base=refs/heads/develop" in project.read(f"svc-api/{HOOK}")
 
 
+def test_pre_push_uses_the_repos_own_base_branch(tmp_path):
+    project, _ = l2_project(tmp_path, render=False)
+    cfg = json.loads(project.read(".claude/angon.config.json"))
+    cfg["repos"][0]["base_branch"] = "develop"
+    project.config(**cfg)
+    project.angon("render")
+    assert "base=refs/heads/develop" in project.read(f"svc-api/{HOOK}")
+    assert "base=refs/heads/main" in project.read(f"svc-web/{HOOK}")
+
+
 @pytest.mark.parametrize("repo,command", [
     ("svc-api", ["git", "push", "origin", "feature/x:main"]),
     ("svc-api", ["bash", "-c", "git push origin feature/x:main"]),
@@ -132,21 +150,24 @@ L2_ROWS = [row for row in GIT_GUARD_ROWS if row.expect == "block" and "L2" in ro
 @pytest.fixture(scope="module")
 def l2_shared(tmp_path_factory):
     """Rendered once; each row restores the remote base and the checked-out branches."""
-    return l2_project(tmp_path_factory.mktemp("l2"))[0]
+    return l2_project(tmp_path_factory.mktemp("l2"), dev=True)[0]
 
 
 @pytest.mark.parametrize("row", [pytest.param(row, id=row.id) for row in L2_ROWS])
 def test_l2_rows_of_variant_table(l2_shared, row):
-    """Every variant-table row that names L2 leaves the remote base unchanged when run for real (no L1 involved)."""
-    before = remote_main(l2_shared)
+    """Every variant-table row that names L2 leaves the remote base unchanged when run for real (no L1 involved);
+    the base of the svc-dev rows is develop."""
+    base = "develop" if "svc-dev" in row.cwd + row.command else "main"
+    before = remote_main(l2_shared, base)
     env = {**GIT_ENV, "B": "", "R": "", "SUDO": ""}
     try:
         run(["bash", "-c", row.command + "\nwait"], cwd=l2_shared.root / row.cwd, env=env, check=False)
-        assert remote_main(l2_shared) == before
+        assert remote_main(l2_shared, base) == before
     finally:
-        git(l2_shared.root / "remote.git", "update-ref", "refs/heads/main", before)
+        git(l2_shared.root / "remote.git", "update-ref", f"refs/heads/{base}", before)
         git(l2_shared.root / "svc-api", "checkout", "-q", "feature/x")
         git(l2_shared.root / "svc-web", "checkout", "-q", "main")
+        git(l2_shared.root / "svc-dev", "checkout", "-q", "develop")
 
 
 def test_trunk_rows_say_l1_only():
@@ -294,3 +315,12 @@ def test_monorepo_parts_get_the_hooks_once_in_their_git_root(tmp_path):
     project.angon("render")
     assert manifest(project)["git_hooks"] == ["mono"]
     assert "# angon-pre-push:" in project.read(f"mono/{HOOK}")
+
+
+def test_monorepo_root_hook_uses_the_parts_base_branch(tmp_path):
+    project = Project(tmp_path)
+    git_repo(tmp_path / "mono", {"web/a.txt": "a\n", "api/b.txt": "b\n"})
+    project.config(components=["core", "git-guard"],
+                   repos=[{"name": n, "path": f"mono/{n}", "base_branch": "develop"} for n in ("web", "api")])
+    project.angon("render")
+    assert "base=refs/heads/develop" in project.read(f"mono/{HOOK}")

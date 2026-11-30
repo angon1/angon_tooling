@@ -8,9 +8,10 @@ mistakes only (ADR 0004).
 Row fields:
   id        register / review id (X1, F1, X2, N1-N14), P = extra push form, T = trunk repo, V = verify bypass,
             M = PR merge or server-side ref write, W = git in the work dirs tasks/ and notes/, C = allowed control,
-            A = attribution
+            A = attribution, D = a repo with its own base branch (repos[].base_branch)
   cwd       directory the command runs in, relative to the project root. Fixture state: svc-web is on main,
-            svc-api on feature/x, svc-trunk (workflow: trunk) on main; each has an `origin` remote. svc-empty is an
+            svc-api on feature/x, svc-trunk (workflow: trunk) on main, svc-dev (DEV_REPO, base branch develop) on
+            develop with a local main; each has an `origin` remote. svc-empty is an
             unlisted repo with no commit yet. tasks/ is a symlink into the unlisted repo hub (hub/tasks/0001_x),
             notes/ a plain dir, svc-web/tasks a plain dir inside a repo.
   command   the Bash command, verbatim
@@ -35,6 +36,9 @@ Row = namedtuple("Row", "id cwd command expect layers fixed_by note", defaults=(
 GuardRow = namedtuple("GuardRow", "id tool input expect cwd cfg note", defaults=("", None, ""))
 
 PUSH = "L1 L2"
+
+DEV_REPO = {"name": "svc-dev", "alias": "dev", "path": "svc-dev", "description": "Dev", "tech": ["python"],
+            "stacks": ["python-uv"], "test_command": "uv run pytest", "base_branch": "develop"}
 
 GIT_GUARD_ROWS = [
     # ---- class A: push to the base (register X1, review N3-N6, N12)
@@ -114,6 +118,18 @@ GIT_GUARD_ROWS = [
     Row("T03", "svc-trunk", "git push --force-w origin main", "block", "L1", note="prefix of --force-with-lease"),
     Row("T04", "svc-trunk", "git push origin +main", "block", "L1"),
     Row("T05", "svc-trunk", "git push --mirror origin", "block", "L1"),
+    # ---- a repo with its own base branch (repos[].base_branch develop, task #0040): develop is guarded there, main
+    #      is not; other repos keep the project base
+    Row("D01", "svc-dev", "git push origin develop", "block", PUSH),
+    Row("D02", "svc-dev", "git push --force origin HEAD", "block", PUSH),
+    Row("D03", "svc-dev", "git push origin --delete develop", "block", PUSH),
+    Row("D04", ".", "git -C svc-dev push origin HEAD:develop", "block", PUSH),
+    Row("D05", "svc-dev", "git commit -m x", "block", "L1", note="commit on the checked-out develop"),
+    Row("D06", "svc-dev", "git switch main && git commit -m x", "allow", "", note="main is not this repo's base"),
+    Row("D07", "svc-dev", "git push origin main", "allow", ""),
+    Row("D08", "svc-web", "git push origin develop", "allow", "", note="develop is only svc-dev's base"),
+    Row("D09", ".", "gh api -X PATCH repos/o/r/git/refs/heads/develop -f sha=abc", "block", "L1 L3",
+        note="gh names no local repo: every configured base counts"),
     # ---- class B: local move of the base (register F1, X2, review N1, N2, N9, N10)
     Row("F1-1", "svc-api", "git switch main && git merge feature", "block", "L1"),
     Row("F1-2", "svc-api", "git checkout main; git merge feature", "block", "L1"),

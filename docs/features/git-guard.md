@@ -76,6 +76,30 @@ Refs: ADR 0001, ADR 0004, task #0014, task #0016, task #0045
 - **WHEN** the agent runs `git push origin main`, `git push` or `git push --all origin`
 - **THEN** the guard lets the command through; with `--force`, `+main`, `--mirror` or `--delete main` it blocks
 
+### Requirement: The base branch is the repo's own
+The guard and the pre-push hook SHALL guard each repo's own base branch (`repos[].base_branch`, else
+`conventions.base_branch`, else `main`). The guard SHALL find it from the git repo the command runs in: a task
+worktree counts as its main checkout (the parent of `git rev-parse --git-common-dir`), a monorepo part as its git
+root, and a repo outside the config gets the project base. A `gh api` ref write names no local repo, so every
+configured base counts there. Render SHALL write each git root's base into its pre-push hook.
+Refs: task #0040
+
+#### Scenario: a repo on develop
+- **GIVEN** repo `svc-dev` with `base_branch: develop` on `develop`, and the project base `main`
+- **WHEN** the agent runs `git push origin develop`, `git push --force origin HEAD`, `git push origin --delete
+  develop` or `git commit -m x` there
+- **THEN** the guard blocks the command and names `develop`, and the pre-push hook rejects the pushes
+
+#### Scenario: main is not that repo's base
+- **GIVEN** the same repo
+- **WHEN** the agent runs `git push origin main`, or `git switch main && git commit -m x`
+- **THEN** the guard lets the command through; in another repo a push of `develop` passes too
+
+#### Scenario: a task worktree
+- **GIVEN** a worktree slot of `svc-dev` on a task branch
+- **WHEN** the agent runs `git push origin HEAD:develop` there
+- **THEN** the guard blocks it; `git push origin HEAD:main` passes
+
 ### Requirement: Render installs a pre-push hook that rejects base-branch updates
 Render SHALL install a git pre-push hook in every configured repo that takes task branches, which rejects any
 `git push` that updates or deletes the base branch, whatever started the push; an existing pre-push hook SHALL be

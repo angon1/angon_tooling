@@ -8,10 +8,10 @@ import sys
 from pathlib import Path
 
 from angon.contracts import check, openapi
-from angon.contracts.check import base_branch, frozen_path, git, git_show, repo_dir
+from angon.contracts.check import frozen_path, git, git_show, repo_dir
 from angon.contracts.registry import ContractError, load
 from angon.tasks import gate
-from angon.tasks.store import TaskError, find_task, read_meta
+from angon.tasks.store import TaskError, base_branch, find_task, read_meta
 
 CONFIG_REL = Path(".claude/angon.config.json")
 

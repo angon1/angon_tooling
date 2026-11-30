@@ -20,7 +20,10 @@ Blocks (exit 2, reason on stderr):
 Commands are found behind shell keywords, `VAR=` prefixes, a fixed wrapper list and one level of literal
 `sh -c` / `bash -c` / `eval`. What the guard cannot read (a variable, a substitution) passes: this is layer L1, for
 plausible mistakes only (ADR 0001, 0004); its known variants and limits live in tests/guard_variants.py.
-Base branch: conventions.base_branch in .claude/angon.config.json (default main).
+Base branch: the repo's own (repos[].base_branch, else conventions.base_branch, else main in
+.claude/angon.config.json), found from the git repo the command runs in (a worktree counts as its main checkout, a
+monorepo part as its git root); a repo outside the config gets the project base. A `gh` command names no local repo:
+every configured base counts there.
 """
 import copy
 import json
@@ -245,9 +248,10 @@ def nested_text(toks):
     return text if text is not None and not set("$`") & set(text) else None
 
 
-def gh_merge(args, base):
-    """Why a gh command (args after `gh`) merges a PR or writes the base branch on the server, else None:
-    `pr merge`, `api` with a REST merge endpoint or a base ref write (non-GET), a GraphQL merge / ref mutation."""
+def gh_merge(args, bases):
+    """Why a gh command (args after `gh`) merges a PR or writes a base branch on the server, else None:
+    `pr merge`, `api` with a REST merge endpoint or a write of a ref in `bases` (non-GET), a GraphQL merge / ref
+    mutation."""
     opts, pos, i = [], [], 0
     while i < len(args):
         arg, i = args[i], i + 1
@@ -278,7 +282,8 @@ def gh_merge(args, base):
     if MERGE_PATH_RE.search(path):
         return "a REST call that merges on the server: merging PRs is a human action."
     ref = REF_PATH_RE.search(path)
-    if ref and ref.group(2) == base:
+    if ref and ref.group(2) in bases:
+        base = ref.group(2)
         return f"a REST call that writes the base branch `{base}` on the server — changes reach `{base}` only through " \
                f"a reviewed PR."
     return None
@@ -616,6 +621,25 @@ def hooks_path_write(args):
     return bool(written and pos[:1] and pos[0].lower() == "core.hookspath")
 
 
+def base_branch(cfg, repo=None):
+    """angon.tasks.store.base_branch, repeated here: a guard imports only its own module (tests/test_entry_scripts)."""
+    entry = next((r for r in cfg.get("repos", []) if r["name"] == repo), {})
+    return entry.get("base_branch") or cfg.get("conventions", {}).get("base_branch") or "main"
+
+
+def repo_base(cfg, project_dir, git):
+    """The base branch of the git repo a command runs in: that of the configured repo at its main checkout (the
+    parent of the common git dir, so a worktree slot counts as its root) or inside it (a monorepo part); else the
+    project base."""
+    common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
+    top = os.path.dirname(os.path.realpath(common)) if common else None
+    for r in cfg.get("repos", []):
+        path = os.path.realpath(os.path.join(project_dir, r.get("path", r["name"])))
+        if top and (path == top or path.startswith(top + os.sep)):
+            return base_branch(cfg, r["name"])
+    return base_branch(cfg)
+
+
 def is_trunk_repo(cfg, project_dir, cwd, global_opts):
     top = git_out(cwd, global_opts, "rev-parse", "--show-toplevel")
     if not top:
@@ -649,7 +673,7 @@ def block_move(sub, seg, base):
     block(f"`git {sub}` moves the base branch `{base}` — changes reach `{base}` only through a reviewed PR.")
 
 
-def check_git(state, seg, toks, base, cfg, project_dir):
+def check_git(state, seg, toks, cfg, project_dir):
     """Check one git command in the current state of the line (raises Blocked) and record a branch it checks out."""
     inv = git_invocation(toks)
     if not inv:
@@ -676,6 +700,7 @@ def check_git(state, seg, toks, base, cfg, project_dir):
     if where is None or sub not in HANDLED:
         return  # a repo the guard cannot resolve passes (L2 still checks a push)
     key = git("rev-parse", "--absolute-git-dir") or where
+    base = repo_base(cfg, project_dir, git)
     branch = state["heads"][key] if key in state["heads"] else current_branch(cwd, global_opts) or ""
     trunk = lambda: is_trunk_repo(cfg, project_dir, cwd, global_opts)
     if sub == "push":
@@ -696,7 +721,7 @@ def check_git(state, seg, toks, base, cfg, project_dir):
     track_branch(state, key, where, sub, args, branch, git)
 
 
-def run_line(state, text, base, cfg, project_dir, nested=False):
+def run_line(state, text, cfg, project_dir, nested=False):
     """Check a command line segment by segment in one state (raises Blocked); returns the state after it. `cd`,
     `switch` and `checkout` count for every later segment, except the one right after `||`; `( ... )` restores the
     state it was opened in. Literal nested text (`bash -c`, `eval`) runs once, on a copy of the state."""
@@ -712,21 +737,21 @@ def run_line(state, text, base, cfg, project_dir, nested=False):
         elif toks:
             inner = None if nested else nested_text(toks)
             if inner is not None:
-                run_line(copy.deepcopy(state), inner, base, cfg, project_dir, nested=True)
+                run_line(copy.deepcopy(state), inner, cfg, project_dir, nested=True)
             elif os.path.basename(toks[0]) == "gh":
-                reason = gh_merge(toks[1:], base)
+                reason = gh_merge(toks[1:], {base_branch(cfg, r["name"]) for r in cfg.get("repos", [])}
+                                  | {base_branch(cfg)})
                 if reason:
                     block(reason)
             else:
-                check_git(state, seg, toks, base, cfg, project_dir)
+                check_git(state, seg, toks, cfg, project_dir)
         for _ in range(min(closes, len(saved))):
             state = saved.pop()
     return state
 
 
 def check(command, cwd, cfg, project_dir):
-    base = cfg.get("conventions", {}).get("base_branch", "main")
-    end = run_line({"cwd": cwd, "heads": {}, "prev": {}}, command, base, cfg, project_dir)
+    end = run_line({"cwd": cwd, "heads": {}, "prev": {}}, command, cfg, project_dir)
     if cfg.get("git_guard", {}).get("hide_attribution", True) and re.search(r"\bgit\b[^\n]*\bcommit\b", command):
         message = command
         m = re.search(r"(?:-F|--file)[ =](\S+)", command)

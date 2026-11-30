@@ -6,9 +6,9 @@ of the root stays on the base branch. Never `--force`: git's refusals (a branch 
 worktree) reach the user as TaskError, and nothing is recorded for a root that failed."""
 from pathlib import Path
 
-from angon.contracts.check import base_branch, git
+from angon.contracts.check import git
 from angon.tasks import gate
-from angon.tasks.store import (FINISHED, TaskError, all_meta, find_task, load_config, read_meta, task_id_of,
+from angon.tasks.store import (FINISHED, base_branch, TaskError, all_meta, find_task, load_config, read_meta, task_id_of,
                                task_lock, write_meta)
 
 SLOTS_DIR = "worktrees"

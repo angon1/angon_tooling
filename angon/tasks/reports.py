@@ -16,9 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from angon.contracts.check import base_branch
 from angon.manifest import enabled_components
-from angon.tasks.store import PLANNING_TYPES, dir_id, read_meta, repo_names, task_dirs, trunk_repos
+from angon.tasks.store import PLANNING_TYPES, base_branch, dir_id, read_meta, repo_names, task_dirs, trunk_repos
 
 # helper and locator agents never write a report worth keeping; `fork` inherits the coordinator's context
 SKIP_TYPES = ("Explore", "angon-code-searcher", "angon-log-reader", "claude-code-guide", "statusline-setup", "fork")

@@ -15,9 +15,9 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from angon.contracts.check import base_branch, git, task_branch
+from angon.contracts.check import git, task_branch
 from angon.tasks import gate
-from angon.tasks.store import find_task, load_config, read_meta, root_groups, root_label
+from angon.tasks.store import base_branch, find_task, load_config, read_meta, root_groups, root_label
 
 TTL = 60            # seconds after which the cache is refreshed
 GUARD = 30          # seconds between two refresher spawns (storm guard, marker file)

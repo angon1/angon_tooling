@@ -8,7 +8,7 @@ from pathlib import Path
 from angon.components import CODE_DIRS
 from angon.config.base import COMMIT_TYPE_RE, DEFAULT_COMMIT_FORMAT
 from angon.render.overlay import component_file
-from angon.tasks.store import task_types
+from angon.tasks.store import base_branch, task_types
 
 
 GIT_HOOKS = ("pre-push", "commit-msg", "pre-commit")  # git-guard's githooks/<name>: installed into .git/hooks of every repo with task branches
@@ -46,13 +46,13 @@ def task_branch_pattern(cfg):
     return f"^({'|'.join(task_types(cfg))})/[0-9]+-"
 
 
-def git_hook_text(name, cfg, project_dir):
-    """The hook file for this config: components/git-guard/githooks/<name> with @BASE_REF@, and the shell-quoted
-    @SUBJECT_RE@, @COMMIT_FORMAT@, @TASK_BRANCH_RE@ and @TASKS_PY@ (the instance's tasks.py, absolute) filled in."""
-    conv = cfg.get("conventions", {})
-    fmt = conv.get("commit_format", DEFAULT_COMMIT_FORMAT)
+def git_hook_text(name, cfg, project_dir, base):
+    """The hook file for this config: components/git-guard/githooks/<name> with @BASE_REF@ (refs/heads/<base>, the
+    base branch of the repo it goes into), and the shell-quoted @SUBJECT_RE@, @COMMIT_FORMAT@, @TASK_BRANCH_RE@ and
+    @TASKS_PY@ (the instance's tasks.py, absolute) filled in."""
+    fmt = cfg.get("conventions", {}).get("commit_format", DEFAULT_COMMIT_FORMAT)
     return (component_file("git-guard", f"githooks/{name}").read_text()
-            .replace("@BASE_REF@", f"refs/heads/{conv.get('base_branch', 'main')}")
+            .replace("@BASE_REF@", f"refs/heads/{base}")
             .replace("@SUBJECT_RE@", shlex.quote(commit_pattern(fmt)))
             .replace("@COMMIT_FORMAT@", shlex.quote(fmt))
             .replace("@TASK_BRANCH_RE@", shlex.quote(task_branch_pattern(cfg)))
@@ -103,6 +103,12 @@ def uninstall_git_hook(hooks, name, dry_run):
         if restored:
             orig.rename(target)
     return "restored" if restored else "removed"
+
+
+def root_base(cfg, path):
+    """The base branch of a git root from branch_repo_paths: that of its repos (config load keeps it one per root)."""
+    repo = next(r for r in cfg["repos"] if (r.get("git_root") or r.get("path", r["name"])) == path)
+    return base_branch(cfg, repo["name"])
 
 
 def branch_repo_paths(cfg, enabled):
@@ -166,7 +172,8 @@ def git_hooks(cfg, enabled, project_dir, previous, dry_run):
                     note = "; original restored" if done == "restored" else ""
                     actions.append(f"- {rel}/{name} (git {name} hook{note})")
                 continue
-            action, warning = install_git_hook(hooks, name, git_hook_text(name, cfg, project_dir), dry_run)
+            text = git_hook_text(name, cfg, project_dir, root_base(cfg, path))
+            action, warning = install_git_hook(hooks, name, text, dry_run)
             if warning:
                 warnings.append(f"{path}: {os.path.relpath(hooks, project_dir / path)}/{warning}")
                 continue

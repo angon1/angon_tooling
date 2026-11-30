@@ -10,10 +10,11 @@ import subprocess
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from angon.contracts.check import base_branch, dirty, git, task_branch
+from angon.contracts.check import dirty, git, task_branch
 from angon.manifest import enabled_components
 from angon.tasks import reports
-from angon.tasks.store import FINISHED, PLANNING_TYPES, TaskError, all_meta, find_task, load_config, trunk_repos
+from angon.tasks.store import (FINISHED, PLANNING_TYPES, TaskError, all_meta, base_branch, find_task, load_config,
+                               trunk_repos)
 
 # check names a close_check cannot take: the built-in checks and the contract command checks
 RESERVED = ("test", "lint", "uncommitted", "test-paths", "spec", "report", "generate", "codegen")
