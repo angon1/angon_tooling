@@ -19,7 +19,8 @@ token matches `^[a-z][a-z0-9_.:-]*$` (`npm run`, `make test-api`, `docker compos
 (`python3 scripts/x.py` → `x.py`; `bash scripts/deploy.sh`, `./scripts/deploy.sh prod` → `deploy.sh`).
 Not counted: shell basics, git, gh, wrapper programs and shell keywords (`for`, `while`, `if`, ...); interpreters with
 no script (`python3 -c ...`, `python3 -m mod`, `sh -x x.sh`: a flag comes first) and generic keys (bare `curl`, `npm install`, `pip install`, `uv pip`, `pnpm install`,
-`yarn install`); angon's own commands (`.claude/angon/`, `angon_tooling/`, the ops Makefile targets); a call whose key
+`yarn install`); angon's own commands (`.claude/angon/`, `angon_tooling/`, the ops Makefile targets) and generated
+scripts (`angon-get-fresh-main.sh`, task #0234); a call whose key
 is the key of a repo's `test_command` or `lint_command` (also a narrowed test run); `mcp__angon-*`, `mcp__ide*`,
 `mcp__claude_ai_*`. The keys are argument-light, not argument-free: a plain second token such as
 `deploy-prod-key123` or a hostname is stored as the second word of a key in the local files; the export carries only
@@ -33,7 +34,7 @@ skips a key whose last call is older (not a sliding window).
 ### Requirement: Deterministic counting, argument-light keys
 The hook SHALL count every Bash and MCP call under the key of ADR 0025 and SHALL store no argument beyond one plain
 second token, no path, env value, output or full session id; it SHALL never print and SHALL exit 0.
-Refs: ADR 0025 · tasks #0164, #0167, #0174 · `tests/test_patterns.py`
+Refs: ADR 0025 · tasks #0164, #0167, #0174, #0234 · `tests/test_patterns.py`
 
 #### Scenario: a command with an env prefix and arguments
 - **GIVEN** the `adaptation` package
@@ -60,6 +61,12 @@ Refs: ADR 0025 · tasks #0164, #0167, #0174 · `tests/test_patterns.py`
   `python3 .claude/angon/bin/tasks.py`
 - **WHEN** the hook runs
 - **THEN** nothing is counted
+
+#### Scenario: angon's own generated scripts
+- **GIVEN** a call of `./angon-get-fresh-main.sh <repo>` (also by absolute path or `bash ...`) or
+  `.claude/angon/bin/prchecks 12`
+- **WHEN** the hook runs
+- **THEN** nothing is counted; a project script such as `./scripts/deploy.sh` is still counted as `deploy.sh`
 
 #### Scenario: narrowed test run
 - **GIVEN** a repo test command `uv run --no-project --python 3.13 --with pytest pytest -q tests`
