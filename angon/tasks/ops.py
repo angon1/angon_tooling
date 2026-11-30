@@ -11,8 +11,9 @@ from angon.contracts import check, registry
 from angon.tasks import gate, worktree
 from angon.tasks.graph import after_close, ancestors, check_contracts, check_links, queue, work_parents
 from angon.tasks.mapfile import build_map
-from angon.tasks.store import (FINISHED, ID_RE, PLANNING_TYPES, SOURCES, TaskError, all_meta, append_to_section,
-                               check_model, check_type, create_task, derive_branch, find_task, id_key, load_config,
+from angon.tasks.store import (BACKLOG, FINISHED, ID_RE, PLANNING_TYPES, SOURCES, TaskError, all_meta,
+                               append_to_section, check_model, check_type, create_task, derive_branch, ensure_backlog,
+                               find_task, id_key, load_config,
                                normalize_repos, now, read_meta, refresh_memo_header, resolve_ids, slugify, task_id_of,
                                task_lock, ticket_of, write_meta)
 
@@ -47,7 +48,8 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
     that task's place in the dependency chain (inherits its depends_on unless given; that task then depends on
     the new one). contract: contract ids this contract task freezes; contract_ref: {contract id: task id |
     "base"}, each referenced task is added to depends_on. model: the specialist's Agent model (store.MODELS).
-    materials: a folder the user filled by hand, moved into <task dir>/materials/ and named in the memo's Context."""
+    materials: a folder the user filled by hand, moved into <task dir>/materials/ and named in the memo's Context.
+    An idea without a parent (not a roadmap/milestone) goes under the Backlog (store.ensure_backlog, ADR 0030)."""
     with task_lock(tasks_root):
         tasks_root.mkdir(exist_ok=True)
         if parent:
@@ -79,6 +81,8 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
             stacked = worktree.stack_start(project_dir, cfg, all_meta(tasks_root), draft)
         if source == "chat" and (src or ticket is not None):
             source = "materials" if src else None  # a ticket task defaults to source tracker (create_task)
+        if status == "idea" and not parent and type not in PLANNING_TYPES:  # ADR 0030
+            parent = ensure_backlog(tasks_root, project_dir)
         d, meta = create_task(tasks_root, project_dir, {
             "slug": slug, "title": title, "type": type, "status": status, "repos": list(repos), "branch": branch,
             "description": description, "parent": task_id_of(parent) if parent else None,
@@ -371,13 +375,15 @@ def _update_contract_keys(tasks_root, cfg, meta, contract, contract_ref):
 
 
 def start_ancestors(tasks_root, meta):
-    """A task that is in progress starts its planned parent, grandparent, ... (milestone -> roadmap).
+    """A task that is in progress starts its planned parent, grandparent, ... (milestone -> roadmap); a Backlog
+    ancestor is never started nor reported (ADR 0030).
     Returns (ids it started, {id: status} of idea/blocked ancestors it left alone), nearest first.
     The caller holds task_lock."""
     if meta.get("status") != "in_progress":
         return [], {}
     metas = all_meta(tasks_root)
-    ups = [(a, metas.get(a, {}).get("status")) for a in ancestors(metas, meta["id"])]
+    ups = [(a, metas.get(a, {}).get("status")) for a in ancestors(metas, meta["id"])
+           if metas.get(a, {}).get("type") != BACKLOG]
     started = [a for a, st in ups if st == "planned"]
     for a in started:
         write_meta(find_task(tasks_root, a), {**metas[a], "status": "in_progress"})

@@ -7,6 +7,11 @@ version.
 ## [Unreleased]
 
 ### Added
+- `tasks.py new --status idea` without `--parent` puts the idea under a Backlog task (type `backlog`, created once
+  and reused; not a type users can set). The Backlog is never next, never started by a child and never proposed for
+  closing; a promoted idea stays under it until `update --parent <milestone>` moves it. `next` and the session status
+  count ideas as before. angon-plan-tasks `--milestone` shows the Backlog ideas; existing ideas are not migrated
+  (ADR 0030, task #0242).
 - Core `CLAUDE.md`: with a non-English `language`, "Communication" adds the style rules tried in this project —
   technical terms stay in English, concise tone with the result first, code as snippets. English renders as before;
   no config key (task #0241).

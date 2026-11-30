@@ -136,6 +136,23 @@ def test_after_close_ignores_idea_children():
     assert set(out) == {"parent_complete", "ready", "parallel", "held", "needs_planning", "replan"}
 
 
+def test_backlog_container_is_silent_and_never_parent_complete():
+    m = metas(meta("0001", typ="backlog"), meta("0002", "idea", parent="0001"), meta("0003", "done", parent="0001"))
+    assert graph.readiness(m, "0001") == ("container", [])
+    assert graph.after_close(m, {}, m["0003"])["parent_complete"] is None
+    q = graph.queue(m)
+    assert q["ideas"] == [{"id": "0002", "title": "T0002"}] and q["needs_planning"] == [] and q["ready"] == []
+
+
+def test_status_line_counts_ideas_under_the_backlog(project):
+    from angon import status
+    root = project / "tasks"
+    ops.new_task(root, project, slug="a", status="idea")
+    ops.new_task(root, project, slug="b", status="idea")
+    assert store.all_meta(root)["0001"]["type"] == "backlog"
+    assert "Ideas (not planned yet): 2" in status.queue_summary(str(project)).splitlines()
+
+
 def test_status_page_marks_orphans_and_cycles():
     tmap = {"0001_a": {**meta("0001", parent="0009", deps=["0008"])},
             "0002_b": {**meta("0002", parent="0003")}, "0003_c": {**meta("0003", parent="0002")}}

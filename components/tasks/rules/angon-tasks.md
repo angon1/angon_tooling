@@ -22,8 +22,9 @@ Skip it if the session already has a name or you proposed one before in this ses
   must be able to trace and re-run everything later.
 - **Resuming a task:** run `tasks.py show <id>` and read its `memo.md` first; open other task dirs only when they
   are relevant.
-- **Ideas** (`new --status idea`): an undecided suggestion or a follow-up that needs planning. Never start one;
-  `update <id> --status planned` turns it into work once it is decided and clear enough.
+- **Ideas** (`new --status idea`): an undecided suggestion or a follow-up that needs planning. Without `--parent`
+  it goes under the Backlog (a container the code creates once). Never start one; `update <id> --status planned`
+  turns it into work once it is decided and clear enough; `update <id> --parent <milestone>` moves it to a milestone.
 - **Plans are tasks too:** a big story is a parent task with `plan.md`; a blueprint is a `roadmap` task with
   `milestone` children, each decomposed when it becomes next. Roadmaps and milestones are never started with
   `/angon-new-task`.

@@ -167,6 +167,8 @@ done, planning the next one" and invokes this mode. Nothing is created before th
 1. Read `<roadmap dir>/roadmap.md`, the milestone's `memo.md` (goal, exit criteria, scope), and what the
    finished milestones taught: their `plan.md`, the memos of their done tasks (Progress log, decisions) and the
    project map. The roadmap may need an update — say so before planning.
+   Also show the Backlog's ideas (`tasks.py next` → `ideas`) and the ideas left under finished milestones; the
+   ones the user picks for this milestone move with `tasks.py update <id> --parent <milestone id>`.
 2. Continue with story mode steps 2–6 for this milestone: `"parent_id": "<milestone id>"`, its `plan.md` in
    the milestone dir. If the milestone's scope changed, update its memo and `roadmap.md` too.
 

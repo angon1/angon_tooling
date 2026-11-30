@@ -59,13 +59,44 @@ Refs: task #0025
 - **THEN** it exits 1 with "parent cycle" and 0001 is unchanged
 
 ### Requirement: Ideas do not block a parent
-`after_close.parent_complete` SHALL ignore children with status `idea`.
+`after_close.parent_complete` SHALL ignore children with status `idea`, and SHALL never name a `backlog` parent.
 Refs: task #0025
 
 #### Scenario: idea under a milestone
 - **GIVEN** milestone 0001 has a planned task 0002 and an idea 0003
 - **WHEN** 0002 is set `done`
 - **THEN** `after_close.parent_complete` names 0001
+
+### Requirement: An idea without a parent goes under the Backlog
+`tasks.py new --status idea` without `--parent` SHALL put the idea under the Backlog: the lowest-id unfinished task
+of type `backlog`, created on first use (slug `backlog`, title `Backlog`, status `planned`, no parent, no repos). An
+explicit `--parent` wins, and a `roadmap` or `milestone` idea stays at the top level. `backlog` SHALL NOT be a type
+`new` or `update` accepts. The Backlog SHALL never be in `next` (ready, parallel, held, waiting, needs_planning,
+ideas, replan), never be started by a child and never be `after_close.parent_complete`. A promoted idea stays under
+the Backlog; `update --parent` moves it. A done or abandoned Backlog is replaced by a new one on the next idea.
+Refs: task #0242, ADR 0030
+
+#### Scenario: created once, reused
+- **GIVEN** an empty project
+- **WHEN** `tasks.py new --slug maybe --status idea` runs twice (`--slug later` the second time)
+- **THEN** `0001_backlog` (type `backlog`, status `planned`) exists once and both ideas 0002 and 0003 have parent 0001
+
+#### Scenario: explicit parent and container ideas
+- **GIVEN** planned milestone 0001
+- **WHEN** an idea is created with `--parent 1`, and a milestone idea without a parent
+- **THEN** the first has parent 0001, the second has no parent, and no Backlog exists
+
+#### Scenario: the Backlog stays out of the queue
+- **GIVEN** the Backlog 0001 with ideas 0002 and 0003
+- **WHEN** `tasks.py next` runs
+- **THEN** `ideas` lists 0002 and 0003, every other list is empty and `message` is "backlog done, waiting for new tasks"
+
+#### Scenario: a promoted idea under the Backlog
+- **GIVEN** the Backlog 0001 with idea 0002
+- **WHEN** `update 2 --status planned --type bugfix --repos api`, then `update 2 --status in_progress`, then
+  `update 2 --status abandoned` run
+- **THEN** 0002 keeps parent 0001 and `next` picks it, the start has no `containers_started` or
+  `containers_not_started`, 0001 stays `planned`, and `after_close.parent_complete` is null
 
 ### Requirement: A milestone whose children are all ideas needs planning
 `next` SHALL list a planned milestone with no pending dependencies in `needs_planning` when none of its children
@@ -87,7 +118,8 @@ Refs: task #0076
 ### Requirement: Starting a task starts its containers
 Setting a task `in_progress` (by `update`, or `new` under a parent) SHALL set its `planned` ancestors to
 `in_progress` and list them, nearest first, in `containers_started`. Ancestors in any other status are left
-as they are; `idea` and `blocked` ones are listed in `containers_not_started` so the user decides about them.
+as they are; `idea` and `blocked` ones are listed in `containers_not_started` so the user decides about them. A
+`backlog` ancestor is neither started nor listed.
 Refs: task #0025
 
 #### Scenario: task under a milestone under a roadmap
@@ -179,9 +211,9 @@ change only while the task is an `idea` or `planned`.
 Refs: task #0233
 
 #### Scenario: promote an idea
-- **GIVEN** idea 0001 `some_idea` with no type and no repos
-- **WHEN** `tasks.py update 1 --status planned --repos api --type bugfix` runs
-- **THEN** 0001 has type `bugfix`, repos `svc-api` and branch `bugfix/0001-some-idea`, and `next` can pick it
+- **GIVEN** idea 0002 `some_idea` under the Backlog, with no type and no repos
+- **WHEN** `tasks.py update 2 --status planned --repos api --type bugfix` runs
+- **THEN** 0002 has type `bugfix`, repos `svc-api` and branch `bugfix/0002-some-idea`, and `next` can pick it
 
 #### Scenario: type of started work
 - **GIVEN** task 0001 is `in_progress` with type `feature`
