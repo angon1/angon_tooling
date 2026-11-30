@@ -19,6 +19,8 @@ version.
   (PR #m) is merged: open the PR with --base <base>` (one extra `gh pr view`, task #0237).
 
 ### Changed
+- Guards: env, tmp and tooling share one shell splitter (`angon/guards/shell.py`) instead of three copies; no
+  behavior change (task #0239).
 - Worktree polish from the M10 review (task #0237, ADR 0029):
   - `next`/`after_close`: a worktree root's cap also counts slots still recorded by blocked, done or abandoned tasks
     (`<id> <status> (holds <slot>)`), so `next` no longer offers a task that `worktree add` refuses.

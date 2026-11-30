@@ -12,15 +12,14 @@ Best effort, not a security boundary.
 import json
 import os
 import re
-import shlex
 import sys
+
+from angon.guards.shell import HEREDOC_RE, simple_commands
 
 WRITERS = {"tee", "touch", "rm", "rmdir", "mkdir", "mv", "ln", "chmod", "truncate", "patch", "unlink"}
 COPIERS = {"cp", "rsync", "install"}  # only the destination (last argument) matters
 GIT_MUTATING = {"commit", "push", "reset", "merge", "rebase", "stash", "restore", "clean",
                 "am", "apply", "cherry-pick", "revert", "rm", "mv", "add", "pull", "tag", "branch"}
-OPERATORS = {";", "&&", "||", "|", "&", "(", ")", ";;", "|&"}
-HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2[ \t]*(?=\n|$)", re.S)
 
 
 def message():
@@ -42,23 +41,6 @@ def under(path, roots, cwd):
     full = os.path.normpath(os.path.join(cwd, os.path.expanduser(path)))
     full = os.path.join(os.path.realpath(os.path.dirname(full)), os.path.basename(full))
     return any(full == r or full.startswith(r + os.sep) for r in roots)
-
-
-def commands(command):
-    lex = shlex.shlex(HEREDOC_RE.sub("", command), posix=True, punctuation_chars=";&|()<>")
-    lex.whitespace_split = True
-    lex.commenters = ""
-    try:
-        tokens = list(lex)
-    except ValueError:
-        return []
-    out, cur = [], []
-    for t in tokens:
-        if t in OPERATORS:
-            out, cur = (out + [cur] if cur else out), []
-        else:
-            cur.append(t)
-    return out + [cur] if cur else out
 
 
 BRANCH_WRITE_OPTS = {"-d", "-D", "-m", "-M", "-c", "-C", "-f", "--delete", "--move", "--copy", "--force",
@@ -85,7 +67,7 @@ def git_mutates(rest):
 
 
 def check_bash(command, roots, cwd):
-    for words in commands(command):
+    for words in simple_commands(HEREDOC_RE.sub("", command)) or []:
         for i, w in enumerate(words):
             if w in (">", ">>") and i + 1 < len(words) and under(words[i + 1], roots, cwd):
                 block()
