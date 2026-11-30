@@ -889,6 +889,16 @@ def test_parts_of_one_git_root_are_one_busy_unit(project):
     assert out["parallel"] == ["0003"] and out["held"] == {"0002": "git root mono busy (0001 in progress)"}
 
 
+def test_next_runs_two_tasks_on_a_worktree_repo(project):
+    project.config(components=["core", "tasks"], repos=[{"name": "api", "path": "api", "worktrees": 2}])
+    project.angon("render")
+    for slug in "abc":
+        project.tasks("new", "--slug", slug, "--type", "feature", "--status", "planned", "--repos", "api")
+    out = json.loads(project.tasks("next").stdout)
+    assert out["parallel"] == ["0001", "0002"]
+    assert out["held"] == {"0003": "git root api full (2 worktrees: 0001 picked, 0002 picked)"}
+
+
 MONO = [{"name": n, "path": f"mono/{n}"} for n in ("web", "api")]
 
 

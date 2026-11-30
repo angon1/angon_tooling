@@ -389,6 +389,28 @@ Refs: ADR 0026 · task #0173
 - **GIVEN** both parts with `base_branch: develop`, and `conventions.base_branch: main`
 - **THEN** the config loads
 
+### Requirement: repos[].worktrees opts a git root into parallel tasks
+`repos[].worktrees` SHALL be an integer >= 2 (absent or null: one task at a time). Config load SHALL stop when it is
+anything else, when it is set on a trunk repo (`workflow: "trunk"`), or when repos of one git root carry different
+values (absent counts as a value), naming the repo or the root with each repo's value. It is an `advanced` key in
+`options.json`; no schema change.
+Refs: ADR 0029 · task #0209
+
+#### Scenario: a value below 2
+- **GIVEN** `worktrees: 1` (or `"2"`, `2.0`, `true`)
+- **WHEN** render runs
+- **THEN** it exits 1 with `worktrees must be an integer >= 2`
+
+#### Scenario: a trunk repo
+- **GIVEN** `workflow: "trunk"` and `worktrees: 2`
+- **WHEN** render runs
+- **THEN** it exits 1 naming the repo as a trunk repo that cannot have worktrees
+
+#### Scenario: mixed values per root
+- **GIVEN** parts `mono/web` (`worktrees: 2`) and `mono/api` (none) of git root `mono`
+- **WHEN** render runs
+- **THEN** it exits 1 naming git root `mono` and `mono-web (2), mono-api (none)`; with both at 2 the config loads
+
 ### Requirement: Adopt and the wizard propose monorepo parts
 `discover` SHALL report as subprojects the dirs of a repo with their own project manifest (`package.json`,
 `pyproject.toml`, `requirements.txt`, `setup.py`, `go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle`): first-level

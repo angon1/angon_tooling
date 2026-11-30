@@ -4,6 +4,14 @@ All notable changes to angon_tooling. The format follows [Keep a Changelog](http
 versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
 version.
 
+## [Unreleased]
+
+### Added
+- `repos[].worktrees: N` (int >= 2, ADR 0029): `tasks.py next` runs up to N tasks at once on that git root and holds
+  the next one (`git root <root> full (N worktrees: ...)`); parts of one root share the cap and must carry the same
+  value; not on trunk repos. Repos without the key queue as before. Scheduler only: worktree creation follows in
+  M10, do not set the key yet (task #0209).
+
 ## [0.12.3] - 2026-11-29
 Beta fixes from the feedback log triage (task #0191).
 

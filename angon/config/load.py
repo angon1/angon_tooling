@@ -107,6 +107,7 @@ def load_config(project_dir, path=None, partial=False):
     if not isinstance((cfg.get("openspec") or {}).get("command", "openspec"), str):
         die('openspec.command must be a command string (e.g. "openspec" or "npx -y @fission-ai/openspec@1.14.1")')
     parts(project_dir, cfg)
+    worktrees(cfg)
     close_checks(cfg)
     system_env(cfg)
     env_access(cfg)
@@ -143,6 +144,28 @@ def parts(project_dir, cfg):
             die(f"parts of git root '{root}' have different base branches: "
                 f"{', '.join(f'{name} ({base})' for name, base in named)}; one git repo has one base branch, so "
                 f"set the same repos[].base_branch (or conventions.base_branch) on all of them")
+
+
+def worktrees(cfg):
+    """repos[].worktrees (ADR 0029): an int >= 2, not on a trunk repo, the same on every part of one git root."""
+    for r in cfg["repos"]:
+        n = r.get("worktrees")
+        if n is None:
+            continue
+        if not isinstance(n, int) or n < 2:  # True is 1: rejected too; null = absent
+            die(f"repo '{r['name']}': worktrees must be an integer >= 2 (tasks at once on its git root, each in its "
+                f"own worktree; absent = one at a time)")
+        if r.get("workflow") == "trunk":
+            die(f"repo '{r['name']}': a trunk repo (workflow \"trunk\") works on the base branch and cannot have "
+                f"worktrees")
+    by_root = {}
+    for r in cfg["repos"]:
+        by_root.setdefault(r["git_root"], []).append((r["name"], r.get("worktrees")))
+    for root, named in by_root.items():
+        if len({n for _, n in named}) > 1:
+            die(f"parts of git root '{root}' have different worktrees: "
+                f"{', '.join(f'{name} ({n or 'none'})' for name, n in named)}; set the same repos[].worktrees on all "
+                f"of them")
 
 
 def close_checks(cfg):

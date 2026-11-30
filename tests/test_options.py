@@ -100,6 +100,10 @@ def test_unknown_keys_are_named():
                                                "repos[api].tset_command"]
 
 
+def test_unknown_keys_accept_repos_worktrees():
+    assert options.unknown_keys({"repos": [{"name": "a", "worktrees": 2}]}, REAL) == []
+
+
 SHOP = json.loads((TOOLING / "fixtures/shop/angon.config.json").read_text())
 PLAYGROUND = json.loads((TOOLING / "tests/golden/playground/angon.config.json").read_text())
 
