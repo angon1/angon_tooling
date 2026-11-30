@@ -134,6 +134,17 @@ Refs: task #0026
 - **WHEN** `tasks.py new-batch plan.json` runs
 - **THEN** it exits 1 with `use 1 for a batch ref or "0001" for an existing task` and creates nothing
 
+### Requirement: A batch task's memo Goal is the plan's goal
+A task created by `tasks.py new-batch` SHALL get under `## Goal` of its memo the plan entry's `goal` only; an
+entry without `goal` SHALL get its `description` there. The `description` SHALL stay the one-liner in
+`task.json`.
+Refs: task #0229
+
+#### Scenario: goal and a tag-like description
+- **GIVEN** a plan task with `"description": "[M0 | S | sonnet]"` and `"goal": "Health endpoint and tooling."`
+- **WHEN** `tasks.py new-batch plan.json` runs
+- **THEN** its memo's `## Goal` holds only `Health endpoint and tooling.` and `task.json` keeps the description
+
 ### Requirement: Concurrent writers lose no updates
 The write operations of the library (`new_task`, `new_batch`, `update_task`, used by `tasks.py new`,
 `new-batch` and `update`) SHALL hold an exclusive lock on `tasks/.lock` (POSIX `flock`, freed when the process
