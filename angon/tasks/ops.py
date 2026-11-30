@@ -261,12 +261,14 @@ def new_batch(tasks_root, project_dir, plan):
 
 
 def update_task(tasks_root, project_dir, task, *, status=None, title=None, description=None, branch=None,
-                repos=None, touch=None, parent=None, depends_on=None, external_ref=None, contract=None,
+                repos=None, type=None, touch=None, parent=None, depends_on=None, external_ref=None, contract=None,
                 contract_ref=None, model=None):
     """Change one task. None leaves a field as it is; for parent, external_ref and model "" clears it; repos and
     depends_on replace the list ([] clears it); touch appends paths not yet listed. contract (ids) and
     contract_ref ({id: task id | "base"}) replace the key ([] / {} remove it): a frozen hash is kept and cannot be
-    removed; each referenced task is added to depends_on. status done is refused (close_task);
+    removed; each referenced task is added to depends_on. type is checked as in new_task and can change only while
+    the task is an idea or planned; a repos or type change re-derives a derived (or missing) branch, a branch set by
+    hand stays. status done is refused (close_task);
     abandoned adds after_close (its worktree slot stays: `tasks.py worktree remove`); in_progress starts planned
     ancestors. A repos or branch change that would leave a recorded worktree slot behind is refused (ADR 0029)."""
     with task_lock(tasks_root):
@@ -286,10 +288,21 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
             meta["title"] = title
         cfg = load_config(project_dir)
         old_branch = meta.get("branch")
+        old_derived = derive_branch(meta, cfg)
+        if type is not None and type != meta.get("type"):
+            check_type(cfg, type)
+            if meta.get("status") not in ("idea", "planned"):
+                raise TaskError(f"task {meta['id']} is {meta.get('status')}: its type (and branch) can change only "
+                                "while it is an idea or planned")
+            meta["type"] = type
         if repos is not None:
             meta["repos"] = normalize_repos(cfg, repos)
+        if meta.get("type") in PLANNING_TYPES and meta.get("repos"):
+            raise TaskError(f"a {meta['type']} is a plan container: it has no repos (its tasks do)")
+        if repos is not None or type is not None:
             derived = derive_branch(meta, cfg)
-            meta["branch"] = (meta.get("branch") or derived) if derived else None
+            by_hand = old_branch and old_branch != old_derived
+            meta["branch"] = (old_branch if by_hand else derived) if derived else None
         if branch:
             meta["branch"] = branch
         orphaned = {root: slot for root, slot in (meta.get("worktree") or {}).items()

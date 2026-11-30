@@ -465,6 +465,38 @@ def test_update_repos_replaces_list_derives_branch_and_memo_header(cfg_proj):
     assert "**Repos:** - | **Branch:**  | **Started:**" in cfg_proj.read("tasks/0001_docs_only/memo.md")
 
 
+def test_update_type_and_repos_promote_an_idea(cfg_proj):
+    cfg_proj.tasks("new", "--slug", "some_idea", "--status", "idea")
+    out = json.loads(cfg_proj.tasks("update", "1", "--status", "planned", "--repos", "api", "--type", "bugfix").stdout)
+    assert out["type"] == "bugfix" and out["repos"] == ["svc-api"] and out["branch"] == "bugfix/0001-some-idea"
+    memo = cfg_proj.read("tasks/0001_some_idea/memo.md")
+    assert "**Type:** bugfix | **Repos:** svc-api | **Branch:** bugfix/0001-some-idea |" in memo
+    out = json.loads(cfg_proj.tasks("update", "1", "--type", "feature").stdout)  # a derived branch follows the type
+    assert out["branch"] == "feature/0001-some-idea"
+    cfg_proj.tasks("update", "1", "--branch", "fix/custom")
+    assert json.loads(cfg_proj.tasks("update", "1", "--type", "bugfix").stdout)["branch"] == "fix/custom"
+
+
+@pytest.mark.parametrize("args, error", [
+    (("--type", "chore"), "unknown type 'chore'"),
+    (("--repos", "nope"), "unknown repo(s) ['nope']"),
+    (("--type", "milestone"), "plan container"),
+])
+def test_update_type_and_repos_are_validated(cfg_proj, args, error):
+    cfg_proj.tasks("new", "--slug", "x", "--status", "idea", "--repos", "api")
+    err = cfg_proj.tasks("update", "1", *args, check=False)
+    assert err.returncode == 1 and error in err.stderr
+    meta = json.loads(cfg_proj.read("tasks/0001_x/task.json"))
+    assert meta["type"] is None and meta["repos"] == ["svc-api"]
+
+
+def test_update_type_is_refused_once_work_started(cfg_proj):
+    cfg_proj.tasks("new", "--slug", "x", "--type", "feature", "--repos", "api")
+    err = cfg_proj.tasks("update", "1", "--type", "bugfix", check=False)
+    assert err.returncode == 1 and "in_progress" in err.stderr
+    assert json.loads(cfg_proj.tasks("update", "1", "--type", "feature").stdout)["type"] == "feature"  # unchanged: ok
+
+
 def test_status_page(cfg_proj):
     cfg_proj.tasks("new-batch", plan_file(cfg_proj, ROADMAP))
     cfg_proj.tasks("new-batch", plan_file(cfg_proj, {"parent_id": "2", "tasks": [

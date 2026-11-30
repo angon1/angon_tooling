@@ -10,6 +10,9 @@ version.
 - HUD: a PostToolUse(Bash) hook `pr_cache.py` marks the PR cache due for refresh after `gh pr create` (and `gh pr
   ready|edit|close|reopen`), so a new PR shows on the next status line render instead of after up to 60 s of cache TTL
   plus the harness `refreshInterval` (W13, task #0232).
+- `tasks.py update --type` (with the existing `--repos`): promotes an idea to real work — type and repos set with
+  the checks of `new`, branch derived as `new` does, memo header refreshed; the type changes only while the task is
+  an idea or planned. `update --repos` on a milestone/roadmap is now refused like `new` (task #0233).
 
 ### Changed
 - The `/angon-init` routing row and `.claude/rules/angon-tooling.md` now say once who renders: the skill is
