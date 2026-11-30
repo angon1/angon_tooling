@@ -29,7 +29,7 @@ TOKEN_RE = re.compile(r"[a-z][a-z0-9_.:-]*")
 ASSIGN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 SPLIT_RE = re.compile(r"&&|\|\||;|\|")
 INTERPRETER_RE = re.compile(r"(python|bash|sh|zsh|node|ruby|perl)[0-9.]*")  # the next token is the script
-ANGON_PATHS = (".claude/angon/", "angon_tooling/")
+ANGON_PATHS = (".claude/angon/", "angon_tooling/", "angon-get-fresh-main.sh")  # angon itself and its generated scripts
 STOP_PROGRAMS = frozenset((
     "cd pushd popd ls cat head tail less more grep egrep rg find fd echo printf pwd mkdir rmdir rm mv cp ln touch chmod "
     "chown sed awk sort uniq wc cut tr diff cmp which type command test true false sleep export source env xargs tee "

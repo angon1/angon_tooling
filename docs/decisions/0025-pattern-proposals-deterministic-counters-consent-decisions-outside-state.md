@@ -81,6 +81,8 @@ a file name (`sqlite3 data.db`) or a client name (`make deploy-customer-acme`). 
   `yarn install`): a stoplist of keys;
 - angon's own commands: any command naming `.claude/angon/` or `angon_tooling/`, and the targets of the `ops`
   Makefile (`make up`, `make logs`, ...);
+- calls of angon's own generated scripts are not keys: `angon-get-fresh-main.sh` and `.claude/angon/bin/*`, however
+  they are called (task #0234);
 - a call whose key equals the key of a repo's configured `test_command` or `lint_command` (read from
   `.claude/angon.config.json` at hook time with `json`, as the guards do; no render import), so a narrowed test
   run (`... pytest -q tests/x.py`) is not counted either; the cost: `uv run` is never proposed in a uv repo;

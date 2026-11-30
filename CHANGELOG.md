@@ -23,6 +23,9 @@ version.
   task #0228, task #0247).
 
 ### Fixed
+- patterns: calls of angon's own generated script `angon-get-fresh-main.sh` (run by the `/angon-new-task`
+  pre-flight, `make fresh-main`, `/angon-ops`) are no longer counted as a pattern key, so it is not proposed as a
+  skill; `.claude/angon/bin/*` stays skipped (task #0234).
 - `tasks.py new-batch`: a task's memo `## Goal` is the plan entry's `goal` only; the `description` no longer leads it,
   so a tag-like description (`[M0 | S | model]`) stays the one-liner in `task.json` (W11, task #0229).
 - `tasks.py close`: a passing test/lint check reads `green (tree of <branch> HEAD)`, the tree it validated, instead of
