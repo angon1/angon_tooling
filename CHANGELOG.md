@@ -58,7 +58,8 @@ No schema change and no apply-config migration: `repos[].worktrees` and `repos[]
 project without them works as before. Update the tooling, re-render (`/angon-init --regenerate`), then restart the
 Claude Code session. To run tasks in parallel on a repo or monorepo, set `repos[].worktrees: N` (N >= 2, the same
 value on all parts of a root, not on trunk repos), apply-config, render and restart; the new-task skill then puts
-each task in a slot `worktrees/<root>-<k>/`. Run `make fresh-main` before starting a task that depends on an
+each task in a slot `worktrees/<root>-<k>/`. Finish the tasks in progress on that repo first (or switch its main
+checkout back to the base, then `tasks.py worktree add <id>`): the guard blocks edits in the main checkout. Run `make fresh-main` before starting a task that depends on an
 unmerged one. A repo with its own `base_branch` is now guarded by the git guard and pre-push hook on that branch.
 
 ## [0.12.3] - 2026-11-29

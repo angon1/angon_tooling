@@ -97,7 +97,7 @@ names the opt-in `repos[].parallel: "worktree"`; this ADR replaces that wording.
 - A new top-level `worktrees/` dir in project_dir: `tasks.py cleanup` must never list it (it deletes with
   `shutil.rmtree`); fresh-main prunes stale worktree metadata only.
 - Every working-tree reader goes through `work_path`; a new reader that uses the repo path directly is a bug.
-- `.env.local` is not in a slot: envrun loads env from the configured repo path (to verify in the M10 implementation tasks). Services (`make up`, ops) stay
+- `.env.local` is not in a slot: envrun loads env from the configured repo path (verified in #0211 and the M10 review). Services (`make up`, ops) stay
   on the main checkout.
 - Tests need real git worktree fixtures; the local matrix stays the gate.
 
