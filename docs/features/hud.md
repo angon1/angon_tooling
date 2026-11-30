@@ -145,8 +145,10 @@ status line SHALL start one refresher (whatever the repos of the shown tasks), a
 than 30 s. A repo for which `gh` is missing, fails or prints invalid JSON SHALL have no PRs. Each cached PR SHALL
 carry its base branch, and an open PR whose base is neither the repo's base branch (`repos[].base_branch`, else
 `conventions.base_branch`, else `main`) nor the head of another open PR of the repo (its parent was merged or closed)
-SHALL get status `retarget`.
-Refs: ADR 0012 · task #0067, #0073, #0108
+SHALL get status `retarget`. The flag stays a plain `retarget` (the cache keeps no target): the target and the
+`gh pr edit` command come from `tasks.py pr-state <id>` (`retarget to <base>`, tasks feature "PR state from a
+command"), which also covers a stacked child with no PR yet whose parent PR is merged.
+Refs: ADR 0012 · task #0067, #0073, #0108, #0237
 
 #### Scenario: stale cache
 - **GIVEN** no `prs.json` (with or without a task or its repo)

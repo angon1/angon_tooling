@@ -96,6 +96,21 @@ def test_add_refuses_when_all_slots_are_taken(project):
     assert "worktree" not in meta(project, "2")
 
 
+@pytest.mark.parametrize("status", ["done", "abandoned"])
+def test_add_names_a_finished_task_that_still_records_a_slot(project, status):
+    """Task #0237: not "no task records it" when a done or abandoned task keeps its slot."""
+    for slug in "abc":
+        new(project, slug)
+    add(project, "1")
+    add(project, "2")
+    d = store.find_task(project / "tasks", "1")
+    store.write_meta(d, {**store.read_meta(d), "status": status})
+    with pytest.raises(TaskError) as exc:
+        add(project, "3")
+    assert (f"worktrees/web-1: task 0001 ({status}) still records it (tasks.py worktree remove 0001)"
+            in str(exc.value))
+
+
 def test_add_checks_out_an_existing_branch(project):
     m = new(project)
     run(["git", "-C", str(project / "web"), "branch", m["branch"]])

@@ -445,3 +445,16 @@ def test_worktree_root_keeps_contract_conflicts():
 def test_gate_invalid_registry_is_a_task_error():
     with pytest.raises(TaskError, match="contracts: the registry is invalid"):
         graph.queue(metas(meta("0001", repos=["api"])), cfg={**SHOP, "contracts": {"items": {"type": "x"}}})
+
+
+@pytest.mark.parametrize("status", ["blocked", "done", "abandoned"])
+def test_a_recorded_slot_of_a_task_not_in_progress_counts_against_the_cap(status):
+    """Task #0237: a slot stays taken until `worktree remove`, so `next` never offers a task `worktree add` refuses."""
+    cfg = {"repos": [{"name": "api", "path": "api", "worktrees": 2}]}
+    holder = {**meta("0001", status, repos=["api"]), "worktree": {"api": "worktrees/api-1"}}
+    m = metas(holder, meta("0002", "in_progress", repos=["api"]), meta("0003", repos=["api"]))
+    q = graph.queue(m, cfg=cfg)
+    assert q["parallel"] == [] and q["held"] == {
+        "0003": f"git root api full (2 worktrees: 0002 in progress, 0001 {status} (holds worktrees/api-1))"}
+    del holder["worktree"]
+    assert graph.queue(m, cfg=cfg)["parallel"] == ["0003"]

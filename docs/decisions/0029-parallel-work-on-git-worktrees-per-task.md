@@ -90,6 +90,8 @@ names the opt-in `repos[].parallel: "worktree"`; this ADR replaces that wording.
     targets its start point (the parent's branch), not the base, so its diff shows only the child's work; once the
     parent is merged, the child's PR is retargeted to the base by hand (the HUD and session status flag it
     `retarget`, ADR 0015 Y12-4). Was: "the child's PR targets the base".
+    **Amended 2026-11-30 by task #0237:** `tasks.py pr-state` names the retarget target (`retarget to <base>`, also
+    for a child with no PR yet whose parent's PR is merged), and task branches are created with `--no-track`.
 
 ## Consequences
 - Two tasks on one repo, or on two disjoint parts of one monorepo, run in parallel with no change for repos

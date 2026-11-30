@@ -18,7 +18,7 @@ from angon.overlay import overlay_digest
 from angon.patterns import pattern_lines
 from angon.tasks.current import standing_orders
 from angon.tasks.graph import queue
-from angon.tasks.store import all_meta, load_config, read_meta, root_groups, root_label, task_dirs
+from angon.tasks.store import all_meta, base_branch, load_config, read_meta, root_groups, root_label, task_dirs
 
 
 def git(repo_dir, *args):
@@ -343,6 +343,10 @@ def status(project_dir, session_id=None, source=None):
                   + expected_branch.get(r.get("alias") or r["name"], []) if b and root not in slotted]
         if wanted and branch not in wanted and not trunk:
             note += f" — ⚠ in-progress task expects branch {' or '.join(dict.fromkeys(wanted))}"
+        elif repo.get("worktrees") and head and branch != base_branch(cfg, repo["name"]):  # ADR 0029 decision 3
+            base = base_branch(cfg, repo["name"])
+            note += (f" — ⚠ main checkout of a worktree root is off its base {base} (tasks work in worktrees/; "
+                     f"git -C {root} checkout {base})")
         repo_lines.append(f"  - {label}: {branch}, {note}")
         repo_lines += slot_lines(project_dir, label, slots.get(root, []))
         for r in group:

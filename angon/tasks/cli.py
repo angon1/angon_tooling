@@ -69,8 +69,9 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
   tasks.py show 0002
   tasks.py pr-state 0002          per task repo: current vs task branch, clean/dirty, ahead/behind its upstream (local
                                   refs), and the task branch's PR from gh (number, state, base, url, CI pass/fail/
-                                  pending, `retarget` when an open PR's base is neither the base branch nor an open
-                                  PR's head); plain text to paste into a handoff or memo; exit 0 also without gh
+                                  pending, `retarget to <base>` when an open PR's base is neither the base branch
+                                  nor an open PR's head; a stacked task with no PR yet: whether its parent's PR is
+                                  merged); plain text to paste into a handoff or memo; exit 0 also without gh
   tasks.py list
   tasks.py new-batch plan.json    a parent feature task + planned children in one call (angon-plan-tasks):
            {"source": "materials", "parent": {"slug": ..., "title": ..., "description": ...},

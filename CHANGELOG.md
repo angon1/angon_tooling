@@ -13,8 +13,21 @@ version.
 - `tasks.py update --type` (with the existing `--repos`): promotes an idea to real work — type and repos set with
   the checks of `new`, branch derived as `new` does, memo header refreshed; the type changes only while the task is
   an idea or planned. `update --repos` on a milestone/roadmap is now refused like `new` (task #0233).
+- Session status: the line of a worktree root (`repos[].worktrees`) warns when its main checkout is off its base
+  branch, since ADR 0029 decision 3 holds only while it stays there (task #0237).
+- `tasks.py pr-state`: a stacked task (`start_point`) with no PR yet whose parent's PR is merged gets `; parent <b>
+  (PR #m) is merged: open the PR with --base <base>` (one extra `gh pr view`, task #0237).
 
 ### Changed
+- Worktree polish from the M10 review (task #0237, ADR 0029):
+  - `next`/`after_close`: a worktree root's cap also counts slots still recorded by blocked, done or abandoned tasks
+    (`<id> <status> (holds <slot>)`), so `next` no longer offers a task that `worktree add` refuses.
+  - `worktree add` names a done or abandoned task that still records a slot (`tasks.py worktree remove <id>`) instead
+    of "dir exists, no task records it".
+  - Task branches are created with `--no-track` (`worktree add`, the new-task skill's `git checkout`), so a branch
+    started from `origin/<parent>` no longer tracks the parent.
+  - `pr-state` retarget hint names the target: `— retarget to <base>: gh pr edit <n> --base <base>` (was `—
+    retarget: base is neither <base> nor an open PR's head`).
 - `tasks.py next` (and `after_close`): ready tasks are ordered by how many unfinished tasks wait on them (directly or
   transitively), then by id, so a task that unblocks others is proposed before a lower-id leaf; `parallel` is picked
   in that order and a ready task's `why` ends with `; unblocks N` (task #0235).

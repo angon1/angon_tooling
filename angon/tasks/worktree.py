@@ -69,15 +69,20 @@ def _is_ancestor(path: Path, ref: str, of: str) -> bool:
 
 def free_slot(project_dir: Path, metas: dict, root: str, n: int) -> str:
     """The lowest slot of `root` that no unfinished task records and no path occupies; TaskError naming each slot's
-    holder when all N are taken. Both rules: a stale dir is never adopted, a slot whose dir was deleted by hand is
+    holder when all N are taken (a done or abandoned task that still records its slot: by id, with the remove
+    command). Both rules: a stale dir is never adopted, a slot whose dir was deleted by hand is
     never handed out while a task still records it."""
     holders = {(m.get("worktree") or {}).get(root): m["id"] for m in metas.values()
                if m.get("status") not in FINISHED}
+    finished = {(m.get("worktree") or {}).get(root): m for m in metas.values() if m.get("status") in FINISHED}
     taken = []
     for k in range(1, n + 1):
         slot = slot_dir(root, k)
         if slot in holders:
             taken.append(f"{slot}: task {holders[slot]}")
+        elif (Path(project_dir) / slot).exists() and slot in finished:
+            m = finished[slot]
+            taken.append(f"{slot}: task {m['id']} ({m['status']}) still records it (tasks.py worktree remove {m['id']})")
         elif (Path(project_dir) / slot).exists():
             taken.append(f"{slot}: dir exists, no task records it (git -C {root} worktree list; remove it or "
                          f"git worktree remove)")
@@ -113,8 +118,9 @@ def add(tasks_root: Path, project_dir: Path, task: str) -> dict:
             branch = meta["branch"]
             created = git(project_dir / root, "rev-parse", "--verify", "-q", f"refs/heads/{branch}").returncode != 0
             start = start_point(cfg, meta, repo)
-            proc = git(project_dir / root, "worktree", "add", str(project_dir / slot),
-                       *(("-b", branch, start) if created else (branch,)))
+            proc = git(project_dir / root, "worktree", "add",  # --no-track: never the parent's upstream (#0237)
+                       *(("--no-track", "-b", branch, str(project_dir / slot), start) if created
+                         else (str(project_dir / slot), branch)))
             if proc.returncode:
                 raise TaskError(f"git -C {root} worktree add {slot} failed: {proc.stderr.decode().strip()}"
                                 + ("" if created else f"; if {branch} is checked out in another checkout, switch "

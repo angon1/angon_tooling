@@ -1,6 +1,7 @@
 """W8 stacked start point (ADR 0029 decision 11, task #0200): a task whose `done` dependency's branch is not merged
 into the base starts from that branch, recorded in task.json `start_point`; merged or absent: the base. Real git."""
 import json
+import subprocess
 
 import pytest
 
@@ -133,6 +134,18 @@ def test_worktree_add_starts_from_the_recorded_start_point(project):
     out = worktree.add(project / "tasks", project, child["id"])
     assert out["added"][0]["start"] == dep["branch"]
     assert git(project / "worktrees/web-1", "rev-parse", "HEAD") == git(project / "web", "rev-parse", dep["branch"])
+
+
+def test_worktree_add_from_an_origin_start_point_sets_no_upstream(project):
+    """Task #0237: with default branch.autoSetupMerge the child would track origin/<parent> (push, @{upstream})."""
+    dep = done_dep(project, "a", repo="web")
+    git(project / "web", "remote", "add", "origin", str(project / "web"))
+    git(project / "web", "update-ref", f"refs/remotes/origin/{dep['branch']}", dep["branch"])
+    git(project / "web", "branch", "-qD", dep["branch"])
+    child = new(project, "b", repos=("web",), depends_on=[dep["id"]])
+    assert worktree.add(project / "tasks", project, child["id"])["added"][0]["start"] == f"origin/{dep['branch']}"
+    assert subprocess.run(["git", "-C", str(project / "web"), "config", "--get", f"branch.{child['branch']}.merge"],
+                          capture_output=True).returncode == 1
 
 
 def test_resuming_a_task_whose_branch_exists_keeps_its_start_point(project):
