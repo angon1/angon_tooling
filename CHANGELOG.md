@@ -11,7 +11,8 @@ version.
   user-only, but after its own apply-config or `angon_local/` change the coordinator runs `angon.py render` itself
   (W9, task #0228).
 - "Keep project_dir clean" (`.claude/rules/angon-tasks.md`, used by the new-task close and the handoff): the `tmp/` of
-  a done task is deleted without asking; the user is asked once only about the other candidates (W10, task #0228).
+  a done or abandoned task is deleted without asking; the user is asked once only about the other candidates (W10,
+  task #0228, task #0247).
 
 ### Fixed
 - `tasks.py new-batch`: a task's memo `## Goal` is the plan entry's `goal` only; the `description` no longer leads it,
