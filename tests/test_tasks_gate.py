@@ -237,6 +237,7 @@ def test_test_then_commit_closes(project):
     out = close(project)
     assert out["status"] == "done"
     assert [(r["repo"], r["check"], r["ok"]) for r in out["checks"]] == [("web", "test", True), ("web", "test-paths", True)]
+    assert out["checks"][0]["detail"] == "green (tree of feature/0001-t HEAD)"  # not the pre-commit sha of the run
 
 
 def test_a_later_commit_makes_the_run_stale(project):
