@@ -112,6 +112,11 @@ def build_context(cfg, enabled):
         ctx["repos_table"] = "_No repos yet._"
         ctx["repos_layout"] = "- _(no repos yet)_"
         ctx["specialists_list"] = "- _(no repos yet)_"
+    wt_repos = [repo_alias(r) for r in repos if r.get("worktrees")]
+    ctx["parallel_writers"] = (
+        "Repos can be worked on in parallel, never with two writers in one checkout: a repo with "
+        f"`repos[].worktrees` ({', '.join(wt_repos)}) takes one writer per task slot (`worktrees/<root>-<k>/`, named "
+        "in the brief)." if wt_repos else "Repos can be worked on in parallel, never with two writers in one repo.")
     ctx["openspec_command"] = (cfg.get("openspec") or {}).get("command", "openspec")
     ctx["openspec_repos"] = ", ".join(f"`{r.get('path', r['name'])}/` ({repo_alias(r)})" for r in repos
                                       if r.get("spec") == "openspec") or "_none yet (repos[].spec)_"

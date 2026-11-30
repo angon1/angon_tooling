@@ -119,6 +119,8 @@ table gets no branch: work on its base branch. A task whose repos are all trunk 
 ## 5. Implement
 - Delegate repo work to the right specialist subagent if one exists; otherwise do it directly.
   Different repos can be worked on in parallel.
+- **Worktree:** a task with a `worktree` (`tasks.py show <id>`, or the `worktree add` output): the brief names its
+  slot path (`worktrees/<root>-<k>/`) as where the specialist writes and runs `git -C`, never the main checkout.
 - **Model:** when `tasks.py show <id>` has a `model` (sonnet, opus, haiku), pass it as the Agent tool's `model`
   parameter for the specialist. Without one, the specialist runs on its default.
 - **Contracts** (config `contracts`): a brief for a task with `contract_ref` carries the contract: for
@@ -187,8 +189,10 @@ What you do without asking follows each repo's `git` level ("Git rules" in CLAUD
    with contracts it also runs their checks. Red (exit 1, nothing written): run what it names, fix, close again.
    Pass `--additive <contract> --reason "..."` only for an additive provider source change, and
    `--skip <check> --reason "..."` only when that check cannot apply or run here; `test`, `lint` and
-   `uncommitted` are never skipped. A breaking change needs a new contract task. `abandoned` or `blocked` stay on
-   `update <id> --status ...`; an abandoned task is never closed. The output ends with `after_close`.
+   `uncommitted` are never skipped. A breaking change needs a new contract task. A task with a `worktree`: commit
+   and push first; green close then removes its slots (never forced: a dirty slot refuses close; the branch stays).
+   `abandoned` or `blocked` stay on `update <id> --status ...`; an abandoned task is never closed and keeps its slot
+   (`tasks.py worktree remove <id>` when its work is not wanted). The output ends with `after_close`.
    `after_close.replan` not empty → resolve each task as the "Replan" step of `/angon-next` says; never leave
    one.
 3. **Cleanup:** as "Keep project_dir clean" in .claude/rules/angon-tasks.md says; record the removals in the memo's

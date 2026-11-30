@@ -9,8 +9,7 @@ version.
 ### Added
 - `repos[].worktrees: N` (int >= 2, ADR 0029): `tasks.py next` runs up to N tasks at once on that git root and holds
   the next one (`git root <root> full (N worktrees: ...)`); parts of one root share the cap and must carry the same
-  value; not on trunk repos. Repos without the key queue as before. Scheduler only: worktree creation follows in
-  M10, do not set the key yet (task #0209).
+  value; not on trunk repos. Repos without the key queue as before (task #0209).
 - `tasks.py worktree add <id>`: each git root of an in-progress task with `repos[].worktrees` gets the lowest free
   slot `worktrees/<root>-<k>` with the task branch from the base, recorded in task.json `worktree`; `worktree remove
   <id>` removes it without force (a dirty slot is refused) and keeps the branch. `new`/`show` print `worktree_dirs`,
@@ -19,14 +18,20 @@ version.
 - Test runs, the close gate's `uncommitted` rows and the contract HEAD and `generate`/`codegen` checks read the
   task's worktree slot (`gate.work_path`); the pre-commit gate maps a commit in a linked worktree to its main
   checkout's repo (`git rev-parse --git-common-dir`), which closes the limit "a commit in a linked worktree matches
-  no repo and passes". Reports, status and HUD still read the main checkout: do not set `repos[].worktrees` yet
-  (task #0211).
+  no repo and passes" (task #0211).
 - Render for a `repos[].worktrees` repo: its read-only git and git level permission rules also for each slot
   (`git -C worktrees/<root>-<k>[/<prefix>] ...`, no prompt at the repo's level), the specialist writes and runs git
   in the worktree named in its brief, and the repo rule also covers `worktrees/<root>-*/...`. New file-tool hook
   `worktree_guard.py` (git-guard, registered only with a worktree root): Edit/Write into the main checkout of a
   worktree root is blocked (`..` and symlinks resolved; `<repo>/.env.local` and the hub repo root pass; Bash writes
   are a documented limit). Repos without the key render as before (task #0212).
+- Report headers and the report branch fallback, the session status `Repos:` lines (one per task slot, no
+  `expects branch` for the main checkout of a worktree root), the HUD git lines (`src#1`) and `pr-state` read the
+  task's worktree slot. `tasks.py close` removes the task's slots after the checks pass (never forced: a dirty slot
+  refuses close; the branch stays; `worktree_removed`); an abandoned task keeps its slot (`tasks.py worktree
+  remove`). `tasks.py update` refuses a `--repos`/`--branch` change that would orphan a slot; `cleanup` never lists
+  `worktrees/`; fresh-main runs `git worktree prune`. The `CLAUDE.md` "two writers" line names the worktree repos
+  only when there are any (task #0213).
 
 ## [0.12.3] - 2026-11-29
 Beta fixes from the feedback log triage (task #0191).

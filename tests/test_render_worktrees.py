@@ -63,9 +63,13 @@ def test_the_key_changes_only_its_repo_files(tmp_path):
     keyed = golden.snapshot(keyed_dir)
     changed = {k for k in base.keys() | keyed.keys() if base.get(k) != keyed.get(k)}
     assert changed <= {".claude/angon.config.json", ".claude/settings.json", ".claude/angon/manifest.json",
-                       ".claude/agents/angon-api-specialist.md", ".claude/rules/angon-repo-api.md"}
+                       ".claude/agents/angon-api-specialist.md", ".claude/rules/angon-repo-api.md", "CLAUDE.md"}
     assert {".claude/settings.json", ".claude/agents/angon-api-specialist.md",
-            ".claude/rules/angon-repo-api.md"} <= changed
+            ".claude/rules/angon-repo-api.md", "CLAUDE.md"} <= changed
+    writers = "Repos can be worked on in parallel, never with two writers in one repo."
+    assert writers in base["CLAUDE.md"].decode() and writers not in keyed["CLAUDE.md"].decode()
+    assert ("never with two writers in one checkout: a repo with `repos[].worktrees` (api) takes one writer per task "
+            "slot (`worktrees/<root>-<k>/`, named in the brief)") in keyed["CLAUDE.md"].decode()
     before, after = (json.loads(s[".claude/settings.json"]) for s in (base, keyed))
     for key, rules in before["permissions"].items():
         assert all(rule in after["permissions"][key] for rule in rules)

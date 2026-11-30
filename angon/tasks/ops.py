@@ -8,7 +8,7 @@ import shutil
 from pathlib import Path
 
 from angon.contracts import check, registry
-from angon.tasks import gate
+from angon.tasks import gate, worktree
 from angon.tasks.graph import after_close, ancestors, check_contracts, check_links, queue, work_parents
 from angon.tasks.mapfile import build_map
 from angon.tasks.store import (FINISHED, ID_RE, PLANNING_TYPES, SOURCES, TaskError, all_meta, append_to_section,
@@ -259,7 +259,8 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
     depends_on replace the list ([] clears it); touch appends paths not yet listed. contract (ids) and
     contract_ref ({id: task id | "base"}) replace the key ([] / {} remove it): a frozen hash is kept and cannot be
     removed; each referenced task is added to depends_on. status done is refused (close_task);
-    abandoned adds after_close; in_progress starts planned ancestors."""
+    abandoned adds after_close (its worktree slot stays: `tasks.py worktree remove`); in_progress starts planned
+    ancestors. A repos or branch change that would leave a recorded worktree slot behind is refused (ADR 0029)."""
     with task_lock(tasks_root):
         d = find_task(tasks_root, task)
         meta = read_meta(d)
@@ -276,12 +277,19 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
         if title:
             meta["title"] = title
         cfg = load_config(project_dir)
+        old_branch = meta.get("branch")
         if repos is not None:
             meta["repos"] = normalize_repos(cfg, repos)
             derived = derive_branch(meta, cfg)
             meta["branch"] = (meta.get("branch") or derived) if derived else None
         if branch:
             meta["branch"] = branch
+        orphaned = {root: slot for root, slot in (meta.get("worktree") or {}).items()
+                    if root not in gate.worktree_dirs(cfg, meta) or meta.get("branch") != old_branch}
+        if orphaned:
+            root, slot = next(iter(orphaned.items()))
+            raise TaskError(f"task {meta['id']} has worktree {slot} on {root}: the new repos or branch would leave "
+                            f"it behind; tasks.py worktree remove {meta['id']} first (then worktree add again)")
         if parent is not None:
             meta["parent"] = task_id_of(parent) if parent else None
             if meta["parent"]:
@@ -460,7 +468,8 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
     uncommitted; stored in close_skipped and listed as `skipped`); both need reason. Then a contract task freezes its
     contracts, the task becomes done (`closed`, after_close) and, with contracts, the binding check rewrites the
     state file. Containers: no checks. An abandoned task is refused. The checks run before task_lock is taken: their
-    commands can be slow."""
+    commands can be slow. Green: the task's worktree slots are removed first (worktree.remove, never --force; a
+    dirty slot refuses close and nothing is written; the branch stays; listed as `worktree_removed`, ADR 0029)."""
     if (additive or skip) and not (reason or "").strip():
         raise TaskError("--additive and --skip need --reason")
     d = find_task(tasks_root, task)
@@ -486,6 +495,7 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
         rows = _close_checks(project_dir, cfg, meta, additive, skip, contracts)
     elif additive or skip:
         raise TaskError(f"no checks apply to task {meta['id']}: drop --additive/--skip")
+    removed = worktree.remove(tasks_root, project_dir, task)["removed"] if meta.get("worktree") else []
     with task_lock(tasks_root):
         meta = read_meta(d)
         if contracts:
@@ -508,6 +518,8 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
         out = {**meta, "after_close": after_close(all_meta(tasks_root), cfg, meta)}
     if rows:
         out["checks"] = rows
+    if removed:
+        out["worktree_removed"] = removed
     if skip:
         out["skipped"] = [{"check": name, "reason": reason} for name in skip]
     if contracts:

@@ -97,7 +97,7 @@ def target(tasks_root: Path, cfg: dict, agent_type: str, brief: str = ""):
     """Where a report of agent_type goes: (task dir, file prefix, repo name or None). Any agent (not in SKIP_TYPES)
     whose brief names exactly one in-progress work task dir (`tasks/<dir>`) goes there; other agents go nowhere. A
     specialist (repo by alias) otherwise goes to the in-progress work task with that repo, among several the one whose
-    branch the repo is on. No target: a str naming why (a specialist: shown as a warning) or None (silent)."""
+    own checkout (its worktree slot, else the repo, ADR 0029) is on its branch. No target: a str naming why (a specialist: shown as a warning) or None (silent)."""
     if not agent_type or agent_type in SKIP_TYPES:
         return None
     tasks = in_progress(tasks_root)
@@ -117,12 +117,13 @@ def target(tasks_root: Path, cfg: dict, agent_type: str, brief: str = ""):
         return f"no work task in progress with repo {repo}"
     if len(hits) == 1:
         return hits[0], alias, repo
-    on = _git(tasks_root.parent / (entry.get("path") or repo), "rev-parse", "--abbrev-ref", "HEAD")
-    mine = [d for d, meta in tasks if d in hits and meta.get("branch") == on]
+    from angon.tasks.gate import work_root  # gate imports this module
+    mine = [d for d, meta in tasks if d in hits and meta.get("branch") ==
+            _git(work_root(tasks_root.parent, cfg, meta, repo), "rev-parse", "--abbrev-ref", "HEAD")]
     if len(mine) == 1:
         return mine[0], alias, repo
     return (f"{len(hits)} work tasks in progress with repo {repo} ({', '.join(dir_id(d) for d in hits)}), "
-            f"{len(mine) or 'none'} on its branch {on}")
+            f"{len(mine) or 'none'} on their branch: name the task dir (tasks/<dir>) in the brief")
 
 
 def _git(path: Path, *args) -> str | None:
@@ -216,7 +217,8 @@ def capture(project_dir: Path, event: dict) -> tuple[Path | None, str | None, st
             and header(prev[0][1]).get("agent") == fields[0][1]:
         blocked, prev = prev[0][1], prev[1:]  # the re-stop replaces its blocked report
     if repo:
-        path = project_dir / next((r.get("path") or r["name"] for r in cfg.get("repos", []) if r["name"] == repo))
+        from angon.tasks.gate import work_path  # gate imports this module
+        path = work_path(project_dir, cfg, read_meta(task_dir) or {}, repo)  # the task's slot (ADR 0029)
         head = _git(path, "rev-parse", "HEAD")
         dirty = "?" if (st := _git(path, "status", "--porcelain")) is None else "yes" if st else "no"
         fields += [("repo", repo), ("branch", _git(path, "rev-parse", "--abbrev-ref", "HEAD") or "?"),

@@ -25,7 +25,7 @@ Nothing under `.claude/` is edited by agents — the harness guards it, and ango
   before manual grep sweeps.
 - Delegate self-contained work to subagents with a complete brief. Subagents start cold and cannot spawn
   further subagents, so give them the goal, paths, constraints and the expected output format.
-- Repos can be worked on in parallel, never with two writers in one repo.
+- {{parallel_writers}}
 
 ## Skills — use them, don't improvise
 When a request matches a row below (in any language or wording), invoke that skill instead of doing the work

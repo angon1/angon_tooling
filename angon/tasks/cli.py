@@ -31,7 +31,8 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
             the queue, and `replan`: tasks whose dependency is abandoned or missing;
             --status in_progress also starts planned ancestors, listed in containers_started; idea/blocked
             ancestors stay as they are and are listed in containers_not_started;
-            --contract / --contract-ref replace the key ('' removes it); a frozen contract hash cannot be removed)
+            --contract / --contract-ref replace the key ('' removes it); a frozen contract hash cannot be removed;
+            --repos/--branch that would leave a recorded worktree slot behind are refused: worktree remove first)
   tasks.py test 0002 [--repo api] [--check test|lint|<close_check>]
            runs the repo's configured commands verbatim (default test and lint of every task repo) and records each
            run in task.json (test_runs: repo, check, cmd, head_sha, tree of the working tree, ok, at, env:
@@ -49,7 +50,8 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
            provider source change (agent decision line in the task's decisions.md; breaking never passes); --skip
            a check by name (test-paths, spec, report, generate, codegen, a close_check; never test, lint or
            uncommitted; stored in close_skipped, listed as `skipped`). Green: a contract task freezes its contracts, the task is done (closed, after_close as
-           above), the contracts state file is rewritten
+           above), the contracts state file is rewritten; the task's worktree slots are removed first (never
+           --force: a dirty slot refuses close, nothing written; branch kept; `worktree_removed`, ADR 0029)
   tasks.py commit-gate <repo dir>
            run by the git pre-commit hook (ADR 0019): exit 1 with the reason on stderr when the open task of the
            repo's current branch has no green test (and lint) record at the tree being committed (`git write-tree`);

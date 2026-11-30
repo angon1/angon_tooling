@@ -7,6 +7,8 @@ touched at all and the dirty repos are listed (exit 1). A repo whose base cannot
 and left as it is (exit 1). Empty repos (no commits) and repos without a remote are reported, not errors.
 The base branch is the repo's `base_branch` in the config, else conventions.base_branch, else main.
 Monorepo parts of one git repo are updated once, as one row `<root> (<parts>)` (ADR 0026).
+`git worktree prune` drops the metadata of task worktree slots whose dir is gone (ADR 0029); slots themselves, and
+their uncommitted changes, are never touched: the main checkout stays on the base branch.
 """
 import json
 import subprocess
@@ -76,6 +78,7 @@ def main(argv=None, project_dir=None):
 
     failed = False
     for r, path, base in plan:
+        git(path, "worktree", "prune")  # metadata of task slots whose dir is gone (ADR 0029); live slots untouched
         _, was_on = git(path, "branch", "--show-current")
         code, out = git(path, "checkout", "-q", base)
         if code != 0:
