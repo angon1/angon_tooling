@@ -7,6 +7,9 @@ version.
 ## [Unreleased]
 
 ### Added
+- Core `CLAUDE.md`: with a non-English `language`, "Communication" adds the style rules tried in this project —
+  technical terms stay in English, concise tone with the result first, code as snippets. English renders as before;
+  no config key (task #0241).
 - Session status: a git repo directly in project_dir that the config does not list gets one `Unlisted repo` line
   telling the coordinator to ask the user whether to add it to the config; `layout.keep_in_project_dir` silences it
   (task #0240).

@@ -46,6 +46,18 @@ GIT_LEVEL_TEXT = {  # one entry per GIT_LEVELS; only the levels the repos use re
 }
 
 
+def communication_style(language):
+    """Task #0241: style rules for a user who talks a non-English language; empty for English."""
+    if language.strip().lower() == "english":
+        return ""
+    return (f"\n- Technical terms stay in English inside {language} text, untranslated: branch, commit, merge, hook,"
+            " render.\n"
+            "- Tone: concise and technical. Result first, no long narration: the state and the next decision in a few"
+            " lines.\n"
+            "- Code goes in code blocks: a command, a path list, a config fragment or a diff is a snippet on its own"
+            " lines.\n  A sentence names at most one or two identifiers; more becomes a snippet or a table.")
+
+
 def build_context(cfg, enabled):
     repos = cfg["repos"]
     conv = cfg.get("conventions", {})
@@ -53,6 +65,7 @@ def build_context(cfg, enabled):
         "project_name": cfg["project_name"],
         "project_description": cfg.get("project_description", "").strip() or "_(not described yet)_",
         "language": cfg.get("language", DEFAULT_LANGUAGE),
+        "communication_style": communication_style(cfg.get("language", DEFAULT_LANGUAGE)),
         "base_branch": base_branch(cfg),
         "task_types": " | ".join(conv.get("task_types", ["feature", "bugfix", "hotfix", "analysis"])),
         "commit_format": conv.get("commit_format", DEFAULT_COMMIT_FORMAT),
