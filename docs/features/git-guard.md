@@ -424,8 +424,25 @@ Refs: ADR 0019, ADR 0017, ADR 0029, task #0121, task #0211
 The guard SHALL block every git command whose directory (the cwd after the line's `cd`, or its `-C` path) resolves
 with `realpath` inside `<project_dir>/tasks` or `<project_dir>/notes`, or inside their targets when they are
 symlinks into a hub repo, whatever the subcommand; git on a repo runs from project_dir as `git -C <repo>`. A
-directory L1 cannot resolve passes (ADR 0004).
-Refs: ADR 0004, task #0019
+directory L1 cannot resolve passes (ADR 0004). One exception: a directory that resolves below
+`tasks/<task>/tmp/` (not `tmp/` itself) is a throwaway sandbox, and the guard lets every git command there through
+when the sandbox is a repo of its own (`git rev-parse --show-toplevel` is below `tmp/` too, or there is no repo), and
+always for `git init`. A sandbox dir with no `.git` of its own inside a hub repo stays blocked, except `git init`.
+Refs: ADR 0004, task #0019, task #0238
+
+#### Scenario: a throwaway repo under a task's tmp/
+- **GIVEN** a project whose `tasks/` is a symlink into a hub repo, and `tasks/<task>/tmp/probe` a repo of its own
+  on `main`
+- **WHEN** the agent runs `git -C tasks/<task>/tmp/probe commit -m x`, `cd tasks/<task>/tmp/probe && git commit -m
+  x`, or `git -C tasks/<task>/tmp/<dir> init` (also for a dir with no `.git` yet)
+- **THEN** the guard lets the command through, with no base-branch check
+
+#### Scenario: an escape from tmp/
+- **GIVEN** the same project
+- **WHEN** the agent runs `git -C tasks/<task>/tmp/probe/../.. status`, git through a symlink in `tmp/` that leads
+  into the task dir, `git -C tasks/<task>/tmp init`, or `git commit` in a `tmp/` dir with no `.git` of its own
+  (git would work on the hub repo)
+- **THEN** the guard blocks the command
 
 #### Scenario: git in a task dir
 - **GIVEN** a project whose `tasks/` is a symlink into a hub repo

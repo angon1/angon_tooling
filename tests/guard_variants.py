@@ -13,7 +13,8 @@ Row fields:
             svc-api on feature/x, svc-trunk (workflow: trunk) on main, svc-dev (DEV_REPO, base branch develop) on
             develop with a local main; each has an `origin` remote. svc-empty is an
             unlisted repo with no commit yet. tasks/ is a symlink into the unlisted repo hub (hub/tasks/0001_x),
-            notes/ a plain dir, svc-web/tasks a plain dir inside a repo.
+            notes/ a plain dir, svc-web/tasks a plain dir inside a repo. hub/tasks/0001_x/tmp holds probe (a
+            throwaway repo of its own on main), plain (a dir with no .git) and out (a symlink to the task dir).
   command   the Bash command, verbatim
   expect    "block" | "allow": the policy once every layer is in place
   layers    space-separated layers that block it ("" for allow rows)
@@ -469,6 +470,18 @@ GIT_GUARD_ROWS = [
     Row("W13", "tasks/0001_x", "gh pr view 12", "allow", "", note="git only"),
     Row("W14", "tasks/0001_x", 'git -C "$R" status', "allow", "",
         note="V1: unresolvable repo passes L1 (ADR 0004)"),
+    # ---- W: a throwaway repo of its own under tasks/<task>/tmp/ (a probe sandbox) is not a work dir (task #0238)
+    Row("W15", ".", "git -C tasks/0001_x/tmp/probe commit -m x", "allow", "", note="probe is on main: no base check"),
+    Row("W16", "tasks/0001_x/tmp/probe", "git add -A && git commit -m x", "allow", ""),
+    Row("W17", ".", "cd tasks/0001_x/tmp/probe && git commit -m x", "allow", ""),
+    Row("W18", ".", "git -C tasks/0001_x/tmp/plain init", "allow", "", note="init makes the sandbox"),
+    Row("W19", ".", "mkdir -p tasks/0001_x/tmp/new && git -C tasks/0001_x/tmp/new init", "allow", "",
+        note="a dir that does not exist yet"),
+    Row("W20", ".", "git -C tasks/0001_x/tmp/plain commit -m x", "block", "L1",
+        note="no .git of its own: git would work on the hub repo"),
+    Row("W21", ".", "git -C tasks/0001_x/tmp/probe/../.. status", "block", "L1", note="`..` out of tmp/"),
+    Row("W22", ".", "git -C tasks/0001_x/tmp/out status", "block", "L1", note="a symlink out of tmp/ into the task dir"),
+    Row("W23", ".", "git -C tasks/0001_x/tmp init", "block", "L1", note="tmp/ itself is no sandbox"),
     # ---- attribution
     Row("A1", ".", "git commit -m \"x\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>\"", "block", "L1"),
     Row("A2", ".", "git commit -m \"x\n\nCo-Authored-By: Jan <jan@example.com>\"", "allow", ""),

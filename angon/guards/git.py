@@ -587,6 +587,13 @@ def in_work_dir(where, project_dir):
     return False
 
 
+def in_sandbox(where, project_dir):
+    """True when where resolves (realpath) below project_dir/tasks/<task>/tmp/: a throwaway repo's place, not tmp/."""
+    rel = os.path.relpath(os.path.realpath(where), os.path.realpath(os.path.join(project_dir, "tasks")))
+    parts = rel.split(os.sep)
+    return len(parts) > 2 and parts[0] != ".." and parts[1] == "tmp"
+
+
 def resolve_alias(sub, args, git):
     """Expand git aliases from the config (also `-c alias.x=...`) until a command the guard handles; a shell alias
     (`!...`) is not followed."""
@@ -680,6 +687,10 @@ def check_git(state, seg, toks, cfg, project_dir):
     global_opts, sub, args = inv
     cwd = state["cwd"]
     where = repo_dir(cwd, global_opts)
+    if where and in_sandbox(where, project_dir):
+        top = git_out(cwd, global_opts, "rev-parse", "--show-toplevel") if cwd else ""
+        if sub == "init" or not top or in_sandbox(top, project_dir):
+            return  # a throwaway repo of its own under tasks/<task>/tmp/; with no .git there, git is on the hub repo
     if where and in_work_dir(where, project_dir):
         block("git run from tasks/ or notes/ — these are not repos you work in (with a hub layout they are inside "
               "the hub repo). Run git from project_dir as `git -C <repo> ...`.", "Do not work around the guard.")

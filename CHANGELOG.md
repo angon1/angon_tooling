@@ -45,6 +45,9 @@ version.
   (worktree slots, monorepo parts; a root is trunk only when all its parts are) (task #0236).
 
 ### Fixed
+- git-guard: git in a throwaway repo of its own under `tasks/<task>/tmp/` (a probe sandbox, e.g. `git -C
+  tasks/<task>/tmp/probe init|commit`) is no longer blocked as git in a work dir; `..` and symlink escapes, `tmp/`
+  itself and a `tmp/` dir with no `.git` of its own inside a hub repo stay blocked (W16, task #0238).
 - An empty or non-string `conventions.base_branch` now stops config load (apply-config, render) instead of
   silently meaning `main` (task #0236).
 - patterns: calls of angon's own generated script `angon-get-fresh-main.sh` (run by the `/angon-new-task`
