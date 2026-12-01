@@ -116,6 +116,7 @@ def load_config(project_dir, path=None, partial=False):
     system_env(cfg)
     env_access(cfg)
     layout(cfg)
+    team(cfg)
     models(cfg)
     contracts(cfg)
     claude_md_words_soft_limit(cfg)
@@ -359,6 +360,31 @@ def layout(cfg):
             or Path(page).parts[0] not in WORK_DIRS:
         die("layout.status_page must be a .md path under tasks/, notes/ or docs/")
     return {"home": home, "dirs": dirs, "tracked": tracked, "status_page": page, "keep_in_project_dir": keep}
+
+
+TEAM_BACKENDS = ("git",)  # ADR 0031; the drive backend comes later
+
+
+def team(cfg):
+    """Validated `team` (ADR 0031): the team repo of the shared task layer, {backend, remote, path} with path
+    defaulting to "team"; None when absent. tasks/ and notes/ link into it, so layout.dirs cannot move them."""
+    raw = cfg.get("team")
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        die('team must be a map {"backend": "git", "remote": "<url>", "path": "team"}')
+    if set(raw) - {"backend", "remote", "path"}:
+        die("team: allowed keys are backend, remote, path")
+    if raw.get("backend") not in TEAM_BACKENDS:
+        die(f"team.backend: {raw.get('backend')!r} is not one of {', '.join(TEAM_BACKENDS)}")
+    if not isinstance(raw.get("remote"), str) or not raw["remote"]:
+        die("team.remote must be the team repo's git URL")
+    path = raw.get("path", "team")
+    if not isinstance(path, str) or not path or Path(path).is_absolute() or ".." in Path(path).parts:
+        die("team.path must be a relative path inside project_dir (default team)")
+    if {"tasks", "notes"} & set((cfg.get("layout") or {}).get("dirs") or {}):
+        die("team and layout.dirs tasks/notes cannot be combined: with team, tasks/ and notes/ live in the team repo")
+    return {"backend": raw["backend"], "remote": raw["remote"], "path": path}
 
 
 DB_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,30}$")

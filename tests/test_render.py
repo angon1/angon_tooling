@@ -568,6 +568,40 @@ def test_layout_validation(project):
     assert "is not an env var NAME" in project.angon("render", check=False).stderr
 
 
+def test_team_validation(project):
+    """ADR 0031: `team` is the git team repo of the shared task layer; it cannot share tasks/notes with layout.dirs."""
+    git_repo(project.root / "svc-api")
+    repos = [{"name": "svc-api", "alias": "api"}]
+    ok = {"backend": "git", "remote": "git@example.com:team/tasks.git"}
+    for team, layout, error in (
+            ("git", {}, "team must be a map"),
+            ({**ok, "bogus": 1}, {}, "team: allowed keys"),
+            ({**ok, "backend": "drive"}, {}, "team.backend: 'drive' is not one of git"),
+            ({"backend": "git"}, {}, "team.remote must be"),
+            ({**ok, "remote": ""}, {}, "team.remote must be"),
+            ({**ok, "path": "/abs"}, {}, "team.path must be"),
+            ({**ok, "path": "../t"}, {}, "team.path must be"),
+            ({**ok, "path": 3}, {}, "team.path must be"),
+            (ok, {"home": "api", "dirs": {"tasks": "t"}}, "team and layout.dirs tasks"),
+            (ok, {"home": "api", "dirs": {"notes": "n"}}, "team and layout.dirs tasks")):
+        project.config(components=["core"], repos=repos, team=team, layout=layout)
+        out = project.angon("render", check=False)
+        assert out.returncode == 1 and error in out.stderr, (team, layout, out.stderr)
+    project.config(components=["core"], repos=repos, team={**ok, "path": "shared/team"},
+                   layout={"home": "api", "dirs": {"docs": "d"}})
+    assert project.angon("render").returncode == 0
+
+
+def test_team_key_renders_like_no_team(project):
+    """Until the sync tasks use it, `team` changes no rendered file."""
+    project.config(components=["core", "tasks"], repos=[])
+    project.angon("render")
+    before = {p: project.read(p) for p in ("CLAUDE.md", ".claude/settings.json")}
+    project.config(components=["core", "tasks"], repos=[], team={"backend": "git", "remote": "https://x/t.git"})
+    project.angon("render")
+    assert {p: project.read(p) for p in before} == before
+
+
 def test_default_layout_and_commit_format(project):
     project.config(components=["core", "tasks"], repos=[])
     project.angon("render")
