@@ -499,3 +499,77 @@ def test_a_recorded_slot_of_a_task_not_in_progress_counts_against_the_cap(status
         "0003": f"git root api full (2 worktrees: 0002 in progress, 0001 {status} (holds worktrees/api-1))"}
     del holder["worktree"]
     assert graph.queue(m, cfg=cfg)["parallel"] == ["0003"]
+
+
+# ADR 0031 (task #0264): in a team only my tasks (or unowned ones) hold; other owners' work is shown, not held
+API = {"repos": [{"name": "svc-api", "alias": "api"}, {"name": "svc-web", "alias": "web"}]}
+
+
+def owned(m, owner, **fields):
+    return {**m, "owner": owner, **fields}
+
+
+def test_team_queue_other_owner_does_not_hold_and_is_listed():
+    m = metas(owned(meta("0001", "in_progress", repos=["svc-api"]), "a@x", touched=["svc-api/x.py"]),
+              meta("0002", repos=["svc-api"]))
+    q = graph.queue(m, cfg=API, me="b@x")
+    assert q["parallel"] == ["0002"] and q["held"] == {}
+    assert q["also_in_progress"] == [{"id": "0001", "title": "T0001", "owner": "a", "repos": ["svc-api"],
+                                      "touched": ["svc-api/x.py"]}]
+    assert q["overlaps"] == ["0002 shares repo api with 0001 (a, in progress)"]
+    q = graph.queue(m, cfg=API, me="a@x")
+    assert q["held"] == {"0002": "repo api busy (0001 in progress)"}
+    assert q["also_in_progress"] == [] and q["overlaps"] == []
+    q = graph.queue(m, cfg=API)
+    assert q["held"] == {"0002": "repo api busy (0001 in progress)"}
+    assert "also_in_progress" not in q and "overlaps" not in q
+
+
+def test_team_queue_unowned_in_progress_counts_as_mine():
+    m = metas(meta("0001", "in_progress", repos=["svc-api"]), meta("0002", repos=["svc-api"]))
+    q = graph.queue(m, cfg=API, me="b@x")
+    assert q["held"] == {"0002": "repo api busy (0001 in progress)"} and q["also_in_progress"] == []
+
+
+@pytest.mark.parametrize("status", ["in_progress", "blocked", "done"])
+def test_team_queue_other_owners_slots_never_count(status):
+    """S8 T15: another developer's worktree slots live on their machine."""
+    cfg = {"repos": [{"name": "api", "path": "api", "worktrees": 1}]}
+    holder = owned(meta("0001", status, repos=["api"]), "a@x", worktree={"api": "worktrees/api-1"})
+    m = metas(holder, meta("0002", repos=["api"]))
+    assert graph.queue(m, cfg=cfg, me="b@x")["parallel"] == ["0002"]
+    held = graph.queue(m, cfg=cfg, me="a@x")["held"]
+    assert held["0002"].startswith("git root api full (1 worktrees: 0001 ")
+    blocked = owned(meta("0001", "blocked", repos=["web"]), "a@x", worktree={"mono": "worktrees/mono-1"})
+    q = graph.queue(metas(blocked, meta("0002", repos=["web"])), cfg=MONO3, me="b@x")
+    assert q["parallel"] == ["0002"] and q["held"] == {}
+    q = graph.queue(metas(blocked, meta("0002", repos=["web"])), cfg=MONO3, me="a@x")
+    assert q["held"] == {"0002": "part web busy (0001 blocked)"}
+
+
+def test_team_queue_contract_conflict_holds_across_owners():
+    m = metas(owned(meta("0010", "in_progress", repos=["api"]), "a@x", contract={"items": None}),
+              meta("0004", repos=["web"]))
+    q = graph.queue(m, cfg=SHOP, me="b@x")
+    assert q["held"] == {"0004": "contract items with 0010 (no shared frozen ref)"}
+
+
+def test_team_queue_touched_overlap_exact_and_prefix():
+    m = metas(owned(meta("0001", "in_progress"), "b@x", touched=["api/src/"]),
+              owned(meta("0002", "in_progress"), "a@x", touched=["api/src/x.py"]),
+              owned(meta("0003", "in_progress"), "a@x", touched=["api/srcx"]))
+    assert graph.queue(m, me="b@x")["overlaps"] == ["0001 and 0002 (a) both touch api/src/"]
+    assert graph.queue(m, me="a@x")["overlaps"] == ["0002 and 0001 (b) both touch api/src/"]
+
+
+@pytest.mark.parametrize("me", [None, "b@x"])
+def test_conflict_flag_holds_a_ready_task(me):
+    q = graph.queue(metas(meta("0001") | {"conflict": True}), me=me)
+    assert q["held"] == {"0001": "conflict (tasks.py sync --resolve)"} and q["first"] is None
+
+
+def test_after_close_counts_only_my_running():
+    m = metas(owned(meta("0001", "in_progress", repos=["svc-api"]), "a@x"), meta("0002", repos=["svc-api"]),
+              meta("0003", "done"))
+    assert graph.after_close(m, API, m["0003"], me="b@x")["parallel"] == ["0002"]
+    assert graph.after_close(m, API, m["0003"])["parallel"] == []

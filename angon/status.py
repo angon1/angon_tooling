@@ -18,6 +18,7 @@ from angon.manifest import enabled_components
 from angon.overlay import overlay_digest
 from angon.patterns import pattern_lines
 from angon.tasks.cleanup import layout_names
+from angon.tasks import team
 from angon.tasks.current import standing_orders
 from angon.tasks.graph import queue
 from angon.tasks.store import all_meta, base_branch, load_config, read_meta, root_groups, root_label, task_dirs
@@ -90,7 +91,7 @@ def queue_summary(project_dir):
     metas = all_meta(Path(root))
     cfg = load_config(Path(project_dir))
     alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
-    q = queue(metas, cfg=cfg)
+    q = queue(metas, cfg=cfg, me=team.me(Path(project_dir)))
     lines = []
     replan = q.get("replan") or {}
     if q["ready"] or q["waiting"] or replan:

@@ -25,6 +25,8 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
    - `needs_planning`: milestones without tasks;
    - `ideas`: suggested tasks that are not planned yet (status `idea`).
    - `message`: only on an empty queue (nothing ready, waiting or to plan; ideas aside) or with no tasks at all.
+   - team projects only: `also_in_progress` (other developers' in-progress tasks: they never hold yours) and
+     `overlaps` (warnings: a shared repo or touched path).
 3. Work in progress: for each `in_progress` or `blocked` task, read its `memo.md` (Goal, Progress log) and its
    newest `handoff_*.md`, if there is one. Also the newest `handoff_*.md` in the dir of each milestone in
    `needs_planning` (planning work handed off before the milestone had tasks). Read nothing else of those dirs.
@@ -44,6 +46,8 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
   - Mention how many other tasks are ready and how many are waiting, in one line.
   - `held` with a busy repo or a contract reason: one line each, `NNNN — <reason>`. A contract reason clears
     when the contract task is done and both tasks point at it (or at `base`) with `contract_ref`.
+  - `also_in_progress` (team): one line, "Also in progress: NNNN (owner; repos), …"; each of `overlaps` on its own
+    line, so the user can talk to that developer before starting.
 - **Replan** (if `replan` is not empty), before the queue: one line per task, "NNNN depends on abandoned/missing
   MMMM". Ask the user, for each: remove the dependency (the work is dropped for good) or repoint it to the
   replacement task; then `tasks.py update NNNN --depends-on <new list>`. Never leave one.

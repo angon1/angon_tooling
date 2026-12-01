@@ -449,7 +449,7 @@ def _update(tasks_root, project_dir, task, *, status=None, title=None, descripti
     if not_started:
         out["containers_not_started"] = not_started
     if status in FINISHED:
-        out["after_close"] = after_close(all_meta(tasks_root), load_config(project_dir), meta)
+        out["after_close"] = after_close(all_meta(tasks_root), load_config(project_dir), meta, team.me(project_dir))
     return out
 
 
@@ -597,9 +597,10 @@ def start_ancestors(tasks_root, meta):
 def next_report(tasks_root, project_dir, parent=None):
     """`next`: the first planned work task (most tasks unblocked, then lowest id: graph.unblocks) whose dependencies (own + ancestors') are done and that can
     start now (no busy repo, no contract conflict: graph.queue), plus the queue. Parents and planning items (roadmap, milestone) are never next; a ready milestone without tasks is
-    in needs_planning. parent limits it to that task's descendants."""
+    in needs_planning. parent limits it to that task's descendants. In a team (ADR 0031, task #0264) only my or unowned
+    tasks run; also_in_progress and overlaps show other developers' work."""
     metas = all_meta(tasks_root) if tasks_root.exists() else {}
-    q = queue(metas, task_id_of(parent) if parent else None, load_config(project_dir))
+    q = queue(metas, task_id_of(parent) if parent else None, load_config(project_dir), team.me(project_dir))
     nxt = None
     if q["first"]:
         d = find_task(tasks_root, q["first"])
@@ -607,6 +608,8 @@ def next_report(tasks_root, project_dir, parent=None):
     # ready: dependencies done; parallel: the subset that can start now together (graph.queue); held: why the rest not
     out = {"next": nxt, "ready": q["ready"], "parallel": q["parallel"], "held": q["held"], "waiting": q["waiting"],
            "needs_planning": q["needs_planning"], "ideas": q["ideas"], "replan": q["replan"]}
+    if "also_in_progress" in q:
+        out.update(also_in_progress=q["also_in_progress"], overlaps=q["overlaps"])
     busy = any(m.get("status") in ("in_progress", "blocked") and m.get("type") not in PLANNING_TYPES
                and m["id"] not in work_parents(metas) for m in metas.values())
     if not metas:
@@ -755,7 +758,7 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
                     f.write(f"- {stamp[:10]} Agent decision (tasks.py close --additive {r['contract']}): "
                             f"{r['repo']} {r['detail']}; accepted without a new contract task. Reason: {reason}\n")
         build_map(tasks_root, project_dir)
-        out = {**meta, "after_close": after_close(all_meta(tasks_root), cfg, meta)}
+        out = {**meta, "after_close": after_close(all_meta(tasks_root), cfg, meta, team.me(project_dir))}
     if rows:
         out["checks"] = rows
     if removed:

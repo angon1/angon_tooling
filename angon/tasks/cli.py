@@ -134,7 +134,9 @@ Writers (new, new-batch, update, test, close, worktree, sync, claim, release) ho
                                   (held: {id: reason}), what the rest wait on (waiting),
                                   ready milestones that have no tasks yet (needs_planning), and unfinished tasks
                                   with an abandoned or missing dependency (replan: remove or repoint it); an
-                                  empty queue (none of these; ideas aside) adds message "backlog done, ..."
+                                  empty queue (none of these; ideas aside) adds message "backlog done, ..."; with
+                                  team, only my or unowned tasks hold, plus other owners' in-progress tasks
+                                  (also_in_progress) and warnings (overlaps: shared repo, touched path)
 Planning hierarchy (all in tasks/): roadmap -> milestone -> tasks (blueprint, angon-plan-tasks --roadmap), or
 story/feature parent -> tasks (one big story). roadmap/milestone are plan containers, never "next".
   tasks.py build-map             tasks/tasks_map.json + the human-readable status page (layout.status_page,

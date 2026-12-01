@@ -798,14 +798,17 @@ Refs: task #0235
 ### Requirement: One agent per repo in the queue
 `next` and `after_close` SHALL keep out of `parallel` every ready task that touches a repo of an `in_progress`
 work task (planning containers and parents with work children do not hold repos; tasks without repos are never
-held this way), whatever `--parent` scope is asked. `parallel` is picked in `ready` order ("Ready tasks are ranked by
+held this way), whatever `--parent` scope is asked. With the `team` key (ADR 0031), only `in_progress` work tasks
+owned by the current developer or by nobody hold a repo, git root or part; another owner's task never holds
+(requirement "other developers' work is shown, not held"). `parallel` is picked in `ready` order ("Ready tasks are ranked by
 what they unblock"): a task joins when it shares
 no repo with an earlier pick (tasks without repos share one coordinator slot). Monorepo parts of one git root
 (ADR 0026) count as one repo: a task on another part of a busy or picked root is held, and the reason names the
 root. A git root whose repos set `repos[].worktrees` is exempt from this rule and follows "Worktree roots run up to
 N tasks" (ADR 0029 decision 6). `next` SHALL be the first task of `parallel` (null when it is empty), and `held` SHALL give `{id: reason}` for every other ready task. The session
 status queue line SHALL count them (`, N held (reasons: /angon-next)`).
-Refs: ADR 0013 · ADR 0026 · ADR 0029 · task #0083 · task #0086 · task #0169 · task #0209 · task #0235
+Refs: ADR 0013 · ADR 0026 · ADR 0029 · ADR 0031 · task #0083 · task #0086 · task #0169 · task #0209 · task #0235 ·
+task #0264
 
 #### Scenario: busy repo
 - **GIVEN** task 0003 on api is `in_progress` and the ready tasks 0004 (api, web), 0005 (web), 0006 (web), 0007
@@ -822,6 +825,11 @@ Refs: ADR 0013 · ADR 0026 · ADR 0029 · task #0083 · task #0086 · task #0169
 - **THEN** `parallel` is `["0001", "0003"]` and `held` is `{"0002": "shares git root mono with 0001"}`; with 0001
   `in_progress`, `held` is `{"0002": "git root mono busy (0001 in progress)"}`
 
+#### Scenario: another owner's task does not hold
+- **GIVEN** a team project, task 0001 on api `in_progress` owned by `a@x`, and 0002 ready on api, on B's machine
+- **WHEN** B runs `tasks.py next`
+- **THEN** `next` is 0002 and `held` is `{}`; on A's machine 0002 is held `repo api busy (0001 in progress)`
+
 ### Requirement: Worktree roots run up to N tasks
 For a git root with `repos[].worktrees: N`, `next` and `after_close` SHALL hold a ready task on that root only when
 N tasks (`in_progress` work tasks plus tasks already picked for `parallel`) touch that root, counting as well every
@@ -833,7 +841,9 @@ A shared repo of a plain worktree root (one repo on the root) does not hold a ta
 `worktree` slot on that root lists one of its parts: `part <alias> busy (<id> in progress|blocked)` or
 `shares part <alias> with <id>` (a done or abandoned task with a slot counts against the cap only). Contract
 conflicts (ADR 0013) and the coordinator slot still hold; roots without the key keep the busy rule.
-Refs: ADR 0029 · task #0209 · task #0237 · task #0246
+With the `team` key (ADR 0031), only tasks owned by the current developer or by nobody count against the cap or hold
+a part: another owner's `worktree` record is never read (its slot lives on another machine).
+Refs: ADR 0029 · ADR 0031 · task #0209 · task #0237 · task #0246 · task #0264
 
 #### Scenario: two tasks on one repo
 - **GIVEN** repo api with `worktrees: 2` and the ready tasks 0001, 0002, 0003 on api
@@ -867,6 +877,14 @@ Refs: ADR 0029 · task #0209 · task #0237 · task #0246
 - **WHEN** `tasks.py next` runs
 - **THEN** 0003 is held `git root api full (2 worktrees: 0002 in progress, 0001 blocked (holds worktrees/api-1))`; the
   same for a done or abandoned 0001 that still records the slot, and without the record 0003 is in `parallel`
+
+#### Scenario: another owner's slots never count
+- **GIVEN** a team project, repo web with `worktrees: 2`, A's 0001 `in_progress` recording
+  `worktree: {"svc-web": "worktrees/svc-web-1"}` and A's 0002 `blocked` recording `worktrees/svc-web-2`, both owned by
+  `a@x`, and 0003 ready on web
+- **WHEN** B runs `tasks.py next`
+- **THEN** 0003 is next; on A's machine it is held `git root svc-web full (2 worktrees: 0001 in progress, 0002
+  blocked (holds worktrees/svc-web-2))`
 
 #### Scenario: a repo without the key
 - **GIVEN** the same three tasks on a repo api without `worktrees`
@@ -1257,6 +1275,33 @@ Refs: ADR 0031 · task #0262
 - **GIVEN** task 0001 taken over by B
 - **WHEN** A runs `tasks.py update 0001 --title t`
 - **THEN** it exits 1 with `owned by b`
+
+### Requirement: other developers' work is shown, not held
+With the `team` key (ADR 0031), `tasks.py next` SHALL add `also_in_progress`: `[{id, title, owner, repos, touched}]`
+(owner: the local part of the e-mail) for every `in_progress` work task owned by another developer, and `overlaps`,
+warnings that never hold: `<id> shares repo|part <alias> with <id> (<owner>, in progress)` for a task in `parallel`
+on a repo of such a task, and `<mine> and <theirs> (<owner>) both touch <path>` for my `in_progress` task whose
+`touched` paths equal or contain (as a directory) one of theirs. Contract conflicts (ADR 0013) still hold against every
+owner. A ready task flagged `conflict` SHALL be held `conflict (tasks.py sync --resolve)`. Without the `team` key
+neither key is present.
+Refs: ADR 0031 · task #0264
+
+#### Scenario: B works on the same repo as A's task
+- **GIVEN** task 0001 on api `in_progress` owned by `a@x`, and 0002 ready on api, synced to B
+- **WHEN** B runs `tasks.py next`
+- **THEN** 0002 is next, `also_in_progress` lists 0001 with owner `a`, and `overlaps` is
+  `["0002 shares repo api with 0001 (a, in progress)"]`
+
+#### Scenario: the same touched path
+- **GIVEN** 0001 owned by `a@x` and 0002 owned by `b@x`, both `in_progress` and touching `api/src/x.py`, synced
+- **WHEN** A and B run `tasks.py next`
+- **THEN** A's `overlaps` has `0001 and 0002 (b) both touch api/src/x.py` and B's has
+  `0002 and 0001 (a) both touch api/src/x.py`
+
+#### Scenario: a conflict holds the task
+- **GIVEN** ready task 0001 with `conflict: true`
+- **WHEN** `tasks.py next` runs
+- **THEN** `held` is `{"0001": "conflict (tasks.py sync --resolve)"}` until `tasks.py sync --resolve 0001`
 
 ### Requirement: ids are unique across machines
 With the `team` key (ADR 0031), `tasks.py new` and `tasks.py new-batch` SHALL be a transaction: pull, validate and

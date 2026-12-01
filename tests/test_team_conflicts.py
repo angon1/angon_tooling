@@ -81,7 +81,10 @@ def test_memo_conflict_keeps_both_and_flags_until_resolved(two_machines):  # T10
     assert "memo.md: changed on both sides; kept remote" in log(t, "B")
     t.run("A", "sync")
     assert meta(t, "A")["conflict"] is True
+    held = json.loads(t.run("B", "next").stdout)  # a flagged task is held until resolved (task #0264)
+    assert held["next"] is None and held["held"] == {"0001": "conflict (tasks.py sync --resolve)"}
     assert sync(t, "B", "--resolve", "1") == {"resolved": "0001", "removed": f"{TASK}/.conflicts/"}
+    assert json.loads(t.run("B", "next").stdout)["next"]["id"] == "0001"
     assert "conflict" not in remote_meta(t) and not (t.dir("B") / TASK / ".conflicts").exists()
     again = t.run("B", "sync", "--resolve", "1", check=False)
     assert again.returncode == 1 and "no conflict flag" in again.stderr

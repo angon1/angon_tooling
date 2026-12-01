@@ -84,6 +84,12 @@ def label(owner):
     return owner.split("@")[0]
 
 
+def me(project_dir):
+    """The current developer's owner id (Backend.me, one `git config` call), or None in a solo project."""
+    backend = backend_for(project_dir)
+    return backend.me() if backend else None
+
+
 def other_owner(project_dir, meta):
     """The task's owner when it is another developer than the current one (ADR 0031 decision 5), else None. A task
     without an owner and a solo project (no `team` key) never reach git."""

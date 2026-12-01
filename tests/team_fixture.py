@@ -19,15 +19,15 @@ def bare(root, files=None, branch="main"):
 
 
 class Team:
-    """machines {"A": Project, "B": Project}, each rendered with `team` pointing at `remote`."""
+    """machines {"A": Project, "B": Project}, each rendered with `team` pointing at `remote` (and `repos`)."""
 
-    def __init__(self, root, remote=None):
+    def __init__(self, root, remote=None, repos=()):
         self.root = root
         self.remote = remote or bare(root)
         self.machines = {}
         for name in ("A", "B"):
             p = Project(_mkdir(root / name))
-            p.config(components=["core", "tasks"], repos=[], team={"backend": "git", "remote": str(self.remote)})
+            p.config(components=["core", "tasks"], repos=list(repos), team={"backend": "git", "remote": str(self.remote)})
             p.angon("render")
             run(["git", "-C", str(p.root / "team"), "config", "user.email", f"{name.lower()}@x"])
             run(["git", "-C", str(p.root / "team"), "config", "user.name", name])

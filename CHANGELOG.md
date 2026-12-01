@@ -7,6 +7,11 @@ version.
 ## [Unreleased]
 
 ### Added
+- With `team`, `tasks.py next` (and `after_close`) hold only for tasks owned by you or by nobody: another developer's
+  in-progress task never holds a repo, git root, part or worktree slot (its `worktree` record is not read) and is
+  listed in `also_in_progress` (`id`, `title`, `owner`, `repos`, `touched`); `overlaps` warns of a picked task on
+  its repo and of intersecting `touched` paths. Contract conflicts still hold across owners, and a task flagged
+  `conflict` is held until `tasks.py sync --resolve` (ADR 0031, task #0264).
 - With `team`, only a task's owner writes its task dir: `tasks.py update`, `test`, `close`, `worktree add|remove`
   and `new --insert-before` on another developer's task exit 1 (`owned by <owner>`, with the `claim --take-over`
   hint); the new file-tool hook `owner_guard.py` (tasks, registered only with `team`) blocks Edit/Write into such a

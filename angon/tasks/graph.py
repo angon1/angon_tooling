@@ -1,11 +1,14 @@
 """Queries over the task graph ({id: meta}): ancestors, inherited dependencies, link checks, the queue.
 
 Shapes: queue() -> {first, ready: [{id, title, type, repos, why}], parallel: [id], held: {id: reason},
-waiting: {id: [dep]}, needs_planning: [{id, title}], ideas: [{id, title}], replan: {id: [dep]}}. Nothing here
-reads or writes files.
+waiting: {id: [dep]}, needs_planning: [{id, title}], ideas: [{id, title}], replan: {id: [dep]}}, plus with `me` (a team,
+ADR 0031) also_in_progress: [{id, title, owner, repos, touched}] and overlaps: [line]. Nothing here reads or writes
+files.
 """
 from angon.contracts import registry
 from angon.tasks.store import BACKLOG, FINISHED, PLANNING_TYPES, TaskError, id_key
+from angon.tasks.team import label
+from angon.tasks.team_merge import FLAG
 
 
 def ancestors(metas, tid):
@@ -109,7 +112,7 @@ def readiness(metas, tid, parents=None):
     return ("waiting", pending) if pending else ("ready", [])
 
 
-def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
+def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None, others=(), slots=None):
     """Why a ready task cannot start now, or None: a repo or git root busy with an in-progress work task (running,
     id order; `root`: {repo name: git root}, parts of one root are one busy unit, ADR 0026), a contract conflict
     with one of them (ADR 0013 section 3; only when cfg has `contracts`), or, against the tasks already picked for
@@ -118,7 +121,12 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
     picked tasks touch it (a task on several of its parts takes one slot), counting as well every other task that
     records a slot on it (`worktree`: blocked, done, abandoned; the slot is taken until `worktree remove`). On such a
     root with several parts a part is busy, one task at a time, while a running, picked or blocked task with a slot on
-    the root has it (task #0246)."""
+    the root has it (task #0246). A task flagged `conflict` (ADR 0031) is held first. In a team (task #0264) `others`
+    (other owners' in-progress tasks) hold only by a contract conflict, and `slots` ({id: meta}, default metas: the
+    tasks that are mine or unowned) are the only ones whose `worktree` record counts."""
+    if task.get(FLAG):
+        return "conflict (tasks.py sync --resolve)"
+    slots = metas if slots is None else slots
     name = lambda r: alias.get(r, r)
     root = root or {}
     cap = cap or {}
@@ -131,7 +139,7 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
         if g in cap:
             users = [f"{o['id']} {'in progress' if o in running else 'picked'}" for o in running + picked
                      if g in roots(o)]
-            users += [f"{o['id']} {o.get('status')} (holds {o['worktree'][g]})" for o in metas.values()
+            users += [f"{o['id']} {o.get('status')} (holds {o['worktree'][g]})" for o in slots.values()
                       if o is not task and o not in running and g in (o.get("worktree") or {})]
             if len(users) >= cap[g]:
                 return f"git root {g} full ({cap[g]} worktrees: " + ", ".join(users) + ")"
@@ -141,14 +149,14 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
             return f"{kind(shared[0])} {name(shared[0])} busy ({other['id']} in progress)"
         if same := [g for g in roots(task) if g in roots(other) and g not in cap]:
             return f"git root {same[0]} busy ({other['id']} in progress)"
-    for tid, other in sorted(metas.items(), key=lambda kv: id_key(kv[0])):
+    for tid, other in sorted(slots.items(), key=lambda kv: id_key(kv[0])):
         if other is not task and other.get("status") == "blocked":
             if shared := [r for r in repos if r in other.get("repos", []) and root.get(r, r) in multi
                           and root.get(r, r) in (other.get("worktree") or {})]:
                 return f"part {name(shared[0])} busy ({tid} blocked)"
     gated = bool(cfg.get("contracts"))
     contract = lambda other: registry.conflicts(cfg, task, other, metas) if gated else []
-    for other in running + picked:
+    for other in running + picked + list(others):
         if other in picked:
             shared = [r for r in repos if r in other.get("repos", []) and exclusive(r)]
             if shared:
@@ -162,7 +170,18 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
     return None
 
 
-def queue(metas, scope=None, cfg=None):
+def _touch_overlap(mine, theirs):
+    """The shorter of each pair of paths that are equal or where one is a directory prefix of the other."""
+    out = []
+    for a in mine:
+        for b in theirs:
+            x, y = sorted((a, b), key=lambda p: len(p.rstrip("/")))
+            if y.rstrip("/") == x.rstrip("/") or y.startswith(x.rstrip("/") + "/"):
+                out.append(x)
+    return list(dict.fromkeys(out))
+
+
+def queue(metas, scope=None, cfg=None, me=None):
     """The planning queue (same rules as `next`): every ready task with a one-line reason, ordered by how many tasks
     wait on it (unblocks(), most first) then by id; the parallel set, picked greedily in that order: ready tasks that touch no repo of an in-progress work task (1 agent per repo;
     parts of one git root count as one repo, ADR 0026; a root with repos[].worktrees: N takes up to N tasks,
@@ -170,7 +189,9 @@ def queue(metas, scope=None, cfg=None):
     cfg, have no contract conflict with an in-progress or picked task (ADR 0013 section 3); first = the first
     of that set; held: {id: reason} for every other ready task; what the rest wait on, ready milestones without tasks, ideas (not plannable work yet), and replan:
     unfinished tasks with a dependency that is abandoned or does not exist (never waited on, never unblocked).
-    Each task's state comes from readiness()."""
+    Each task's state comes from readiness(). `me` (a team, ADR 0031, task #0264): only work tasks owned by me or by
+    nobody run; other owners' in-progress work tasks never hold (except a contract conflict) and are listed in
+    also_in_progress; overlaps warns of a picked task on their repo and of intersecting `touched` paths."""
     parents = work_parents(metas)
     cfg = cfg or {}
     alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
@@ -206,25 +227,46 @@ def queue(metas, scope=None, cfg=None):
     for t in ready:
         if n := counts.get(t["id"]):
             t["why"] += f"; unblocks {n}"
-    running = [m for tid, m in sorted(metas.items(), key=lambda kv: id_key(kv[0])) if m.get("status") == "in_progress"
-               and m.get("type") not in PLANNING_TYPES and tid not in parents]
+    mine = lambda m: me is None or not m.get("owner") or m["owner"] == me
+    work = [m for tid, m in sorted(metas.items(), key=lambda kv: id_key(kv[0])) if m.get("status") == "in_progress"
+            and m.get("type") not in PLANNING_TYPES and tid not in parents]
+    running = [m for m in work if mine(m)]
+    others = [m for m in work if not mine(m)]
+    slots = {tid: m for tid, m in metas.items() if mine(m)}
     parallel, held, picked = [], {}, []
     for t in ready:
-        why = held_reason(cfg, metas[t["id"]], running, picked, metas, alias, root, cap)
+        why = held_reason(cfg, metas[t["id"]], running, picked, metas, alias, root, cap, others, slots)
         if why:
             held[t["id"]] = why
         else:
             parallel.append(t["id"])
             picked.append(metas[t["id"]])
     first = parallel[0] if parallel else None
-    return {"first": first, "ready": ready, "parallel": parallel, "held": held, "waiting": waiting,
-            "needs_planning": needs_planning, "ideas": ideas, "replan": replan}
+    out = {"first": first, "ready": ready, "parallel": parallel, "held": held, "waiting": waiting,
+           "needs_planning": needs_planning, "ideas": ideas, "replan": replan}
+    if me is None:
+        return out
+    multi = {g for g in cap if list(root.values()).count(g) > 1}
+    overlaps = []
+    for p in picked:
+        for o in others:
+            if shared := [r for r in p.get("repos", []) if r in o.get("repos", [])]:
+                kind = "part" if root.get(shared[0], shared[0]) in multi else "repo"
+                overlaps.append(f"{p['id']} shares {kind} {alias.get(shared[0], shared[0])} with {o['id']} "
+                                f"({label(o['owner'])}, in progress)")
+    for m in running:
+        for o in others:
+            if paths := _touch_overlap(m.get("touched") or [], o.get("touched") or []):
+                overlaps.append(f"{m['id']} and {o['id']} ({label(o['owner'])}) both touch {', '.join(paths)}")
+    also = [{"id": o["id"], "title": o.get("title"), "owner": label(o["owner"]), "repos": o.get("repos", []),
+             "touched": o.get("touched", [])} for o in others]
+    return {**out, "also_in_progress": also, "overlaps": overlaps}
 
 
-def after_close(metas, cfg, meta):
+def after_close(metas, cfg, meta, me=None):
     """What closing this task unlocks: its parent when every child is finished (the coordinator checks the
     parent's exit criteria and closes it; ideas under it do not count; never the Backlog, ADR 0030), plus the queue
-    (ready/parallel/held/needs_planning) and replan: tasks whose dependency is abandoned or missing."""
+    (ready/parallel/held/needs_planning) and replan: tasks whose dependency is abandoned or missing. `me`: as in queue."""
     out = {"parent_complete": None}
     parent = meta.get("parent")
     if parent and metas.get(parent, {}).get("status") not in FINISHED and metas.get(parent, {}).get("type") != BACKLOG:
@@ -232,6 +274,6 @@ def after_close(metas, cfg, meta):
         if kids and all(m.get("status") in FINISHED for m in kids):
             p = metas[parent]
             out["parent_complete"] = {"id": parent, "title": p.get("title"), "type": p.get("type")}
-    q = queue(metas, cfg=cfg)
+    q = queue(metas, cfg=cfg, me=me)
     out.update(ready=q["ready"], parallel=q["parallel"], held=q["held"], needs_planning=q["needs_planning"], replan=q["replan"])
     return out
