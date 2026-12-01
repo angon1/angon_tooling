@@ -132,3 +132,27 @@ def test_git_guard_base_branch_copy_matches_the_helper(cfg, repo):
     from angon.tasks.store import base_branch
     from angon.guards import git
     assert git.base_branch(cfg, repo) == base_branch(cfg, repo)
+
+
+def test_git_guard_blocks_git_in_the_team_repo(tmp_path):
+    """ADR 0031 (task #0258): only tasks.py runs git in the team repo; a sandbox under a task's tmp/ still passes."""
+    project = Project(tmp_path)
+    remote = tmp_path / "remotes/team.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    project.config(components=["core", "tasks", "git-guard"], team={"backend": "git", "remote": str(remote)})
+    project.angon("render")
+    (tmp_path / "tasks/0001_x").mkdir()
+    git_repo(tmp_path / "tasks/0001_x/tmp/probe", {"a.txt": "x\n"})
+    for cwd, command in ((".", "git -C team status"), (".", "cd team && git log"), ("team", "git add -A"),
+                         (".", "git -C team/tasks/0001_x add -A"), ("tasks/0001_x", "git commit -m x")):
+        proc = run_git_guard(project, cwd, command)
+        assert proc.returncode == 2 and "the team repo team/" in proc.stderr, (cwd, command, proc.stderr)
+    assert run_git_guard(project, ".", "git -C team/tasks/0001_x/tmp/probe commit -m x").returncode == 0
+
+
+def test_git_guard_allows_a_dir_named_team_without_a_team_key(tmp_path):
+    project = Project(tmp_path)
+    git_repo(tmp_path / "team", {"a.txt": "x\n"})
+    project.config(components=["core", "git-guard"])
+    project.angon("render")
+    assert run_git_guard(project, ".", "git -C team status").returncode == 0

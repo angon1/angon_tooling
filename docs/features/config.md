@@ -488,11 +488,14 @@ Refs: ADR 0026 · task #0172
 `team` (opt-in, absent by default) SHALL name the team repo of the shared task layer as
 `{"backend": "git", "remote": "<url>", "path": "team"}`: `backend` one of `git`, `remote` a non-empty git URL,
 `path` a relative path inside project_dir (default `team`). Config load SHALL stop on an unknown key, another
-backend, a missing remote, a non-string, absolute or `..` path, and on `team` together with `layout.dirs` holding
-`tasks` or `notes` (with a team, `tasks/` and `notes/` live in the team repo). `team.backend`, `team.remote` and
-`team.path` are `advanced` entries of `options.json`. The key changes no rendered file yet (later tasks of
-milestone M12 use it).
-Refs: ADR 0031 · task #0257
+backend, a missing remote, a non-string, empty, absolute or `..` path, on `team` together with `layout.dirs` or
+`layout.tracked` holding `tasks` or `notes` (with a team, `tasks/` and `notes/` live in the team repo), on a path
+whose first segment is a name project_dir keeps (`tasks`, `notes`, `docs`, `angon_tooling`, `angon_local`,
+`worktrees`, `CLAUDE.md`, `CLAUDE.local.md`), and on a path that equals, contains or lies inside a repo's path.
+`team` together with `layout.home` is allowed: `docs/` stays in the home repo. `team.backend`, `team.remote` and
+`team.path` are `advanced` entries of `options.json`. What render does with the key: render.md "Requirement: team
+checkout and symlinks".
+Refs: ADR 0031 · task #0257, task #0258
 
 #### Scenario: a valid team key
 - **GIVEN** `"team": {"backend": "git", "remote": "git@example.com:team/tasks.git", "path": "shared/team"}`
@@ -509,8 +512,13 @@ Refs: ADR 0031 · task #0257
 - **WHEN** render runs
 - **THEN** it exits 1 with `team and layout.dirs tasks/notes cannot be combined`
 
+#### Scenario: team.path collides
+- **GIVEN** a valid `team` with path `tasks`, `notes/team`, `worktrees`, `angon_tooling`, a repo's path, a path
+  inside a repo, or a path holding a repo (`box` with a repo at `box/svc-x`), or `"layout": {"tracked": ["notes"]}`
+- **WHEN** render runs
+- **THEN** it exits 1 naming the reserved name, the overlapping repo, or `team and layout.tracked tasks/notes`
+
 #### Scenario: no team key renders unchanged
 - **GIVEN** a config without `team`
 - **WHEN** render runs
-- **THEN** every rendered file equals the render before task #0257 (golden renders unchanged); a config with a valid
-  `team` renders the same `CLAUDE.md` and `settings.json` as one without it
+- **THEN** every rendered file equals the render before task #0257 (golden renders unchanged)

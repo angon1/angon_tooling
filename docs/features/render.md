@@ -403,3 +403,52 @@ Refs: task #0163
 - **GIVEN** that rendered project
 - **WHEN** the dir and the key are removed and render runs
 - **THEN** the skill file is removed (`test_render_after_a_rendered_local_component_was_deleted`)
+
+### Requirement: team checkout and symlinks
+With `team` set (ADR 0031), render SHALL make `<team.path>/` a clone of `team.remote` and `tasks/` and `notes/`
+relative symlinks into it (`team/tasks`, `team/notes`); `docs/` follows `layout.home` or stays a plain dir. Only a
+missing `<team.path>/` is cloned (`git clone`, no prompt, at most 60 s): a failed clone stops render with the git
+error and leaves nothing behind; an empty remote clones as an empty repo. A `<team.path>/` that is not a git repo
+stops render; one whose `origin` differs from `team.remote` gives a warning. Before the clone, render SHALL check
+both links: a real `tasks/` or `notes/` with content, or a link elsewhere, stops render with nothing moved or cloned.
+Render SHALL write the team repo's `.gitignore` (the machine-local files: `tasks/tasks_map.json`, the status page
+when it lies under `tasks/` or `notes/`, `tasks/ROADMAP.html`, `tasks/.lock`, `tasks/.ids/`, `tasks/*/tmp/`,
+`notes/scratch/`, `notes/angon_feedback*.md`, `notes/angon_backup/`, `.conflicts/`, `conflicts.log`) and
+`.gitattributes` (`tasks/*/task.json merge=angon-task`); the merge driver itself is not configured yet, so git merges
+task.json as text. `CLAUDE.md` Layout names the links into the team repo. `tasks.py cleanup` and the session status
+count `<team.path>` as part of the layout, and `angon-get-fresh-main.sh` never touches it (it is no configured repo).
+Without `team` nothing changes.
+Refs: ADR 0031 · task #0258
+
+#### Scenario: first render with an empty team remote
+- **GIVEN** `team` with a bare, empty remote and no `team/`
+- **WHEN** render runs
+- **THEN** `team/` is a clone of it, `tasks` links to `team/tasks` and `notes` to `team/notes`, render prints
+  `clone <remote> -> team/`, the `.gitignore` and `.gitattributes` are written, and `.git/config` has no `merge.*`
+  entry
+
+#### Scenario: re-render makes no network call
+- **GIVEN** that rendered project, and the remote deleted
+- **WHEN** render runs again
+- **THEN** it succeeds with `0 written/updated` and no clone
+
+#### Scenario: a seeded remote
+- **GIVEN** a remote holding `tasks/0001_x/task.json` and `notes/a.md`
+- **WHEN** render runs
+- **THEN** both are readable as `tasks/0001_x/task.json` and `notes/a.md`
+
+#### Scenario: unreachable remote
+- **GIVEN** `team.remote` naming a repo that does not exist
+- **WHEN** render runs
+- **THEN** it exits 1 with `team: cannot clone`, and neither `team/` nor the links exist
+
+#### Scenario: tasks or notes with content
+- **GIVEN** a `notes/` dir holding a file
+- **WHEN** render runs
+- **THEN** it exits 1 with `notes/ is a real dir with content`, the file is still there and nothing was cloned
+
+#### Scenario: team with a layout home
+- **GIVEN** `team` and `"layout": {"home": "docs"}`
+- **WHEN** render runs
+- **THEN** `tasks` and `notes` link into `team/`, `docs` into the home repo, and the home repo gets no ignore
+  warning for `tasks/` or `notes/`

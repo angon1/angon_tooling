@@ -9,7 +9,13 @@ version.
 ### Added
 - Config key `team: {"backend": "git", "remote": "<url>", "path": "team"}` (opt-in) for the shared task layer of a
   team: validated at config load (backend `git` only, a remote, a relative path; not together with `layout.dirs`
-  holding `tasks` or `notes`) and listed in `options.json`. It changes no rendered file yet (ADR 0031, task #0257).
+  holding `tasks` or `notes`) and listed in `options.json` (ADR 0031, task #0257).
+- With `team`, render clones the team repo into `team/` once (no prompt, 60 s limit; a failed clone stops render
+  and leaves nothing), links `tasks/` and `notes/` into it, and writes its `.gitignore` (machine-local files)
+  and `.gitattributes` (`tasks/*/task.json merge=angon-task`; the driver comes later). A `tasks/` or `notes/`
+  with content stops render, nothing is moved. `team.path` may not collide with a work dir, tooling dir or repo,
+  and `team` excludes `layout.tracked` tasks/notes. The git guard blocks agent git in the team repo; cleanup
+  and the session status count it as part of the layout. README Network: the clone row (ADR 0031, task #0258).
 
 ## [0.14.0] - 2026-12-01
 Milestone M11: one-command upgrade, an ideas Backlog, monorepo parts as the unit of parallel work, roadmap milestones

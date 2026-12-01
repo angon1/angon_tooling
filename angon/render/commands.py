@@ -11,7 +11,7 @@ from pathlib import Path
 from angon.config.base import (COMPONENTS_DIR, CONFIG_REL, DRAFT_REL, LOCAL_DIR, MANIFEST_REL, TOOLING_ROOT, WORK_DIRS,
     die, tooling_state, tooling_version)
 from angon.config.discover import repo_claude_warning
-from angon.config.load import claude_md_words_soft_limit, layout, load_config
+from angon.config.load import claude_md_words_soft_limit, layout, load_config, team
 from angon import options
 from angon.overlay import overlay_digest
 from angon.render import overlay
@@ -20,6 +20,7 @@ from angon.render.overlay import (available_components, component_meta, load_opt
     outdated_overrides, rename_warnings, use_local_overlay)
 from angon.render.plan import claude_md_soft_limit_warning, expand_repos, plan_outputs
 from angon.render.state import STATE_REL, prune_state
+from angon.render.team import team_checkout
 
 
 # needed before the first render, so bootstrap installs them (all live in components/core/skills/)
@@ -27,38 +28,36 @@ INIT_SKILLS = ("angon-init", "angon-start", "angon-adopt")
 
 
 def layout_links(cfg, project_dir, dry_run):
-    """Make project_dir/<dir> a symlink into layout.home for tasks/notes/docs (or a plain dir without a home).
-    Never moves content: a non-empty real dir in the way is an error. Returns (actions, warnings)."""
-    lay = layout(cfg)
-    actions, warnings = [], []
-    if not lay["home"]:
-        if not dry_run:
-            for d in ("tasks", "notes"):
-                (project_dir / d).mkdir(exist_ok=True)
-        return actions, warnings
-    repo_path = lay["home"].get("path", lay["home"]["name"])
-    if not (project_dir / repo_path).is_dir():
+    """Make project_dir/<dir> a symlink into its place: tasks/ and notes/ into the team repo (ADR 0031) when `team` is
+    set, else into layout.home like docs/; without either a plain dir. Never moves content: a non-empty real dir or a
+    foreign link in the way stops render before anything changes (also before the team clone). Returns
+    (actions, warnings)."""
+    lay, tm = layout(cfg), team(cfg)
+    repo_path = lay["home"].get("path", lay["home"]["name"]) if lay["home"] else None
+    if repo_path and not (project_dir / repo_path).is_dir():
         die(f"layout.home: the repo {repo_path}/ is missing — clone it first")
+    targets = {d: Path(tm["path"]) / d for d in ("tasks", "notes")} if tm else {}
+    if repo_path:
+        targets = {d: targets.get(d, Path(repo_path) / lay["dirs"][d]) for d in WORK_DIRS}
+    todo = [d for d, target in targets.items() if link_needed(project_dir, d, target)]
+    actions, warnings = team_checkout(tm, lay["status_page"], project_dir, dry_run) if tm else ([], [])
     for d in WORK_DIRS:
-        rel_target = Path(repo_path) / lay["dirs"][d]
         link = project_dir / d
-        if link.is_symlink():
-            if (project_dir / os.readlink(link)).resolve() == (project_dir / rel_target).resolve():
-                continue
-            die(f"{d} is a symlink to {os.readlink(link)}, but layout says {rel_target}; remove the link (it holds "
-                f"no data) and re-render")
-        if link.exists():
-            if link.is_dir() and not any(link.iterdir()):
-                if not dry_run:
-                    link.rmdir()
-            else:
-                die(f"{d}/ is a real dir with content, but layout puts it in {rel_target}/. Move its content there "
-                    f"yourself (nothing is moved automatically), remove {d}/, then re-render")
-        actions.append(f"{d} -> {rel_target}")
+        if d not in targets:
+            if d != "docs" and not dry_run:
+                link.mkdir(exist_ok=True)
+            continue
+        if d not in todo:
+            continue
+        actions.append(f"@ {d} -> {targets[d]} (layout symlink)")
         if not dry_run:
-            (project_dir / rel_target).mkdir(parents=True, exist_ok=True)
-            link.symlink_to(rel_target)
-    for d in WORK_DIRS:
+            if link.is_dir():
+                link.rmdir()  # empty: link_needed refused a dir with content
+            (project_dir / targets[d]).mkdir(parents=True, exist_ok=True)
+            link.symlink_to(targets[d])
+    for d in WORK_DIRS if repo_path else ():
+        if tm and d in ("tasks", "notes"):
+            continue  # it lives in the team repo
         ignored = subprocess.run(["git", "-C", str(project_dir / repo_path), "check-ignore", "-q", lay["dirs"][d]],
                                  capture_output=True).returncode == 0
         if d in lay["tracked"] and ignored:
@@ -67,6 +66,21 @@ def layout_links(cfg, project_dir, dry_run):
             warnings.append(f"{d}/ is private, but {repo_path} does not ignore {lay['dirs'][d]}/: add it to "
                             f"{repo_path}/.gitignore")
     return actions, warnings
+
+
+def link_needed(project_dir, d, target):
+    """True when project_dir/<d> still has to become a link to target; stops render on a foreign link or a real dir
+    with content in the way."""
+    link = project_dir / d
+    if link.is_symlink():
+        if (project_dir / os.readlink(link)).resolve() == (project_dir / target).resolve():
+            return False
+        die(f"{d} is a symlink to {os.readlink(link)}, but layout says {target}; remove the link (it holds "
+            f"no data) and re-render")
+    if link.exists() and not (link.is_dir() and not any(link.iterdir())):
+        die(f"{d}/ is a real dir with content, but layout puts it in {target}/. Move its content there "
+            f"yourself (nothing is moved automatically), remove {d}/, then re-render")
+    return True
 
 
 def remove_generated(project_dir, rel):
@@ -216,7 +230,7 @@ def cmd_render(args):
         print(f"{prefix}state: {len(state_removed)} removed (files no enabled component declares, files older than "
               f"7 days)")
     for link in links:
-        print(f"  @ {link} (layout symlink)")
+        print(f"  {link}")
     for action in hook_actions:
         print(f"  {action}")
     for w in link_warnings + hook_warnings + warnings:
