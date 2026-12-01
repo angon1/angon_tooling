@@ -116,6 +116,19 @@ exit code is render's, else doctor's. `apply-config` is not run (an unreviewed d
 project owner, 2026-12-01, task #0244.
 Refs: task #0244 · `tests/test_upgrade.py`
 
+### Requirement: Upgrade is named where the tooling is out of date
+The session status line `Tooling instance is stale: ... → run render, then restart the session` SHALL add one
+sentence naming `angon.py upgrade` when the manifest records a tooling commit (a git checkout); for a release archive
+the line stays as is. The tooling-guard block message SHALL carry the same sentence (`angon.guards.tooling.UPGRADE_HINT`),
+since a `git pull` in `angon_tooling/` is blocked there.
+Refs: task #0245 · `tests/test_doctor.py`, `tests/test_hooks.py`
+
+#### Scenario: stale git checkout
+- **GIVEN** an instance rendered from a git checkout of angon_tooling that has moved since
+- **WHEN** a session starts
+- **THEN** the stale-instance line says to render and restart, then that a git checkout is updated with
+  `python3 angon_tooling/scripts/angon.py upgrade`; from a release archive it names no upgrade
+
 #### Scenario: newest tag by default
 - **GIVEN** a clean checkout at `v0.1.0` whose origin has `v0.2.0`, `v0.9.0`, `v0.10.0`, `v1.0.0-rc1`
 - **WHEN** the user runs `angon.py upgrade`

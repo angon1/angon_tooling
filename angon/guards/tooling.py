@@ -18,6 +18,9 @@ from angon.guards.shell import HEREDOC_RE, simple_commands
 
 WRITERS = {"tee", "touch", "rm", "rmdir", "mkdir", "mv", "ln", "chmod", "truncate", "patch", "unlink"}
 COPIERS = {"cp", "rsync", "install"}  # only the destination (last argument) matters
+# also the session status stale line (angon.status); a guard imports only its own module (task #0245)
+UPGRADE_HINT = ("A git checkout of angon_tooling is updated with `python3 angon_tooling/scripts/angon.py upgrade` "
+                "(fetch, checkout of the newest release tag, render, doctor).")
 GIT_MUTATING = {"commit", "push", "reset", "merge", "rebase", "stash", "restore", "clean",
                 "am", "apply", "cherry-pick", "revert", "rm", "mv", "add", "pull", "tag", "branch"}
 
@@ -27,7 +30,8 @@ def message():
             "session. Put the project's tooling change in angon_local/ (same layout: "
             "angon_local/components/<component>/..., angon_local/stacks/<name>.md — copy the upstream file there and edit it), then run "
             "`python3 angon_tooling/scripts/angon.py render`; log ideas worth sending upstream in "
-            "notes/angon_feedback.md. (Working on your own fork? Set \"tooling\": {\"editable\": true} in the config.)")
+            "notes/angon_feedback.md. (Working on your own fork? Set \"tooling\": {\"editable\": true} in the config.) "
+            + UPGRADE_HINT)
 
 
 def block():

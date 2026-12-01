@@ -10,8 +10,9 @@ Blocks (exit 2):
     `printenv QA_DB_URL`; under `envrun <repo> --` the names in `<repo>/.env` count too. `docker compose
     config|convert` (also `docker-compose`) prints the resolved values and is blocked unless a names-only flag
     is given. Using one in a command (`curl -H "X-Key: $API_KEY"`) is fine. Prose inside quotes,
-    heredoc bodies, grep/sed patterns and the values of `--exclude`, `--exclude-from`, `--exclude-dir` that merely
-    mention `.env` are not paths and pass (shlex-based; unparseable commands are checked strictly).
+    heredoc bodies, grep/sed patterns and the values of `--exclude` and `--exclude-dir` that merely
+    mention `.env` are not paths and pass (`--exclude-from <file>` reads the file, so its value is checked;
+    shlex-based; unparseable commands are checked strictly).
 Env access modes (ADR 0007): `env.access` (project default) and `repos[].env_access`: `forbidden` (default, all of
 the above), `local` (only a top-level, gitignored `<repo>/.env.local` is open), `allowed` (the repo's env files,
 dumps and names are open). A file takes its repo's mode, a file outside every repo and the process env take the
@@ -188,7 +189,7 @@ def block(reason, hint=None):
 SHELLS = {"sh", "bash", "zsh", "dash"}
 PATTERN_FIRST = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk"}  # first non-option arg is a pattern
 # rsync/tar/grep: the value names files NOT to touch (`--exclude=.env`, `--exclude .env`)
-EXCLUDE_FLAGS = ("--exclude", "--exclude-from", "--exclude-dir")
+EXCLUDE_FLAGS = ("--exclude", "--exclude-dir")  # not --exclude-from: it reads the file it names
 
 
 def env_path_token(token):

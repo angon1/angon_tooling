@@ -6,6 +6,10 @@ version.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-01
+Milestone M11: one-command upgrade, an ideas Backlog, monorepo parts as the unit of parallel work, roadmap milestones
+as a DAG, and the M10 review follow-ups.
+
 ### Added
 - `angon.py upgrade [--ref vX.Y.Z]`: one-command upgrade of a git checkout of angon_tooling — refuses uncommitted
   changes and a release archive, fetches tags, checks out the ref (default: the newest `vX.Y.Z` tag), runs render
@@ -32,6 +36,10 @@ version.
   branch, since ADR 0029 decision 3 holds only while it stays there (task #0237).
 - `tasks.py pr-state`: a stacked task (`start_point`) with no PR yet whose parent's PR is merged gets `; parent <b>
   (PR #m) is merged: open the PR with --base <base>` (one extra `gh pr view`, task #0237).
+- The session status stale-instance line (for a git checkout of angon_tooling) and the tooling-guard block message
+  name `angon.py upgrade` (task #0245).
+- An end-to-end test of `angon.py upgrade` on the real tooling tree: a project rendered at one release tag is
+  upgraded to the next with real render and doctor (task #0245).
 
 ### Changed
 - `tasks.py next` on a `repos[].worktrees` root with monorepo parts runs one task per part: a ready task is held
@@ -75,7 +83,8 @@ version.
 ### Fixed
 - git-guard: git in a throwaway repo of its own under `tasks/<task>/tmp/` (a probe sandbox, e.g. `git -C
   tasks/<task>/tmp/probe init|commit`) is no longer blocked as git in a work dir; `..` and symlink escapes, `tmp/`
-  itself and a `tmp/` dir with no `.git` of its own inside a hub repo stay blocked (W16, task #0238).
+  itself and a `tmp/` dir with no `.git` of its own inside a hub repo stay blocked, and so does a push from the
+  sandbox (`push`, `send-pack`, `http-push`: it has no pre-push hook) (W16, task #0238, task #0245).
 - An empty or non-string `conventions.base_branch` now stops config load (apply-config, render) instead of
   silently meaning `main` (task #0236).
 - patterns: calls of angon's own generated script `angon-get-fresh-main.sh` (run by the `/angon-new-task`
@@ -85,9 +94,26 @@ version.
   so a tag-like description (`[M0 | S | model]`) stays the one-liner in `task.json` (W11, task #0229).
 - `tasks.py close`: a passing test/lint check reads `green (tree of <branch> HEAD)`, the tree it validated, instead of
   `green (run at <sha>)`, whose sha (HEAD at run time, often the pre-commit parent) looked stale (W14, task #0230).
-- env guard: the value of `--exclude`, `--exclude-from` and `--exclude-dir` is no longer taken for an env file
-  path, so `rsync -a --exclude='.env' src/ dst/` and `tar --exclude .env` pass; a real env path in the same
-  command is still blocked (W15, task #0231).
+- env guard: the value of `--exclude` and `--exclude-dir` is no longer taken for an env file path, so `rsync -a
+  --exclude='.env' src/ dst/` and `tar --exclude .env` pass; a real env path in the same command is still blocked,
+  and so is `--exclude-from=.env` (the command reads that file) (W15, task #0231, task #0245).
+
+### Migration from 0.13.0
+No schema change and no apply-config migration.
+- Update: 0.13.0 has no `upgrade` command yet, so this once run `git -C angon_tooling fetch --tags && git -C
+  angon_tooling checkout v0.14.0` (a release archive: README "Updating"), then `python3 angon_tooling/scripts/angon.py
+  render`, `angon.py doctor`, and restart the Claude Code session. From 0.14.0 on: `python3
+  angon_tooling/scripts/angon.py upgrade`.
+- Ideas: a new idea without `--parent` goes under a Backlog task, created on the first one. Existing top-level ideas
+  stay where they are; move them with `tasks.py update <id> --parent <backlog id>` if you want them there.
+- Communication style: with a non-English `language`, `CLAUDE.md` now renders the style rules itself; a copy of them
+  in `CLAUDE.local.md` can go.
+- Behavior change: on a `repos[].worktrees` root with monorepo parts, `next` runs at most one task per part (a second
+  task on a busy part is held); plan parallel tasks on different parts, or split a plain repo's tasks by area.
+- `conventions.base_branch` set to an empty or non-string value now stops config load: set a branch name or remove
+  the key.
+- `tasks.py new`, `show` and `update --status in_progress` print `branch_dirs` as `{dir: start}` (was a list): a
+  script that parses it by hand needs the change.
 
 ## [0.13.0] - 2026-11-30
 Parallel work on git worktrees per task (milestone M10, ADR 0029): several tasks of one repo, or of disjoint parts
