@@ -187,11 +187,11 @@ Refs: ADR 0007, ADR 0008, task #0049, task #0050
 - **THEN** the command passes at once
 
 ### Requirement: Exclude patterns are not paths
-The guard SHALL skip the value of `--exclude`, `--exclude-from` and `--exclude-dir` (written `--exclude=<v>` or
-`--exclude <v>`, any command: rsync, tar, grep), since it names files the command does not touch. Every other
-word of the command is checked as before, so a real env path next to an exclude is still blocked. `--include`
-and other flags are not skipped.
-Refs: task #0231
+The guard SHALL skip the value of `--exclude` and `--exclude-dir` (written `--exclude=<v>` or `--exclude <v>`, any
+command: rsync, tar, grep), since it names files the command does not touch. Every other word of the command is
+checked as before, so a real env path next to an exclude is still blocked. `--exclude-from`, `--include` and other
+flags are not skipped: `--exclude-from <file>` makes the command read that file.
+Refs: task #0231, task #0245 (Opus review R2)
 
 #### Scenario: rsync excluding .env
 - **WHEN** the agent runs `rsync -a --exclude='.env' svc-api/ backup/` or `tar czf x.tgz --exclude .env svc-api`
@@ -200,6 +200,10 @@ Refs: task #0231
 #### Scenario: exclude next to a real env path
 - **WHEN** the agent runs `rsync -a --exclude=.env svc-api/.env.prod host:`
 - **THEN** the hook blocks it
+
+#### Scenario: exclude list read from an env file
+- **WHEN** the agent runs `rsync -a --exclude-from=.env svc-api/ backup/`
+- **THEN** the hook blocks it (rsync reads `.env`)
 
 ## Known limits
 - Application or test output (tracebacks, a settings object's repr) and interpreters printing `os.environ`.
@@ -221,5 +225,5 @@ Refs: task #0231
   `.env` (`.env?`) name no env file and pass; in a `local` repo a glob is closed: name `.env.local` literally.
   A glob whose literal text after `.env` starts an example suffix (`.env.exam*`, but also `.env.s*`, `.env.t*`)
   passes, even though `.env.s*` could hit `.env.staging`.
-- Exclude values are skipped by flag name only, whatever the value holds; short forms (`tar -X <file>`) and
-  `--filter`/`--include` are not skipped and stay blocked when their value names an env file.
+- Exclude values are skipped by flag name only, whatever the value holds; short forms (`tar -X <file>`),
+  `--exclude-from` and `--filter`/`--include` are not skipped and stay blocked when their value names an env file.

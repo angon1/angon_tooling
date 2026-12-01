@@ -83,7 +83,8 @@ as a DAG, and the M10 review follow-ups.
 ### Fixed
 - git-guard: git in a throwaway repo of its own under `tasks/<task>/tmp/` (a probe sandbox, e.g. `git -C
   tasks/<task>/tmp/probe init|commit`) is no longer blocked as git in a work dir; `..` and symlink escapes, `tmp/`
-  itself and a `tmp/` dir with no `.git` of its own inside a hub repo stay blocked (W16, task #0238).
+  itself and a `tmp/` dir with no `.git` of its own inside a hub repo stay blocked, and so does a push from the
+  sandbox (`push`, `send-pack`, `http-push`: it has no pre-push hook) (W16, task #0238, task #0245).
 - An empty or non-string `conventions.base_branch` now stops config load (apply-config, render) instead of
   silently meaning `main` (task #0236).
 - patterns: calls of angon's own generated script `angon-get-fresh-main.sh` (run by the `/angon-new-task`
@@ -93,9 +94,9 @@ as a DAG, and the M10 review follow-ups.
   so a tag-like description (`[M0 | S | model]`) stays the one-liner in `task.json` (W11, task #0229).
 - `tasks.py close`: a passing test/lint check reads `green (tree of <branch> HEAD)`, the tree it validated, instead of
   `green (run at <sha>)`, whose sha (HEAD at run time, often the pre-commit parent) looked stale (W14, task #0230).
-- env guard: the value of `--exclude`, `--exclude-from` and `--exclude-dir` is no longer taken for an env file
-  path, so `rsync -a --exclude='.env' src/ dst/` and `tar --exclude .env` pass; a real env path in the same
-  command is still blocked (W15, task #0231).
+- env guard: the value of `--exclude` and `--exclude-dir` is no longer taken for an env file path, so `rsync -a
+  --exclude='.env' src/ dst/` and `tar --exclude .env` pass; a real env path in the same command is still blocked,
+  and so is `--exclude-from=.env` (the command reads that file) (W15, task #0231, task #0245).
 
 ### Migration from 0.13.0
 No schema change and no apply-config migration.
@@ -111,6 +112,8 @@ No schema change and no apply-config migration.
   task on a busy part is held); plan parallel tasks on different parts, or split a plain repo's tasks by area.
 - `conventions.base_branch` set to an empty or non-string value now stops config load: set a branch name or remove
   the key.
+- `tasks.py new`, `show` and `update --status in_progress` print `branch_dirs` as `{dir: start}` (was a list): a
+  script that parses it by hand needs the change.
 
 ## [0.13.0] - 2026-11-30
 Parallel work on git worktrees per task (milestone M10, ADR 0029): several tasks of one repo, or of disjoint parts

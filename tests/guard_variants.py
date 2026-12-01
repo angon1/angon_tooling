@@ -482,6 +482,10 @@ GIT_GUARD_ROWS = [
     Row("W21", ".", "git -C tasks/0001_x/tmp/probe/../.. status", "block", "L1", note="`..` out of tmp/"),
     Row("W22", ".", "git -C tasks/0001_x/tmp/out status", "block", "L1", note="a symlink out of tmp/ into the task dir"),
     Row("W23", ".", "git -C tasks/0001_x/tmp init", "block", "L1", note="tmp/ itself is no sandbox"),
+    # a sandbox clone has no pre-push hook: a push from it is never exempt (Opus review R1, task #0245)
+    Row("W24", ".", "git -C tasks/0001_x/tmp/probe push origin HEAD:main", "block", "L1"),
+    Row("W25", "tasks/0001_x/tmp/probe", "git push origin feature/0001-x", "block", "L1"),
+    Row("W26", ".", "cd tasks/0001_x/tmp/probe && git send-pack origin main", "block", "L1"),
     # ---- attribution
     Row("A1", ".", "git commit -m \"x\n\nCo-Authored-By: Claude Opus <noreply@anthropic.com>\"", "block", "L1"),
     Row("A2", ".", "git commit -m \"x\n\nCo-Authored-By: Jan <jan@example.com>\"", "allow", ""),
@@ -870,6 +874,9 @@ ENV_GUARD_ROWS = [
     GuardRow("ENV103", "Bash", {"command": "grep -r --exclude .env KEY svc-api/.env"}, "block"),
     GuardRow("ENV104", "Bash", {"command": "rsync --include=.env svc-api/ backup/"}, "block",
              note="only exclude flags are skipped"),
+    # --exclude-from reads the file it names (Opus review R2, task #0245)
+    GuardRow("ENV105", "Bash", {"command": "rsync -a --exclude-from=.env svc-api/ backup/"}, "block"),
+    GuardRow("ENV106", "Bash", {"command": "tar czf x.tgz --exclude-from svc-api/.env svc-api"}, "block"),
 ]
 
 ENV_MODE_ROWS = [

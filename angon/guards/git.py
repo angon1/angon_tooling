@@ -687,14 +687,20 @@ def check_git(state, seg, toks, cfg, project_dir):
     global_opts, sub, args = inv
     cwd = state["cwd"]
     where = repo_dir(cwd, global_opts)
+    git = lambda *a: git_out(cwd, global_opts, *a) if cwd else ""
     if where and in_sandbox(where, project_dir):
-        top = git_out(cwd, global_opts, "rev-parse", "--show-toplevel") if cwd else ""
+        top = git("rev-parse", "--show-toplevel")
         if sub == "init" or not top or in_sandbox(top, project_dir):
-            return  # a throwaway repo of its own under tasks/<task>/tmp/; with no .git there, git is on the hub repo
+            # a throwaway repo of its own under tasks/<task>/tmp/; with no .git there, git is on the hub repo.
+            # It has no pre-push hook, so a push from it is never exempt (Opus review R1, task #0245).
+            if resolve_alias(sub, args, git)[0] in ("push", "send-pack", "http-push"):
+                block("a push from a throwaway repo under tasks/<task>/tmp/ — it has no pre-push hook, and its "
+                      "remote may be a real one. Push from the repo itself (`git -C <repo> push`).",
+                      "Do not work around the guard.")
+            return
     if where and in_work_dir(where, project_dir):
         block("git run from tasks/ or notes/ — these are not repos you work in (with a hub layout they are inside "
               "the hub repo). Run git from project_dir as `git -C <repo> ...`.", "Do not work around the guard.")
-    git = lambda *a: git_out(cwd, global_opts, *a) if cwd else ""
     sub, args = resolve_alias(sub, args, git)
     if sub in ("send-pack", "http-push"):
         block(f"`git {sub}` pushes without the pre-push hook (layer L2) that guards the base branch. Use `git push`.")

@@ -428,7 +428,9 @@ directory L1 cannot resolve passes (ADR 0004). One exception: a directory that r
 `tasks/<task>/tmp/` (not `tmp/` itself) is a throwaway sandbox, and the guard lets every git command there through
 when the sandbox is a repo of its own (`git rev-parse --show-toplevel` is below `tmp/` too, or there is no repo), and
 always for `git init`. A sandbox dir with no `.git` of its own inside a hub repo stays blocked, except `git init`.
-Refs: ADR 0004, task #0019, task #0238
+A push from a sandbox (`push`, `send-pack`, `http-push`, also through an alias) SHALL be blocked: the sandbox repo has
+no pre-push hook, and its remote may be a real one.
+Refs: ADR 0004, task #0019, task #0238, task #0245 (Opus review R1)
 
 #### Scenario: a throwaway repo under a task's tmp/
 - **GIVEN** a project whose `tasks/` is a symlink into a hub repo, and `tasks/<task>/tmp/probe` a repo of its own
@@ -436,6 +438,12 @@ Refs: ADR 0004, task #0019, task #0238
 - **WHEN** the agent runs `git -C tasks/<task>/tmp/probe commit -m x`, `cd tasks/<task>/tmp/probe && git commit -m
   x`, or `git -C tasks/<task>/tmp/<dir> init` (also for a dir with no `.git` yet)
 - **THEN** the guard lets the command through, with no base-branch check
+
+#### Scenario: a push from a sandbox
+- **GIVEN** the same project, `tasks/<task>/tmp/probe` a clone of a real remote
+- **WHEN** the agent runs `git -C tasks/<task>/tmp/probe push origin HEAD:main`, `git push` with cwd in it, or `git
+  send-pack` there
+- **THEN** the guard blocks the command
 
 #### Scenario: an escape from tmp/
 - **GIVEN** the same project
