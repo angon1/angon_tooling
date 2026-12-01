@@ -2,18 +2,57 @@
 client (OneDrive, Google Drive, Dropbox) keeps in sync. tasks.py never syncs it: pull and publish do nothing, and a
 claim is best effort. A claim creates `<task dir>/claim.lock` exclusively ({owner, host, at}), waits SETTLE seconds
 for the client, re-reads the lock with the client's conflict copies (`claim*.lock`) and holds for the earliest lock
-(`at`, then owner). The owner id is the global `git config user.email` (there is no clone with its own config)."""
+(`at`, then owner). The owner id is the global `git config user.email` (there is no clone with its own config).
+
+Every sync point (pull) and `sync --repair` scan the task dirs and notes/ for the client's conflict copies (task
+#0268) and resolve them by the git side's rules (ADR 0031 decision 8): a task.json copy is merged by the field rules
+(team_merge, C3), any other copy is moved to `<dir>/.conflicts/<UTC>-<host>/` under the original name (C4), several
+claim locks keep the earliest as `claim.lock` and its owner (C1); two task dirs with one local id (tasks/.ids
+reservations are per machine) keep the one created first and renumber the other. Each case flags the task and logs to
+tasks/conflicts.log. Copies of machine-local files (render/team.py LOCAL_ONLY) and the top-level tasks/ files (derived)
+are never scanned."""
 import json
 import os
+import re
 import subprocess
 import time
 from datetime import datetime, timezone
+from fnmatch import fnmatch
+from pathlib import Path
 
-from angon.tasks.store import TaskError, find_task, task_lock
-from angon.tasks.team import Backend, TeamError, host, label, transaction
+from angon.render.team import LOCAL_ONLY
+from angon.tasks.store import (TaskError, dir_id, find_task, read_meta, taken_ids, task_dirs, task_lock, ticket_of,
+                               write_meta)
+from angon.tasks.team import Backend, TeamError, host, label, log_conflict, stamp, transaction
+from angon.tasks.team_merge import FLAG, merge_task_json
 
 LOCK = "claim.lock"  # the claim lock in a task dir; the client's copies of it match claim*.lock
 SETTLE = 15  # seconds a claim waits for the sync client before it re-reads the lock
+COPY_STEMS = (re.compile(r"(.+) \(\d+\)"),  # Google Drive: `x (1).ext`
+              re.compile(r"(.+) \([^()]*conflicted copy[^()]*\)"))  # Dropbox: `x (host's conflicted copy <date>).ext`
+COPY_HOST = re.compile(r"[A-Z0-9][A-Z0-9-]*")  # OneDrive: `x-<HOST>.ext` (Windows computer names are upper case)
+COPY_RULE = "changed on two machines (sync-client copy)"
+
+
+def copy_of(name, names):
+    """The file name that `name` is a sync client's conflict copy of, when that file is in `names`; else None."""
+    suffix = Path(name).suffix
+    stem = name[:len(name) - len(suffix)]
+    stems = [m.group(1) for r in COPY_STEMS if (m := r.fullmatch(stem))]
+    stems += [stem[:i] for i, c in enumerate(stem) if c == "-" and i and COPY_HOST.fullmatch(stem[i + 1:])]
+    return next((s + suffix for s in stems if s + suffix in names), None)
+
+
+def local_only(rel):
+    """True for a path (relative to the team dir) of a machine-local file (render/team.py LOCAL_ONLY)."""
+    for pattern in LOCAL_ONLY:
+        pat = pattern.rstrip("/")
+        if "/" not in pat:
+            if any(fnmatch(part, pat) for part in rel.split("/")):
+                return True
+        elif fnmatch(rel, pat) or fnmatch(rel, pat + "/*"):
+            return True
+    return False
 
 
 class DriveBackend(Backend):
@@ -24,7 +63,7 @@ class DriveBackend(Backend):
         self.last_pull = None
 
     def pull(self, what="checkpoint"):
-        self.last_pull = {"pulled": 0, "changed": [], "conflicts": []}
+        self.last_pull = {"pulled": 0, "changed": [], "conflicts": self.scan()}
         return self.last_pull
 
     def publish(self, what):
@@ -46,7 +85,138 @@ class DriveBackend(Backend):
         return None  # one copy of the files: nothing to restore
 
     def repair(self):
-        return []
+        return [f"{e['path']}: {e['rule']}" for e in self.scan()]
+
+    # -- the conflict-copy scanner (task #0268) ----------------------------------------------------------------
+    def scan(self):
+        """Resolve duplicate ids, then the client's conflict copies in every task dir and in notes/; returns
+        [{path, rule, kept, copy}] like the git backend's pull. Runs under task_lock; a second run returns []."""
+        tasks = self.dir / "tasks"
+        out = self.dedupe_ids(tasks) if tasks.is_dir() else []
+        for d in task_dirs(tasks) if tasks.is_dir() else []:
+            out += self.resolve_copies(d, task=True)
+        if (self.dir / "notes").is_dir():
+            out += self.resolve_copies(self.dir / "notes", task=False)
+        return out
+
+    def rel(self, path):
+        return path.relative_to(self.dir).as_posix()
+
+    def copies(self, base, task):
+        """[(copy, original)] under `base`, machine-local files and claim locks (settle_locks) left out."""
+        out = []
+        for p in sorted(base.rglob("*")):
+            if not p.is_file() or local_only(self.rel(p)) or (task and p.parent == base and
+                                                             fnmatch(p.name, "claim*.lock")):
+                continue
+            original = copy_of(p.name, {q.name for q in p.parent.iterdir()})
+            if original and original != p.name:
+                out.append((p, p.with_name(original)))
+        return out
+
+    def aside(self, base, when, copy, original):
+        """Move `copy` to base/.conflicts/<when>/ under the original's path (the copy's own name when taken)."""
+        dest = base / ".conflicts" / when / original.relative_to(base)
+        if dest.exists():
+            dest = dest.with_name(copy.name)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        copy.replace(dest)
+        return self.rel(dest)
+
+    def resolve_copies(self, base, task):
+        """Resolve the copies under `base` (a task dir or notes/): task.json merged (C3), others set aside (C4), the
+        claim locks settled (C1); the task is flagged once."""
+        when, out = f"{stamp()}-{host()}", []
+        meta = read_meta(base) if task else None
+        for copy, original in self.copies(base, task):
+            path = self.rel(original)
+            if task and original == base / "task.json":
+                try:
+                    other = json.loads(copy.read_text())
+                except (OSError, ValueError):
+                    other = None
+                if isinstance(other, dict):
+                    meta, losses = merge_task_json({}, meta or {}, other, self.me())
+                    for field, kept, lost in losses:
+                        log_conflict(self.tasks_root, path, f"{field} {COPY_RULE}", kept, lost)
+                    out.append({"path": path, "rule": COPY_RULE, "kept": "merged",
+                                "copy": self.aside(base, when, copy, original)})
+                    continue
+            kept = self.aside(base, when, copy, original)
+            log_conflict(self.tasks_root, path, COPY_RULE, "the plain file", kept)
+            out.append({"path": path, "rule": COPY_RULE, "kept": "the plain file", "copy": kept})
+        owner = self.settle_locks(base, when, out) if task else None
+        if out and meta is not None:
+            meta[FLAG] = True
+            if owner:
+                meta["owner"] = owner
+            write_meta(base, meta)
+        return out
+
+    def settle_locks(self, d, when, out):
+        """Several claim locks (C1): keep the earliest as claim.lock, set the others aside; returns the holder's
+        owner when another owner's lock was set aside (the task's owner follows the lock), else None."""
+        locks = self.locks(d)
+        if len(locks) < 2:
+            return None
+        held = min(locks, key=lambda p: (locks[p]["at"], locks[p]["owner"]))
+        owner = locks[held]["owner"]
+        lost = sorted({lock["owner"] for p, lock in locks.items() if p != held})
+        copy = None
+        for p in locks:
+            if p != held:
+                copy = self.aside(d, when, p, d / LOCK)
+        if held.name != LOCK:
+            held.replace(d / LOCK)
+        rule = "claimed on two machines (sync-client copy)"
+        log_conflict(self.tasks_root, self.rel(d / LOCK), rule, owner, ", ".join(lost))
+        out.append({"path": self.rel(d / LOCK), "rule": rule, "kept": owner, "copy": copy})
+        return owner if lost != [owner] else None
+
+    def dedupe_ids(self, tasks):
+        """Task dirs that share an id (each machine reserves ids in its own tasks/.ids): the one created first (then
+        by dir name) keeps it, the others get the next free local id, flagged. A ticket-scheme duplicate is flagged,
+        not renumbered (the ticket is the id). References to the id keep meaning the kept task."""
+        groups, out = {}, []
+        for d in task_dirs(tasks):
+            groups.setdefault(dir_id(d), []).append(d)
+        for tid, dirs in groups.items():
+            metas = {d: read_meta(d) for d in dirs}
+            if len(dirs) < 2 or None in metas.values():  # a task.json still on its way
+                continue
+            first, *later = sorted(dirs, key=lambda d: (metas[d].get("created", ""), d.name))
+            for d in later:
+                meta = metas[d]
+                if "-" in tid or ticket_of(meta):
+                    if not meta.get(FLAG):
+                        meta[FLAG] = True
+                        write_meta(d, meta)
+                        log_conflict(self.tasks_root, self.rel(d), f"duplicate ticket id {tid}", self.rel(first),
+                                     "nothing: flagged, not renumbered")
+                        out.append({"path": self.rel(d), "rule": f"duplicate ticket id {tid}", "kept": self.rel(d),
+                                    "copy": None})
+                    continue
+                new = self.free_id(tasks)
+                dest = tasks / f"{new}_{d.name.split('_', 1)[1]}"
+                d.rename(dest)
+                (tasks / ".ids" / new).mkdir(parents=True, exist_ok=True)
+                meta.update(id=new, **{FLAG: True})
+                write_meta(dest, meta)
+                rule = f"duplicate id {tid}: renumbered to {new}; references to {tid} mean {self.rel(first)}"
+                log_conflict(self.tasks_root, self.rel(d), rule, self.rel(first), self.rel(dest))
+                out.append({"path": self.rel(d), "rule": rule, "kept": self.rel(dest), "copy": None})
+        return out
+
+    @staticmethod
+    def free_id(tasks):
+        """The next local id after the highest local task dir (not tasks/.ids, so machines repairing at once pick
+        the same one), skipping taken ids."""
+        numbers = [int(dir_id(d)) for d in task_dirs(tasks)
+                   if "-" not in dir_id(d) and not ticket_of(read_meta(d) or {})]
+        n, taken = max(numbers, default=0) + 1, taken_ids(tasks)
+        while f"{n:04d}" in taken:
+            n += 1
+        return f"{n:04d}"
 
     def me(self):
         email = subprocess.run(["git", "config", "--global", "user.email"], capture_output=True,

@@ -85,7 +85,15 @@ in UTC with microseconds), waits `SETTLE` (15 s) for the client, then re-reads t
 copies of it (`claim*.lock`): the earliest `at` (then owner) holds on every machine, whichever version the client
 kept under the plain name. A loser removes its own lock; `release` removes the lock; `--take-over` replaces it. The
 owner id is the global `git config user.email`. The derived files (`tasks_map.json`, the status page, `.lock`,
-`.ids/`, `tmp/`) sync through the drive as well; the conflict-copy scanner and duplicate-id repair are task #0268.
+`.ids/`, `tmp/`) sync through the drive as well. Every sync point (`pull`) and `sync --repair` run the conflict-copy
+scanner (task #0268): a file named as a client's copy (`x (1).ext`, `x-<HOST>.ext`, `x (… conflicted copy …).ext`) of
+a file next to it, in a task dir or `notes/` and not machine-local (`LOCAL_ONLY`; the top-level `tasks/` files are
+never scanned), is the other side of a conflict under the git backend's rules: a task.json copy is merged by
+`team_merge` (C3), any other copy is moved to `<dir>/.conflicts/<UTC>-<host>/` (C4), several claim locks keep the
+earliest as `claim.lock` and the task's owner follows it (C1). Task dirs sharing a local id (`tasks/.ids` is per
+machine) keep the one created first; the others get the next id after the highest task dir, so two machines
+repairing at once pick the same one. Every case flags the task and logs to `conflicts.log`; scans on two machines at
+once converge on the next scan (best effort).
 
 ## Key decisions
 - [0001 Three layers of base branch protection](decisions/0001-three-layers-of-base-branch-protection.md)

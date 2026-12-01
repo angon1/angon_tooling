@@ -157,7 +157,7 @@ def test_a_failed_claim_removes_its_lock(drive, monkeypatch):
 
 def test_claims_the_client_does_not_meet_both_succeed(drive, monkeypatch):
     """The documented limit: no sync inside either window, both claims stand; the client then leaves a copy and the
-    earliest lock is the holder (detection is task #0268)."""
+    earliest lock is the holder (the next sync point resolves it: test_team_drive_scan.py, task #0268)."""
     planned(drive)
     waits(monkeypatch)
     assert claim(drive, "B")["owner"] == "b@x"

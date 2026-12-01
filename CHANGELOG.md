@@ -7,6 +7,11 @@ version.
 ## [Unreleased]
 
 ### Added
+- Drive backend: every sync point and `tasks.py sync --repair` resolve the sync client's conflict copies
+  (`x (1).ext`, `x-<HOST>.ext`, `x (… conflicted copy …).ext`) by the git side's rules: a task.json copy is merged
+  field by field, any other copy goes to `<dir>/.conflicts/`, several claim locks keep the earliest and its owner;
+  two task dirs with one id keep the one created first and renumber the other. Each case flags the task and is
+  logged; copies of machine-local and derived files are ignored (ADR 0031, task #0268).
 - `team.backend: "drive"`: the team path links to a folder kept in sync by a sync client (OneDrive, Google Drive,
   Dropbox; `team.remote` is its absolute or `~/` path). tasks.py never syncs it; a claim is best effort: an
   exclusive `<task dir>/claim.lock`, a 15 s settle window and a re-read with the client's conflict copies, the

@@ -1278,7 +1278,7 @@ a settle window, re-read it with the client's conflict copies (`claim*.lock`) an
 owner's lock found before or after the window exits 1 with `claimed by <owner>` and removes the claimant's own lock; a
 claim whose operation fails removes its lock. The owner's own lock is reused without waiting; `release` removes the
 lock; `--take-over` replaces it. Claims that the client does not bring together within the window both succeed;
-the conflict copies they leave are detected later (task #0268). The owner id is the global `git config user.email`.
+the conflict copies they leave are resolved by the next sync point (task #0268). The owner id is the global `git config user.email`.
 `tasks.py team init` and `team join` exit 1 for a drive. The session status line names the drive folder.
 Refs: ADR 0031 · task #0267 · `tests/test_team_drive.py`
 
@@ -1296,6 +1296,49 @@ Refs: ADR 0031 · task #0267 · `tests/test_team_drive.py`
 - **GIVEN** 0001 claimed by A
 - **WHEN** A runs `tasks.py release 0001` and the client syncs
 - **THEN** B's claim of 0001 succeeds
+
+
+### Requirement: drive conflict copies are resolved by the sync rules
+With `team.backend` `drive` (ADR 0031, task #0268) every sync point and `tasks.py sync --repair` SHALL scan the task
+dirs and `notes/` for the sync client's conflict copies (`x (1).ext`, `x-<HOST>.ext`, `x (… conflicted copy …).ext`)
+of a file that exists next to them, skipping the machine-local paths, and treat each copy as the other side of a
+conflict: a `task.json` copy is merged into `task.json` by the field rules (C3); a copy of any other file is moved to
+`<dir>/.conflicts/<UTC>-<host>/` under the original name (C4); of several claim locks (`claim*.lock`) the earliest
+is kept as `claim.lock`, the others are moved to `.conflicts/` and the task's `owner` becomes the earliest lock's (C1).
+Each case SHALL set `conflict: true` on its task (for `notes/` the flag is `notes/.conflicts/`), add a line to
+`tasks/conflicts.log` and be listed in the sync's `conflicts`. Two task dirs with one local id SHALL keep the one
+created first (then by dir name) and renumber the other to the next free local id, flagged and logged; references
+to that id keep meaning the kept task. A ticket-scheme duplicate is flagged, not renumbered. A second scan changes
+nothing.
+Refs: ADR 0031 · task #0268 · `tests/test_team_drive_scan.py`
+
+#### Scenario: a task.json copy is merged (C3)
+- **GIVEN** task 0001 changed on A and on B before the client synced, leaving a copy of its task.json
+- **WHEN** A syncs
+- **THEN** task.json holds both `touched` paths, one title, `conflict: true`, the other title is in
+  `tasks/conflicts.log` and the copy is under `tasks/0001_x/.conflicts/`
+
+#### Scenario: a memo copy is set aside (C4)
+- **GIVEN** a copy of `tasks/0001_x/memo.md` left by the client
+- **WHEN** A syncs
+- **THEN** the memo is unchanged, the copy is `tasks/0001_x/.conflicts/<UTC>-<host>/memo.md`, task 0001 has
+  `conflict: true`, and `tasks.py sync --resolve 0001` clears it
+
+#### Scenario: two claim locks after a missed settle window (C1)
+- **GIVEN** B and A both claimed 0001 inside their settle windows and the client then synced both locks
+- **WHEN** A syncs
+- **THEN** one `claim.lock` of `b@x` remains, A's lock is under `.conflicts/`, 0001 is owned by `b@x` and flagged
+
+#### Scenario: duplicate id
+- **GIVEN** A and B each created task 0001 (different slugs) before the client synced
+- **WHEN** A syncs
+- **THEN** the task created first keeps 0001, the other is renumbered to the next free id with `conflict: true`,
+  and `tasks/conflicts.log` names both
+
+#### Scenario: machine-local copies are ignored
+- **GIVEN** copies of `tasks/tasks_map.json`, of a file under a task's `tmp/` and under `notes/scratch/`
+- **WHEN** A syncs
+- **THEN** they are untouched and no task is flagged
 
 ### Requirement: owner
 With the `team` key, task.json `owner` SHALL be the `git config user.email` of the developer's team clone, shown by its

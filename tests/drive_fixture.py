@@ -3,6 +3,7 @@ under `drives/`, and FakeClient.sync() plays the sync client between those folde
 names. Owner ids come from a global gitconfig per machine (`a@x`, `b@x`)."""
 import contextlib
 import os
+import shutil
 import sys
 from datetime import date
 from pathlib import Path
@@ -31,16 +32,28 @@ class FakeClient:
     """Syncs the folders {host: Path} like a sync client: a file new or changed since the last sync on one side is
     copied to the others; changed on two sides, the newest version keeps the name and every other one becomes a
     conflict copy (style: gdrive `x (1).ext`, onedrive `x-HOST.ext`, dropbox `x (host's conflicted copy <date>).ext`);
-    a file deleted on one side, unchanged on the others, is deleted everywhere."""
+    a file deleted on one side, unchanged on the others, is deleted everywhere, and so is a dir (a renamed task dir)
+    whose files are all unchanged since the last sync."""
 
     def __init__(self, folders, style="gdrive"):
         self.folders, self.style = folders, style
         self.seen = {}  # rel -> content at the last sync
+        self.seen_dirs = set()  # dirs at the last sync
 
     def files(self, folder):
         return {p.relative_to(folder).as_posix(): p for p in folder.rglob("*") if p.is_file()}
 
+    def dirs(self, folder):
+        return {d.relative_to(folder).as_posix() for d in folder.rglob("*") if d.is_dir()}
+
     def sync(self):
+        gone = self.seen_dirs - set.intersection(*(self.dirs(f) for f in self.folders.values()))
+        for rel in sorted(gone):
+            for folder in self.folders.values():
+                d = folder / rel
+                if d.is_dir() and all(p.read_bytes() == self.seen.get(p.relative_to(folder).as_posix())
+                                      for p in d.rglob("*") if p.is_file()):
+                    shutil.rmtree(d)
         trees = {host: self.files(folder) for host, folder in self.folders.items()}
         for folder in self.folders.values():  # empty dirs too (task subdirs)
             for other in self.folders.values():
@@ -67,7 +80,9 @@ class FakeClient:
                 target = folder / rel
                 if not target.exists() or target.read_bytes() != contents[newest]:
                     target.write_bytes(contents[newest])
-        self.seen = {rel: p.read_bytes() for rel, p in self.files(next(iter(self.folders.values()))).items()}
+        first = next(iter(self.folders.values()))
+        self.seen = {rel: p.read_bytes() for rel, p in self.files(first).items()}
+        self.seen_dirs = self.dirs(first)
 
 
 class DriveTeam:
