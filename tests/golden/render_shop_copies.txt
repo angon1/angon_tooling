@@ -7,6 +7,7 @@
 .claude/angon/bin/tasks.py = components/tasks/bin/tasks.py
 .claude/angon/hooks/context_monitor.py = components/handoff/hooks/context_monitor.py
 .claude/angon/hooks/git_guard.py = components/git-guard/hooks/git_guard.py
+.claude/angon/hooks/owner_guard.py = components/tasks/hooks/owner_guard.py
 .claude/angon/hooks/report_capture.py = components/tasks/hooks/report_capture.py
 .claude/angon/hooks/session_status.py = components/session-status/hooks/session_status.py
 .claude/angon/hooks/tmp_guard.py = components/tmp-guard/hooks/tmp_guard.py
@@ -39,6 +40,7 @@
 .claude/angon/lib/angon/guards/__init__.py = angon/guards/__init__.py
 .claude/angon/lib/angon/guards/env.py = angon/guards/env.py
 .claude/angon/lib/angon/guards/git.py = angon/guards/git.py
+.claude/angon/lib/angon/guards/owner.py = angon/guards/owner.py
 .claude/angon/lib/angon/guards/shell.py = angon/guards/shell.py
 .claude/angon/lib/angon/guards/tmp.py = angon/guards/tmp.py
 .claude/angon/lib/angon/guards/tooling.py = angon/guards/tooling.py

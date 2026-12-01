@@ -46,6 +46,7 @@ else ifeq ($(m),tasks)
 	@printf '%s\n' '    (`--roadmap`), plan the next milestone (`--milestone <id>`, also by itself when a milestone'
 	@printf '%s\n' '    closes)'
 	@printf '%s\n' 'hooks:'
+	@printf '%s\n' '  PreToolUse hook (Edit/Write, only with the `team` key): blocks edits in a task dir another developer owns.'
 	@printf '%s\n' '  SubagentStop hook: save the subagent'\''s final report to the task dir.'
 else ifeq ($(m),handoff)
 	@printf '%s\n' 'handoff: Context-usage warning hook + angon-handoff skill (handoff file and …'

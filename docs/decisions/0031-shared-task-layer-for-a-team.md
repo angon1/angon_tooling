@@ -93,6 +93,10 @@ hosting.
 ## Limits
 - The same owner on two machines is not protected by ownership; the merge rules and the conflict flag cover it.
 - Bash writes into another owner's dir bypass the guard (ADR 0004); publish keeps them out of the remote.
+- Publish reads a task dir's owner from the local task.json (a take-over writes it before publishing): an `owner`
+  field changed by hand passes the filter (task #0262).
+- The filter judges by the local state before the fetch: an edit to a task with no owner locally, which another
+  developer claimed on the remote meanwhile, is merged in by the rebase (task #0262).
 - The merge driver path in the clone's `.git/config` is absolute; moving project_dir needs a render.
 
 ## Deferred

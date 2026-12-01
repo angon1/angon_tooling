@@ -66,6 +66,7 @@ class GitBackend(Backend):
     def __init__(self, team_dir, tasks_root, timeout=NETWORK_TIMEOUT):
         self.dir, self.tasks_root, self.timeout = team_dir, tasks_root, timeout
         self.last_pull = None
+        self.kept_out = []  # task dirs of another owner that stage() set aside (stage)
 
     def git(self, *args, network=False, check=True):
         """Run git in the team clone; a failing call raises TeamError (check) and a silent remote TeamOffline."""
@@ -120,11 +121,14 @@ class GitBackend(Backend):
             raise TeamError(f"team: set `git config user.email` in {self.dir.name}/ (it is your owner id)")
         return email
 
-    def set_aside(self, rel):
+    def set_aside(self, rel, rule=None):
         theirs = self.origin(self.trunk())
         if not theirs:
             return None
-        self.stage()
+        if (self.dir / rel).exists():  # not stage(): its ownership filter calls set_aside
+            self.git("add", "-A", "--", rel)
+        else:
+            self.git("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", rel)
         changed = self.out("diff", "--cached", "--name-only", theirs, "--", rel).splitlines()
         if not changed:
             return None
@@ -136,10 +140,22 @@ class GitBackend(Backend):
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, dest)
         self.git("restore", f"--source={theirs}", "--staged", "--worktree", "--", rel)
-        owner = (read_meta(self.dir / rel) or {}).get("owner")
-        log_conflict(self.tasks_root, rel, f"claimed by {label(owner) if owner else 'another owner'}", "remote",
-                     str(kept.relative_to(self.dir)))
+        if rule is None:
+            owner = (read_meta(self.dir / rel) or {}).get("owner")
+            rule = f"claimed by {label(owner) if owner else 'another owner'}"
+        log_conflict(self.tasks_root, rel, rule, "remote", str(kept.relative_to(self.dir)))
         return kept
+
+    def owner(self, rel, theirs):
+        """The owner of task dir `rel`: its task.json in the working tree, else the remote's (a deleted dir)."""
+        meta = read_meta(self.dir / rel)
+        if meta is None:
+            proc = self.git("show", f"{theirs}:{rel}/task.json", check=False)
+            try:
+                meta = json.loads(proc.stdout) if proc.returncode == 0 else {}
+            except ValueError:
+                meta = {}
+        return meta.get("owner")
 
     def rebasing(self):
         return (self.dir / ".git/rebase-merge").exists() or (self.dir / ".git/rebase-apply").exists()
@@ -238,8 +254,28 @@ class GitBackend(Backend):
             self.git("symbolic-ref", "HEAD", f"refs/heads/{trunk}")
 
     def stage(self):
-        """Stage what a publish sends: everything not gitignored (the one place an ownership filter hooks in)."""
+        """Stage what a publish sends: everything not gitignored, except a change to a task dir another developer
+        owns (ADR 0031 decision 5, C5), uncommitted or in a local commit the remote lacks: that dir is set aside
+        (copied to `.conflicts/`, restored to the remote's version, logged) and listed in self.kept_out
+        ({path, rule, kept, copy}) for the pull's `conflicts`. The owner is read from the working tree, so a claim
+        or take-over that has just written `owner` passes."""
         self.git("add", "-A")
+        theirs = self.origin(self.trunk())
+        if not theirs:
+            return
+        dirs = {self.home(p) for p in self.out("diff", "--cached", "--name-only", theirs).splitlines()}
+        me = None
+        for rel in sorted(d for d, is_task in dirs if is_task):
+            owner = self.owner(rel, theirs)
+            if not owner:
+                continue
+            me = me or self.me()  # only now: a sync touching no owned dir needs no user.email
+            if owner != me:
+                rule = f"owned by {label(owner)}: not published"
+                kept = self.set_aside(rel, rule)
+                if kept:
+                    self.kept_out.append({"path": rel, "rule": rule, "kept": "remote",
+                                          "copy": str(kept.relative_to(self.dir))})
 
     def commit_pending(self, what):
         """Commit staged changes as `sync: <owner>@<host> <what>`; False when there was nothing to commit."""
@@ -260,10 +296,12 @@ class GitBackend(Backend):
             self.git("rebase", "--abort")  # left by a sync that was killed; runs under task_lock
         trunk = self.trunk()
         self.on_trunk(trunk)
+        self.kept_out = []
         self.commit_pending(what)
+        kept_out = self.kept_out
         self.fetch()
         theirs, mine = self.origin(trunk), self.head()
-        self.last_pull = {"pulled": 0, "changed": [], "conflicts": []}
+        self.last_pull = {"pulled": 0, "changed": [], "conflicts": list(kept_out)}
         if not theirs or theirs == mine:
             return self.last_pull
         span = [theirs, "--not", mine] if mine else [theirs]
@@ -271,11 +309,11 @@ class GitBackend(Backend):
         changed = {"notes" if f.startswith("notes/") else "/".join(f.split("/")[:2])
                    for f in files if f.startswith("notes/") or (f.startswith("tasks/") and f.count("/") >= 2)}
         self.last_pull = {"pulled": int(self.out("rev-list", "--count", *span)), "changed": sorted(changed),
-                          "conflicts": []}
+                          "conflicts": list(kept_out)}
         if not mine:
             self.git("checkout", "-q", "-B", trunk, f"refs/remotes/origin/{trunk}")
         elif not self.ok("rebase", "-q", f"refs/remotes/origin/{trunk}"):
-            self.last_pull["conflicts"] = self.resolve_rebase()
+            self.last_pull["conflicts"] += self.resolve_rebase()
         for rel in changed:  # git carries no empty dir: give the task dirs that came in their subdirs
             d = self.dir / rel
             if rel.startswith("tasks/") and TASK_DIR_RE.match(d.name) and d.is_dir():

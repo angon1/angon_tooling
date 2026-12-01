@@ -1239,6 +1239,25 @@ Refs: ADR 0031 · tasks #0260, #0261
 - **THEN** the owner is `b@x` on the remote and the memo's Progress log names A, B and the reason; without `--reason`
   it exits 1
 
+### Requirement: only the owner writes a task dir
+With the `team` key (ADR 0031), a task with an `owner` SHALL be written only by that owner: `tasks.py update`, `test`,
+`close`, `worktree add|remove` and `new --insert-before` on another owner's task SHALL exit 1 naming the owner and
+`tasks.py claim <id> --take-over`, and change nothing. A claim (also `--take-over` and its memo line), `release` and
+`sync --resolve` keep their own checks. File tools are blocked by `owner_guard.py` (guards.md); a write that bypasses
+both is kept out of the remote by publish (requirement "sync loses no data"). Unowned tasks (planned work, ideas,
+roadmap, milestone and backlog containers) are written by anyone.
+Refs: ADR 0031 · task #0262
+
+#### Scenario: B writes A's task by the library
+- **GIVEN** task 0001 owned by `a@x`, synced to B
+- **WHEN** B runs `tasks.py update 0001 --title t`, `tasks.py close 0001` or `tasks.py new --slug y --insert-before 0001`
+- **THEN** each exits 1 with `owned by a`, and B's team clone and the remote are unchanged
+
+#### Scenario: after a take-over the old owner is refused
+- **GIVEN** task 0001 taken over by B
+- **WHEN** A runs `tasks.py update 0001 --title t`
+- **THEN** it exits 1 with `owned by b`
+
 ### Requirement: ids are unique across machines
 With the `team` key (ADR 0031), `tasks.py new` and `tasks.py new-batch` SHALL be a transaction: pull, validate and
 allocate ids on the pulled state, create, publish. A publish that loses a race SHALL undo the create, including the
@@ -1281,8 +1300,11 @@ other keeps the changed one. `done` against `abandoned`, a text conflict and a d
 Every decision that drops a value SHALL add a line to `tasks/conflicts.log` (machine-local). `tasks.py sync --resolve
 <id|notes>` SHALL clear the flag and remove that `.conflicts/`; `tasks.py sync --repair` SHALL restore the local
 state (a stopped rebase, the merge driver registration, task subdirs, conflict markers flagged) and change nothing
-when run again.
-Refs: ADR 0031 · task #0263
+when run again. A local change to a task dir another developer owns (by its task.json in the working tree, else the
+remote's), uncommitted or in a local commit the remote lacks, SHALL never be published: publish copies the dir's
+changed files to `<dir>/.conflicts/<UTC>-<host>/`, restores the dir to the remote's version, lists it in the sync's
+`conflicts` and adds a line to `tasks/conflicts.log`.
+Refs: ADR 0031 · tasks #0263, #0262
 
 #### Scenario: task.json changed on both sides (C3)
 - **GIVEN** task 0001 owned by `a@x` on two machines of that owner
@@ -1305,6 +1327,13 @@ Refs: ADR 0031 · task #0263
 - **GIVEN** the same line of `notes/x.md` changed on A and on B
 - **WHEN** A syncs, then B syncs
 - **THEN** the remote keeps A's version, B's is under `notes/.conflicts/`, and `tasks.py sync --resolve notes` removes it
+
+#### Scenario: a write into another owner's dir (C5)
+- **GIVEN** task 0001 owned by `a@x`, synced to B
+- **WHEN** B appends a line to its memo and adds `extra.md` there by a shell command, changes its own task, and syncs
+- **THEN** the remote has B's own change but neither the line nor `extra.md`; both are under
+  `tasks/0001_x/.conflicts/<UTC>-<host>/` on B, B's task dir equals the remote's, and `tasks/conflicts.log` has a line
+  `owned by a: not published`
 
 #### Scenario: deleted on one side, changed on the other (C6)
 - **GIVEN** `decisions.md` of task 0001 deleted on A and changed on B

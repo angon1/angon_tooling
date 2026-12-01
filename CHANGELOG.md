@@ -7,6 +7,12 @@ version.
 ## [Unreleased]
 
 ### Added
+- With `team`, only a task's owner writes its task dir: `tasks.py update`, `test`, `close`, `worktree add|remove`
+  and `new --insert-before` on another developer's task exit 1 (`owned by <owner>`, with the `claim --take-over`
+  hint); the new file-tool hook `owner_guard.py` (tasks, registered only with `team`) blocks Edit/Write into such a
+  dir; and publish never sends a change to it: the dir is copied to `<dir>/.conflicts/<UTC>-<host>/`, restored to
+  the remote's version, logged in `tasks/conflicts.log` and listed under the sync's `conflicts`. Bash writes pass the
+  guard (documented limit) but not publish (ADR 0031, task #0262).
 - With `team`, sync loses no data: a pull resolves every conflict with the remote. task.json goes through the
   `angon-task` merge driver (render registers it): a field changed on one side takes that side; changed on both,
   lists are the union, status the furthest, `updated` the later, `owner` the remote's, other fields yours when you own

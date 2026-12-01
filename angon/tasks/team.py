@@ -63,10 +63,10 @@ class Backend:
         """The current developer's owner id (task.json `owner`); TeamError when it is not set."""
         raise NotImplementedError
 
-    def set_aside(self, rel):
+    def set_aside(self, rel, rule=None):
         """Copy the local versions of the files under `rel` (a path in the team repo) that the remote lacks to
-        `rel/.conflicts/<UTC time>-<host>/` and restore `rel` to the remote's version. Returns that dir, or None
-        when nothing differs."""
+        `rel/.conflicts/<UTC time>-<host>/` and restore `rel` to the remote's version; log it in tasks/conflicts.log
+        under `rule` (default: `claimed by <owner>`, a lost claim). Returns that dir, or None when nothing differs."""
         raise NotImplementedError
 
     def repair(self):
@@ -82,6 +82,25 @@ class Backend:
 def label(owner):
     """How an owner is shown: the local part of the e-mail."""
     return owner.split("@")[0]
+
+
+def other_owner(project_dir, meta):
+    """The task's owner when it is another developer than the current one (ADR 0031 decision 5), else None. A task
+    without an owner and a solo project (no `team` key) never reach git."""
+    owner = (meta or {}).get("owner")
+    if not owner:
+        return None
+    backend = backend_for(project_dir)
+    return owner if backend and owner != backend.me() else None
+
+
+def check_owner(project_dir, meta):
+    """TaskError when another developer owns the task: only its owner writes its task dir (ADR 0031)."""
+    owner = other_owner(project_dir, meta)
+    if owner:
+        tid = meta.get("id")
+        raise TaskError(f"task {tid} is owned by {label(owner)} ({owner}): only its owner writes its task dir "
+                        f"(ADR 0031); ask them, or take it over: tasks.py claim {tid} --take-over --reason \"...\"")
 
 
 def host():

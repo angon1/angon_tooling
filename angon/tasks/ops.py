@@ -90,6 +90,7 @@ def _new(tasks_root, project_dir, *, slug, title, type, repos, branch, descripti
     before = None
     if insert_before:
         before = find_task(tasks_root, insert_before)
+        team.check_owner(project_dir, read_meta(before))  # <before> takes the new task in its depends_on
         if not depends_on:  # take the place of <before> in the chain
             deps = read_meta(before).get("depends_on", [])
     deps = sorted(set(deps) | ref_tasks(refs), key=id_key)
@@ -371,6 +372,8 @@ def _update(tasks_root, project_dir, task, *, status=None, title=None, descripti
     meta = read_meta(d)
     if not meta:
         raise TaskError(f"{d}/task.json missing")
+    if claim_by is None:  # a claim checks the owner itself (claim_task)
+        team.check_owner(project_dir, meta)
     if status == "done":
         raise TaskError("done comes only from `tasks.py close <id>` (it runs the close checks, ADR 0013); "
                         "update sets the other statuses")
@@ -641,6 +644,7 @@ def test_task(tasks_root, project_dir, task, repo=None, check_name=None):
     set in the process env, the record and the memo line name it as `env` (that path only, no other env value)."""
     d = find_task(tasks_root, task)
     meta = read_meta(d) or {}
+    team.check_owner(project_dir, meta)
     cfg = load_config(project_dir)
     repos = meta.get("repos") or []
     if repo:
@@ -711,6 +715,7 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
     meta = read_meta(d)
     if not meta:
         raise TaskError(f"{d}/task.json missing")
+    team.check_owner(project_dir, meta)
     if meta.get("status") == "done":
         raise TaskError(f"task {meta['id']} is already done")
     if meta.get("status") == "abandoned":
