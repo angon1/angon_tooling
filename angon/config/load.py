@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-from angon.config.base import CONFIG_REL, WORK_DIRS, die
+from angon.config.base import CONFIG_REL, LOCAL_DIR, WORK_DIRS, die
 from angon.contracts import registry
 from angon.tasks.gate import RESERVED
 from angon.tasks.store import base_branch, git_root
@@ -363,6 +363,8 @@ def layout(cfg):
 
 
 TEAM_BACKENDS = ("git",)  # ADR 0031; the drive backend comes later
+# top-level names in project_dir the team repo cannot take: the work dirs (they link into it), the tooling, the slots
+TEAM_RESERVED = WORK_DIRS + ("angon_tooling", LOCAL_DIR, "worktrees", "CLAUDE.md", "CLAUDE.local.md")
 
 
 def team(cfg):
@@ -380,11 +382,23 @@ def team(cfg):
     if not isinstance(raw.get("remote"), str) or not raw["remote"]:
         die("team.remote must be the team repo's git URL")
     path = raw.get("path", "team")
-    if not isinstance(path, str) or not path or Path(path).is_absolute() or ".." in Path(path).parts:
+    if not isinstance(path, str) or not Path(path).parts or Path(path).is_absolute() or ".." in Path(path).parts:
         die("team.path must be a relative path inside project_dir (default team)")
-    if {"tasks", "notes"} & set((cfg.get("layout") or {}).get("dirs") or {}):
+    lay = cfg.get("layout") or {}
+    if {"tasks", "notes"} & set(lay.get("dirs") or {}):
         die("team and layout.dirs tasks/notes cannot be combined: with team, tasks/ and notes/ live in the team repo")
-    return {"backend": raw["backend"], "remote": raw["remote"], "path": path}
+    if {"tasks", "notes"} & set(lay.get("tracked") or []):
+        die("team and layout.tracked tasks/notes cannot be combined: with team, tasks/ and notes/ are shared through "
+            "the team repo")
+    parts = Path(path).parts
+    if parts[0] in TEAM_RESERVED:
+        die(f"team.path {path!r} is a name project_dir keeps for {parts[0]}/: choose another (default team)")
+    for r in cfg["repos"]:
+        repo = Path(r.get("path", r["name"])).parts
+        if parts[:len(repo)] == repo or repo[:len(parts)] == parts:
+            die(f"team.path {path!r} overlaps the repo {r['name']} ({'/'.join(repo)}/): the team repo needs a "
+                f"path of its own")
+    return {"backend": raw["backend"], "remote": raw["remote"], "path": Path(*parts).as_posix()}
 
 
 DB_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,30}$")

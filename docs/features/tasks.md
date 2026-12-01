@@ -256,7 +256,8 @@ validating all of them first; a path that is not a candidate SHALL make it exit 
 `tmp/` or `logs/` is removed whole, a `notes/scratch/` file or a top-level stray file alone. `logs/` of a
 finished task is a candidate above 5 MB unless it holds `logs/KEEP`. A top-level directory candidate (a repo
 cloned but not configured, a data dir, the old `envs/`) is listed with "decide by hand" and SHALL NOT be deleted:
-`--delete` naming one exits 1 and deletes nothing. `worktrees/` (the task slots, ADR 0029) SHALL never be listed.
+`--delete` naming one exits 1 and deletes nothing. `worktrees/` (the task slots, ADR 0029) and the team repo
+(the first segment of `team.path`, ADR 0031, task #0258) SHALL never be listed.
 The rule `.claude/rules/angon-tasks.md` ("Keep project_dir clean") SHALL let the coordinator delete the `tmp/` of a
 done or abandoned task without asking and SHALL ask the user once for every other candidate.
 Decided by: project owner, 2026-11-16, task #0027, task #0050 · task #0213 · project owner, 2026-11-15, task #0228 ·

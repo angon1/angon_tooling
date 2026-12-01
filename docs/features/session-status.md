@@ -116,7 +116,8 @@ Refs: ADR 0029 · task #0213 · task #0237
 ### Requirement: Unlisted repos
 The block SHALL hold one line `Unlisted repo <dir>/: ...` for each directory directly in project_dir that has its own
 `.git` (dir or file) and is not part of the layout: not the first path segment of a configured repo, not a tooling dir
-(`angon_tooling`, `angon_local`, `tasks`, `notes`, `docs`, `worktrees`), not a rendered or seeded entry, not a
+(`angon_tooling`, `angon_local`, `tasks`, `notes`, `docs`, `worktrees`), not the team repo (first segment of
+`team.path`, task #0258), not a rendered or seeded entry, not a
 dot-dir, and not in `layout.keep_in_project_dir`. The line SHALL tell the coordinator to ask the user whether to add
 the repo to the config (config draft → apply-config → render) and, if not, to add its name to
 `layout.keep_in_project_dir`. Detection reads the file system only (no git call); the line shows after `/compact`

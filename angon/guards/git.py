@@ -16,7 +16,7 @@ Blocks (exit 2, reason on stderr):
   - `git commit` whose message carries a Co-Authored-By trailer naming Claude/Anthropic
     (unless git_guard.hide_attribution is false)
   - any git command whose directory (cwd after `cd`, or `-C`) resolves into project_dir/tasks or notes, also
-    through a symlink into a hub repo
+    through a symlink into a hub repo, or into the team repo (`team.path`, ADR 0031)
 Commands are found behind shell keywords, `VAR=` prefixes, a fixed wrapper list and one level of literal
 `sh -c` / `bash -c` / `eval`. What the guard cannot read (a variable, a substitution) passes: this is layer L1, for
 plausible mistakes only (ADR 0001, 0004); its known variants and limits live in tests/guard_variants.py.
@@ -577,10 +577,12 @@ def repo_dir(cwd, global_opts):
     return where and os.path.normpath(where)
 
 
-def in_work_dir(where, project_dir):
-    """True when where is inside project_dir/tasks or notes, or inside their realpath targets (symlinks)."""
+def in_work_dir(where, project_dir, cfg):
+    """True when where is inside project_dir/tasks or notes, or inside their realpath targets (symlinks), or inside
+    the team repo (ADR 0031: only tasks.py runs git there)."""
     real = os.path.realpath(where)
-    for d in ("tasks", "notes"):
+    team = cfg.get("team")
+    for d in ("tasks", "notes") + ((team.get("path") or "team",) if isinstance(team, dict) else ()):
         root = os.path.realpath(os.path.join(project_dir, d))
         if real == root or real.startswith(root + os.sep):
             return True
@@ -698,9 +700,11 @@ def check_git(state, seg, toks, cfg, project_dir):
                       "remote may be a real one. Push from the repo itself (`git -C <repo> push`).",
                       "Do not work around the guard.")
             return
-    if where and in_work_dir(where, project_dir):
-        block("git run from tasks/ or notes/ — these are not repos you work in (with a hub layout they are inside "
-              "the hub repo). Run git from project_dir as `git -C <repo> ...`.", "Do not work around the guard.")
+    if where and in_work_dir(where, project_dir, cfg):
+        team = f" or the team repo {cfg['team'].get('path') or 'team'}/ (only tasks.py syncs it)" \
+            if isinstance(cfg.get("team"), dict) else ""
+        block(f"git run from tasks/ or notes/{team} — these are not repos you work in (with a hub layout they are "
+              f"inside the hub repo). Run git from project_dir as `git -C <repo> ...`.", "Do not work around the guard.")
     sub, args = resolve_alias(sub, args, git)
     if sub in ("send-pack", "http-push"):
         block(f"`git {sub}` pushes without the pre-push hook (layer L2) that guards the base branch. Use `git push`.")

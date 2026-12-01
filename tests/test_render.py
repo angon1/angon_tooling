@@ -1,6 +1,8 @@
 import json
+import os
 import re
 import shutil
+import subprocess
 
 import pytest
 
@@ -568,38 +570,43 @@ def test_layout_validation(project):
     assert "is not an env var NAME" in project.angon("render", check=False).stderr
 
 
-def test_team_validation(project):
-    """ADR 0031: `team` is the git team repo of the shared task layer; it cannot share tasks/notes with layout.dirs."""
+def test_team_validation(project, tmp_path_factory):
+    """ADR 0031: `team` is the git team repo of the shared task layer; it cannot share tasks/notes with layout.dirs or
+    layout.tracked, and its path collides with no work dir, tooling dir or repo (task #0258)."""
     git_repo(project.root / "svc-api")
     repos = [{"name": "svc-api", "alias": "api"}]
     ok = {"backend": "git", "remote": "git@example.com:team/tasks.git"}
-    for team, layout, error in (
-            ("git", {}, "team must be a map"),
-            ({**ok, "bogus": 1}, {}, "team: allowed keys"),
-            ({**ok, "backend": "drive"}, {}, "team.backend: 'drive' is not one of git"),
-            ({"backend": "git"}, {}, "team.remote must be"),
-            ({**ok, "remote": ""}, {}, "team.remote must be"),
-            ({**ok, "path": "/abs"}, {}, "team.path must be"),
-            ({**ok, "path": "../t"}, {}, "team.path must be"),
-            ({**ok, "path": 3}, {}, "team.path must be"),
-            (ok, {"home": "api", "dirs": {"tasks": "t"}}, "team and layout.dirs tasks"),
-            (ok, {"home": "api", "dirs": {"notes": "n"}}, "team and layout.dirs tasks")):
-        project.config(components=["core"], repos=repos, team=team, layout=layout)
+    boxed = repos + [{"name": "svc-x", "path": "box/svc-x"}]
+    for team, layout, error, rs in (
+            ("git", {}, "team must be a map", repos),
+            ({**ok, "bogus": 1}, {}, "team: allowed keys", repos),
+            ({**ok, "backend": "drive"}, {}, "team.backend: 'drive' is not one of git", repos),
+            ({"backend": "git"}, {}, "team.remote must be", repos),
+            ({**ok, "remote": ""}, {}, "team.remote must be", repos),
+            ({**ok, "path": "/abs"}, {}, "team.path must be", repos),
+            ({**ok, "path": "../t"}, {}, "team.path must be", repos),
+            ({**ok, "path": 3}, {}, "team.path must be", repos),
+            ({**ok, "path": "."}, {}, "team.path must be", repos),
+            (ok, {"home": "api", "dirs": {"tasks": "t"}}, "team and layout.dirs tasks", repos),
+            (ok, {"home": "api", "dirs": {"notes": "n"}}, "team and layout.dirs tasks", repos),
+            (ok, {"home": "api", "tracked": ["notes"]}, "team and layout.tracked tasks/notes", repos),
+            ({**ok, "path": "tasks"}, {}, "team.path 'tasks' is a name project_dir keeps for", repos),
+            ({**ok, "path": "notes/team"}, {}, "team.path 'notes/team' is a name project_dir keeps for", repos),
+            ({**ok, "path": "docs"}, {}, "keeps for", repos),
+            ({**ok, "path": "worktrees"}, {}, "keeps for", repos),
+            ({**ok, "path": "angon_tooling"}, {}, "keeps for", repos),
+            ({**ok, "path": "svc-api"}, {}, "team.path 'svc-api' overlaps the repo svc-api", repos),
+            ({**ok, "path": "svc-api/team"}, {}, "overlaps the repo svc-api", repos),
+            ({**ok, "path": "box"}, {}, "team.path 'box' overlaps the repo svc-x", boxed)):
+        project.config(components=["core"], repos=rs, team=team, layout=layout)
         out = project.angon("render", check=False)
         assert out.returncode == 1 and error in out.stderr, (team, layout, out.stderr)
-    project.config(components=["core"], repos=repos, team={**ok, "path": "shared/team"},
+    remote = tmp_path_factory.mktemp("team") / "team.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True)
+    project.config(components=["core"], repos=repos, team={**ok, "remote": str(remote), "path": "shared/team"},
                    layout={"home": "api", "dirs": {"docs": "d"}})
     assert project.angon("render").returncode == 0
-
-
-def test_team_key_renders_like_no_team(project):
-    """Until the sync tasks use it, `team` changes no rendered file."""
-    project.config(components=["core", "tasks"], repos=[])
-    project.angon("render")
-    before = {p: project.read(p) for p in ("CLAUDE.md", ".claude/settings.json")}
-    project.config(components=["core", "tasks"], repos=[], team={"backend": "git", "remote": "https://x/t.git"})
-    project.angon("render")
-    assert {p: project.read(p) for p in before} == before
+    assert os.readlink(project.root / "tasks") == "shared/team/tasks"
 
 
 def test_default_layout_and_commit_format(project):

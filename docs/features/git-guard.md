@@ -423,14 +423,15 @@ Refs: ADR 0019, ADR 0017, ADR 0029, task #0121, task #0211
 ### Requirement: No git from the work dirs tasks/ and notes/
 The guard SHALL block every git command whose directory (the cwd after the line's `cd`, or its `-C` path) resolves
 with `realpath` inside `<project_dir>/tasks` or `<project_dir>/notes`, or inside their targets when they are
-symlinks into a hub repo, whatever the subcommand; git on a repo runs from project_dir as `git -C <repo>`. A
+symlinks into a hub repo or the team repo, or inside the team repo itself (`team.path`, ADR 0031: only `tasks.py`
+syncs it), whatever the subcommand; git on a repo runs from project_dir as `git -C <repo>`. A
 directory L1 cannot resolve passes (ADR 0004). One exception: a directory that resolves below
 `tasks/<task>/tmp/` (not `tmp/` itself) is a throwaway sandbox, and the guard lets every git command there through
 when the sandbox is a repo of its own (`git rev-parse --show-toplevel` is below `tmp/` too, or there is no repo), and
 always for `git init`. A sandbox dir with no `.git` of its own inside a hub repo stays blocked, except `git init`.
 A push from a sandbox (`push`, `send-pack`, `http-push`, also through an alias) SHALL be blocked: the sandbox repo has
 no pre-push hook, and its remote may be a real one.
-Refs: ADR 0004, task #0019, task #0238, task #0245 (Opus review R1)
+Refs: ADR 0004, ADR 0031, task #0019, task #0238, task #0245 (Opus review R1), task #0258
 
 #### Scenario: a throwaway repo under a task's tmp/
 - **GIVEN** a project whose `tasks/` is a symlink into a hub repo, and `tasks/<task>/tmp/probe` a repo of its own
@@ -462,6 +463,13 @@ Refs: ADR 0004, task #0019, task #0238, task #0245 (Opus review R1)
 - **GIVEN** a project with a plain `notes/` dir
 - **WHEN** the agent runs `cd notes && git commit -m x`, or `git log` with cwd in `notes/`
 - **THEN** the guard blocks the command
+
+#### Scenario: git in the team repo
+- **GIVEN** a project with `team` (path `team`), rendered: `tasks/` and `notes/` link into `team/`
+- **WHEN** the agent runs `git -C team status`, `cd team && git log`, `git add -A` with cwd in `team/`, or
+  `git -C team/tasks/<task> add -A`
+- **THEN** the guard blocks the command and names the team repo; a sandbox repo under `tasks/<task>/tmp/` still
+  passes, and a dir named `team` in a project without the `team` key is not guarded
 
 #### Scenario: git on a repo
 - **GIVEN** a project with a repo that has its own `tasks/` dir

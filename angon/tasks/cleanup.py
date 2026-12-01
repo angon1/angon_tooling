@@ -22,9 +22,12 @@ def by_hand(project_dir, path):
 
 def layout_names(cfg, manifest):
     """Top-level names in project_dir that belong to the project layout: tooling dirs, rendered and seeded entries
-    (setup scripts, the seeded Makefile), layout.keep_in_project_dir, the first path segment of every configured repo."""
+    (setup scripts, the seeded Makefile), layout.keep_in_project_dir, the first path segment of every configured repo
+    and of the team repo."""
     keep = KEEP_IN_PROJECT_DIR | set(manifest.get("root_entries", []))
     keep |= set((cfg.get("layout") or {}).get("keep_in_project_dir") or [])
+    if isinstance(cfg.get("team"), dict):  # the team repo (ADR 0031)
+        keep.add(Path(cfg["team"].get("path") or "team").parts[0])
     return keep | {Path(r.get("path", r["name"])).parts[0] for r in cfg.get("repos", [])}
 
 
