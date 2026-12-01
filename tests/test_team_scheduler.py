@@ -70,3 +70,16 @@ def test_other_owners_worktree_slot_never_counts(team):  # T15
     assert nxt(team, "B")["next"]["id"] == b
     assert nxt(team, "A")["held"] == {b: f"git root svc-web full (2 worktrees: {a1} in progress, "
                                          f"{a2} blocked (holds worktrees/svc-web-2))"}
+
+
+def test_other_owners_full_root_never_refuses_my_worktree_add(team):  # task #0271
+    from conftest import git_repo
+    for slug, k in (("a1", 1), ("a2", 2)):
+        edit(team, "A", started(team, "A", slug, "svc-web"), worktree={"svc-web": f"worktrees/svc-web-{k}"})
+    team.run("A", "sync")
+    git_repo(team.dir("B") / "svc-web", {"x.py": "x\n"})
+    b = planned(team, "B", "b", "svc-web")
+    team.run("B", "update", b, "--status", "in_progress")
+    out = json.loads(team.run("B", "worktree", "add", b).stdout)
+    assert out["worktree"] == {"svc-web": "worktrees/svc-web-1"}
+    assert (team.dir("B") / "worktrees/svc-web-1/x.py").exists()

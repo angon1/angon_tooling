@@ -461,7 +461,7 @@ def claim_task(tasks_root, project_dir, task, *, take_over=None, **update):
     <owner>`; take_over (the reason) claims it anyway and logs the reason in the memo's Progress log."""
     backend = team_backend(project_dir, "claim")
     me = backend.me()
-    task_id = task_id_of(find_task(tasks_root, task).name)
+    task_id = task_id_of(task)  # resolved inside op, after its pull: the task may come from another machine
 
     def op():
         d = find_task(tasks_root, task_id)
