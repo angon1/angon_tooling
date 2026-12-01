@@ -278,7 +278,21 @@ repeated commands and MCP use and proposes a skill at session start; you answer 
 is built without your now. A `never` stays in `notes/angon_patterns.json`; `patterns.py show` lists what you decided.
 
 ## Updating
-The instance is regenerated, never patched. A new release replaces `angon_tooling/` as a whole, in project_dir:
+The instance is regenerated, never patched. A git checkout of `angon_tooling/` upgrades with one command, in
+project_dir:
+```bash
+python3 angon_tooling/scripts/angon.py upgrade                # the newest vX.Y.Z release tag
+python3 angon_tooling/scripts/angon.py upgrade --ref v0.13.0  # a given tag (a downgrade is allowed, with a note)
+```
+It refuses a checkout with uncommitted changes, fetches tags, checks out the ref (the checkout ends detached at the
+tag; a note says how to switch back to a branch you were on), then runs `render` and `doctor` of the new version.
+It names the CHANGELOG "Migration from ..." sections of the versions it crosses: a new minor version can need config
+or `angon_local/` edits; render stops on a config the new version rejects. A pending config draft
+(`notes/angon.config.draft.json`) is not applied: apply-config it, then render. If render fails, the command prints how
+to go back (`git -C angon_tooling checkout <old>`). A version older than `upgrade` has no such command: from there,
+`git -C angon_tooling fetch --tags && git -C angon_tooling checkout vX.Y.Z`, then render and doctor as below.
+
+A release archive (no `.git` in `angon_tooling/`) is replaced as a whole:
 ```bash
 mv angon_tooling angon_tooling.old && tar xzf angon_tooling-<version>.tar.gz   # testers: the -tester archive
 python3 angon_tooling/scripts/angon.py render   # or /angon-init --regenerate
@@ -288,13 +302,12 @@ rm -rf angon_tooling.old
 Nothing of yours lives in `angon_tooling/` (your overrides are in `angon_local/`, and a guard blocks edits
 there), so replacing it loses nothing, and files upstream deleted do not linger. The session status says
 `angon_tooling 0.12.0 → 0.13.0` until you render; a git checkout says how many commits it moved. After a change to
-`.claude/angon.config.json` or `angon_local/`, run the same render. A new minor version can need config or
-`angon_local/` edits: read the CHANGELOG "Migration from ..." of the version first (a git checkout can pin a
-release tag: `git -C angon_tooling checkout vX.Y.Z`). Every generated file is recorded in `.claude/angon/manifest.json`. Files no longer produced (e.g. from a
+`.claude/angon.config.json` or `angon_local/`, run the same render. Read the CHANGELOG "Migration from ..." of a new
+minor version before rendering it. Every generated file is recorded in `.claude/angon/manifest.json`. Files no longer produced (e.g. from a
 disabled component) are removed. Pre-existing files are never overwritten silently: `render` refuses, and
 `--adopt` backs them up to `notes/angon_backup/` first. Your own overrides go in `.claude/settings.local.json`
 and `CLAUDE.local.md`, which are never touched.
-Restart the Claude Code session after the render: a running session keeps the old skills and hooks until then.
+Restart the Claude Code session after the upgrade or render: a running session keeps the old skills and hooks until then.
 
 ## Uninstall
 Run from project_dir:
