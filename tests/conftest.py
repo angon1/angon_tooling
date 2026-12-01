@@ -86,3 +86,10 @@ TWO_REPOS = [
 # the repo root first: `angon` is the library package; scripts/angon.py is only its CLI launcher (ADR 0010)
 sys.path.insert(0, str(TOOLING))
 sys.path.insert(1, str(TOOLING / "scripts"))
+
+
+@pytest.fixture
+def two_machines(tmp_path_factory):
+    """Machines A and B joined to one bare team remote (tests/team_fixture.py, ADR 0031)."""
+    from team_fixture import Team
+    return Team(tmp_path_factory.mktemp("team"))

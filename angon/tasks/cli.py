@@ -92,7 +92,13 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                                   from tasks/ and notes/angon_feedback.md; a date alone means end of that day;
                                   a task is closed at its `closed` timestamp (set by close; `updated`
                                   for older tasks)
-Writers (new, new-batch, update, test, close, worktree) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
+  tasks.py sync                   with the `team` key (ADR 0031): commit the local changes of the team repo, pull
+                                  (fetch, rebase onto the trunk), push, rebuild the derived files; a push rejected
+                                  because the remote moved pulls and retries (3 rounds); prints {synced, pulled,
+                                  changed, published, rounds}; offline: exit 3 with {synced: false, offline: true,
+                                  unpublished}, the changes stay committed locally (nothing lost); a conflict with
+                                  the remote: exit 1 naming the paths, local commits kept; without `team`: exit 1
+Writers (new, new-batch, update, test, close, worktree, sync) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
   tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done and that
                                   can start now, plus every ready task with a one-line reason (ready), the ready
                                   tasks that can start together (parallel: no repo of an in_progress task, no
@@ -124,7 +130,7 @@ import sys
 from pathlib import Path
 
 from angon import patterns, prs
-from angon.tasks import cleanup, gate, ops, roadmap, stats, worktree
+from angon.tasks import cleanup, gate, ops, roadmap, stats, team, worktree
 from angon.tasks.mapfile import ROADMAP_HTML, build_map, write_roadmap_html
 from angon.tasks.roadmap_render import render_md, render_text, terminal_width
 from angon.tasks.store import NEW_STATUSES, SOURCES, STATUSES, TaskError, read_meta, task_dirs
@@ -219,11 +225,29 @@ def run(args, tasks_root, project_dir):
         else:
             for line in cleanup.delete_candidates(tasks_root, project_dir, args.delete):
                 print(line)
+    elif args.cmd == "sync":
+        sync(tasks_root, project_dir)
     elif args.cmd == "build-map":
         tasks_root.mkdir(exist_ok=True)
         missing = build_map(tasks_root, project_dir)
         print(f"tasks_map.json: {len(task_dirs(tasks_root))} tasks" +
               (f" ({len(missing)} without task.json: {', '.join(missing)})" if missing else ""))
+
+
+def sync(tasks_root, project_dir):
+    """tasks.py sync: one pull and publish of the team repo, then the derived files; offline exits 3, nothing lost."""
+    backend = team.backend_for(project_dir)
+    if backend is None:
+        raise TaskError("sync needs the team config key (ADR 0031); this project keeps tasks/ on this machine only")
+    try:
+        published, rounds = team.transaction(backend, backend.unpublished, "sync")
+    except team.TeamOffline as exc:
+        n = backend.unpublished()
+        dump({"synced": False, "offline": True, "unpublished": n, "error": str(exc),
+              "message": f"team offline: nothing lost, {n} local commit(s) are published on the next sync"})
+        sys.exit(3)
+    build_map(tasks_root, project_dir)
+    dump({"synced": True, **backend.last_pull, "published": published, "rounds": rounds})
 
 
 def tasks_main(argv=None, project_dir=None):
@@ -302,6 +326,7 @@ def tasks_main(argv=None, project_dir=None):
     b.add_argument("file", help="plan JSON (see the module docstring)")
     x = sub.add_parser("next")
     x.add_argument("--parent", help="only children of this task")
+    sub.add_parser("sync")
     sub.add_parser("build-map")
     st = sub.add_parser("stats")
     st.add_argument("--as-of", help="date (end of that day) or datetime; default now")
