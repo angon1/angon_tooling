@@ -11,6 +11,8 @@ Data shapes (plain dicts, no classes):
   (ADR 0029) worktree {git root: slot} (both relative to project_dir, e.g. {"mono": "worktrees/mono-1"}),
   written by `tasks.py worktree add|remove`; absent when the task has no worktree.
   (ADR 0031) owner: the `user.email` of the developer who claimed the task; absent when unowned and in solo projects.
+  conflict: true when a team sync could not resolve a conflict by its rules (task #0263); absent otherwise,
+  cleared by `tasks.py sync --resolve`.
 - metas: {id: meta} (all_meta).
 A refused operation raises TaskError; the CLI prints it as `tasks: error: <message>` and exits 1.
 """

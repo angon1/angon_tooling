@@ -13,6 +13,7 @@ from angon.contracts import check, registry
 from angon.tasks import gate, team, worktree
 from angon.tasks.graph import after_close, ancestors, check_contracts, check_links, queue, work_parents
 from angon.tasks.mapfile import build_map
+from angon.tasks.team_merge import FLAG
 from angon.tasks.store import (BACKLOG, FINISHED, ID_RE, PLANNING_TYPES, SOURCES, TaskError, all_meta,
                                append_to_section, check_model, check_type, create_task, derive_branch, ensure_backlog,
                                find_task, id_key, load_config,
@@ -509,6 +510,42 @@ def release_task(tasks_root, project_dir, task):
         return team.transaction(backend, op, f"release {task_id}")[0]
     finally:
         build_map(tasks_root, project_dir)
+
+
+def resolve_task(tasks_root, project_dir, task):
+    """`tasks.py sync --resolve <id|notes>` (ADR 0031): a transaction that clears the task's `conflict` flag (its owner,
+    or anyone for an unowned task) and, once published, deletes its `.conflicts/`. `notes` deletes notes/.conflicts/
+    (the notes flag). No flag: TaskError."""
+    backend = team_backend(project_dir, "sync --resolve")
+    if task == "notes":
+        kept = project_dir / "notes" / ".conflicts"
+        if not kept.is_dir():
+            raise TaskError("notes/.conflicts/ does not exist: nothing to resolve")
+        shutil.rmtree(kept)
+        return {"resolved": "notes", "removed": "notes/.conflicts/"}
+    me = backend.me()
+    task_id = task_id_of(find_task(tasks_root, task).name)
+
+    def op():
+        d = find_task(tasks_root, task_id)
+        meta = read_meta(d)
+        if not meta.get(FLAG):
+            raise TaskError(f"task {task_id} has no conflict flag: nothing to resolve")
+        owner = meta.get("owner")
+        if owner not in (None, me):
+            raise TaskError(f"task {task_id} is owned by {team.label(owner)} ({owner}): only its owner resolves it")
+        meta.pop(FLAG)
+        write_meta(d, meta)
+        return d
+
+    try:
+        d = team.transaction(backend, op, f"resolve {task_id}")[0]
+    finally:
+        build_map(tasks_root, project_dir)
+    kept = d / ".conflicts"
+    removed = f"{kept.relative_to(project_dir)}/" if kept.is_dir() else None
+    shutil.rmtree(kept, ignore_errors=True)  # only after the publish: offline, the copies stay with the flag
+    return {"resolved": task_id, "removed": removed}
 
 
 def team_backend(project_dir, cmd):

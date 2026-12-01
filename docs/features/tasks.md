@@ -1172,9 +1172,10 @@ Refs: task #0158 · task #0187
 Every sync of the team repo (ADR 0031) SHALL go through the backend interface (`pull`, `publish` as compare-and-swap,
 `claim`), run under `task_lock`, and make one commit per publish named `sync: <owner>@<host> <what>`. A transaction
 SHALL pull, run its operation on the fresh state and publish; a rejected publish SHALL pull and re-run the operation,
-at most 3 rounds, then fail with exit 1 and leave the operation unapplied. A conflict with the remote SHALL exit 1,
-name the paths and keep the local commits unchanged. Without the `team` key `tasks.py sync` SHALL exit 1.
-Refs: ADR 0031 · task #0259
+at most 3 rounds, then fail with exit 1 and leave the operation unapplied. A conflict with the remote SHALL be
+resolved by the rules of "sync loses no data" and listed under `conflicts` in the sync output. Without the `team` key
+`tasks.py sync` SHALL exit 1.
+Refs: ADR 0031 · tasks #0259, #0263
 
 #### Scenario: publish
 - **GIVEN** machines A and B joined to one team remote
@@ -1268,3 +1269,49 @@ Refs: ADR 0031 · task #0261
 - **GIVEN** a team project
 - **WHEN** A runs `tasks.py new --slug y --type feature`
 - **THEN** the remote's task has `owner` `a@x`; with `--status planned` it has no owner
+
+### Requirement: sync loses no data
+With the `team` key (ADR 0031), a pull SHALL resolve every conflict with the remote without losing a version: task.json
+through the `angon-task` merge driver (a field changed on one side takes that side; changed on both: lists are the
+union, status the furthest in the lifecycle, `updated` the later, `owner` the remote's, other fields the owner's side
+when the current developer owns the task, else the remote's); any other file changed on both sides keeps the remote's
+version and copies the local one to `<dir>/.conflicts/<UTC>-<host>/`; a file deleted on one side and changed on the
+other keeps the changed one. `done` against `abandoned`, a text conflict and a deletion conflict SHALL set
+`conflict: true` in the task's task.json (synced); for `notes/` the flag is the presence of `notes/.conflicts/`.
+Every decision that drops a value SHALL add a line to `tasks/conflicts.log` (machine-local). `tasks.py sync --resolve
+<id|notes>` SHALL clear the flag and remove that `.conflicts/`; `tasks.py sync --repair` SHALL restore the local
+state (a stopped rebase, the merge driver registration, task subdirs, conflict markers flagged) and change nothing
+when run again.
+Refs: ADR 0031 · task #0263
+
+#### Scenario: task.json changed on both sides (C3)
+- **GIVEN** task 0001 owned by `a@x` on two machines of that owner
+- **WHEN** both add a different `touched` path, change the title and the status, and sync one after the other
+- **THEN** the remote has both paths, the furthest status, one title, the other title in `tasks/conflicts.log`,
+  and no `conflict` flag
+
+#### Scenario: done against abandoned (C3)
+- **GIVEN** task 0001 on machines A and B
+- **WHEN** A closes it as done, B abandons it, and both sync
+- **THEN** the remote keeps `done`, task 0001 has `conflict: true`, and the log names `abandoned`
+
+#### Scenario: a text file changed on both sides (C4)
+- **GIVEN** the same memo line of task 0001 changed on A and on B
+- **WHEN** A syncs, then B syncs
+- **THEN** B's sync exits 0, the remote memo is A's, B's memo is under `tasks/0001_x/.conflicts/<UTC>-<host>/`, task
+  0001 has `conflict: true` on the remote, and `tasks.py sync --resolve 0001` clears it
+
+#### Scenario: a notes file changed on both sides (C4)
+- **GIVEN** the same line of `notes/x.md` changed on A and on B
+- **WHEN** A syncs, then B syncs
+- **THEN** the remote keeps A's version, B's is under `notes/.conflicts/`, and `tasks.py sync --resolve notes` removes it
+
+#### Scenario: deleted on one side, changed on the other (C6)
+- **GIVEN** `decisions.md` of task 0001 deleted on A and changed on B
+- **WHEN** both sync
+- **THEN** the remote has B's `decisions.md` and task 0001 has `conflict: true`
+
+#### Scenario: repair twice
+- **GIVEN** a team clone with a stopped rebase, no merge driver registration and a task without `logs/`
+- **WHEN** `tasks.py sync --repair` runs twice
+- **THEN** the first run fixes all three and lists them; the second lists nothing and makes no commit

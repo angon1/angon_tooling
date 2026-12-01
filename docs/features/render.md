@@ -414,18 +414,18 @@ both links: a real `tasks/` or `notes/` with content, or a link elsewhere, stops
 Render SHALL write the team repo's `.gitignore` (the machine-local files: `tasks/tasks_map.json`, the status page
 when it lies under `tasks/` or `notes/`, `tasks/ROADMAP.html`, `tasks/.lock`, `tasks/.ids/`, `tasks/*/tmp/`,
 `notes/scratch/`, `notes/angon_feedback*.md`, `notes/angon_backup/`, `.conflicts/`, `conflicts.log`) and
-`.gitattributes` (`tasks/*/task.json merge=angon-task`); the merge driver itself is not configured yet, so git merges
-task.json as text. `CLAUDE.md` Layout names the links into the team repo. `tasks.py cleanup` and the session status
-count `<team.path>` as part of the layout, and `angon-get-fresh-main.sh` never touches it (it is no configured repo).
-Without `team` nothing changes.
-Refs: ADR 0031 · task #0258
+`.gitattributes` (`tasks/*/task.json merge=angon-task`), and SHALL register the task.json merge driver
+(`merge.angon-task.driver`: absolute paths of Python and this project's `tasks.py`, ADR 0031 Limits; task #0263).
+`CLAUDE.md` Layout names the links into the team repo. `tasks.py cleanup` and the session status count `<team.path>`
+as part of the layout, and `angon-get-fresh-main.sh` never touches it (it is no configured repo). Without `team`
+nothing changes.
+Refs: ADR 0031 · tasks #0258, #0263
 
 #### Scenario: first render with an empty team remote
 - **GIVEN** `team` with a bare, empty remote and no `team/`
 - **WHEN** render runs
 - **THEN** `team/` is a clone of it, `tasks` links to `team/tasks` and `notes` to `team/notes`, render prints
-  `clone <remote> -> team/`, the `.gitignore` and `.gitattributes` are written, and `.git/config` has no `merge.*`
-  entry
+  `clone <remote> -> team/`, the `.gitignore` and `.gitattributes` are written, and `.git/config` has `merge.angon-task.driver`
 
 #### Scenario: re-render makes no network call
 - **GIVEN** that rendered project, and the remote deleted

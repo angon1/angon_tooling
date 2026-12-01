@@ -99,8 +99,23 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                                   (fetch, rebase onto the trunk), push, rebuild the derived files; a push rejected
                                   because the remote moved pulls and retries (3 rounds); prints {synced, pulled,
                                   changed, published, rounds}; offline: exit 3 with {synced: false, offline: true,
-                                  unpublished}, the changes stay committed locally (nothing lost); a conflict with
-                                  the remote: exit 1 naming the paths, local commits kept; without `team`: exit 1
+                                  unpublished}, the changes stay committed locally (nothing lost); conflicts with
+                                  the remote are resolved and listed under `conflicts` (task #0263): task.json merged
+                                  field by field (lists union, furthest status, `updated` the later, `owner` the
+                                  remote's, other fields yours when you own the task, else the remote's; `done` vs
+                                  `abandoned` keeps the remote's and flags), any other file changed on both sides
+                                  keeps the remote's version and copies yours to <dir>/.conflicts/<UTC>-<host>/,
+                                  deleted vs changed keeps the changed one; those set task.json `conflict: true`
+                                  (notes: the presence of notes/.conflicts/), every dropped value is a line in
+                                  tasks/conflicts.log; without `team`: exit 1
+  tasks.py sync --resolve 0002|notes
+                                  clear task 0002's `conflict` flag (a transaction, its owner or anyone for an
+                                  unowned task) and delete its .conflicts/ once published; `notes` deletes
+                                  notes/.conflicts/; no flag: exit 1
+  tasks.py sync --repair          restore the team clone's local state (a stopped rebase, the merge driver
+                                  registration, task subdirs, a task with committed conflict markers flagged), then
+                                  sync; prints `repaired` (empty when nothing needed it; a second run changes nothing)
+  tasks.py merge-driver O A B P   the task.json merge driver git runs during a sync (render registers it)
   tasks.py claim 0002 [--take-over --reason "..."]
                                   with `team` (ADR 0031), the same as `update 0002 --status in_progress`, which is a
                                   claim there: a transaction that pulls, checks the task has no owner or is yours,
@@ -146,7 +161,7 @@ from angon import patterns, prs
 from angon.tasks import cleanup, gate, ops, roadmap, stats, team, worktree
 from angon.tasks.mapfile import ROADMAP_HTML, build_map, write_roadmap_html
 from angon.tasks.roadmap_render import render_md, render_text, terminal_width
-from angon.tasks.store import NEW_STATUSES, SOURCES, STATUSES, TaskError, read_meta, task_dirs
+from angon.tasks.store import NEW_STATUSES, SOURCES, STATUSES, TaskError, read_meta, task_dirs, task_lock
 
 
 def dump(data):
@@ -245,7 +260,13 @@ def run(args, tasks_root, project_dir):
     elif args.cmd == "release":
         dump(ops.release_task(tasks_root, project_dir, args.task))
     elif args.cmd == "sync":
-        sync(tasks_root, project_dir)
+        if args.resolve:
+            dump(ops.resolve_task(tasks_root, project_dir, args.resolve))
+        else:
+            sync(tasks_root, project_dir, repair=args.repair)
+    elif args.cmd == "merge-driver":
+        from angon.tasks.team_git import merge_driver
+        sys.exit(merge_driver(args.base, args.ours, args.theirs, args.path))
     elif args.cmd == "build-map":
         tasks_root.mkdir(exist_ok=True)
         missing = build_map(tasks_root, project_dir)
@@ -253,20 +274,25 @@ def run(args, tasks_root, project_dir):
               (f" ({len(missing)} without task.json: {', '.join(missing)})" if missing else ""))
 
 
-def sync(tasks_root, project_dir):
-    """tasks.py sync: one pull and publish of the team repo, then the derived files; offline exits 3, nothing lost."""
+def sync(tasks_root, project_dir, repair=False):
+    """tasks.py sync: one pull and publish of the team repo, then the derived files; offline exits 3, nothing lost.
+    repair: first restore the clone's local state (Backend.repair), listed under `repaired`."""
     backend = team.backend_for(project_dir)
     if backend is None:
         raise TaskError("sync needs the team config key (ADR 0031); this project keeps tasks/ on this machine only")
+    repaired = {}
+    if repair:
+        with task_lock(tasks_root):
+            repaired = {"repaired": backend.repair()}
     try:
         published, rounds = team.transaction(backend, backend.unpublished, "sync")
     except team.TeamOffline as exc:
         n = backend.unpublished()
-        dump({"synced": False, "offline": True, "unpublished": n, "error": str(exc),
+        dump({**repaired, "synced": False, "offline": True, "unpublished": n, "error": str(exc),
               "message": f"team offline: nothing lost, {n} local commit(s) are published on the next sync"})
         sys.exit(3)
     build_map(tasks_root, project_dir)
-    dump({"synced": True, **backend.last_pull, "published": published, "rounds": rounds})
+    dump({**repaired, "synced": True, **backend.last_pull, "published": published, "rounds": rounds})
 
 
 def tasks_main(argv=None, project_dir=None):
@@ -345,7 +371,12 @@ def tasks_main(argv=None, project_dir=None):
     b.add_argument("file", help="plan JSON (see the module docstring)")
     x = sub.add_parser("next")
     x.add_argument("--parent", help="only children of this task")
-    sub.add_parser("sync")
+    sy = sub.add_parser("sync")
+    sy.add_argument("--resolve", metavar="ID|notes", help="clear a task's conflict flag (or notes/.conflicts/)")
+    sy.add_argument("--repair", action="store_true", help="restore the team clone's local state, then sync")
+    md = sub.add_parser("merge-driver")
+    for name in ("base", "ours", "theirs", "path"):
+        md.add_argument(name)
     cm = sub.add_parser("claim")
     cm.add_argument("task", help="task id (e.g. 0002 or 2)")
     cm.add_argument("--take-over", action="store_true", help="claim a task another developer owns (needs --reason)")

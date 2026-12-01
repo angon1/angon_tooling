@@ -1,6 +1,6 @@
 """ADR 0031 (task #0259): every team sync runs through one adapter — publish as compare-and-swap, a transaction that
-re-runs its op on a rejected publish (at most 3 rounds), offline and conflicts reported, nothing lost. Two machines
-A and B share one bare remote on disk (tests/team_fixture.py)."""
+re-runs its op on a rejected publish (at most 3 rounds), offline reported, nothing lost (conflicts:
+test_team_conflicts.py). Two machines A and B share one bare remote on disk (tests/team_fixture.py)."""
 import json
 import platform
 import subprocess
@@ -88,22 +88,6 @@ def test_offline_transaction_never_runs_the_op(two_machines):
     with t.offline(), pytest.raises(team.TeamOffline):
         team.transaction(t.backend("A"), lambda: ran.append(1), "claim 0001")
     assert ran == []
-
-
-def test_rebase_conflict_aborts_and_keeps_the_local_commit(two_machines):
-    t = two_machines
-    t.write("A", "notes/x.md", "base\n")
-    t.run("A", "sync")
-    t.run("B", "sync")
-    t.write("B", "notes/x.md", "from b\n")
-    t.run("B", "sync")
-    t.write("A", "notes/x.md", "from a\n")
-    proc = t.run("A", "sync", check=False)
-    assert proc.returncode == 1
-    assert "notes/x.md" in proc.stderr and "nothing lost" in proc.stderr
-    assert not (t.dir("A") / "team/.git/rebase-merge").exists()
-    assert (t.dir("A") / "notes/x.md").read_text() == "from a\n"
-    assert t.git("A", "log", "--format=%s", "-1").stdout.strip() == f"sync: a@{HOST} sync"
 
 
 def test_empty_remote_with_an_unborn_master_head_publishes_main(tmp_path):

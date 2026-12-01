@@ -7,6 +7,14 @@ version.
 ## [Unreleased]
 
 ### Added
+- With `team`, sync loses no data: a pull resolves every conflict with the remote. task.json goes through the
+  `angon-task` merge driver (render registers it): a field changed on one side takes that side; changed on both,
+  lists are the union, status the furthest, `updated` the later, `owner` the remote's, other fields yours when you own
+  the task, else the remote's. Any other file changed on both sides keeps the remote's version and copies yours to
+  `<dir>/.conflicts/<UTC>-<host>/`; deleted vs changed keeps the changed one. Those and `done` vs `abandoned` set
+  task.json `conflict: true` (notes: `notes/.conflicts/`), every dropped value is a line in `tasks/conflicts.log`, and
+  `tasks.py sync` lists them under `conflicts`. `tasks.py sync --resolve <id|notes>` clears a flag, `tasks.py sync
+  --repair` restores the clone's local state and is idempotent (ADR 0031, task #0263).
 - With `team`, `tasks.py new` and `new-batch` are a create transaction: ids are allocated on the freshly pulled
   state, a lost race re-runs the create (nothing renumbered, no leftover dir or reservation), `new` in progress sets
   `owner`, a `--materials` folder is removed only once published; offline they exit 1 and create nothing. A pull gives
@@ -29,8 +37,7 @@ version.
   `team.transaction` (pull, run the operation on the fresh state, publish; a rejected push re-runs it, at most 3
   rounds, then fails loudly and applies nothing). `tasks.py sync` commits the team repo's local changes as
   `sync: <owner>@<host> <what>`, rebases them onto the trunk (`main` for an empty remote), pushes and rebuilds the
-  derived files; offline it exits 3 and keeps everything committed locally; a conflict exits 1 with the local commits
-  kept. README Network: the fetch/push row (ADR 0031, task #0259).
+  derived files; offline it exits 3 and keeps everything committed locally. README Network: the fetch/push row (ADR 0031, task #0259).
 
 ## [0.14.0] - 2026-12-01
 Milestone M11: one-command upgrade, an ideas Backlog, monorepo parts as the unit of parallel work, roadmap milestones

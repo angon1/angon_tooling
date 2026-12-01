@@ -1,8 +1,8 @@
 """The team repo of the shared task layer (ADR 0031): render clones it once and keeps its .gitignore and .gitattributes.
 
 Only the first render with `team` is a network call (`git clone`, no prompt, bounded by CLONE_TIMEOUT); a team repo
-already in place is only checked. The task.json merge driver (`merge.angon-task.*` in .git/config) comes with the
-sync tasks: until then git merges task.json as text, which an undefined driver falls back to.
+already in place is only checked. Render also registers the task.json merge driver (`merge.angon-task.*` in
+.git/config, absolute paths: team_git.register_driver, task #0263).
 """
 import os
 import shutil
@@ -11,6 +11,7 @@ from pathlib import Path
 
 from angon.config.base import die
 from angon.tasks.mapfile import ROADMAP_HTML, TASKS_MAP
+from angon.tasks.team_git import TASKS_BIN, register_driver
 
 CLONE_TIMEOUT = 60  # seconds: render never hangs on a remote that does not answer
 
@@ -30,7 +31,8 @@ def gitignore(status_page):
 
 def team_checkout(team, status_page, project_dir, dry_run):
     """Clone the team repo into project_dir/<team.path> when it is missing, else check it; write its .gitignore and
-    .gitattributes. Returns (actions, warnings); stops render when the clone fails or the dir is not a git repo."""
+    .gitattributes, and register the task.json merge driver. Returns (actions, warnings); stops render when the clone
+    fails or the dir is not a git repo."""
     dest = project_dir / team["path"]
     actions, warnings = [], []
     if not dest.exists():
@@ -59,4 +61,5 @@ def team_checkout(team, status_page, project_dir, dry_run):
         for name, content in ((".gitignore", gitignore(status_page)), (".gitattributes", GITATTRIBUTES)):
             if not (dest / name).exists() or (dest / name).read_text() != content:
                 (dest / name).write_text(content)
+        register_driver(dest, project_dir / TASKS_BIN)
     return actions, warnings

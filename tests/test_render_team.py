@@ -47,8 +47,8 @@ def test_render_clones_the_team_repo_and_links_tasks_and_notes(team_project):
     assert not (p.root / "docs").is_symlink()
     assert f"clone {p.remote} -> team/" in out and "@ tasks -> team/tasks (layout symlink)" in out
     assert p.read("team/.gitignore") == GITIGNORE and p.read("team/.gitattributes") == GITATTRIBUTES
-    merge = run(["git", "-C", str(p.root / "team"), "config", "--get-regexp", "^merge\\."], check=False)
-    assert merge.stdout == ""  # the driver comes with task #0263; until then git merges task.json as text
+    driver = run(["git", "-C", str(p.root / "team"), "config", "merge.angon-task.driver"]).stdout
+    assert str(p.root / ".claude/angon/bin/tasks.py") in driver and driver.strip().endswith("merge-driver %O %A %B %P")
     assert (p.root / "team/tasks/STATUS.md").exists()  # build-map wrote through the link
     claude = p.read("CLAUDE.md")
     assert ("tasks/                  → team/tasks/ — one dir per task + generated tasks_map.json (shared through "
@@ -58,6 +58,7 @@ def test_render_clones_the_team_repo_and_links_tasks_and_notes(team_project):
     run(["rm", "-rf", str(p.remote)])  # a re-render makes no network call
     again = p.angon("render").stdout
     assert "0 written/updated" in again and "clone" not in again
+    assert run(["git", "-C", str(p.root / "team"), "config", "merge.angon-task.driver"]).stdout == driver
 
 
 def test_render_clones_a_seeded_remote(project, tmp_path_factory):
