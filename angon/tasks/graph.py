@@ -116,11 +116,16 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
     the parallel set, a shared repo or git root, the one coordinator slot, a contract conflict. A git root in `cap`
     ({git root: N}, repos[].worktrees, ADR 0029) is never busy or shared: it holds the task only when N running or
     picked tasks touch it (a task on several of its parts takes one slot), counting as well every other task that
-    records a slot on it (`worktree`: blocked, done, abandoned; the slot is taken until `worktree remove`)."""
+    records a slot on it (`worktree`: blocked, done, abandoned; the slot is taken until `worktree remove`). On such a
+    root with several parts a part is busy, one task at a time, while a running, picked or blocked task with a slot on
+    the root has it (task #0246)."""
     name = lambda r: alias.get(r, r)
     root = root or {}
     cap = cap or {}
     roots = lambda t: [root.get(r, r) for r in t.get("repos", [])]
+    multi = {g for g in cap if list(root.values()).count(g) > 1}
+    exclusive = lambda r: root.get(r, r) not in cap or root.get(r, r) in multi
+    kind = lambda r: "part" if root.get(r, r) in multi else "repo"
     repos = task.get("repos", [])
     for g in dict.fromkeys(roots(task)):
         if g in cap:
@@ -131,18 +136,23 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
             if len(users) >= cap[g]:
                 return f"git root {g} full ({cap[g]} worktrees: " + ", ".join(users) + ")"
     for other in running:
-        shared = [r for r in repos if r in other.get("repos", []) and root.get(r, r) not in cap]
+        shared = [r for r in repos if r in other.get("repos", []) and exclusive(r)]
         if shared:
-            return f"repo {name(shared[0])} busy ({other['id']} in progress)"
+            return f"{kind(shared[0])} {name(shared[0])} busy ({other['id']} in progress)"
         if same := [g for g in roots(task) if g in roots(other) and g not in cap]:
             return f"git root {same[0]} busy ({other['id']} in progress)"
+    for tid, other in sorted(metas.items(), key=lambda kv: id_key(kv[0])):
+        if other is not task and other.get("status") == "blocked":
+            if shared := [r for r in repos if r in other.get("repos", []) and root.get(r, r) in multi
+                          and root.get(r, r) in (other.get("worktree") or {})]:
+                return f"part {name(shared[0])} busy ({tid} blocked)"
     gated = bool(cfg.get("contracts"))
     contract = lambda other: registry.conflicts(cfg, task, other, metas) if gated else []
     for other in running + picked:
         if other in picked:
-            shared = [r for r in repos if r in other.get("repos", []) and root.get(r, r) not in cap]
+            shared = [r for r in repos if r in other.get("repos", []) and exclusive(r)]
             if shared:
-                return f"shares repo {name(shared[0])} with {other['id']}"
+                return f"shares {kind(shared[0])} {name(shared[0])} with {other['id']}"
             if same := [g for g in roots(task) if g in roots(other) and g not in cap]:
                 return f"shares git root {same[0]} with {other['id']}"
             if not repos and not other.get("repos"):
@@ -156,7 +166,7 @@ def queue(metas, scope=None, cfg=None):
     """The planning queue (same rules as `next`): every ready task with a one-line reason, ordered by how many tasks
     wait on it (unblocks(), most first) then by id; the parallel set, picked greedily in that order: ready tasks that touch no repo of an in-progress work task (1 agent per repo;
     parts of one git root count as one repo, ADR 0026; a root with repos[].worktrees: N takes up to N tasks,
-    ADR 0029), share no repo or git root with each other (tasks without repos share the coordinator's slot) and, with `contracts` in
+    ADR 0029, one per part of a monorepo root, task #0246), share no repo or git root with each other (tasks without repos share the coordinator's slot) and, with `contracts` in
     cfg, have no contract conflict with an in-progress or picked task (ADR 0013 section 3); first = the first
     of that set; held: {id: reason} for every other ready task; what the rest wait on, ready milestones without tasks, ideas (not plannable work yet), and replan:
     unfinished tasks with a dependency that is abandoned or does not exist (never waited on, never unblocked).

@@ -138,8 +138,8 @@ propose the parts when 2 or more subdirs have their own manifest.
   once.
 - Paths must not overlap: the root itself cannot be a repo next to its parts.
 - Without `repos[].worktrees` the parts of one root are one busy unit: `tasks.py next` holds a task on one part
-  while another part of the same root is in progress. With the key, tasks on its parts run in parallel, each in its
-  own worktree (next section).
+  while another part of the same root is in progress. With the key, tasks on different parts run in parallel, each
+  in its own worktree, one task per part (next section).
 
 ## Parallel work on worktrees
 By default one task at a time works in a git repo (or in the parts of one monorepo). `repos[].worktrees: N` (an
@@ -152,7 +152,9 @@ Claude Code session. Repos without the key work as before.
 
 Flow:
 - `/angon-next` proposes up to N ready tasks of the root as a parallel set; the next one is held with
-  `git root <root> full (N worktrees: ...)`.
+  `git root <root> full (N worktrees: ...)`. In a monorepo root each part takes one task at a time: a second task
+  on the same part is held `part <alias> busy (<id> in progress)` (also while that task is blocked with its slot)
+  or `shares part <alias> with <id>`. A plain repo takes N tasks; `/angon-plan-tasks` splits them by module/area.
 - `/angon-new-task` runs `tasks.py worktree add <id>`: the task gets the lowest free slot
   `worktrees/<root>-<k>/` in project_dir, with its branch from the base (or from its start point, below). The main
   checkout stays on the base branch; git itself never lets the base be checked out in a slot.
@@ -170,6 +172,8 @@ Limits:
   `node_modules`). A slot needs its own dependency install.
 - `.env.local` stays in the main checkout: `envrun` and `tasks.py test` load it for a slot, but a tool that reads
   `.env` from its working dir (dotenv, compose) finds nothing in a slot.
+- Files every task may touch (lockfile, CI config, root files of a monorepo) are not tracked: the plan gives them
+  to one task. The split by module/area of a plain repo is a planning rule, not enforced.
 - Brief each specialist with its task dir (`tasks/<dir>/`): with two tasks on one repo, that is how its report
   finds its task.
 

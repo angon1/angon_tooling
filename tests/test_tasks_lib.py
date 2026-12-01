@@ -445,9 +445,33 @@ def test_worktree_root_counts_monorepo_parts_together():
     q = graph.queue(m, cfg=cfg)
     assert q["parallel"] == ["0001", "0002"]
     assert q["held"] == {"0003": "git root mono full (2 worktrees: 0001 picked, 0002 picked)"}
-    m = metas(meta("0001", "in_progress", repos=["web"]), meta("0004", repos=["web", "api"]))
+    cfg = {"repos": [{"name": n, "git_root": "mono", "worktrees": 2} for n in ("web", "api", "docs")]}
+    m = metas(meta("0001", "in_progress", repos=["web"]), meta("0004", repos=["api", "docs"]),
+              meta("0005", repos=["web", "api"]))
     q = graph.queue(m, cfg=cfg)
-    assert q["parallel"] == ["0004"] and q["held"] == {}  # two parts of one root: one slot
+    assert q["parallel"] == ["0004"]  # two parts of one root: one slot; the cap is checked before the part
+    assert q["held"] == {"0005": "git root mono full (2 worktrees: 0001 in progress, 0004 picked)"}
+
+
+MONO3 = {"repos": [{"name": n, "git_root": "mono", "worktrees": 3} for n in ("web", "api")]}
+
+
+def test_a_part_of_a_worktree_root_takes_one_task_at_a_time():
+    """Task #0246: parts of a monorepo worktree root run in parallel, one task per part."""
+    m = metas(meta("0001", repos=["web"]), meta("0002", repos=["api"]), meta("0003", repos=["web"]))
+    q = graph.queue(m, cfg=MONO3)
+    assert q["parallel"] == ["0001", "0002"] and q["held"] == {"0003": "shares part web with 0001"}
+    m["0001"]["status"] = "in_progress"
+    q = graph.queue(m, cfg=MONO3)
+    assert q["parallel"] == ["0002"] and q["held"] == {"0003": "part web busy (0001 in progress)"}
+
+
+@pytest.mark.parametrize("status, slot, held", [
+    ("blocked", True, {"0002": "part web busy (0001 blocked)"}), ("blocked", False, {}), ("done", True, {})])
+def test_a_blocked_task_with_a_slot_holds_its_part(status, slot, held):
+    holder = {**meta("0001", status, repos=["web"]), **({"worktree": {"mono": "worktrees/mono-1"}} if slot else {})}
+    q = graph.queue(metas(holder, meta("0002", repos=["web"])), cfg=MONO3)
+    assert q["held"] == held and q["parallel"] == ([] if held else ["0002"])
 
 
 def test_worktree_root_keeps_contract_conflicts():

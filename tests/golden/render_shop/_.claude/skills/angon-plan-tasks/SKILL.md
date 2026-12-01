@@ -75,6 +75,10 @@ Sizing rules (each task must satisfy all of them):
   (GIVEN / WHEN / THEN). The acceptance criteria of each task name the scenarios it delivers ("Scenario
   <capability>/<name> passes"). Planning writes no repo files: the task that delivers a scenario writes it.
 - Order by dependencies; avoid chains longer than needed — independent tasks can run in parallel.
+- **Parallel tasks on one worktree repo** (`repos[].worktrees`, no monorepo parts): cut them by module/area so they
+  touch disjoint files, name the area in each description and state the split in the rationale (step 4);
+  root-level shared files (lockfile, CI config) belong to one task. Parts of a monorepo need no split: `next` runs
+  one task per part.
 - Size: S (≤ 2h), M (≤ half a day), L (≤ 1 day). Anything bigger is split.
 
 ## 4. Show the plan and wait
