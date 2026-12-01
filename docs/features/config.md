@@ -483,3 +483,34 @@ Refs: ADR 0026 · task #0172
 - **GIVEN** `apps/web`, `apps/api`, `packages/web` with manifests and no manifest in `apps/` or `packages/`
 - **THEN** the parts are `<repo>-api`, `<repo>-apps-web` and `<repo>-packages-web`; a manifest deeper than the
   second level is not looked at
+
+### Requirement: team config
+`team` (opt-in, absent by default) SHALL name the team repo of the shared task layer as
+`{"backend": "git", "remote": "<url>", "path": "team"}`: `backend` one of `git`, `remote` a non-empty git URL,
+`path` a relative path inside project_dir (default `team`). Config load SHALL stop on an unknown key, another
+backend, a missing remote, a non-string, absolute or `..` path, and on `team` together with `layout.dirs` holding
+`tasks` or `notes` (with a team, `tasks/` and `notes/` live in the team repo). `team.backend`, `team.remote` and
+`team.path` are `advanced` entries of `options.json`. The key changes no rendered file yet (later tasks of
+milestone M12 use it).
+Refs: ADR 0031 · task #0257
+
+#### Scenario: a valid team key
+- **GIVEN** `"team": {"backend": "git", "remote": "git@example.com:team/tasks.git", "path": "shared/team"}`
+- **WHEN** render (or apply-config) runs
+- **THEN** the config loads and apply-config reports no unknown key
+
+#### Scenario: an invalid team key
+- **GIVEN** `team` with backend `drive`, no `remote`, or path `/abs`, `../t` or `3`
+- **WHEN** render runs
+- **THEN** it exits 1 with an error naming the `team` key at fault
+
+#### Scenario: team with layout.dirs tasks or notes
+- **GIVEN** a valid `team` and `"layout": {"home": "api", "dirs": {"tasks": "t"}}` (or `notes`)
+- **WHEN** render runs
+- **THEN** it exits 1 with `team and layout.dirs tasks/notes cannot be combined`
+
+#### Scenario: no team key renders unchanged
+- **GIVEN** a config without `team`
+- **WHEN** render runs
+- **THEN** every rendered file equals the render before task #0257 (golden renders unchanged); a config with a valid
+  `team` renders the same `CLAUDE.md` and `settings.json` as one without it

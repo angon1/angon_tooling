@@ -104,6 +104,12 @@ def test_unknown_keys_accept_repos_worktrees():
     assert options.unknown_keys({"repos": [{"name": "a", "worktrees": 2}]}, REAL) == []
 
 
+def test_unknown_keys_accept_team():
+    team = {"backend": "git", "remote": "git@example.com:t.git", "path": "team"}
+    assert options.unknown_keys({"team": team}, REAL) == []
+    assert options.unknown_keys({"team": {**team, "branch": "main"}}, REAL) == ["team.branch"]
+
+
 SHOP = json.loads((TOOLING / "fixtures/shop/angon.config.json").read_text())
 PLAYGROUND = json.loads((TOOLING / "tests/golden/playground/angon.config.json").read_text())
 

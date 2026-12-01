@@ -6,6 +6,11 @@ version.
 
 ## [Unreleased]
 
+### Added
+- Config key `team: {"backend": "git", "remote": "<url>", "path": "team"}` (opt-in) for the shared task layer of a
+  team: validated at config load (backend `git` only, a remote, a relative path; not together with `layout.dirs`
+  holding `tasks` or `notes`) and listed in `options.json`. It changes no rendered file yet (ADR 0031, task #0257).
+
 ## [0.14.0] - 2026-12-01
 Milestone M11: one-command upgrade, an ideas Backlog, monorepo parts as the unit of parallel work, roadmap milestones
 as a DAG, and the M10 review follow-ups.
