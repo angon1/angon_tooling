@@ -7,6 +7,10 @@ version.
 ## [Unreleased]
 
 ### Added
+- `angon.py upgrade [--ref vX.Y.Z]`: one-command upgrade of a git checkout of angon_tooling — refuses uncommitted
+  changes and a release archive, fetches tags, checks out the ref (default: the newest `vX.Y.Z` tag), runs render
+  and doctor of the new code, names the CHANGELOG migrations it crosses and asks to restart the session. A pending
+  config draft is not applied. README "Updating" is rewritten around it; the archive flow stays (task #0244).
 - `tasks.py new --status idea` without `--parent` puts the idea under a Backlog task (type `backlog`, created once
   and reused; not a type users can set). The Backlog is never next, never started by a child and never proposed for
   closing; a promoted idea stays under it until `update --parent <milestone>` moves it. `next` and the session status

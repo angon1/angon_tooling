@@ -18,6 +18,8 @@ Subcommands:
               notes/angon_feedback_export.md to review and share by hand (nothing is sent; /angon-feedback)
   uninstall   print what removing angon from project_dir does; --yes does it (generated files, .claude/angon/, git
               hooks with chained originals restored; project data and the config stay; uninstall.sh)
+  upgrade     upgrade a git checkout of angon_tooling: refuse local changes, fetch tags, check out --ref (default:
+              the newest vX.Y.Z tag), render and doctor with the new code; then restart the session
   contracts   the contract registry: list, show, who-consumes, diff, check (`contracts --help`)
   --version   print the tooling version (the VERSION file)
 
@@ -79,6 +81,8 @@ def main(argv=None):
     fsub.add_parser("export", help="write notes/angon_feedback_export.md")
     u = sub.add_parser("uninstall", help="print the uninstall plan; --yes removes the instance (project data stays)")
     u.add_argument("--yes", action="store_true", help="do it (without: print the plan, change nothing)")
+    up = sub.add_parser("upgrade", help="check out a release of angon_tooling, then render and doctor with it")
+    up.add_argument("--ref", help="tag (or any git ref) to check out (default: the newest vX.Y.Z tag)")
     sub.add_parser("doctor", help="check the instance (read-only); one fix line per problem, exit 1 if any")
     args = ap.parse_args(argv)
     if args.cmd == "discover":
@@ -89,6 +93,8 @@ def main(argv=None):
         from angon.config.wizard import cmd_wizard as command
     elif args.cmd == "doctor":
         from angon.doctor import cmd_doctor as command
+    elif args.cmd == "upgrade":
+        from angon.upgrade import cmd_upgrade as command
     elif args.cmd == "feedback":
         from angon.feedback import cmd_feedback as command
     elif args.cmd == "uninstall":
