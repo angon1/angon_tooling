@@ -200,3 +200,20 @@ def test_setup_script_has_no_clone_line_for_a_drive(drive):
     assert "'team|" not in text
     guide = run(["bash", str(p.root / "setup_demo.sh"), "--guide"]).stdout
     assert f"team drive folder {drive.folders['A']}" in guide and "git config --global user.email" in guide
+
+
+def test_owner_guard_blocks_another_owners_dir_on_a_drive(drive):
+    """On a drive nothing publishes (no filter): the owner guard and the library are the only checks."""
+    planned(drive)
+    path = drive.folders["A"] / TASK / "task.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "owner": "a@x", "status": "in_progress"}) + "\n")
+    drive.client.sync()
+    procs = {}
+    for machine in ("A", "B"):
+        p = drive.machines[machine]
+        assert "owner_guard.py" in p.read(".claude/settings.json")
+        procs[machine] = p.hook("owner_guard.py", {"tool_name": "Edit", "cwd": str(p.root),
+                                                   "tool_input": {"file_path": str(p.root / TASK / "memo.md")}},
+                                env=drive.env(machine))
+    assert procs["A"].returncode == 0, procs["A"].stderr
+    assert procs["B"].returncode == 2 and "owned by a (a@x)" in procs["B"].stderr

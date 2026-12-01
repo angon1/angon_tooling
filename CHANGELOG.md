@@ -7,6 +7,9 @@ version.
 ## [Unreleased]
 
 ### Added
+- README "Working as a team" documents the drive backend (config, best-effort claim, conflict-copy scanner, limits);
+  ADR 0031 "Deferred" notes the drive backend as delivered; tests for a clean two-machine memo merge and for the
+  owner guard on a drive (task #0273).
 - Drive backend: every sync point and `tasks.py sync --repair` resolve the sync client's conflict copies
   (`x (1).ext`, `x-<HOST>.ext`, `x (… conflicted copy …).ext`) by the git side's rules: a task.json copy is merged
   field by field, any other copy goes to `<dir>/.conflicts/`, several claim locks keep the earliest and its owner;
