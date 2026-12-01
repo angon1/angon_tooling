@@ -73,3 +73,9 @@ Status: idea, opt-in module only. A cold agent answers ~10 realistic developer q
 then verifies in code (HIT / PARTIAL / MISS + where the truth is); a code-only arm next to it catches what the
 maps hide (it found a real proxy-limit bug). Costs ~0.5–0.7M tokens per run, so it is never automatic: on
 request, or offered at milestone close.
+
+## Team mode leftovers (idea, 2026-12-01)
+From task #0266 (ADR 0031), deferred as minor:
+- `tasks.py cleanup` could list the set-aside copies under `**/.conflicts/` once read (nothing removes them now).
+- A failed clone of a nested `team.path` (`shared/team`) leaves the empty parent dir behind.
+- `team init` / `join` with `layout.home` links (`tasks/` in a hub repo): today refused, the content is moved by hand.

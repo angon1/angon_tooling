@@ -7,6 +7,15 @@ version.
 ## [Unreleased]
 
 ### Added
+- `tasks.py team init [--email E]` puts a project into team mode: it moves the local `tasks/` and `notes/` into the
+  team repo, links them, sets `owner` on your in-progress and blocked tasks and publishes all of it in one commit;
+  refused when the remote already holds tasks or no `user.email` is known; offline it exits 3 and the next sync
+  publishes. `tasks.py team join [--email E]` clones the team repo and links `tasks/` and `notes/` into it; refused
+  while `tasks/` holds task dirs or anything the team repo does not ignore. The setup script clones the team repo
+  with the code repos and its guide names the owner id step; render checks out the trunk of a clone with nothing
+  checked out and gives every task dir its `scripts/`, `logs/`, `tmp/`; render's stop for a `tasks/` with content
+  names both commands; discover skips the team repo. README "Working as a team" and the Network rows (ADR 0031,
+  task #0266).
 - With `team`, `tasks.py next` (and `after_close`) hold only for tasks owned by you or by nobody: another developer's
   in-progress task never holds a repo, git root, part or worktree slot (its `worktree` record is not read) and is
   listed in `also_in_progress` (`id`, `title`, `owner`, `repos`, `touched`); `overlaps` warns of a picked task on

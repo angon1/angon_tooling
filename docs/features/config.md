@@ -494,8 +494,11 @@ whose first segment is a name project_dir keeps (`tasks`, `notes`, `docs`, `ango
 `worktrees`, `CLAUDE.md`, `CLAUDE.local.md`), and on a path that equals, contains or lies inside a repo's path.
 `team` together with `layout.home` is allowed: `docs/` stays in the home repo. `team.backend`, `team.remote` and
 `team.path` are `advanced` entries of `options.json`. What render does with the key: render.md "Requirement: team
-checkout and symlinks".
-Refs: ADR 0031 · task #0257, task #0258
+checkout and symlinks". export-setup SHALL put the team repo into the setup script's clone list (`<team.path>|<team.remote>|`,
+so the access check covers it; a local-path remote gives a warning) and its guide SHALL name the owner id step
+(`git -C <team.path> config user.email ...`); discover SHALL skip a git dir whose `.gitattributes` names
+`merge=angon-task` (task #0266).
+Refs: ADR 0031 · task #0257, task #0258, task #0266
 
 #### Scenario: a valid team key
 - **GIVEN** `"team": {"backend": "git", "remote": "git@example.com:team/tasks.git", "path": "shared/team"}`
@@ -522,3 +525,13 @@ Refs: ADR 0031 · task #0257, task #0258
 - **GIVEN** a config without `team`
 - **WHEN** render runs
 - **THEN** every rendered file equals the render before task #0257 (golden renders unchanged)
+
+#### Scenario: the setup script clones the team repo
+- **GIVEN** a valid `team` with a remote
+- **WHEN** export-setup runs
+- **THEN** the script's repo list has `team|<remote>|` and its guide has `git -C team config user.email`
+
+#### Scenario: discover skips the team repo
+- **GIVEN** project_dir with a code repo and a `team/` git repo whose `.gitattributes` has `merge=angon-task`
+- **WHEN** discover runs
+- **THEN** only the code repo is listed

@@ -81,3 +81,17 @@ class Team:
 def _mkdir(path):
     Path(path).mkdir(parents=True)
     return path
+
+
+def solo(root, name="S"):
+    """A rendered project without `team` (core, tasks) under root/<name>: the starting point of `tasks.py team init`
+    and `join` (task #0266)."""
+    p = Project(_mkdir(Path(root) / name))
+    p.config(components=["core", "tasks"], repos=[])
+    p.angon("render")
+    return p
+
+
+def add_team(p, remote):
+    """Put the `team` key into p's config (as apply-config would); no render."""
+    p.config(components=["core", "tasks"], repos=[], team={"backend": "git", "remote": str(remote)})

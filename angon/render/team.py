@@ -11,7 +11,8 @@ from pathlib import Path
 
 from angon.config.base import die
 from angon.tasks.mapfile import ROADMAP_HTML, TASKS_MAP
-from angon.tasks.team_git import TASKS_BIN, register_driver
+from angon.tasks.store import SUBDIRS, task_dirs
+from angon.tasks.team_git import TASKS_BIN, GitBackend, register_driver
 
 CLONE_TIMEOUT = 60  # seconds: render never hangs on a remote that does not answer
 
@@ -31,8 +32,9 @@ def gitignore(status_page):
 
 def team_checkout(team, status_page, project_dir, dry_run):
     """Clone the team repo into project_dir/<team.path> when it is missing, else check it; write its .gitignore and
-    .gitattributes, and register the task.json merge driver. Returns (actions, warnings); stops render when the clone
-    fails or the dir is not a git repo."""
+    .gitattributes, and register the task.json merge driver. A clone with nothing checked out (the remote's HEAD names
+    a branch that is not the trunk) gets the trunk, and every task dir its SUBDIRS (git carries no empty dir; task
+    #0266). Returns (actions, warnings); stops render when the clone fails or the dir is not a git repo."""
     dest = project_dir / team["path"]
     actions, warnings = [], []
     if not dest.exists():
@@ -58,8 +60,15 @@ def team_checkout(team, status_page, project_dir, dry_run):
         if origin != team["remote"]:
             warnings.append(f"{team['path']}/ has origin {origin or '(none)'}, but team.remote is {team['remote']}")
     if not dry_run:
+        backend = GitBackend(dest, project_dir / "tasks")
+        trunk = backend.trunk()
+        if not backend.head() and backend.origin(trunk):  # before .gitignore is written: checkout would refuse it
+            backend.git("checkout", "-q", "-B", trunk, f"refs/remotes/origin/{trunk}")
         for name, content in ((".gitignore", gitignore(status_page)), (".gitattributes", GITATTRIBUTES)):
             if not (dest / name).exists() or (dest / name).read_text() != content:
                 (dest / name).write_text(content)
         register_driver(dest, project_dir / TASKS_BIN)
+        for d in task_dirs(dest / "tasks") if (dest / "tasks").is_dir() else ():
+            for sub in SUBDIRS:
+                (d / sub).mkdir(exist_ok=True)
     return actions, warnings

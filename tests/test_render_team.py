@@ -66,6 +66,7 @@ def test_render_clones_a_seeded_remote(project, tmp_path_factory):
     project.config(components=["core", "tasks"], repos=[], team={"backend": "git", "remote": str(remote)})
     project.angon("render")
     assert project.read("tasks/0001_x/task.json") == "{}\n" and project.read("notes/a.md") == "a\n"
+    assert all((project.root / "tasks/0001_x" / sub).is_dir() for sub in ("scripts", "logs", "tmp"))  # task #0266
 
 
 def test_unreachable_remote_stops_render_and_creates_nothing(project, tmp_path):
@@ -82,6 +83,7 @@ def test_tasks_with_content_stops_render_before_the_clone(team_project):
     (p.root / "notes/mine.md").write_text("x")
     out = p.angon("render", check=False)
     assert out.returncode == 1 and "notes/ is a real dir with content" in out.stderr
+    assert "tasks.py team init" in out.stderr and "tasks.py team join" in out.stderr  # task #0266
     assert (p.root / "notes/mine.md").exists() and not (p.root / "team").exists()
 
 

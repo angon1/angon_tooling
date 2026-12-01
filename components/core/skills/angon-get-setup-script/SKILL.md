@@ -34,6 +34,12 @@ Arguments: `$ARGUMENTS`
      a repo. If a local-stack value is listed there, it belongs in `.env.example` as a dev-only default.
    - **layout:** a docs/hub repo (`layout.home`) is cloned like every other repo. The first render recreates
      the `tasks/`, `notes/`, `docs/` links into it.
+{{#team}}
+   - **team:** the team repo (`team.remote`) is checked and cloned like a repo; the first render links `tasks/` and
+     `notes/` into it, so the shared tasks come along. The other developer needs access to it and sets their owner
+     id (`git -C <team.path> config user.email ...`; the guide says so). A project_dir that already has local task
+     dirs is not joined by the script: `tasks.py team join` refuses it until they are moved away.
+{{/team}}
    - **not included:** private `tasks/` and `notes/`, and an untracked `docs/`. The other developer builds the
      code index with `code_index.py build` and writes the project map with `/angon-update-project-map`.
 4. Only the `.sh` file is sent. How the other developer uses it (the printed guide has the details):

@@ -416,10 +416,13 @@ when it lies under `tasks/` or `notes/`, `tasks/ROADMAP.html`, `tasks/.lock`, `t
 `notes/scratch/`, `notes/angon_feedback*.md`, `notes/angon_backup/`, `.conflicts/`, `conflicts.log`) and
 `.gitattributes` (`tasks/*/task.json merge=angon-task`), and SHALL register the task.json merge driver
 (`merge.angon-task.driver`: absolute paths of Python and this project's `tasks.py`, ADR 0031 Limits; task #0263).
+A clone with nothing checked out (the remote's HEAD names another branch than the trunk) SHALL get the trunk,
+and every task dir its `scripts/`, `logs/`, `tmp/` (task #0266). With `team`, the stop for a `tasks/` or `notes/` with
+content SHALL name `tasks.py team init` and `tasks.py team join`.
 `CLAUDE.md` Layout names the links into the team repo. `tasks.py cleanup` and the session status count `<team.path>`
 as part of the layout, and `angon-get-fresh-main.sh` never touches it (it is no configured repo). Without `team`
 nothing changes.
-Refs: ADR 0031 · tasks #0258, #0263
+Refs: ADR 0031 · tasks #0258, #0263, #0266
 
 #### Scenario: first render with an empty team remote
 - **GIVEN** `team` with a bare, empty remote and no `team/`
@@ -435,7 +438,8 @@ Refs: ADR 0031 · tasks #0258, #0263
 #### Scenario: a seeded remote
 - **GIVEN** a remote holding `tasks/0001_x/task.json` and `notes/a.md`
 - **WHEN** render runs
-- **THEN** both are readable as `tasks/0001_x/task.json` and `notes/a.md`
+- **THEN** both are readable as `tasks/0001_x/task.json` and `notes/a.md`, and `tasks/0001_x` has `scripts/`,
+  `logs/` and `tmp/`
 
 #### Scenario: unreachable remote
 - **GIVEN** `team.remote` naming a repo that does not exist
@@ -445,7 +449,8 @@ Refs: ADR 0031 · tasks #0258, #0263
 #### Scenario: tasks or notes with content
 - **GIVEN** a `notes/` dir holding a file
 - **WHEN** render runs
-- **THEN** it exits 1 with `notes/ is a real dir with content`, the file is still there and nothing was cloned
+- **THEN** it exits 1 with `notes/ is a real dir with content` and names `tasks.py team init` and
+  `tasks.py team join`; the file is still there and nothing was cloned
 
 #### Scenario: team with a layout home
 - **GIVEN** `team` and `"layout": {"home": "docs"}`

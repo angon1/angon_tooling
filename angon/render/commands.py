@@ -39,7 +39,10 @@ def layout_links(cfg, project_dir, dry_run):
     targets = {d: Path(tm["path"]) / d for d in ("tasks", "notes")} if tm else {}
     if repo_path:
         targets = {d: targets.get(d, Path(repo_path) / lay["dirs"][d]) for d in WORK_DIRS}
-    todo = [d for d, target in targets.items() if link_needed(project_dir, d, target)]
+    hint = ("; to bring it into the team repo: python3 .claude/angon/bin/tasks.py team init (the first developer), "
+            "or tasks.py team join (joining a team, with no task dirs in tasks/)") if tm else ""
+    todo = [d for d, target in targets.items()
+            if link_needed(project_dir, d, target, hint if d in ("tasks", "notes") else "")]
     actions, warnings = team_checkout(tm, lay["status_page"], project_dir, dry_run) if tm else ([], [])
     for d in WORK_DIRS:
         link = project_dir / d
@@ -68,9 +71,9 @@ def layout_links(cfg, project_dir, dry_run):
     return actions, warnings
 
 
-def link_needed(project_dir, d, target):
+def link_needed(project_dir, d, target, hint=""):
     """True when project_dir/<d> still has to become a link to target; stops render on a foreign link or a real dir
-    with content in the way."""
+    with content in the way (`hint` is appended to that message)."""
     link = project_dir / d
     if link.is_symlink():
         if (project_dir / os.readlink(link)).resolve() == (project_dir / target).resolve():
@@ -79,7 +82,7 @@ def link_needed(project_dir, d, target):
             f"no data) and re-render")
     if link.exists() and not (link.is_dir() and not any(link.iterdir())):
         die(f"{d}/ is a real dir with content, but layout puts it in {target}/. Move its content there "
-            f"yourself (nothing is moved automatically), remove {d}/, then re-render")
+            f"yourself (nothing is moved automatically), remove {d}/, then re-render{hint}")
     return True
 
 

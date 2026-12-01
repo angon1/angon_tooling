@@ -128,6 +128,13 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                                   the memo's Progress log; without `team`: exit 1
   tasks.py release 0002           with `team`, its owner only (a transaction): removes owner, in_progress returns to
                                   planned; refused for a finished task and while a worktree slot is recorded
+  tasks.py team init [--email E]  with `team` (ADR 0031): the first developer moves the local tasks/ and notes/ into
+                                  the team repo (cloned if missing), links them, sets owner on the in-progress and
+                                  blocked tasks and publishes; refused when the remote already holds tasks or no
+                                  user.email is known (--email sets it in the team clone); offline: exit 3, the next
+                                  sync publishes. Then render.
+  tasks.py team join [--email E]  with `team`: clone the team repo and link tasks/ and notes/ into it; refused while
+                                  tasks/ holds task dirs or any other entry the team repo does not ignore. Then render.
 Writers (new, new-batch, update, test, close, worktree, sync, claim, release) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
   tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done and that
                                   can start now, plus every ready task with a one-line reason (ready), the ready
@@ -272,6 +279,15 @@ def run(args, tasks_root, project_dir):
     elif args.cmd == "merge-driver":
         from angon.tasks.team_git import merge_driver
         sys.exit(merge_driver(args.base, args.ours, args.theirs, args.path))
+    elif args.cmd == "team":
+        from angon.tasks import team_setup
+        out = (team_setup.init if args.action == "init" else team_setup.join)(project_dir, email=args.email)
+        if out["synced"]:
+            dump(out)
+            return
+        dump({**out, "message": f"team offline: nothing lost, {out['unpublished']} local commit(s) are published on "
+                                "the next sync"})
+        sys.exit(3)
     elif args.cmd == "build-map":
         tasks_root.mkdir(exist_ok=True)
         missing = build_map(tasks_root, project_dir)
@@ -385,6 +401,9 @@ def tasks_main(argv=None, project_dir=None):
     cm.add_argument("--reason", help="why the task is taken over (logged in its memo)")
     rl = sub.add_parser("release")
     rl.add_argument("task", help="task id (e.g. 0002 or 2)")
+    tm = sub.add_parser("team")
+    tm.add_argument("action", choices=("init", "join"))
+    tm.add_argument("--email", help="your owner id: set as user.email in the team clone")
     sub.add_parser("build-map")
     st = sub.add_parser("stats")
     st.add_argument("--as-of", help="date (end of that day) or datetime; default now")

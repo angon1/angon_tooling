@@ -1415,3 +1415,48 @@ Refs: ADR 0031 · tasks #0263, #0262
 - **GIVEN** a team clone with a stopped rebase, no merge driver registration and a task without `logs/`
 - **WHEN** `tasks.py sync --repair` runs twice
 - **THEN** the first run fixes all three and lists them; the second lists nothing and makes no commit
+
+### Requirement: team init and join
+With the `team` key, `tasks.py team init [--email E]` SHALL move the existing local `tasks/` and `notes/` into the
+team repo, link them, set `owner` on the developer's in_progress and blocked tasks and publish them in one commit;
+it SHALL refuse, moving nothing, when the remote already holds task dirs or no `user.email` is known.
+`tasks.py team join [--email E]` SHALL clone the team repo, link `tasks/` and `notes/` into it, give every task dir
+its `scripts/`, `logs/`, `tmp/` and register the task.json merge driver; it SHALL refuse before cloning while the
+local `tasks/` holds task dirs, and refuse any other local entry the team repo does not ignore. `--email` sets
+`user.email` in the team clone. Offline, init keeps the move and its commit and exits 3; the next sync publishes it.
+Without the `team` key both exit 1; a project already in team mode is refused.
+Refs: ADR 0031 · task #0266
+
+#### Scenario: init from an existing tasks dir
+- **GIVEN** a solo project with task 0001 in progress, 0002 planned, 0003 blocked and `notes/a.md`, then the `team`
+  key with an empty remote
+- **WHEN** A runs `tasks.py team init --email a@x`
+- **THEN** `tasks/` and `notes/` link into `team/`, the remote holds the tasks and `notes/a.md` in one commit
+  `sync: a@<host> team init`, 0001 and 0003 have owner `a@x` and 0002 none
+
+#### Scenario: init refused on a remote with tasks
+- **GIVEN** a remote that already holds a task dir
+- **WHEN** A runs `tasks.py team init`
+- **THEN** it exits 1 naming `tasks.py team join`, and the local `tasks/` is unchanged
+
+#### Scenario: init offline
+- **GIVEN** a team clone in place and the remote unreachable
+- **WHEN** A runs `tasks.py team init --email a@x`
+- **THEN** it exits 3 with `unpublished: 1`, the tasks are in `team/`, and the next `tasks.py sync` publishes them
+
+#### Scenario: join refused with local task dirs
+- **GIVEN** a project whose local `tasks/` holds task dir 0001
+- **WHEN** B runs `tasks.py team join`
+- **THEN** it exits 1 naming the task dirs, and no team repo is cloned
+
+#### Scenario: join refused for a private note
+- **GIVEN** a project with `notes/private.md`
+- **WHEN** B runs `tasks.py team join`
+- **THEN** it exits 1 naming `notes/private.md`, which stays in the local `notes/`
+
+#### Scenario: join
+- **GIVEN** a team remote whose HEAD names `master` while the trunk is `main`, with task 0002, and a project whose
+  `tasks/` holds only `tasks_map.json`
+- **WHEN** B runs `tasks.py team join --email b@x`
+- **THEN** `team/` is on `main`, `tasks/` links into `team/tasks`, task 0002 has `scripts/`, `logs/` and `tmp/`, the
+  merge driver is set, `tasks_map.json` lists 0002, and B can claim 0002

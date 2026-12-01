@@ -8,7 +8,7 @@ from pathlib import Path
 
 from angon.config.base import CONFIG_REL, ENV_EXAMPLES, LOCAL_DIR, TOOLING_ROOT, die, tooling_state, tooling_version
 from angon.config.discover import git_out
-from angon.config.load import ENV_NAME_RE, databases, layout, load_config, system_env
+from angon.config.load import ENV_NAME_RE, databases, layout, load_config, system_env, team
 from angon.render import overlay
 from angon.render.context import db_env_names
 from angon.render.overlay import use_local_overlay
@@ -65,14 +65,19 @@ def setup_guide(cfg, enabled, project_dir, dir_name):
         out.append("  - Docker with the Compose plugin (docker compose), for the local stack")
     out.append("  - the Claude Code CLI: claude (https://claude.com/claude-code)")
 
-    home = layout(cfg)["home"]
+    home, tm = layout(cfg)["home"], team(cfg)
     steps = [f"cd into the project dir (<parent_dir>/{dir_name}/ unless you passed another dir_name).",
              "Run: claude   then type: /angon-init\n"
              "It finds the project config. Choose \"regenerate as-is\", unless you want to change a personal\n"
              "setting such as the context window."
              + (f"\nIt links tasks/, notes/ and docs/ into {home.get('path', home['name'])}/." if home else "")
+             + (f"\nIt links tasks/ and notes/ into the team repo {tm['path']}/ (the tasks shared by the team)."
+                if tm else "")
              + ("\nIt also creates each repo's .env from its .env.example (dev-only defaults for the local stack)."
                 if "env" in enabled else "")]
+    if tm:
+        steps.insert(1, "Set your owner id in the team repo (the e-mail the team knows you by; a global user.email\n"
+                        f"works too): git -C {tm['path']} config user.email <you@example.com>")
     repo_secrets, system = env_handover(cfg, enabled, project_dir)
     if repo_secrets:
         steps.append("Fill in the values that have no local default. Get them from the project owner through a\n"
@@ -161,6 +166,11 @@ def cmd_export_setup(args):
         die(f"repos without an 'origin' remote: {', '.join(missing)}; push them first "
             f"(or --allow-missing to leave them out of the script)")
     warnings += [f"{m}: no origin remote, left out of the script" for m in missing]
+    tm = team(cfg)
+    if tm:  # the team repo (ADR 0031) is cloned like a repo: access check first; render links tasks/, notes/ into it
+        if tm["remote"].startswith(("/", ".", "file:")) or Path(tm["remote"]).exists():
+            warnings.append(f"team: team.remote is a local path ({tm['remote']}); other machines cannot clone it")
+        repos.append((tm["path"], tm["remote"], ""))
 
     slug = re.sub(r"[^a-z0-9]+", "_", cfg["project_name"].lower()).strip("_") or "project"
     dir_name = re.sub(r"[^A-Za-z0-9._-]+", "-", cfg["project_name"]).strip("-") or slug
