@@ -13,6 +13,7 @@ from pathlib import Path
 
 from angon import prs, sessions
 from angon.contracts import check as contracts_check
+from angon.guards.tooling import UPGRADE_HINT
 from angon.manifest import enabled_components
 from angon.overlay import overlay_digest
 from angon.patterns import pattern_lines
@@ -263,6 +264,13 @@ def stale_reasons(project_dir, manifest):
     return stale
 
 
+def stale_line(manifest, stale):
+    """The stale-instance line; for a git checkout of angon_tooling it also names `angon.py upgrade`."""
+    line = ("Tooling instance is stale: " + "; ".join(stale) +
+            " → run `python3 angon_tooling/scripts/angon.py render`, then restart the session.")
+    return line + " " + UPGRADE_HINT if manifest.get("tooling_commit") else line
+
+
 def slot_lines(project_dir, label, slots):
     """One line per task worktree slot of a git root (ADR 0029): its branch and dirty state, a warning when it is
     not on the task's branch, MISSING when its dir is gone."""
@@ -387,8 +395,7 @@ def status(project_dir, session_id=None, source=None):
     if warning:
         lines.append(warning)
     if stale:
-        lines.append("Tooling instance is stale: " + "; ".join(stale) +
-                     " → run `python3 angon_tooling/scripts/angon.py render`, then restart the session.")
+        lines.append(stale_line(manifest, stale))
     return STATUS_HEADER + "\n" + "\n".join(lines)
 
 

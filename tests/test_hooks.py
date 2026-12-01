@@ -307,6 +307,7 @@ def test_tooling_guard(proj, row):
     proc = check_row(proj, "tooling_guard.py", guard_event(proj.root, row), row.expect, "angon_local/")
     if row.expect == "block":
         assert '"editable": true' in proc.stderr
+        assert "angon.py upgrade" in proc.stderr  # updating angon_tooling itself (#0244 follow-up)
 
 
 def test_tooling_guard_symlink_in_a_scratch_copy(proj):

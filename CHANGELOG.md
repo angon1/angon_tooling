@@ -6,6 +6,10 @@ version.
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-01
+Milestone M11: one-command upgrade, an ideas Backlog, monorepo parts as the unit of parallel work, roadmap milestones
+as a DAG, and the M10 review follow-ups.
+
 ### Added
 - `angon.py upgrade [--ref vX.Y.Z]`: one-command upgrade of a git checkout of angon_tooling — refuses uncommitted
   changes and a release archive, fetches tags, checks out the ref (default: the newest `vX.Y.Z` tag), runs render
@@ -32,6 +36,10 @@ version.
   branch, since ADR 0029 decision 3 holds only while it stays there (task #0237).
 - `tasks.py pr-state`: a stacked task (`start_point`) with no PR yet whose parent's PR is merged gets `; parent <b>
   (PR #m) is merged: open the PR with --base <base>` (one extra `gh pr view`, task #0237).
+- The session status stale-instance line (for a git checkout of angon_tooling) and the tooling-guard block message
+  name `angon.py upgrade` (task #0245).
+- An end-to-end test of `angon.py upgrade` on the real tooling tree: a project rendered at one release tag is
+  upgraded to the next with real render and doctor (task #0245).
 
 ### Changed
 - `tasks.py next` on a `repos[].worktrees` root with monorepo parts runs one task per part: a ready task is held
@@ -88,6 +96,21 @@ version.
 - env guard: the value of `--exclude`, `--exclude-from` and `--exclude-dir` is no longer taken for an env file
   path, so `rsync -a --exclude='.env' src/ dst/` and `tar --exclude .env` pass; a real env path in the same
   command is still blocked (W15, task #0231).
+
+### Migration from 0.13.0
+No schema change and no apply-config migration.
+- Update: 0.13.0 has no `upgrade` command yet, so this once run `git -C angon_tooling fetch --tags && git -C
+  angon_tooling checkout v0.14.0` (a release archive: README "Updating"), then `python3 angon_tooling/scripts/angon.py
+  render`, `angon.py doctor`, and restart the Claude Code session. From 0.14.0 on: `python3
+  angon_tooling/scripts/angon.py upgrade`.
+- Ideas: a new idea without `--parent` goes under a Backlog task, created on the first one. Existing top-level ideas
+  stay where they are; move them with `tasks.py update <id> --parent <backlog id>` if you want them there.
+- Communication style: with a non-English `language`, `CLAUDE.md` now renders the style rules itself; a copy of them
+  in `CLAUDE.local.md` can go.
+- Behavior change: on a `repos[].worktrees` root with monorepo parts, `next` runs at most one task per part (a second
+  task on a busy part is held); plan parallel tasks on different parts, or split a plain repo's tasks by area.
+- `conventions.base_branch` set to an empty or non-string value now stops config load: set a branch name or remove
+  the key.
 
 ## [0.13.0] - 2026-11-30
 Parallel work on git worktrees per task (milestone M10, ADR 0029): several tasks of one repo, or of disjoint parts
