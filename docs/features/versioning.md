@@ -112,7 +112,8 @@ highest `vX.Y.Z` tag by number; pre-release and other tags ignored), then run `r
 the CHANGELOG versions crossed upward whose section has "Migration from", a note when it leaves a branch (detached
 at the tag, how to switch back), a note on a downgrade, and a note when a config draft is pending (never applied).
 Already at the ref, render and doctor still run. A failed render stops before doctor and prints how to go back; the
-exit code is render's, else doctor's.
+exit code is render's, else doctor's. `apply-config` is not run (an unreviewed draft is never applied). Decided by:
+project owner, 2026-12-01, task #0244.
 Refs: task #0244 · `tests/test_upgrade.py`
 
 #### Scenario: newest tag by default
