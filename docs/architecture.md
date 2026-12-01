@@ -103,3 +103,4 @@ replace upstream files at render.
 - [0028 The tooling collects and sends no data; network calls only where the user asked for one](decisions/0028-the-tooling-collects-and-sends-no-data.md)
 - [0029 Parallel work on git worktrees per task](decisions/0029-parallel-work-on-git-worktrees-per-task.md)
 - [0030 Ideas live under a code-created Backlog container](decisions/0030-ideas-live-under-a-code-created-backlog-container.md)
+- [0031 Shared task layer for a team: a trunk-based git team repo behind a sync adapter](decisions/0031-shared-task-layer-for-a-team.md)
