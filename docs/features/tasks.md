@@ -1159,3 +1159,29 @@ Refs: task #0158 · task #0187
 - **GIVEN** a project with no task
 - **WHEN** `tasks.py next` runs
 - **THEN** its `message` starts with "no tasks yet" and names `/angon-plan-tasks --roadmap`
+
+### Requirement: sync runs through one adapter
+Every sync of the team repo (ADR 0031) SHALL go through the backend interface (`pull`, `publish` as compare-and-swap,
+`claim`), run under `task_lock`, and make one commit per publish named `sync: <owner>@<host> <what>`. A transaction
+SHALL pull, run its operation on the fresh state and publish; a rejected publish SHALL pull and re-run the operation,
+at most 3 rounds, then fail with exit 1 and leave the operation unapplied. A conflict with the remote SHALL exit 1,
+name the paths and keep the local commits unchanged. Without the `team` key `tasks.py sync` SHALL exit 1.
+Refs: ADR 0031 · task #0259
+
+#### Scenario: publish
+- **GIVEN** machines A and B joined to one team remote
+- **WHEN** A writes `notes/a.md` and runs `tasks.py sync`
+- **THEN** the remote has one commit `sync: a@<host> sync` with the file and no machine-local file, and B has the file
+  after its `tasks.py sync`
+
+#### Scenario: rejected publish re-runs the operation
+- **GIVEN** B publishes while A's transaction runs
+- **WHEN** A's push is rejected
+- **THEN** A pulls, re-runs the operation once more and publishes both changes; when the remote moves 3 times, A fails
+  loudly and its operation is not applied
+
+#### Scenario: offline sync is reported
+- **GIVEN** an unreachable team remote and a local change on A
+- **WHEN** A runs `tasks.py sync`
+- **THEN** it exits 3 with `offline: true` and the number of unpublished commits, the change stays committed locally,
+  and the next sync with the remote reachable publishes it

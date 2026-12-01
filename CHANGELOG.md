@@ -16,6 +16,12 @@ version.
   with content stops render, nothing is moved. `team.path` may not collide with a work dir, tooling dir or repo,
   and `team` excludes `layout.tracked` tasks/notes. The git guard blocks agent git in the team repo; cleanup
   and the session status count it as part of the layout. README Network: the clone row (ADR 0031, task #0258).
+- Team sync adapter: a backend interface (`pull`, `publish` as compare-and-swap, `claim`) with the git backend, and
+  `team.transaction` (pull, run the operation on the fresh state, publish; a rejected push re-runs it, at most 3
+  rounds, then fails loudly and applies nothing). `tasks.py sync` commits the team repo's local changes as
+  `sync: <owner>@<host> <what>`, rebases them onto the trunk (`main` for an empty remote), pushes and rebuilds the
+  derived files; offline it exits 3 and keeps everything committed locally; a conflict exits 1 with the local commits
+  kept. README Network: the fetch/push row (ADR 0031, task #0259).
 
 ## [0.14.0] - 2026-12-01
 Milestone M11: one-command upgrade, an ideas Backlog, monorepo parts as the unit of parallel work, roadmap milestones
