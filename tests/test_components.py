@@ -186,7 +186,8 @@ def test_the_components_tree_is_valid():
 def test_every_section_in_the_components_tree_names_a_component():
     """ADR 0022: render dies on an unknown section name only in enabled texts; this catches typos in all of them."""
     import re
-    names = {p.parent.name for p in (TOOLING / "components").glob("*/component.json")}
+    from angon.render.context import CONFIG_SECTIONS
+    names = {p.parent.name for p in (TOOLING / "components").glob("*/component.json")} | CONFIG_SECTIONS
     found = {(str(f.relative_to(TOOLING)), n) for root in ("components", "stacks")
              for f in (TOOLING / root).rglob("*.md") for n in re.findall(r"\{\{[#/]([a-z0-9-]+)\}\}", f.read_text())}
     assert found and not [(f, n) for f, n in found if n not in names]

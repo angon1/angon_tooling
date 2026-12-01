@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from angon import prs, sessions
@@ -18,9 +19,10 @@ from angon.manifest import enabled_components
 from angon.overlay import overlay_digest
 from angon.patterns import pattern_lines
 from angon.tasks.cleanup import layout_names
-from angon.tasks import team
+from angon.tasks import ops, team
 from angon.tasks.current import standing_orders
 from angon.tasks.graph import queue
+from angon.tasks.team_merge import FLAG
 from angon.tasks.store import all_meta, base_branch, load_config, read_meta, root_groups, root_label, task_dirs
 
 
@@ -82,16 +84,17 @@ def all_tasks(project_dir):
     return [(d.name, meta) for d in task_dirs(tasks_root) if (meta := read_meta(d))]
 
 
-def queue_summary(project_dir):
+def queue_summary(project_dir, me=None):
     """The queue: the ready tasks that can start now in parallel, how many wait, how many need replanning
-    (a dependency abandoned or missing), milestones to plan."""
+    (a dependency abandoned or missing), milestones to plan. `me` (a team): only my or unowned tasks run (graph.queue);
+    then other developers' work follows the hint: `Also in progress: <id> (<owner>; <repos>), …` and the overlaps."""
     root = os.path.join(project_dir, "tasks")
     if not os.path.isdir(root):
         return None
     metas = all_meta(Path(root))
     cfg = load_config(Path(project_dir))
     alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
-    q = queue(metas, cfg=cfg, me=team.me(Path(project_dir)))
+    q = queue(metas, cfg=cfg, me=me)
     lines = []
     replan = q.get("replan") or {}
     if q["ready"] or q["waiting"] or replan:
@@ -114,7 +117,58 @@ def queue_summary(project_dir):
     if lines:
         lines.append("When the user asks what is next (or where we are), use /angon-next; \"ok, do it\" starts "
                      "the proposed task(s) with /angon-new-task.")
+    if q.get("also_in_progress"):
+        lines.append("Also in progress: " + ", ".join(
+            f"{o['id']} ({o['owner']}; {', '.join(alias.get(r, r) for r in o['repos']) or 'no repo'})"
+            for o in q["also_in_progress"]))
+    lines += q.get("overlaps", [])
     return "\n".join(lines) or None
+
+
+SESSION_TIMEOUT = 10  # seconds per network call of the session-start sync (ADR 0031 decision 4)
+
+
+def ago(at):
+    """`just now`, `12 min ago`, `3 h ago`, `2 d ago` for an epoch time."""
+    s = max(0, time.time() - at)
+    return ("just now" if s < 60 else f"{int(s // 60)} min ago" if s < 3600 else f"{int(s // 3600)} h ago"
+            if s < 86400 else f"{int(s // 86400)} d ago")
+
+
+def team_line(project_dir, source):
+    """The `Team:` line (ADR 0031, task #0265), None without the `team` key. At session start (not after /compact) the
+    team repo is pulled and published first, SESSION_TIMEOUT per network call, and the derived files are rebuilt; a
+    failure is a line, never an exception."""
+    root = Path(project_dir)
+    backend = team.backend_for(root, timeout=SESSION_TIMEOUT)
+    if backend is None:
+        return None
+    try:
+        if source != "compact":
+            out = ops.sync_team(root / "tasks", root, "session start", backend=backend)
+            if not out["synced"]:
+                at = backend.synced_at()
+                return (f"Team: offline — last sync {ago(at) if at else 'never'}, {out['unpublished']} unpublished; "
+                        "nothing lost, the next sync publishes them")
+        at = backend.synced_at()
+        return (f"Team: synced {ago(at)}" if at else "Team: never synced") + f" ({backend.unpublished()} unpublished)"
+    except Exception as exc:  # a sync problem must not hide the rest of the status
+        return f"Team: sync failed — {exc}"
+
+
+def conflict_lines(project_dir, every_task, mine):
+    """A team's conflicts: my or unowned tasks flagged `conflict` and `notes` while notes/.conflicts/ exists (both
+    cleared by `tasks.py sync --resolve`), then the task dirs that hold `.conflicts/` copies set aside by a lost claim
+    or a stray write (never published; nothing to resolve)."""
+    flagged = [m["id"] for _, m in every_task if m.get(FLAG) and mine(m)]
+    if os.path.isdir(os.path.join(project_dir, "notes", ".conflicts")):
+        flagged.append("notes")
+    out = [f"Conflicts: {', '.join(flagged)} — tasks.py sync --resolve <id|notes>"] if flagged else []
+    aside = [f"tasks/{n}/.conflicts/" for n, m in every_task
+             if m.get("id") not in flagged and os.path.isdir(os.path.join(project_dir, "tasks", n, ".conflicts"))]
+    if aside:
+        out.append("Set aside (local copies, never published; compare, then delete by hand): " + ", ".join(aside))
+    return out
 
 
 CONTRACT_NOTE = {"drift": "the consumer's copy differs from the provider's source",
@@ -306,8 +360,18 @@ def status(project_dir, session_id=None, source=None):
     manifest = load_json(os.path.join(project_dir, ".claude/angon/manifest.json")) or {}
     lines = []
 
+    synced = team_line(project_dir, source)  # first: the rest reads the pulled state
+    me = None
+    if synced:
+        lines.append(synced)
+        try:
+            me = team.me(Path(project_dir))
+        except Exception:  # no user.email: the Team line says so; every task counts as mine
+            pass
+    mine = lambda m: me is None or not m.get("owner") or m["owner"] == me  # other owners' tasks: queue_summary
+
     every_task = all_tasks(project_dir)
-    tasks = [(n, m) for n, m in every_task if m.get("status") in ("in_progress", "blocked")]
+    tasks = [(n, m) for n, m in every_task if m.get("status") in ("in_progress", "blocked") and mine(m)]
     expected_branch = {}  # repo name -> [(task, branch, git roots the task has a slot on)]
     slots = {}  # git root -> [(task, branch, slot)]
     if tasks:
@@ -325,11 +389,13 @@ def status(project_dir, session_id=None, source=None):
     else:
         lines.append("Tasks in progress: none")
     try:
-        planned = queue_summary(project_dir)
+        planned = queue_summary(project_dir, me)
     except Exception as exc:  # the queue is a convenience; never lose the rest of the status
         planned = f"Queue unavailable: {exc}"
     if planned:
         lines.append(planned)
+    if synced:
+        lines += conflict_lines(project_dir, every_task, mine)
     lines += standing_order_lines(project_dir)
     sessions.touch(project_dir, session_id)
     other = sessions.warning(project_dir, session_id) if session_id and source != "clear" else None  # no id: cannot tell ours from others; after /clear: our old id

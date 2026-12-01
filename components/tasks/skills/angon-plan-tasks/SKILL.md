@@ -125,6 +125,11 @@ approves it. Do not create anything before that.
 
 Do not create tasks one by one with shell loops or helper scripts. `new-batch` exists so that one approved
 command does it all.
+{{#team}}
+
+**Team:** `new` and `new-batch` need the team remote (the ids are allocated on its state): offline they exit 1
+with nothing created; tell the user and run the same command again once the remote is reachable.
+{{/team}}
 
 ## 6. Report
 Show the final table with real ids, and the first task to start (`python3 .claude/angon/bin/tasks.py next

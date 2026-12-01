@@ -123,3 +123,20 @@ def test_cleanup_status_and_fresh_main_leave_the_team_repo_alone(team_project):
     assert "Unlisted repo" not in p.hook("session_status.py", {}).stdout
     out = run([str(p.root / "angon-get-fresh-main.sh")], cwd=p.root, check=False)
     assert "team" not in out.stdout + out.stderr
+
+
+def test_team_section_is_kept_only_with_the_team_key():  # task #0265
+    from angon.render.context import resolve_sections
+    known = frozenset({"tasks", "team"})
+    text = "a\n{{#team}}\nteam only\n{{/team}}\nb\n"
+    assert resolve_sections(text, (frozenset({"tasks", "team"}), known), "t") == "a\nteam only\nb\n"
+    assert resolve_sections(text, (frozenset({"tasks"}), known), "t") == "a\nb\n"
+
+
+def test_team_render_carries_the_team_skill_text(team_project):  # task #0265
+    team_project.config(components=["core", "tasks", "handoff"], repos=[],
+                        team={"backend": "git", "remote": str(team_project.remote)})
+    team_project.angon("render")
+    assert "tasks.py sync" in team_project.read(".claude/skills/angon-handoff/SKILL.md")
+    assert "stale_since" in team_project.read(".claude/skills/angon-next/SKILL.md")
+    assert "offline they exit 1" in team_project.read(".claude/skills/angon-new-task/SKILL.md")

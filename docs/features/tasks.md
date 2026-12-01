@@ -1213,6 +1213,31 @@ Refs: ADR 0031 · tasks #0259, #0263
 - **THEN** it exits 3 with `offline: true` and the number of unpublished commits, the change stays committed locally,
   and the next sync with the remote reachable publishes it
 
+### Requirement: sync points
+With the `team` key, every pull SHALL rebuild the derived files (`tasks_map.json`, the status page, `ROADMAP.html`),
+which never reach the remote. `close` SHALL publish after the local close; offline the close stands and its output
+has `published: false` and the number of unpublished commits, which the next sync publishes. `next` SHALL pull first;
+a failed pull is not fatal and adds `stale_since` (the last successful sync) and `sync_error`. Session start pulls and
+publishes (session-status.md, "Team lines"); the handoff skill runs `tasks.py sync`. Without `team`, close and next
+are unchanged.
+Refs: ADR 0031 · task #0265 · `tests/test_team_sync_points.py`
+
+#### Scenario: derived files rebuilt, never published (T14)
+- **GIVEN** A created task 0001 and synced
+- **WHEN** a session starts on B
+- **THEN** B's `tasks/tasks_map.json` and status page list 0001, and the remote holds neither file nor `ROADMAP.html`
+
+#### Scenario: close offline (T16)
+- **GIVEN** A's task 0001 in progress and an unreachable remote
+- **WHEN** A runs `tasks.py close 0001`
+- **THEN** it exits 0, 0001 is done locally, the output has `published: false`, the session status shows it
+  unpublished, and the next sync with the remote reachable publishes `status: done`
+
+#### Scenario: next offline
+- **GIVEN** an unreachable remote
+- **WHEN** `tasks.py next` runs
+- **THEN** it exits 0 with the queue, `stale_since` and `sync_error`
+
 ### Requirement: a claim forces a sync
 With the `team` key (ADR 0031), starting a task (`tasks.py update <id> --status in_progress`, `tasks.py claim <id>`)
 SHALL be a transaction: pull, check that the task has no owner or is owned by the current developer, set `owner`,
@@ -1371,7 +1396,8 @@ Refs: ADR 0031 · tasks #0263, #0262
 #### Scenario: a notes file changed on both sides (C4)
 - **GIVEN** the same line of `notes/x.md` changed on A and on B
 - **WHEN** A syncs, then B syncs
-- **THEN** the remote keeps A's version, B's is under `notes/.conflicts/`, and `tasks.py sync --resolve notes` removes it
+- **THEN** the remote keeps A's version, B's is under `notes/.conflicts/`, B's session status has
+  `Conflicts: notes — tasks.py sync --resolve <id|notes>`, and `tasks.py sync --resolve notes` removes it
 
 #### Scenario: a write into another owner's dir (C5)
 - **GIVEN** task 0001 owned by `a@x`, synced to B

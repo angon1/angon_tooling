@@ -3,6 +3,7 @@ rebuild), plus the composed reads `next` and `show`. Each returns the dict the C
 TaskError before anything is written. With the `team` key, create (new, new-batch), claim and release run as team
 transactions (team.py), which hold task_lock themselves: their ops call the lock-free _new, _new_batch and _update and
 rebuild the maps afterwards."""
+import datetime as dt
 import json
 import os
 import re
@@ -551,6 +552,26 @@ def resolve_task(tasks_root, project_dir, task):
     return {"resolved": task_id, "removed": removed}
 
 
+def sync_team(tasks_root, project_dir, what, publish=True, backend=None):
+    """A team sync point (ADR 0031 decision 4, task #0265): pull the team repo and, with `publish`, publish it (a
+    transaction), then rebuild the derived files. None without the `team` key. Returns {"synced": True, **the pull,
+    "published", "rounds"} (pull only: no published/rounds), or when the remote is unreachable {"synced": False,
+    "offline": True, "unpublished": n, "error"}: nothing lost. Any other TeamError is raised."""
+    backend = backend or team.backend_for(project_dir)
+    if backend is None:
+        return None
+    try:
+        if publish:
+            published, rounds = team.transaction(backend, backend.unpublished, what)
+            return {"synced": True, **backend.last_pull, "published": published, "rounds": rounds}
+        with task_lock(tasks_root):
+            return {"synced": True, **backend.pull(what)}
+    except team.TeamOffline as exc:
+        return {"synced": False, "offline": True, "unpublished": backend.unpublished(), "error": str(exc)}
+    finally:
+        build_map(tasks_root, project_dir)
+
+
 def team_backend(project_dir, cmd):
     """The team backend; TaskError in a solo project."""
     backend = team.backend_for(project_dir)
@@ -598,7 +619,15 @@ def next_report(tasks_root, project_dir, parent=None):
     """`next`: the first planned work task (most tasks unblocked, then lowest id: graph.unblocks) whose dependencies (own + ancestors') are done and that can
     start now (no busy repo, no contract conflict: graph.queue), plus the queue. Parents and planning items (roadmap, milestone) are never next; a ready milestone without tasks is
     in needs_planning. parent limits it to that task's descendants. In a team (ADR 0031, task #0264) only my or unowned
-    tasks run; also_in_progress and overlaps show other developers' work."""
+    tasks run; also_in_progress and overlaps show other developers' work. A team pulls first (task #0265); a failed
+    pull is not fatal: the queue of the local state, plus stale_since (the last sync, None: never) and sync_error."""
+    backend, error = team.backend_for(project_dir), None
+    if backend:
+        try:
+            synced = sync_team(tasks_root, project_dir, "next", publish=False, backend=backend)
+            error = None if synced["synced"] else synced["error"]
+        except team.TeamError as exc:
+            error = str(exc)
     metas = all_meta(tasks_root) if tasks_root.exists() else {}
     q = queue(metas, task_id_of(parent) if parent else None, load_config(project_dir), team.me(project_dir))
     nxt = None
@@ -617,6 +646,10 @@ def next_report(tasks_root, project_dir, parent=None):
                           "one piece of work with /angon-new-task")
     elif not (q["ready"] or q["waiting"] or q["needs_planning"] or q["replan"] or busy):  # ideas are not queue
         out["message"] = "backlog done, waiting for new tasks"
+    if error:
+        at = backend.synced_at()
+        out.update(stale_since=dt.datetime.fromtimestamp(at).isoformat(timespec="seconds") if at else None,
+                   sync_error=error)
     return out
 
 
@@ -767,6 +800,18 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
         out["skipped"] = [{"check": name, "reason": reason} for name in skip]
     if contracts:
         check.write_state(project_dir, cfg, check.binding_check(project_dir, cfg))
+    backend = team.backend_for(project_dir)
+    if backend:  # the close stands whatever the sync says (ADR 0031 decision 4, task #0265)
+        try:
+            synced = sync_team(tasks_root, project_dir, f"close {meta['id']}", backend=backend)
+        except team.TeamError as exc:
+            synced = {"synced": False, "unpublished": backend.unpublished(), "error": str(exc)}
+        out["published"] = synced["synced"]
+        if not synced["synced"]:
+            out.update(unpublished=synced["unpublished"], message=f"closed locally, not published ({synced['error']}): "
+                                                                  "nothing lost, the next sync publishes it")
+        elif synced.get("conflicts"):
+            out["conflicts"] = synced["conflicts"]
     return out
 
 

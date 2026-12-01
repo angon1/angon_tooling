@@ -92,4 +92,4 @@ sys.path.insert(1, str(TOOLING / "scripts"))
 def two_machines(tmp_path_factory):
     """Machines A and B joined to one bare team remote (tests/team_fixture.py, ADR 0031)."""
     from team_fixture import Team
-    return Team(tmp_path_factory.mktemp("team"))
+    return Team(tmp_path_factory.mktemp("team"), components=("core", "tasks", "session-status"))

@@ -79,6 +79,14 @@ python3 .claude/angon/bin/tasks.py new --type <type> --slug <slug> --repos <r1,r
 ```
 The script prints the task dir and the branch name. It creates `task.json`, `memo.md`, `scripts/`, `logs/`
 and `tmp/`, and rebuilds `tasks/tasks_map.json`.
+{{#team}}
+
+**Team:** starting a task (a claim) and `new` need the team remote: offline they exit 1 with nothing changed; tell
+the user and retry once the remote is reachable. `claimed by <owner>` means another developer has it: pick another
+task, or take it over only with the user's ok (`tasks.py claim <id> --take-over --reason "..."`). A take-over does
+not move the old owner's code branch: fetch it in each repo (`git -C <repo> fetch` + checkout) when they pushed it.
+`close` publishes the task; offline it stands (`published: false`) and the next sync publishes it.
+{{/team}}
 
 Then create the branch. When the output has `worktree_dirs` (git roots with `repos[].worktrees`), run
 `python3 .claude/angon/bin/tasks.py worktree add <id>` once: it creates the branch in a free slot

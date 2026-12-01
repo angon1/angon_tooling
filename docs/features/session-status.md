@@ -139,3 +139,48 @@ Refs: task #0240 (idea #0041)
 - **GIVEN** `svc-new/` with `.git` and `layout.keep_in_project_dir: ["svc-new"]`
 - **WHEN** a session starts
 - **THEN** the block has no `Unlisted repo` line
+
+### Requirement: Team lines
+With the `team` key (ADR 0031) session status SHALL pull and publish the team repo at session start (source startup,
+resume, clear or none; never after `/compact`), each network call bounded by 10 s, rebuild the derived files, and
+print `Team: synced <age> (N unpublished)` (`just now` after its own sync), or when the remote is unreachable
+`Team: offline — last sync <age>, N unpublished; nothing lost, the next sync publishes them`; a sync failure
+SHALL never break the block. Tasks in progress, worktree slots and expected branches SHALL count only tasks owned by
+the current developer or by nobody; other owners' in-progress tasks SHALL be one `Also in progress: <id> (<owner>;
+<repos>), …` line, followed by one line per overlap. A `Conflicts: <ids>[, notes] — tasks.py sync --resolve <id|notes>`
+line SHALL name my or unowned tasks flagged `conflict` and `notes` while `notes/.conflicts/` exists, and a `Set aside`
+line the task dirs holding `.conflicts/` copies that no listed flag covers. Without `team` none of these lines appear
+and nothing syncs.
+Refs: ADR 0031 · task #0265 · `tests/test_team_sync_points.py`
+
+#### Scenario: synced at start
+- **GIVEN** machine A with an unpublished note
+- **WHEN** a session starts on A
+- **THEN** the remote has the note and the block has `Team: synced just now (0 unpublished)`
+
+#### Scenario: offline at start
+- **GIVEN** an unreachable team remote and one unpublished commit
+- **WHEN** a session starts
+- **THEN** the block has `Team: offline — last sync …, 1 unpublished; …` and the rest of the block
+
+#### Scenario: no sync after compact
+- **GIVEN** one unpublished commit
+- **WHEN** the status is built with source `compact`
+- **THEN** nothing is sent and the block has `Team: synced <age> (1 unpublished)`
+
+#### Scenario: another developer's work
+- **GIVEN** A's task 0001 on api in progress, touching `p`, and B's task 0002 on api touching `p`
+- **WHEN** a session starts on B
+- **THEN** Tasks in progress lists only 0002, the block has `Also in progress: 0001 (a; api)` and a line
+  `0002 and 0001 (a) both touch p`, and no slot or branch line comes from 0001
+
+#### Scenario: conflicts shown (T13)
+- **GIVEN** B's `notes/x.md` lost to A's version in a sync
+- **WHEN** a session starts on B
+- **THEN** the block has `Conflicts: notes — tasks.py sync --resolve <id|notes>`, gone after
+  `tasks.py sync --resolve notes`
+
+#### Scenario: solo
+- **GIVEN** no `team` key
+- **WHEN** a session starts
+- **THEN** the block has no Team, Also in progress, Conflicts or Set aside line

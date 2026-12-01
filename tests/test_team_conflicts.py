@@ -148,8 +148,10 @@ def test_notes_conflict_keeps_the_remote_and_a_local_copy(two_machines):  # T13
     assert len(copies) == 1 and copies[0].read_text() == "from b\n"
     assert not (t.dir("B") / "team/.git/rebase-merge").exists()
     assert t.git("B", "rev-parse", "HEAD").stdout == t.git("B", "rev-parse", "origin/main").stdout  # left empty
+    assert "Conflicts: notes — tasks.py sync --resolve <id|notes>" in t.hook("B")  # task #0265
     assert sync(t, "B", "--resolve", "notes") == {"resolved": "notes", "removed": "notes/.conflicts/"}
     assert not (t.dir("B") / "notes/.conflicts").exists()
+    assert "Conflicts:" not in t.hook("B")
 
 
 def test_repair_twice_changes_nothing_the_second_time(two_machines):  # T17

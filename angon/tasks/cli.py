@@ -56,7 +56,9 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
            a check by name (test-paths, spec, report, generate, codegen, a close_check; never test, lint or
            uncommitted; stored in close_skipped, listed as `skipped`). Green: a contract task freezes its contracts, the task is done (closed, after_close as
            above), the contracts state file is rewritten; the task's worktree slots are removed first (never
-           --force: a dirty slot refuses close, nothing written; branch kept; `worktree_removed`, ADR 0029)
+           --force: a dirty slot refuses close, nothing written; branch kept; `worktree_removed`, ADR 0029);
+           with `team` close then syncs (pull and publish, ADR 0031): `published`; offline the close stands with
+           published: false, `unpublished` and `message`, and the next sync publishes it
   tasks.py commit-gate <repo dir>
            run by the git pre-commit hook (ADR 0019): exit 1 with the reason on stderr when the open task of the
            repo's current branch has no green test (and lint) record at the tree being committed (`git write-tree`);
@@ -135,7 +137,8 @@ Writers (new, new-batch, update, test, close, worktree, sync, claim, release) ho
                                   ready milestones that have no tasks yet (needs_planning), and unfinished tasks
                                   with an abandoned or missing dependency (replan: remove or repoint it); an
                                   empty queue (none of these; ideas aside) adds message "backlog done, ..."; with
-                                  team, only my or unowned tasks hold, plus other owners' in-progress tasks
+                                  team, it pulls first (non-fatal: offline adds stale_since, the last sync, and
+                                  sync_error), only my or unowned tasks hold, plus other owners' in-progress tasks
                                   (also_in_progress) and warnings (overlaps: shared repo, touched path)
 Planning hierarchy (all in tasks/): roadmap -> milestone -> tasks (blueprint, angon-plan-tasks --roadmap), or
 story/feature parent -> tasks (one big story). roadmap/milestone are plan containers, never "next".
@@ -286,15 +289,12 @@ def sync(tasks_root, project_dir, repair=False):
     if repair:
         with task_lock(tasks_root):
             repaired = {"repaired": backend.repair()}
-    try:
-        published, rounds = team.transaction(backend, backend.unpublished, "sync")
-    except team.TeamOffline as exc:
-        n = backend.unpublished()
-        dump({**repaired, "synced": False, "offline": True, "unpublished": n, "error": str(exc),
-              "message": f"team offline: nothing lost, {n} local commit(s) are published on the next sync"})
+    out = ops.sync_team(tasks_root, project_dir, "sync", backend=backend)
+    if not out["synced"]:
+        dump({**repaired, **out, "message": f"team offline: nothing lost, {out['unpublished']} local commit(s) are "
+                                            "published on the next sync"})
         sys.exit(3)
-    build_map(tasks_root, project_dir)
-    dump({**repaired, "synced": True, **backend.last_pull, "published": published, "rounds": rounds})
+    dump({**repaired, **out})
 
 
 def tasks_main(argv=None, project_dir=None):

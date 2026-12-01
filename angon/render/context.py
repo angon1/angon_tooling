@@ -58,6 +58,9 @@ def communication_style(language):
             " lines.\n  A sentence names at most one or two identifiers; more becomes a snippet or a table.")
 
 
+CONFIG_SECTIONS = {"team"}  # section names kept by a config key, not a component: {{#team}} needs the `team` key
+
+
 def build_context(cfg, enabled):
     repos = cfg["repos"]
     conv = cfg.get("conventions", {})
@@ -74,8 +77,10 @@ def build_context(cfg, enabled):
                           "then `tasks.py update <id> --external-ref <n>`."
                           if "{ticket}" in conv.get("commit_format", "") else ""),
         "components": ", ".join(enabled),
-        # (enabled, known) component names for sections; not a variable: the variable regex has no '#'
-        "#sections": (frozenset(enabled), frozenset(overlay.available_components())),
+        # (enabled, known) component names for sections; not a variable: the variable regex has no '#'. `team` is a
+        # section name too: kept with the `team` key (ADR 0031, task #0265), so solo renders never carry team text
+        "#sections": (frozenset(enabled) | ({"team"} if team(cfg) else set()),
+                      frozenset(overlay.available_components()) | CONFIG_SECTIONS),
         "rendered_at": dt.date.today().isoformat(),
         "handoff_warn_at": " and ".join(f"{int(t) // 1000}k" for t in sorted(
             cfg.get("handoff", {}).get("warn_at_tokens", [200000, 400000]))),

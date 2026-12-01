@@ -23,6 +23,7 @@ NETWORK_TIMEOUT = 30  # seconds per fetch or push
 DEFAULT_TRUNK = "main"  # the trunk of a team remote that has no HEAD yet (an empty remote)
 DRIVER = "angon-task"  # the merge driver .gitattributes names for tasks/*/task.json (render/team.py)
 TASKS_BIN = ".claude/angon/bin/tasks.py"  # under project_dir: the driver runs `tasks.py merge-driver`
+SYNCED = ".git/angon-synced"  # its mtime: the last fetch that reached the remote (synced_at; never in the remote)
 MARKER = "^<<<<<<< "  # a conflict marker left in a committed file (sync --repair flags its task)
 
 
@@ -289,6 +290,11 @@ class GitBackend(Backend):
         proc = self.git("fetch", "-q", "origin", network=True, check=False)
         if proc.returncode:
             raise TeamOffline(f"team: cannot reach the team remote: {proc.stderr.strip()}")
+        (self.dir / SYNCED).touch()
+
+    def synced_at(self):
+        path = self.dir / SYNCED
+        return path.stat().st_mtime if path.exists() else None
 
     def pull(self, what="checkpoint"):
         self.identity()  # fail before anything is committed or run

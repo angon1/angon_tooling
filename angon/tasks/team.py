@@ -63,6 +63,10 @@ class Backend:
         """The current developer's owner id (task.json `owner`); TeamError when it is not set."""
         raise NotImplementedError
 
+    def synced_at(self):
+        """Time (epoch seconds) of the last pull that reached the remote, None before the first one."""
+        raise NotImplementedError
+
     def set_aside(self, rel, rule=None):
         """Copy the local versions of the files under `rel` (a path in the team repo) that the remote lacks to
         `rel/.conflicts/<UTC time>-<host>/` and restore `rel` to the remote's version; log it in tasks/conflicts.log
