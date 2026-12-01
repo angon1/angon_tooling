@@ -1,5 +1,5 @@
 """M10 end to end (ADR 0029, task #0214): a rendered instance, real git and the installed git hooks, driven through
-the tasks.py CLI. Two tasks of one repo and two parts of one monorepo run in parallel, each in its own worktree slot;
+the tasks.py CLI. Two tasks of one repo and two parts of one monorepo run in parallel, each in its own worktree slot (a second task on a busy part waits);
 a repo without `repos[].worktrees` in the same project behaves as before; a dependent task starts on its unmerged
 dependency's branch (W8)."""
 import json
@@ -181,13 +181,16 @@ def mono(tmp_path):
 
 def test_two_disjoint_monorepo_parts_run_in_parallel(mono):
     root = mono.root
-    for slug, part in (("a", "api"), ("b", "web")):
+    for slug, part in (("a", "api"), ("b", "api"), ("c", "web")):
         mono.tasks("new", "--slug", slug, "--type", "feature", "--status", "planned", "--repos", part)
-    assert tasks_json(mono, "next")["parallel"] == ["0001", "0002"]
-    for task in ("0001", "0002"):
+    q = tasks_json(mono, "next")
+    assert q["parallel"] == ["0001", "0003"] and q["held"] == {"0002": "shares part api with 0001"}  # task #0246
+    for task in ("0001", "0003"):
         mono.tasks("update", task, "--status", "in_progress")
         mono.tasks("worktree", "add", task)
-    slots = {"0001": (root / "worktrees/mono-1", "apps/api"), "0002": (root / "worktrees/mono-2", "apps/web")}
+        if task == "0001":
+            assert tasks_json(mono, "next")["held"] == {"0002": "part api busy (0001 in progress)"}
+    slots = {"0001": (root / "worktrees/mono-1", "apps/api"), "0003": (root / "worktrees/mono-2", "apps/web")}
     assert mono.hook("worktree_guard.py", edit_event(mono, "mono/apps/web/src/w.py")).returncode == 2
     assert mono.hook("worktree_guard.py", edit_event(mono, "worktrees/mono-2/apps/web/src/w.py")).returncode == 0
     for task, (slot, part) in slots.items():

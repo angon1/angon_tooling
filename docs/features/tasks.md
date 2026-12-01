@@ -827,9 +827,12 @@ N tasks (`in_progress` work tasks plus tasks already picked for `parallel`) touc
 other task of any status (blocked, done, abandoned) whose task.json still records a `worktree` slot on that root (the
 slot is taken until `tasks.py worktree remove`); a task on several parts of the root counts once. The reason SHALL be
 `git root <root> full (N worktrees: <id> in progress|picked|<status> (holds <slot>), ...)`.
-Shared repos and shared parts of that root do not hold a task; contract conflicts (ADR 0013) and the coordinator
-slot still do; roots without the key keep the busy rule.
-Refs: ADR 0029 · task #0209 · task #0237
+A shared repo of a plain worktree root (one repo on the root) does not hold a task. On a root with several parts
+(a monorepo), checked after the cap, a task SHALL be held while a task `in_progress`, picked, or `blocked` with a
+`worktree` slot on that root lists one of its parts: `part <alias> busy (<id> in progress|blocked)` or
+`shares part <alias> with <id>` (a done or abandoned task with a slot counts against the cap only). Contract
+conflicts (ADR 0013) and the coordinator slot still hold; roots without the key keep the busy rule.
+Refs: ADR 0029 · task #0209 · task #0237 · task #0246
 
 #### Scenario: two tasks on one repo
 - **GIVEN** repo api with `worktrees: 2` and the ready tasks 0001, 0002, 0003 on api
@@ -843,6 +846,19 @@ Refs: ADR 0029 · task #0209 · task #0237
 - **WHEN** `tasks.py next` runs
 - **THEN** `parallel` is `["0001", "0002"]` and 0003 is held `git root mono full (2 worktrees: 0001 picked, 0002
   picked)`
+
+#### Scenario: one task per part
+- **GIVEN** parts web and api of git root `mono`, both `worktrees: 3`, and the ready tasks 0001 (web), 0002 (api),
+  0003 (web)
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001", "0002"]` and `held` is `{"0003": "shares part web with 0001"}`; with 0001
+  `in_progress`, `parallel` is `["0002"]` and 0003 is held `part web busy (0001 in progress)`
+
+#### Scenario: a blocked task holds its part
+- **GIVEN** the same parts, 0001 `blocked` on web recording `worktree: {"mono": "worktrees/mono-1"}` and 0002 ready
+  on web
+- **WHEN** `tasks.py next` runs
+- **THEN** 0002 is held `part web busy (0001 blocked)`; without the record, or with 0001 `done`, 0002 is in `parallel`
 
 #### Scenario: a blocked task holds its slot
 - **GIVEN** repo api with `worktrees: 2`, 0001 `blocked` recording `worktree: {"api": "worktrees/api-1"}`, 0002

@@ -1,6 +1,7 @@
 # 0029 — Parallel work on git worktrees per task
 
-- **Status:** accepted. Amended 2026-11-30 by task #0221: decision 11, stacked PR target.
+- **Status:** accepted. Amended 2026-11-30 by task #0221: decision 11, stacked PR target. Amended 2026-12-01 by
+  task #0246: decision 6, one task per monorepo part.
 - **Date:** 2026-11-30
 - **Decided by:** project owner, 2026-11-29, task #0192 (design review, M10 plan) / #0208
 - **Supersedes:** for worktree-enabled git roots only: [0013](0013-contract-model.md) section 3 (the busy-repo
@@ -62,6 +63,12 @@ names the opt-in `repos[].parallel: "worktree"`; this ADR replaces that wording.
    is held on a worktree root only when N tasks are already in progress or picked on that root. Disjoint parts
    of a monorepo then run in parallel with no extra rule. Roots without the key keep "repo / git root busy".
    Contract conflicts (ADR 0013) are unchanged and still apply between tasks in different slots.
+   **Amended 2026-12-01 by task #0246** (decided by: project owner, 2026-11-30, task #0246): on an enabled root
+   with several parts (a monorepo), a part is also one busy unit: a ready task is held while a task in progress,
+   picked, or blocked with a slot on that root lists the same part (`part <alias> busy (<id> in progress|blocked)`,
+   `shares part <alias> with <id>`); the cap is checked first. Different parts still run in parallel up to N, and a
+   plain repo (one repo on the root) still takes N tasks: there the planner splits parallel tasks by module/area
+   (angon-plan-tasks). Was: "disjoint parts run in parallel with no extra rule", which let two agents edit one part.
 7. **Guard scope.** A file-tool rule blocks Edit/Write into the main checkout of an enabled root (all work happens
    in slots); git itself refuses the base in a slot (decision 3). **Documented limits** (ADR 0004 L1: plausible
    mistakes only): a Bash write into the main checkout or into another task's slot, a write from one slot into a
@@ -109,6 +116,8 @@ names the opt-in `repos[].parallel: "worktree"`; this ADR replaces that wording.
 - Two agents of the same specialist type are ambiguous in hook events unless the brief names the task dir
   (decision 8).
 - fetch/gc share the common git dir across slots (acceptable).
+- Files at the root of a monorepo or shared by every module of a plain repo (lockfile, CI config) are not modeled:
+  two tasks may both change them. The planner gives them to one task (task #0246).
 
 ## Deferred (post-1.0)
 Native isolation and the WorktreeCreate/WorktreeRemove hooks (unverified whether they could call

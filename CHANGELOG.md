@@ -34,6 +34,11 @@ version.
   (PR #m) is merged: open the PR with --base <base>` (one extra `gh pr view`, task #0237).
 
 ### Changed
+- `tasks.py next` on a `repos[].worktrees` root with monorepo parts runs one task per part: a ready task is held
+  `part <alias> busy (<id> in progress|blocked)` or `shares part <alias> with <id>` while another task (in progress,
+  picked, or blocked with a slot on the root) has that part; different parts still run in parallel up to N, a plain
+  repo still takes N tasks. angon-plan-tasks splits parallel tasks of a plain worktree repo by module/area and gives
+  root-level shared files (lockfile, CI config) to one task. ADR 0029 decision 6 amended (task #0246).
 - angon-plan-tasks `--roadmap`: an existing codebase, or a blueprint that already defines milestones and their
   dependencies, keeps its milestone DAG as given (no walking skeleton, no forced chain); every milestone with no
   unmet dependency is decomposed, not only M1 (with more than 3, the skill asks which); a tentative milestone is
