@@ -1,7 +1,8 @@
 """Task operations: create, batch-create, update, close (each holds task_lock for the whole operation, including the map
 rebuild), plus the composed reads `next` and `show`. Each returns the dict the CLI prints; a refusal raises
-TaskError before anything is written. With the `team` key, claim and release run as team transactions (team.py),
-which hold task_lock themselves: their ops call the lock-free _update and rebuild the maps afterwards."""
+TaskError before anything is written. With the `team` key, create (new, new-batch), claim and release run as team
+transactions (team.py), which hold task_lock themselves: their ops call the lock-free _new, _new_batch and _update and
+rebuild the maps afterwards."""
 import json
 import os
 import re
@@ -15,8 +16,8 @@ from angon.tasks.mapfile import build_map
 from angon.tasks.store import (BACKLOG, FINISHED, ID_RE, PLANNING_TYPES, SOURCES, TaskError, all_meta,
                                append_to_section, check_model, check_type, create_task, derive_branch, ensure_backlog,
                                find_task, id_key, load_config,
-                               normalize_repos, now, read_meta, refresh_memo_header, resolve_ids, slugify, task_id_of,
-                               task_lock, ticket_of, write_meta)
+                               normalize_repos, now, read_meta, refresh_memo_header, resolve_ids, slugify, task_dirs,
+                               task_id_of, task_lock, ticket_of, write_meta)
 
 BATCH_KEYS = {"ref", "slug", "title", "type", "repos", "depends_on", "description", "goal", "acceptance",
               "context", "external_ref", "contract", "contract_ref", "model", "status"}
@@ -50,67 +51,122 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
     the new one). contract: contract ids this contract task freezes; contract_ref: {contract id: task id |
     "base"}, each referenced task is added to depends_on. model: the specialist's Agent model (store.MODELS).
     materials: a folder the user filled by hand, moved into <task dir>/materials/ and named in the memo's Context.
-    An idea without a parent (not a roadmap/milestone) goes under the Backlog (store.ensure_backlog, ADR 0030)."""
+    An idea without a parent (not a roadmap/milestone) goes under the Backlog (store.ensure_backlog, ADR 0030).
+    With the `team` key a create transaction (_team_create): in progress, the task is owned by the developer; the
+    materials folder is copied in and removed only once the task is published."""
+    kw = dict(slug=slug, title=title, type=type, repos=repos, branch=branch, description=description, status=status,
+              parent=parent, depends_on=depends_on, insert_before=insert_before, source=source,
+              external_ref=external_ref, contract=contract, contract_ref=contract_ref, model=model, ticket=ticket,
+              materials=materials)
+    backend = team.backend_for(project_dir)
+    if backend:
+        owner = backend.me() if status == "in_progress" else None
+        out = _team_create(tasks_root, project_dir, backend, f"new {slug}",
+                           lambda: _new(tasks_root, project_dir, owner=owner, move_materials=False, **kw))
+        if materials:
+            shutil.rmtree(Path(materials).resolve())
+        return out
     with task_lock(tasks_root):
         tasks_root.mkdir(exist_ok=True)
-        if parent:
-            find_task(tasks_root, parent)
-        deps = resolve_ids(tasks_root, depends_on or [])  # fail before allocating a number
-        cfg = load_config(project_dir)
-        contract = dict.fromkeys(contract or [])
-        refs = resolve_refs(tasks_root, contract_ref or {})
-        if contract or refs:
-            check_contracts(contract_registry(cfg), all_meta(tasks_root), contract, refs)
-        before = None
-        if insert_before:
-            before = find_task(tasks_root, insert_before)
-            if not depends_on:  # take the place of <before> in the chain
-                deps = read_meta(before).get("depends_on", [])
-        deps = sorted(set(deps) | ref_tasks(refs), key=id_key)
-        if insert_before:
-            # <before> will depend on the new task
-            check_links(all_meta(tasks_root), task_id_of(before.name), None, deps)
-        check_type(cfg, type)
-        check_model(model)
-        if type in PLANNING_TYPES and repos:
-            raise TaskError(f"a {type} is a plan container: it has no repos (its tasks do)")
-        src = check_materials(tasks_root, project_dir, cfg, materials) if materials else None
-        stacked = {}
-        if status == "in_progress" and deps:  # W8: refuse diverging dependencies before anything is created
-            draft = {"id": "new", "type": type, "slug": slug, "repos": normalize_repos(cfg, repos), "depends_on": deps}
-            draft["branch"] = branch or derive_branch(draft, cfg)
-            stacked = worktree.stack_start(project_dir, cfg, all_meta(tasks_root), draft)
-        if source == "chat" and (src or ticket is not None):
-            source = "materials" if src else None  # a ticket task defaults to source tracker (create_task)
-        if status == "idea" and not parent and type not in PLANNING_TYPES:  # ADR 0030
-            parent = ensure_backlog(tasks_root, project_dir)
-        d, meta = create_task(tasks_root, project_dir, {
-            "slug": slug, "title": title, "type": type, "status": status, "repos": list(repos), "branch": branch,
-            "description": description, "parent": task_id_of(parent) if parent else None,
-            "depends_on": deps, "source": source,
-            "external_ref": external_ref, "ticket": ticket, "contract": contract, "contract_ref": refs, "model": model,
-            "context": [f"materials/ (moved from {src})"] if src else None})
-        if src:
-            shutil.move(src, d / "materials")
-        if stacked:
-            meta["start_point"] = stacked
-            write_meta(d, meta)
-        out = {"task_dir": str(d.relative_to(project_dir)), **meta, **branch_output(load_config(project_dir), meta)}
-        started, not_started = start_ancestors(tasks_root, meta)
-        if started:
-            out["containers_started"] = started
-        if not_started:
-            out["containers_not_started"] = not_started
-        if before:
-            bmeta = read_meta(before)
-            old = bmeta.get("depends_on", [])
-            # edges the new task carries are now implied through it; every other edge of <before> stays
-            bmeta["depends_on"] = [x for x in old if x not in deps] + [meta["id"]]
-            write_meta(before, bmeta)
-            out["inserted_before"] = {"id": bmeta["id"], "depends_on_was": old, "depends_on_now": bmeta["depends_on"],
-                                      "todo": "update the roadmap/plan table rows (order, titles, versions) by hand"}
+        out = _new(tasks_root, project_dir, **kw)
         build_map(tasks_root, project_dir)
     return out
+
+
+def _new(tasks_root, project_dir, *, slug, title, type, repos, branch, description, status, parent, depends_on,
+         insert_before, source, external_ref, contract, contract_ref, model, ticket, materials, owner=None,
+         move_materials=True):
+    """new_task without task_lock and the map rebuild (the caller holds the lock: solo, or a team transaction).
+    owner: the owner a team create sets; move_materials False copies the folder (a team round may be undone)."""
+    if parent:
+        find_task(tasks_root, parent)
+    deps = resolve_ids(tasks_root, depends_on or [])  # fail before allocating a number
+    cfg = load_config(project_dir)
+    contract = dict.fromkeys(contract or [])
+    refs = resolve_refs(tasks_root, contract_ref or {})
+    if contract or refs:
+        check_contracts(contract_registry(cfg), all_meta(tasks_root), contract, refs)
+    before = None
+    if insert_before:
+        before = find_task(tasks_root, insert_before)
+        if not depends_on:  # take the place of <before> in the chain
+            deps = read_meta(before).get("depends_on", [])
+    deps = sorted(set(deps) | ref_tasks(refs), key=id_key)
+    if insert_before:
+        # <before> will depend on the new task
+        check_links(all_meta(tasks_root), task_id_of(before.name), None, deps)
+    check_type(cfg, type)
+    check_model(model)
+    if type in PLANNING_TYPES and repos:
+        raise TaskError(f"a {type} is a plan container: it has no repos (its tasks do)")
+    src = check_materials(tasks_root, project_dir, cfg, materials) if materials else None
+    stacked = {}
+    if status == "in_progress" and deps:  # W8: refuse diverging dependencies before anything is created
+        draft = {"id": "new", "type": type, "slug": slug, "repos": normalize_repos(cfg, repos), "depends_on": deps}
+        draft["branch"] = branch or derive_branch(draft, cfg)
+        stacked = worktree.stack_start(project_dir, cfg, all_meta(tasks_root), draft)
+    if source == "chat" and (src or ticket is not None):
+        source = "materials" if src else None  # a ticket task defaults to source tracker (create_task)
+    if status == "idea" and not parent and type not in PLANNING_TYPES:  # ADR 0030
+        parent = ensure_backlog(tasks_root, project_dir)
+    d, meta = create_task(tasks_root, project_dir, {
+        "slug": slug, "title": title, "type": type, "status": status, "repos": list(repos), "branch": branch,
+        "description": description, "parent": task_id_of(parent) if parent else None,
+        "depends_on": deps, "source": source,
+        "external_ref": external_ref, "ticket": ticket, "contract": contract, "contract_ref": refs, "model": model,
+        "owner": owner, "context": [f"materials/ (moved from {src})"] if src else None})
+    if src:
+        if move_materials:
+            shutil.move(src, d / "materials")
+        else:
+            shutil.copytree(src, d / "materials")
+    if stacked:
+        meta["start_point"] = stacked
+        write_meta(d, meta)
+    out = {"task_dir": str(d.relative_to(project_dir)), **meta, **branch_output(load_config(project_dir), meta)}
+    started, not_started = start_ancestors(tasks_root, meta)
+    if started:
+        out["containers_started"] = started
+    if not_started:
+        out["containers_not_started"] = not_started
+    if before:
+        bmeta = read_meta(before)
+        old = bmeta.get("depends_on", [])
+        # edges the new task carries are now implied through it; every other edge of <before> stays
+        bmeta["depends_on"] = [x for x in old if x not in deps] + [meta["id"]]
+        write_meta(before, bmeta)
+        out["inserted_before"] = {"id": bmeta["id"], "depends_on_was": old, "depends_on_now": bmeta["depends_on"],
+                                  "todo": "update the roadmap/plan table rows (order, titles, versions) by hand"}
+    return out
+
+
+def _team_create(tasks_root, project_dir, backend, what, create):
+    """Run `create` (a lock-free _new / _new_batch) as a team transaction (ADR 0031): ids are allocated on the
+    freshly pulled state. After an undone round the task dirs and tasks/.ids reservations that round made are removed
+    (git does not track empty subdirs, tmp/ or .ids), so the re-run leaves no gap and no stray dir. Maps rebuilt after."""
+    made = {}
+
+    def op():
+        made["before"] = _created(tasks_root)
+        return create()
+
+    def rollback():
+        dirs, ids = _created(tasks_root)
+        for d in dirs - made["before"][0]:
+            shutil.rmtree(d)
+        for p in ids - made["before"][1]:
+            p.rmdir()
+
+    try:
+        return team.transaction(backend, op, what, rollback=rollback)[0]
+    finally:
+        build_map(tasks_root, project_dir)
+
+
+def _created(tasks_root):
+    """(task dirs, tasks/.ids entries): what a create adds."""
+    ids = tasks_root / ".ids"
+    return set(task_dirs(tasks_root)), set(ids.iterdir()) if ids.exists() else set()
 
 
 def check_materials(tasks_root, project_dir, cfg, materials):
@@ -226,47 +282,58 @@ def _validate_batch_contracts(tasks_root, cfg, t, where, refs, holders):
 
 def new_batch(tasks_root, project_dir, plan):
     """Create a planned feature from a plan dict (contract in the tasks.py docstring): an optional parent plus
-    children. The whole plan is validated first: a bad plan creates nothing."""
+    children. The whole plan is validated first: a bad plan creates nothing. With the `team` key a create
+    transaction (_team_create): the refs resolve to the ids of the published round."""
+    backend = team.backend_for(project_dir)
+    if backend:
+        return _team_create(tasks_root, project_dir, backend, f"new-batch {len(plan.get('tasks') or [])} tasks",
+                            lambda: _new_batch(tasks_root, project_dir, plan))
     with task_lock(tasks_root):
         tasks_root.mkdir(exist_ok=True)
-        source = plan.get("source", "chat")
-        if source not in SOURCES:
-            raise TaskError(f"source must be one of {SOURCES}")
-        children = plan.get("tasks")
-        if not children:
-            raise TaskError("the plan has no 'tasks'")
-        cfg = load_config(project_dir)
-        _validate_batch(tasks_root, cfg, plan, children)
-        parent_id = None
-        if plan.get("parent"):
-            p = plan["parent"]
-            parent_dir, pmeta = create_task(tasks_root, project_dir, {
-                **p, "type": p.get("type", "feature"), "repos": [], "status": "planned", "source": source})
-            parent_id = pmeta["id"]
-        elif plan.get("parent_id"):
-            parent_dir = find_task(tasks_root, str(plan["parent_id"]))
-            parent_id = task_id_of(parent_dir.name)
-        ids, rows = {}, []
-        for t in children:
-            cref = {cid: ids[r] if isinstance(r, int) else r for cid, r in t.get("contract_ref", {}).items()}
-            deps = sorted({ids[d] if isinstance(d, int) else d for d in t.get("depends_on", [])} | ref_tasks(cref),
-                          key=id_key)
-            d, meta = create_task(tasks_root, project_dir, {
-                **t, "status": t.get("status", "planned"), "parent": parent_id, "depends_on": deps, "source": source,
-                "contract": dict.fromkeys(t.get("contract", [])), "contract_ref": cref})
-            ids[t["ref"]] = meta["id"]
-            rows.append({"ref": t["ref"], "id": meta["id"], "task_dir": str(d.relative_to(project_dir)),
-                         "title": meta["title"], "branch": meta["branch"], "depends_on": deps})
-        rewrite_plan_refs(tasks_root, ids)
+        result = _new_batch(tasks_root, project_dir, plan)
         build_map(tasks_root, project_dir)
-        result = {"parent": parent_id, "tasks": rows}
-        if parent_id:  # keep the input next to plan.md, with the real ids; a later batch never overwrites one
-            out, n = parent_dir / "plan.json", 1
-            while out.exists():
-                n += 1
-                out = parent_dir / f"plan_{n}.json"
-            out.write_text(json.dumps({**plan, "created": result}, indent=2, ensure_ascii=False) + "\n")
-            result["plan_file"] = str(out.relative_to(project_dir))
+    return result
+
+
+def _new_batch(tasks_root, project_dir, plan):
+    """new_batch without task_lock and the map rebuild (the caller holds the lock: solo, or a team transaction)."""
+    source = plan.get("source", "chat")
+    if source not in SOURCES:
+        raise TaskError(f"source must be one of {SOURCES}")
+    children = plan.get("tasks")
+    if not children:
+        raise TaskError("the plan has no 'tasks'")
+    cfg = load_config(project_dir)
+    _validate_batch(tasks_root, cfg, plan, children)
+    parent_id = None
+    if plan.get("parent"):
+        p = plan["parent"]
+        parent_dir, pmeta = create_task(tasks_root, project_dir, {
+            **p, "type": p.get("type", "feature"), "repos": [], "status": "planned", "source": source})
+        parent_id = pmeta["id"]
+    elif plan.get("parent_id"):
+        parent_dir = find_task(tasks_root, str(plan["parent_id"]))
+        parent_id = task_id_of(parent_dir.name)
+    ids, rows = {}, []
+    for t in children:
+        cref = {cid: ids[r] if isinstance(r, int) else r for cid, r in t.get("contract_ref", {}).items()}
+        deps = sorted({ids[d] if isinstance(d, int) else d for d in t.get("depends_on", [])} | ref_tasks(cref),
+                      key=id_key)
+        d, meta = create_task(tasks_root, project_dir, {
+            **t, "status": t.get("status", "planned"), "parent": parent_id, "depends_on": deps, "source": source,
+            "contract": dict.fromkeys(t.get("contract", [])), "contract_ref": cref})
+        ids[t["ref"]] = meta["id"]
+        rows.append({"ref": t["ref"], "id": meta["id"], "task_dir": str(d.relative_to(project_dir)),
+                     "title": meta["title"], "branch": meta["branch"], "depends_on": deps})
+    rewrite_plan_refs(tasks_root, ids)
+    result = {"parent": parent_id, "tasks": rows}
+    if parent_id:  # keep the input next to plan.md, with the real ids; a later batch never overwrites one
+        out, n = parent_dir / "plan.json", 1
+        while out.exists():
+            n += 1
+            out = parent_dir / f"plan_{n}.json"
+        out.write_text(json.dumps({**plan, "created": result}, indent=2, ensure_ascii=False) + "\n")
+        result["plan_file"] = str(out.relative_to(project_dir))
     return result
 
 

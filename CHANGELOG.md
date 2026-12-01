@@ -7,6 +7,10 @@ version.
 ## [Unreleased]
 
 ### Added
+- With `team`, `tasks.py new` and `new-batch` are a create transaction: ids are allocated on the freshly pulled
+  state, a lost race re-runs the create (nothing renumbered, no leftover dir or reservation), `new` in progress sets
+  `owner`, a `--materials` folder is removed only once published; offline they exit 1 and create nothing. A pull gives
+  incoming task dirs their `scripts/`, `logs/`, `tmp/` (ADR 0031, task #0261).
 - With `team`, starting a task is a claim: `tasks.py update <id> --status in_progress` (or `tasks.py claim <id>`)
   pulls, refuses a task another developer owns (`claimed by <owner>`, your local changes to it kept under
   `.conflicts/`), sets task.json `owner` (the team clone's `git config user.email`) and publishes; offline it exits 1

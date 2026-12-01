@@ -11,6 +11,7 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
+from angon.tasks.store import SUBDIRS, TASK_DIR_RE
 from angon.tasks.team import Backend, TeamConflict, TeamError, TeamOffline
 
 NETWORK_TIMEOUT = 30  # seconds per fetch or push
@@ -142,6 +143,11 @@ class GitBackend(Backend):
             raise TeamConflict(f"team: your local changes conflict with the remote in {', '.join(paths) or '?'}; "
                                f"nothing lost: your local commits are kept unchanged (conflict repair comes with "
                                f"`tasks.py sync --resolve`, ADR 0031)", paths)
+        for rel in changed:  # git carries no empty dir: give the task dirs that came in their subdirs
+            d = self.dir / rel
+            if rel.startswith("tasks/") and TASK_DIR_RE.match(d.name) and d.is_dir():
+                for sub in SUBDIRS:
+                    (d / sub).mkdir(exist_ok=True)
         return self.last_pull
 
     def publish(self, what):

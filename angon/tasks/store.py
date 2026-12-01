@@ -10,6 +10,7 @@ Data shapes (plain dicts, no classes):
   (ADR 0017) test_runs [{repo, check, cmd, head_sha, tree, ok, at, env?}] appended by `tasks.py test`.
   (ADR 0029) worktree {git root: slot} (both relative to project_dir, e.g. {"mono": "worktrees/mono-1"}),
   written by `tasks.py worktree add|remove`; absent when the task has no worktree.
+  (ADR 0031) owner: the `user.email` of the developer who claimed the task; absent when unowned and in solo projects.
 - metas: {id: meta} (all_meta).
 A refused operation raises TaskError; the CLI prints it as `tasks: error: <message>` and exits 1.
 """
@@ -334,7 +335,7 @@ def create_task(tasks_root, project_dir, spec):
     spec: slug, title, type, status, repos (list), branch, description, parent, depends_on (normalized ids),
     source, external_ref, and optionally ticket (ADR 0024: the id is the ticket number; a task whose parent is a
     ticket-scheme task gets '<ticket>-N' and the ticket as external_ref), contract ({id: None}) / contract_ref ({id: id | "base"}, validated), model
-    (validated) and goal / acceptance / context for the memo."""
+    (validated), owner (team, ADR 0031) and goal / acceptance / context for the memo."""
     slug = slugify(spec["slug"])
     cfg = load_config(project_dir)
     repos = normalize_repos(cfg, spec.get("repos") or [])
@@ -370,6 +371,8 @@ def create_task(tasks_root, project_dir, spec):
             meta[key] = dict(spec[key])
     if spec.get("model"):
         meta["model"] = spec["model"]
+    if spec.get("owner"):  # a task created in progress in a team project (ADR 0031)
+        meta["owner"] = spec["owner"]
     meta["created"] = now()
     write_meta(d, meta)
 

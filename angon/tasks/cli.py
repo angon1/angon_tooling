@@ -8,6 +8,8 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                [--status planned|idea] [--parent 0001] [--depends-on 0002,0003] [--source materials]
                [--external-ref PROJ-12 | --ticket 3241] [--insert-before 0012] [--contract items] [--contract-ref items=0007|base]
                [--model sonnet|opus|haiku] [--materials <folder>]
+           (with `team`, ADR 0031: new and new-batch are a create transaction — pull, allocate the ids, publish; a
+            lost race re-runs it, offline it exits 1 and creates nothing; new in progress sets owner)
            (--insert-before: the new task takes 0012's place in the chain — it inherits 0012's depends_on
             unless given, and 0012 then depends on the new task instead of the dependencies it carries;
             e.g. a milestone inserted into a roadmap;

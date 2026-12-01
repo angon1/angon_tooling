@@ -147,3 +147,36 @@ def test_a_network_timeout_is_offline(two_machines, monkeypatch):
     monkeypatch.setattr(team_git.subprocess, "run", slow)
     with pytest.raises(team.TeamOffline, match="no answer"):
         backend.fetch()
+
+
+def test_transaction_rollback_runs_after_each_undo(two_machines, monkeypatch):
+    t = two_machines
+    rolled, runs = [], []
+
+    def op():
+        runs.append(1)
+        t.write("B", f"notes/b{len(runs)}.md", "x\n")
+        return "ok"
+
+    assert team.transaction(t.backend("B"), op, "make b", rollback=lambda: rolled.append(1)) == ("ok", 1)
+    assert rolled == []
+    publish, fired = team_git.GitBackend.publish, []
+
+    def racing_publish(self, what):
+        if not fired:
+            fired.append(1)
+            t.write("A", "notes/a.md", "a\n")
+            t.run("A", "sync")
+        return publish(self, what)
+
+    monkeypatch.setattr(team_git.GitBackend, "publish", racing_publish)
+    assert team.transaction(t.backend("B"), op, "make b", rollback=lambda: rolled.append(1)) == ("ok", 2)
+    assert rolled == [1]
+
+    def offline_publish(self, what):
+        raise team.TeamOffline("team: cannot reach the team remote: test")
+
+    monkeypatch.setattr(team_git.GitBackend, "publish", offline_publish)
+    with pytest.raises(team.TeamOffline):
+        team.transaction(t.backend("B"), op, "make b", rollback=lambda: rolled.append(1))
+    assert rolled == [1, 1]

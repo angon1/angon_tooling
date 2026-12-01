@@ -1083,7 +1083,9 @@ ids and skip an id a ticket already holds. Ids have one canonical form (root zer
 Ids SHALL sort numerically per part in the map, the status page, `next`, the roadmap and the HUD. A local task whose numeric `external_ref` equals its own id SHALL count as a ticket
 task; children of a local task that is given a ticket later SHALL keep local numbers and no `external_ref`. A
 `new-batch` child under a ticket task with another `external_ref` SHALL fail validation before anything is created.
-Refs: ADR 0024, tasks #0156, #0162
+With the `team` key (ADR 0031) these ids SHALL be allocated inside the create transaction (requirement "ids are unique
+across machines").
+Refs: ADR 0024, ADR 0031, tasks #0156, #0162, #0261
 
 #### Scenario: ticket task
 - **GIVEN** an empty `tasks/`
@@ -1105,6 +1107,12 @@ Refs: ADR 0024, tasks #0156, #0162
 - **GIVEN** local task `0042`
 - **WHEN** `tasks.py new --ticket 42` or `tasks.py new --ticket JB-42` runs
 - **THEN** it exits 1 with a `tasks: error:` line and no task dir is created
+
+#### Scenario: ids in a team project
+- **GIVEN** machines A and B joined to one team remote, both at task 0001
+- **WHEN** A and B each run `tasks.py new` from that state and A publishes first
+- **THEN** the remote has A's task as 0002 and B's as 0003; B keeps no dir or `tasks/.ids` reservation of its own 0002,
+  and no id is changed after it is published
 
 #### Scenario: past 9999
 - **GIVEN** local task `9999`
@@ -1207,11 +1215,11 @@ Refs: ADR 0031 · task #0260
 
 ### Requirement: owner
 With the `team` key, task.json `owner` SHALL be the `git config user.email` of the developer's team clone, shown by its
-local part; it SHALL be set only by a claim, removed by `tasks.py release <id>` (its owner only; an in-progress task
+local part; it SHALL be set only by a claim (or `tasks.py new` in progress), removed by `tasks.py release <id>` (its owner only; an in-progress task
 returns to planned; refused for a finished task and while a worktree slot is recorded) and moved by
 `tasks.py claim <id> --take-over --reason "..."`, which logs the reason in the task's memo and drops the previous
 owner's `worktree`. Without the `team` key no `owner` is written and `claim` and `release` exit 1.
-Refs: ADR 0031 · task #0260
+Refs: ADR 0031 · tasks #0260, #0261
 
 #### Scenario: set by the claim
 - **GIVEN** a team project and planned task 0001 under a planned milestone
@@ -1229,3 +1237,34 @@ Refs: ADR 0031 · task #0260
 - **WHEN** B runs `tasks.py claim 0001 --take-over --reason "a is away"`
 - **THEN** the owner is `b@x` on the remote and the memo's Progress log names A, B and the reason; without `--reason`
   it exits 1
+
+### Requirement: ids are unique across machines
+With the `team` key (ADR 0031), `tasks.py new` and `tasks.py new-batch` SHALL be a transaction: pull, validate and
+allocate ids on the pulled state, create, publish. A publish that loses a race SHALL undo the create, including the
+task dirs and `tasks/.ids` reservations it made, and re-run it from the same inputs on the newly pulled state, at most
+3 rounds; a published id SHALL never be renumbered. A ticket id another machine published first SHALL be refused as a
+duplicate. A `new-batch` SHALL resolve its refs (depends_on, contract_ref, `#N` in its texts) to the ids of its own
+published round. `new` with status in_progress SHALL set `owner` to the current developer. A `--materials` folder SHALL
+be copied in and removed only once the task is published. A create with an unreachable remote SHALL exit 1 and create
+nothing. Task dirs that arrive with a pull SHALL get `scripts/`, `logs/` and `tmp/`.
+Refs: ADR 0031 · task #0261
+
+#### Scenario: two creates race
+- **GIVEN** machines A and B joined to one team remote, both at task 0001
+- **WHEN** A and B run `tasks.py new` at the same time and A publishes first
+- **THEN** both tasks are on the remote with distinct ids (0002 for A, 0003 for B) and B has no leftover of its first round
+
+#### Scenario: two batches race
+- **GIVEN** machines A and B joined to one team remote
+- **WHEN** each runs `tasks.py new-batch` with 5 tasks chained by refs at the same time
+- **THEN** the remote has 10 tasks with distinct ids, and every depends_on and `#N` points at a task of its own batch
+
+#### Scenario: create offline
+- **GIVEN** an unreachable team remote
+- **WHEN** B runs `tasks.py new --slug y`
+- **THEN** it exits 1, and no task dir, reservation or commit is created
+
+#### Scenario: a new task in progress is owned
+- **GIVEN** a team project
+- **WHEN** A runs `tasks.py new --slug y --type feature`
+- **THEN** the remote's task has `owner` `a@x`; with `--status planned` it has no owner

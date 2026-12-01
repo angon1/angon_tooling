@@ -71,11 +71,12 @@ def label(owner):
     return owner.split("@")[0]
 
 
-def transaction(backend, op, what, rounds=ROUNDS):
+def transaction(backend, op, what, rounds=ROUNDS, rollback=None):
     """Pull, run `op()` on the fresh state, publish; on a rejected publish undo the op's commit and repeat, at most
     `rounds` times, then raise TeamRaceLost. Any failure leaves the op unapplied. Holds task_lock throughout, so `op`
     must not take it, and must be re-runnable (read the state anew on every call). Pending local changes are committed
-    by the pull under the same `what`. Returns (op result, rounds)."""
+    by the pull under the same `what`. rollback(): called right after every undo, before the next pull, to remove what
+    the op made that git does not track (new dirs, id reservations). Returns (op result, rounds)."""
     with task_lock(backend.tasks_root):
         for n in range(1, rounds + 1):
             backend.pull(what)
@@ -86,8 +87,12 @@ def transaction(backend, op, what, rounds=ROUNDS):
                     return result, n
             except TeamError:
                 backend.undo(mark)
+                if rollback:
+                    rollback()
                 raise
             backend.undo(mark)
+            if rollback:
+                rollback()
     raise TeamRaceLost(f"team: the remote moved {rounds} times during '{what}'; it was not applied — retry")
 
 
