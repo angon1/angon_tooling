@@ -160,6 +160,16 @@ def test_take_over_logs_the_reason(two_machines):
     assert "taken over from a by b: a is away" in log
 
 
+def test_claim_of_a_task_not_pulled_yet(two_machines):
+    """A task created and claimed on A, not pulled on B yet: B's claim pulls it before resolving it (task #0271)."""
+    t = two_machines
+    t.run("A", "new", "--slug", "x", "--type", "feature", "--status", "planned")
+    t.run("A", "claim", "1")
+    assert not (t.dir("B") / TASK).exists()
+    out = json.loads(t.run("B", "claim", "1", "--take-over", "--reason", "a is away").stdout)
+    assert out["owner"] == "b@x" and remote_meta(t)["owner"] == "b@x"
+
+
 def test_claim_needs_user_email(two_machines):
     t = two_machines
     planned_task(t)

@@ -907,8 +907,9 @@ and `show` SHALL print `worktree_dirs` (the `branch_dirs` on such roots) when th
 calls `worktree add` for them and `git checkout -b` for the other `branch_dirs`, and a parallel set may share a
 repo when `next` lists it under `parallel`. `tasks.py update` SHALL refuse a `--repos` or `--branch` change that would
 leave a recorded slot behind (its root no longer a worktree dir of the task, or another branch), naming
-`tasks.py worktree remove <id>`, and write nothing.
-Refs: ADR 0029 · task #0210 · task #0213 · task #0237
+`tasks.py worktree remove <id>`, and write nothing. With the `team` key (ADR 0031) slot choice SHALL read only the
+records of tasks owned by the current developer or by nobody: another owner's slot is a dir on their machine.
+Refs: ADR 0029 · task #0210 · task #0213 · task #0237 · task #0271
 
 #### Scenario: first slot
 - **GIVEN** repo `web` with `worktrees: 2` and task 0001 on web `in_progress`
@@ -926,6 +927,12 @@ Refs: ADR 0029 · task #0210 · task #0213 · task #0237
 - **GIVEN** `worktrees/web-1` recorded by task 0001, now `abandoned`, and `worktrees/web-2` held by task 0002
 - **WHEN** task 0003 runs `worktree add`
 - **THEN** it exits 1 naming `worktrees/web-1: task 0001 (abandoned) still records it (tasks.py worktree remove 0001)`
+
+#### Scenario: other owners' slots never count at add
+- **GIVEN** a team project, repo web with `worktrees: 2`, and A's tasks recording `worktrees/web-1` and
+  `worktrees/web-2`
+- **WHEN** B runs `worktree add` for its own in-progress task on web
+- **THEN** B gets `worktrees/web-1`
 
 #### Scenario: dirty remove refused
 - **GIVEN** an untracked file `x` in the task's slot
@@ -1241,10 +1248,11 @@ Refs: ADR 0031 · task #0265 · `tests/test_team_sync_points.py`
 ### Requirement: a claim forces a sync
 With the `team` key (ADR 0031), starting a task (`tasks.py update <id> --status in_progress`, `tasks.py claim <id>`)
 SHALL be a transaction: pull, check that the task has no owner or is owned by the current developer, set `owner`,
-the status and the planned ancestors, publish. A claim that loses a race or finds another owner SHALL exit 1 with
+the status and the planned ancestors, publish; the task is resolved after the pull, so a task created on another
+machine and not pulled yet can be claimed. A claim that loses a race or finds another owner SHALL exit 1 with
 `claimed by <owner>`, keep the developer's local changes to that task dir under `<task dir>/.conflicts/<UTC>-<host>/`
 and restore the dir to the remote's version. A claim with an unreachable remote SHALL exit 1 and change nothing.
-Refs: ADR 0031 · task #0260
+Refs: ADR 0031 · task #0260 · task #0271
 
 #### Scenario: claim race
 - **GIVEN** machines A and B joined to one team remote, planned task 0001 on both, and a local memo edit of 0001 on B
@@ -1256,6 +1264,11 @@ Refs: ADR 0031 · task #0260
 - **GIVEN** an unreachable team remote
 - **WHEN** B runs `tasks.py update 0001 --status in_progress`
 - **THEN** it exits 1 and task 0001 and the remote are unchanged
+
+#### Scenario: claim of a task not pulled yet
+- **GIVEN** task 0001 created and claimed on A, not yet pulled on B
+- **WHEN** B runs `tasks.py claim 0001 --take-over --reason "a is away"`
+- **THEN** the claim pulls 0001 and the remote's owner is `b@x`
 
 ### Requirement: owner
 With the `team` key, task.json `owner` SHALL be the `git config user.email` of the developer's team clone, shown by its

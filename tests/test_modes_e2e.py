@@ -285,8 +285,7 @@ def team(request, tmp_path_factory):
         meta_t, _ = begin(a, mode, o.tid, "api")
         o.slot_t = meta_t.get("worktree")
         o.release = a.tasks("release", o.tid, check=False)
-        a.tasks("sync")
-        b.tasks("sync")  # claim does not pull: B sees A's new task after a sync point
+        a.tasks("sync")  # B does not pull: its claim pulls the task first (#0271)
         o.take = b.tasks("claim", o.tid, "--take-over", "--reason", "a is away", check=False)
         o.take_meta = tasks_json(b, "show", o.tid)
     o.m = mode
@@ -333,7 +332,6 @@ def test_team_6_other_owners_slots_never_count(team):
     assert not [why for why in team.a_next["held"].values() if "0002" in why]
 
 
-@pytest.mark.xfail(strict=True, reason="bug: worktree.free_slot counts other owners' slot records (B gets slot -2)")
 def test_team_6_other_owners_slots_never_count_in_slot_choice(team):
     applies(team, "M1", "M3")
     assert team.wd_b.name == f"{team.m.root['api']}-1"  # A's slot 1 is a dir on A's machine, not on B's

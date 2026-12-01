@@ -107,7 +107,9 @@ def add(tasks_root: Path, project_dir: Path, task: str) -> dict:
         roots, dirs = gate.worktree_roots(cfg), gate.worktree_dirs(cfg, meta)
         if not dirs:
             raise TaskError(f"task {tid} has no repo with repos[].worktrees (create its branch with git checkout -b)")
-        others = {i: m for i, m in all_meta(tasks_root).items() if i != tid}
+        me = team.me(project_dir)  # another owner's slot is a dir on their machine: never counts here (#0271)
+        others = {i: m for i, m in all_meta(tasks_root).items()
+                  if i != tid and (me is None or not m.get("owner") or m["owner"] == me)}
         record, added = dict(meta.get("worktree") or {}), []
         for root in dirs:
             if record.get(root) and (project_dir / record[root]).exists():

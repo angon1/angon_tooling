@@ -59,6 +59,13 @@ version.
   `sync: <owner>@<host> <what>`, rebases them onto the trunk (`main` for an empty remote), pushes and rebuilds the
   derived files; offline it exits 3 and keeps everything committed locally. README Network: the fetch/push row (ADR 0031, task #0259).
 
+### Fixed
+- With `team`, `tasks.py worktree add` chooses a slot reading only the records of tasks owned by you or by nobody:
+  another developer's slot no longer pushes yours to a higher number, and a root where they hold all N slots no longer
+  refuses your add while `next` says startable (task #0271).
+- With `team`, `tasks.py claim <id>` (also `--take-over`) resolves the task after its pull: a task created on another
+  machine and not pulled yet no longer fails with `task not found` (task #0271).
+
 ## [0.14.0] - 2026-12-01
 Milestone M11: one-command upgrade, an ideas Backlog, monorepo parts as the unit of parallel work, roadmap milestones
 as a DAG, and the M10 review follow-ups.
