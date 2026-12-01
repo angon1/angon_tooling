@@ -479,7 +479,7 @@ def claim_task(tasks_root, project_dir, task, *, take_over=None, **update):
         return out
 
     try:
-        return backend.claim(task_id, op)[0]
+        return backend.claim(task_id, op, take_over=bool(take_over))[0]
     finally:
         build_map(tasks_root, project_dir)
 
@@ -511,7 +511,7 @@ def release_task(tasks_root, project_dir, task):
         return meta
 
     try:
-        return team.transaction(backend, op, f"release {task_id}")[0]
+        return backend.release(task_id, op)[0]
     finally:
         build_map(tasks_root, project_dir)
 

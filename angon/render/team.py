@@ -35,6 +35,8 @@ def team_checkout(team, status_page, project_dir, dry_run):
     .gitattributes, and register the task.json merge driver. A clone with nothing checked out (the remote's HEAD names
     a branch that is not the trunk) gets the trunk, and every task dir its SUBDIRS (git carries no empty dir; task
     #0266). Returns (actions, warnings); stops render when the clone fails or the dir is not a git repo."""
+    if team["backend"] == "drive":
+        return drive_link(team, project_dir, dry_run)
     dest = project_dir / team["path"]
     actions, warnings = [], []
     if not dest.exists():
@@ -72,3 +74,22 @@ def team_checkout(team, status_page, project_dir, dry_run):
             for sub in SUBDIRS:
                 (d / sub).mkdir(exist_ok=True)
     return actions, warnings
+
+
+def drive_link(team, project_dir, dry_run):
+    """The drive backend (task #0267): link project_dir/<team.path> to the synced folder `team.remote` (~ expanded on
+    this machine); no .gitignore, .gitattributes or merge driver. Stops render when the folder is missing or
+    <team.path> is something else. Returns (actions, warnings)."""
+    dest, folder = project_dir / team["path"], Path(team["remote"]).expanduser()
+    if not folder.is_dir():
+        die(f"team: the drive folder {team['remote']} is missing on this machine: start the sync client (or sign in) "
+            f"until it holds the folder, then re-render; nothing was changed")
+    if dest.is_symlink() and dest.resolve() == folder.resolve():
+        return [], []
+    if dest.exists() or dest.is_symlink():
+        die(f"{team['path']}/ exists but is not a link to the drive folder {team['remote']}: move it away, then "
+            "re-render (it links the folder)")
+    if not dry_run:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.symlink_to(folder)
+    return [f"@ {team['path']} -> {folder} (team drive folder)"], []

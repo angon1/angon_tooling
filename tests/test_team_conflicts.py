@@ -179,3 +179,19 @@ def test_repair_twice_changes_nothing_the_second_time(two_machines):  # T17
     assert second["repaired"] == [] and second["published"] == 0
     assert (t.remote_log(), t.git("A", "rev-parse", "HEAD").stdout,
             t.git("A", "status", "--porcelain").stdout) == state
+
+
+def test_different_lines_of_one_memo_merge_cleanly(two_machines):  # C4
+    t = two_machines
+    planned_task(t)
+    t.write("A", f"{TASK}/memo.md", "one\ntwo\nthree\nfour\nfive\n")
+    t.run("A", "sync")
+    t.run("B", "sync")
+    t.write("A", f"{TASK}/memo.md", "one by a\ntwo\nthree\nfour\nfive\n")
+    t.write("B", f"{TASK}/memo.md", "one\ntwo\nthree\nfour\nfive by b\n")
+    t.run("A", "sync")
+    out = sync(t, "B")
+    assert out["conflicts"] == []
+    assert remote_file(t, f"{TASK}/memo.md").stdout == "one by a\ntwo\nthree\nfour\nfive by b\n"
+    assert "conflict" not in remote_meta(t)
+    assert not (t.dir("B") / TASK / ".conflicts").exists()

@@ -422,7 +422,10 @@ content SHALL name `tasks.py team init` and `tasks.py team join`.
 `CLAUDE.md` Layout names the links into the team repo. `tasks.py cleanup` and the session status count `<team.path>`
 as part of the layout, and `angon-get-fresh-main.sh` never touches it (it is no configured repo). Without `team`
 nothing changes.
-Refs: ADR 0031 · tasks #0258, #0263, #0266
+With `team.backend` `drive`, render SHALL link `<team.path>` to the expanded `team.remote` folder instead of cloning,
+write no `.gitignore`, `.gitattributes` or merge driver, and stop with nothing changed when the folder is missing or
+`<team.path>` is something else (task #0267).
+Refs: ADR 0031 · tasks #0258, #0263, #0266, #0267
 
 #### Scenario: first render with an empty team remote
 - **GIVEN** `team` with a bare, empty remote and no `team/`

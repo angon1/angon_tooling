@@ -82,6 +82,7 @@
 .claude/angon/lib/angon/tasks/stats.py = angon/tasks/stats.py
 .claude/angon/lib/angon/tasks/store.py = angon/tasks/store.py
 .claude/angon/lib/angon/tasks/team.py = angon/tasks/team.py
+.claude/angon/lib/angon/tasks/team_drive.py = angon/tasks/team_drive.py
 .claude/angon/lib/angon/tasks/team_git.py = angon/tasks/team_git.py
 .claude/angon/lib/angon/tasks/team_merge.py = angon/tasks/team_merge.py
 .claude/angon/lib/angon/tasks/team_setup.py = angon/tasks/team_setup.py

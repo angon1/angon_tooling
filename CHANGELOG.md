@@ -7,6 +7,20 @@ version.
 ## [Unreleased]
 
 ### Added
+- README "Working as a team" documents the drive backend (config, best-effort claim, conflict-copy scanner, limits);
+  ADR 0031 "Deferred" notes the drive backend as delivered; tests for a clean two-machine memo merge and for the
+  owner guard on a drive (task #0273).
+- Drive backend: every sync point and `tasks.py sync --repair` resolve the sync client's conflict copies
+  (`x (1).ext`, `x-<HOST>.ext`, `x (… conflicted copy …).ext`) by the git side's rules: a task.json copy is merged
+  field by field, any other copy goes to `<dir>/.conflicts/`, several claim locks keep the earliest and its owner;
+  two task dirs with one id keep the one created first and renumber the other. Each case flags the task and is
+  logged; copies of machine-local and derived files are ignored (ADR 0031, task #0268).
+- `team.backend: "drive"`: the team path links to a folder kept in sync by a sync client (OneDrive, Google Drive,
+  Dropbox; `team.remote` is its absolute or `~/` path). tasks.py never syncs it; a claim is best effort: an
+  exclusive `<task dir>/claim.lock`, a 15 s settle window and a re-read with the client's conflict copies, the
+  earliest lock holds; `release` and `--take-over` handle the lock. The owner id is the global `user.email`;
+  `team init`/`join` refuse a drive (manual steps), the setup script adds no clone line, and session status names
+  the drive folder (ADR 0031, task #0267).
 - `tasks.py team init [--email E]` puts a project into team mode: it moves the local `tasks/` and `notes/` into the
   team repo, links them, sets `owner` on your in-progress and blocked tasks and publishes all of it in one commit;
   refused when the remote already holds tasks or no `user.email` is known; offline it exits 3 and the next sync

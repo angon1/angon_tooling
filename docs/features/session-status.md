@@ -149,9 +149,10 @@ SHALL never break the block. Tasks in progress, worktree slots and expected bran
 the current developer or by nobody; other owners' in-progress tasks SHALL be one `Also in progress: <id> (<owner>;
 <repos>), …` line, followed by one line per overlap. A `Conflicts: <ids>[, notes] — tasks.py sync --resolve <id|notes>`
 line SHALL name my or unowned tasks flagged `conflict` and `notes` while `notes/.conflicts/` exists, and a `Set aside`
-line the task dirs holding `.conflicts/` copies that no listed flag covers. Without `team` none of these lines appear
-and nothing syncs.
-Refs: ADR 0031 · task #0265 · `tests/test_team_sync_points.py`
+line the task dirs holding `.conflicts/` copies that no listed flag covers. With `team.backend` `drive` the line SHALL be
+`Team: drive folder <remote> (synced by its client; claims are best effort)` (nothing is pulled; task #0267). Without
+`team` none of these lines appear and nothing syncs.
+Refs: ADR 0031 · tasks #0265, #0267 · `tests/test_team_sync_points.py`, `tests/test_team_drive.py`
 
 #### Scenario: synced at start
 - **GIVEN** machine A with an unpublished note

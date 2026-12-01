@@ -25,19 +25,25 @@ Refs: task #0110
 With the `tasks` component and the `team` key (ADR 0031), render SHALL register the PreToolUse hook `owner_guard.py`
 (matcher `Edit|Write|MultiEdit|NotebookEdit`); without `team` it is not registered. The hook SHALL block (exit 2) an
 edit whose path lies in a task dir whose task.json `owner` is another developer (not the `git config user.email` of the
-team clone): the path resolves against the event cwd, `..` is normalised and symlinks are followed, so `tasks/<dir>/`
+team clone; with `team.backend` `drive` the global `user.email`): the path resolves against the event cwd, `..` is normalised and symlinks are followed, so `tasks/<dir>/`
 and `team/tasks/<dir>/` match alike; the whole dir counts, `tmp/` too. The message SHALL name the owner and
 `tasks.py claim <id> --take-over --reason "..."`. The developer's own task dirs, unowned task dirs and paths outside a
 task dir pass. Documented limits (ADR 0004): Bash writes (publish keeps them out of the remote: tasks.md "sync loses
-no data") and an `owner` field changed by hand. Variant table: `OWNER_GUARD_ROWS` (OWN01-OWN16) in
-`tests/guard_variants.py`.
-Refs: ADR 0031 · task #0262
+no data"; on a drive nothing publishes, so the guard and the `tasks.py` owner check are the only protection and a Bash
+write reaches the other machines through the sync client) and an `owner` field changed by hand. Variant table:
+`OWNER_GUARD_ROWS` (OWN01-OWN16) in `tests/guard_variants.py`.
+Refs: ADR 0031 · tasks #0262, #0273 · `tests/test_owner_guard.py`, `tests/test_team_drive.py`
 
 #### Scenario: edit in another owner's task dir
 - **GIVEN** a team project on machine B and task 0001 owned by `a@x`
 - **WHEN** an agent on B edits `tasks/0001_x/memo.md`, relative or absolute, or through `team/tasks/0001_x/`
 - **THEN** the edit is blocked and the message names owner `a` and `--take-over`; an edit of B's own task or of an
   unowned task passes
+
+#### Scenario: the guard on a drive
+- **GIVEN** machines A and B on one drive folder (`team.backend` `drive`) and task 0001 owned by `a@x`, synced
+- **WHEN** an agent edits `tasks/0001_x/memo.md` on B, then on A
+- **THEN** the hook is registered on both, B's edit is blocked naming owner `a`, A's edit passes
 
 ### Requirement: tmp-guard matches a system temp path only where a command can use it
 tmp-guard SHALL block a Bash command only when a system temp root (`/tmp`, `/var/tmp`, the `TMPDIR` value) starts

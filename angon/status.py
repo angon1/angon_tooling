@@ -150,6 +150,9 @@ def team_line(project_dir, source):
                 at = backend.synced_at()
                 return (f"Team: offline — last sync {ago(at) if at else 'never'}, {out['unpublished']} unpublished; "
                         "nothing lost, the next sync publishes them")
+        if backend.synced_by_client:  # the drive backend (task #0267): the sync above only rebuilt the derived files
+            return (f"Team: drive folder {load_config(root)['team']['remote']} (synced by its client; claims are "
+                    "best effort)")
         at = backend.synced_at()
         return (f"Team: synced {ago(at)}" if at else "Team: never synced") + f" ({backend.unpublished()} unpublished)"
     except Exception as exc:  # a sync problem must not hide the rest of the status
