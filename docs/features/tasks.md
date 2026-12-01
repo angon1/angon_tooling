@@ -59,13 +59,44 @@ Refs: task #0025
 - **THEN** it exits 1 with "parent cycle" and 0001 is unchanged
 
 ### Requirement: Ideas do not block a parent
-`after_close.parent_complete` SHALL ignore children with status `idea`.
+`after_close.parent_complete` SHALL ignore children with status `idea`, and SHALL never name a `backlog` parent.
 Refs: task #0025
 
 #### Scenario: idea under a milestone
 - **GIVEN** milestone 0001 has a planned task 0002 and an idea 0003
 - **WHEN** 0002 is set `done`
 - **THEN** `after_close.parent_complete` names 0001
+
+### Requirement: An idea without a parent goes under the Backlog
+`tasks.py new --status idea` without `--parent` SHALL put the idea under the Backlog: the lowest-id unfinished task
+of type `backlog`, created on first use (slug `backlog`, title `Backlog`, status `planned`, no parent, no repos). An
+explicit `--parent` wins, and a `roadmap` or `milestone` idea stays at the top level. `backlog` SHALL NOT be a type
+`new` or `update` accepts. The Backlog SHALL never be in `next` (ready, parallel, held, waiting, needs_planning,
+ideas, replan), never be started by a child and never be `after_close.parent_complete`. A promoted idea stays under
+the Backlog; `update --parent` moves it. A done or abandoned Backlog is replaced by a new one on the next idea.
+Refs: task #0242, ADR 0030
+
+#### Scenario: created once, reused
+- **GIVEN** an empty project
+- **WHEN** `tasks.py new --slug maybe --status idea` runs twice (`--slug later` the second time)
+- **THEN** `0001_backlog` (type `backlog`, status `planned`) exists once and both ideas 0002 and 0003 have parent 0001
+
+#### Scenario: explicit parent and container ideas
+- **GIVEN** planned milestone 0001
+- **WHEN** an idea is created with `--parent 1`, and a milestone idea without a parent
+- **THEN** the first has parent 0001, the second has no parent, and no Backlog exists
+
+#### Scenario: the Backlog stays out of the queue
+- **GIVEN** the Backlog 0001 with ideas 0002 and 0003
+- **WHEN** `tasks.py next` runs
+- **THEN** `ideas` lists 0002 and 0003, every other list is empty and `message` is "backlog done, waiting for new tasks"
+
+#### Scenario: a promoted idea under the Backlog
+- **GIVEN** the Backlog 0001 with idea 0002
+- **WHEN** `update 2 --status planned --type bugfix --repos api`, then `update 2 --status in_progress`, then
+  `update 2 --status abandoned` run
+- **THEN** 0002 keeps parent 0001 and `next` picks it, the start has no `containers_started` or
+  `containers_not_started`, 0001 stays `planned`, and `after_close.parent_complete` is null
 
 ### Requirement: A milestone whose children are all ideas needs planning
 `next` SHALL list a planned milestone with no pending dependencies in `needs_planning` when none of its children
@@ -84,10 +115,28 @@ Refs: task #0076
 - **WHEN** `tasks.py next` runs
 - **THEN** 0001 is ready
 
+### Requirement: Milestones form a DAG
+`next` SHALL list in `needs_planning` every planned milestone with no pending dependency, so parallel roots are
+planned together; a milestone with several dependencies SHALL wait for all of them. A milestone with status `idea`
+SHALL never be in `needs_planning` (it is listed under `ideas`).
+Refs: task #0243
+
+#### Scenario: parallel roots
+- **GIVEN** a roadmap batch with milestones 0002 and 0003 without dependencies, 0004 depending on both and an
+  `idea` milestone 0005, all without tasks
+- **WHEN** `tasks.py next` runs
+- **THEN** `needs_planning` lists 0002 and 0003, and `ideas` lists 0005
+
+#### Scenario: join
+- **GIVEN** 0002 and its task are done, 0003 has a planned task
+- **WHEN** `tasks.py next` runs
+- **THEN** 0004 is not in `needs_planning`; once 0003 is done too, it is
+
 ### Requirement: Starting a task starts its containers
 Setting a task `in_progress` (by `update`, or `new` under a parent) SHALL set its `planned` ancestors to
 `in_progress` and list them, nearest first, in `containers_started`. Ancestors in any other status are left
-as they are; `idea` and `blocked` ones are listed in `containers_not_started` so the user decides about them.
+as they are; `idea` and `blocked` ones are listed in `containers_not_started` so the user decides about them. A
+`backlog` ancestor is neither started nor listed.
 Refs: task #0025
 
 #### Scenario: task under a milestone under a roadmap
@@ -115,9 +164,11 @@ Refs: task #0025
 
 ### Requirement: A batch is validated whole before anything is created
 `tasks.py new-batch` SHALL check every task of the plan and its parent (slug, `ref`, `depends_on`, `type`,
-repos) before it creates the first task dir; a plan with any error SHALL create nothing. A dependency SHALL be
-an int (an earlier ref) or an existing task id in canonical form (`0007`, `3241`, `3241-1`; ADR 0024).
-Refs: task #0026
+repos, `status`) before it creates the first task dir; a plan with any error SHALL create nothing. A dependency
+SHALL be an int (an earlier ref) or an existing task id in canonical form (`0007`, `3241`, `3241-1`; ADR 0024).
+A task's optional `status` SHALL be `planned` (the default) or `idea`; an `idea` that is not a roadmap or milestone
+SHALL be refused in a batch without `parent` or `parent_id` (ADR 0030: a parentless idea lives under the Backlog).
+Refs: task #0026, #0243
 
 #### Scenario: a bad third task
 - **GIVEN** a plan whose third task has the slug `!!!`
@@ -133,6 +184,28 @@ Refs: task #0026
 - **GIVEN** task 0001 exists and a plan task has `"depends_on": ["1"]`
 - **WHEN** `tasks.py new-batch plan.json` runs
 - **THEN** it exits 1 with `use 1 for a batch ref or "0001" for an existing task` and creates nothing
+
+#### Scenario: an idea milestone
+- **GIVEN** a roadmap plan whose milestone has `"status": "idea"`
+- **WHEN** `tasks.py new-batch plan.json` runs
+- **THEN** that milestone is created as `idea` and the others as `planned`
+
+#### Scenario: a batch idea without a parent
+- **GIVEN** a plan without `parent` or `parent_id` whose feature task has `"status": "idea"` (or another task has
+  `"status": "done"`)
+- **WHEN** `tasks.py new-batch plan.json` runs
+- **THEN** it exits 1 with `an idea needs a parent in a batch` (`status must be planned or idea`) and creates nothing
+
+### Requirement: A batch task's memo Goal is the plan's goal
+A task created by `tasks.py new-batch` SHALL get under `## Goal` of its memo the plan entry's `goal` only; an
+entry without `goal` SHALL get its `description` there. The `description` SHALL stay the one-liner in
+`task.json`.
+Refs: task #0229
+
+#### Scenario: goal and a tag-like description
+- **GIVEN** a plan task with `"description": "[M0 | S | sonnet]"` and `"goal": "Health endpoint and tooling."`
+- **WHEN** `tasks.py new-batch plan.json` runs
+- **THEN** its memo's `## Goal` holds only `Health endpoint and tooling.` and `task.json` keeps the description
 
 ### Requirement: Concurrent writers lose no updates
 The write operations of the library (`new_task`, `new_batch`, `update_task`, used by `tasks.py new`,
@@ -160,6 +233,23 @@ Refs: task #0027
 - **WHEN** `tasks.py update 1 --touch a --touch b,c d` runs
 - **THEN** `touched` of 0001 is `a, b, c, d`
 
+### Requirement: update promotes an idea to real work
+`tasks.py update <id> --type <type> --repos <a,b>` SHALL set the task's type and repos with the checks of `new`
+(an unknown type or repo, or a plan container with repos, exits 1 and writes nothing) and derive the branch as
+`new` does; a branch set by hand stays. The memo header line (Type / Repos / Branch) follows. The type SHALL
+change only while the task is an `idea` or `planned`.
+Refs: task #0233
+
+#### Scenario: promote an idea
+- **GIVEN** idea 0002 `some_idea` under the Backlog, with no type and no repos
+- **WHEN** `tasks.py update 2 --status planned --repos api --type bugfix` runs
+- **THEN** 0002 has type `bugfix`, repos `svc-api` and branch `bugfix/0002-some-idea`, and `next` can pick it
+
+#### Scenario: type of started work
+- **GIVEN** task 0001 is `in_progress` with type `feature`
+- **WHEN** `tasks.py update 1 --type bugfix` runs
+- **THEN** it exits 1 and 0001 keeps type `feature`
+
 ### Requirement: cleanup deletes only listed candidates
 `tasks.py cleanup --delete <path> ...` SHALL remove exactly the paths that the plain `cleanup` lists, after
 validating all of them first; a path that is not a candidate SHALL make it exit 1 and delete nothing. A task's
@@ -167,7 +257,10 @@ validating all of them first; a path that is not a candidate SHALL make it exit 
 finished task is a candidate above 5 MB unless it holds `logs/KEEP`. A top-level directory candidate (a repo
 cloned but not configured, a data dir, the old `envs/`) is listed with "decide by hand" and SHALL NOT be deleted:
 `--delete` naming one exits 1 and deletes nothing. `worktrees/` (the task slots, ADR 0029) SHALL never be listed.
-Decided by: project owner, 2026-11-16, task #0027, task #0050 · task #0213
+The rule `.claude/rules/angon-tasks.md` ("Keep project_dir clean") SHALL let the coordinator delete the `tmp/` of a
+done or abandoned task without asking and SHALL ask the user once for every other candidate.
+Decided by: project owner, 2026-11-16, task #0027, task #0050 · task #0213 · project owner, 2026-11-15, task #0228 ·
+project owner, 2026-11-30, task #0247
 
 #### Scenario: deletes a listed candidate
 - **GIVEN** a finished task with a non-empty `tmp/` and a file in `notes/scratch/`
@@ -183,6 +276,12 @@ Decided by: project owner, 2026-11-16, task #0027, task #0050 · task #0213
 - **GIVEN** an unknown top-level directory `newrepo/` and a stray file `stray.txt`, both listed
 - **WHEN** `tasks.py cleanup --delete newrepo/ stray.txt` runs
 - **THEN** it exits 1 saying top-level directories are decided by hand, and neither is deleted
+
+#### Scenario: tmp of a done or abandoned task goes without asking
+- **GIVEN** done task 0001 and abandoned task 0002, each with a non-empty `tmp/`, and a file in `notes/scratch/`
+- **WHEN** the coordinator runs the cleanup of "Keep project_dir clean" at a close or a handoff
+- **THEN** it deletes `tasks/0001_x/tmp/` and `tasks/0002_y/tmp/` without asking, asks the user about
+  `notes/scratch/a.json`, and records both outcomes in the memo
 
 #### Scenario: worktree slots
 - **GIVEN** task 0001 in slot `worktrees/web-1`
@@ -297,19 +396,20 @@ For every task repo with a diff (`git diff <base>...<task branch>` of the commit
 refused), `tasks.py close` SHALL require for `test` (when `test_command` is set) and `lint` (when `lint_command` is
 set) a newest record that is green and whose `tree` equals the committed tree of the task branch (trunk: base). A
 missing, red or stale record fails as `<repo> <check>: no run | red at <sha> | stale (...)` with the exact
-`tasks.py test <id> --repo <alias> --check <check>` to run. A branch repo that is on its task branch with a dirty
-working tree (tracked changes or untracked, non-ignored files) SHALL fail as `<repo> uncommitted: uncommitted work
+`tasks.py test <id> --repo <alias> --check <check>` to run; a passing one reads `green (tree of <branch> HEAD)`.
+A branch repo that is on its task branch with a dirty working tree (tracked changes or untracked, non-ignored files) SHALL fail as `<repo> uncommitted: uncommitted work
 on <branch>: commit or stash, then tasks.py test <id>`, also when it has no diff; a task with a worktree slot
 is read there, not in the main checkout (ADR 0029). `--skip <check> --reason "..."`
 SHALL accept the check in every repo of the task, append `{check, reason, at}` to `close_skipped` and list the
 skipped checks of the call as `skipped` in the output; `test`, `lint` and `uncommitted` are never skipped, and a
 name that is no check, or that matches no row of the task, is refused. Close runs no test command.
-Refs: ADR 0017 · ADR 0029 · task #0106 · task #0114 · task #0211
+Refs: ADR 0017 · ADR 0029 · task #0106 · task #0114 · task #0211 · task #0230
 
 #### Scenario: test, then commit
 - **GIVEN** task 0001 whose changes are tested with `tasks.py test 1` before they are committed
 - **WHEN** they are committed exactly as tested and `tasks.py close 1` runs
-- **THEN** the task is done and `checks` lists `web test` green
+- **THEN** the task is done and `checks` lists `web test` as `green (tree of <task branch> HEAD)`, the tree it
+  validated, not the sha the run was made at
 
 #### Scenario: a later commit makes the run stale
 - **GIVEN** a green run, then another commit that changes a file
@@ -351,9 +451,11 @@ Refs: ADR 0017 · ADR 0029 · task #0106 · task #0114 · task #0211
 For a monorepo part (ADR 0026) the gate SHALL look only at the part: the diff (`-- <part>`, paths relative to the
 part), the `uncommitted` row (`git status -- <part>`), the recorded `tree` of `tasks.py test`, the branch tree the
 close gate compares it with, and the pre-commit gate (each part the staged change touches, at its subtree). A
-plain repo keeps the whole-repo behavior. `tasks.py new` and `show` SHALL print `branch_dirs`: one dir per git
-root of the task's branch repos, where `angon-new-task` creates the one task branch (and one PR).
-Refs: ADR 0026 · task #0170
+plain repo keeps the whole-repo behavior. `tasks.py new`, `show` and `update --status in_progress` SHALL print
+`branch_dirs: {dir: start}`: one dir per git root of the task's branch repos, where `angon-new-task` creates the one
+task branch (`git checkout -b <branch> <start>`) and opens one PR (`--base <start>` without `origin/`). The start is
+the recorded stacked `start_point` of that root, else the repo's own base branch (`repos[].base_branch`).
+Refs: ADR 0026 · task #0170, task #0236
 
 #### Scenario: a change in another part
 - **GIVEN** parts `web` (`mono/web`) and `api` (`mono/api`), task 0001 on both, green `test` records for both
@@ -367,7 +469,13 @@ Refs: ADR 0026 · task #0170
 
 #### Scenario: one branch dir per root
 - **GIVEN** task 0001 on `web` and `api`
-- **THEN** `tasks.py show 1` has `branch_dirs: ["mono"]`; a task on two plain repos lists both repo dirs
+- **THEN** `tasks.py show 1` has `branch_dirs: {"mono": "main"}`; a task on two plain repos lists both repo dirs
+
+#### Scenario: a repo on develop
+- **GIVEN** repo `web` with `base_branch: develop`, repo `api` on main, task 0002 on both depending on `done` task
+  0001 whose `feature/0001-a` on api is not merged
+- **WHEN** `tasks.py update 2 --status in_progress` runs
+- **THEN** the output has `branch_dirs: {"api": "feature/0001-a", "web": "develop"}`, and `show 2` the same
 
 ### Requirement: Whole-repo operations run once per git root
 Operations on a whole git repo SHALL run once per git root, not per monorepo part (ADR 0026), labeled like
@@ -673,16 +781,30 @@ Refs: ADR 0013 · task #0082
 - **WHEN** `tasks.py update <id> --contract ''` runs
 - **THEN** it exits 1 (frozen, immutable) and the hash is unchanged
 
+### Requirement: Ready tasks are ranked by what they unblock
+`next` and `after_close` SHALL order `ready` by the number of unfinished tasks (ideas excluded) that wait on the
+task, directly or through other waiting tasks (own and inherited dependencies), most first, then by id; that order
+drives `next` and the greedy `parallel` pick. A ready task that unblocks N > 0 tasks SHALL end its `why` with
+`; unblocks N`.
+Refs: task #0235
+
+#### Scenario: a blocker comes before a lower-id leaf
+- **GIVEN** ready tasks 0001, 0002, 0003 and 0006 (no repos), 0004 waiting on 0003, 0005 waiting on 0004 and 0007
+  waiting on 0006
+- **WHEN** `tasks.py next` runs
+- **THEN** `ready` is 0003, 0006, 0001, 0002, `next` is 0003 and its `why` ends with `; unblocks 2`
+
 ### Requirement: One agent per repo in the queue
 `next` and `after_close` SHALL keep out of `parallel` every ready task that touches a repo of an `in_progress`
 work task (planning containers and parents with work children do not hold repos; tasks without repos are never
-held this way), whatever `--parent` scope is asked. `parallel` is picked in id order: a task joins when it shares
+held this way), whatever `--parent` scope is asked. `parallel` is picked in `ready` order ("Ready tasks are ranked by
+what they unblock"): a task joins when it shares
 no repo with an earlier pick (tasks without repos share one coordinator slot). Monorepo parts of one git root
 (ADR 0026) count as one repo: a task on another part of a busy or picked root is held, and the reason names the
 root. A git root whose repos set `repos[].worktrees` is exempt from this rule and follows "Worktree roots run up to
 N tasks" (ADR 0029 decision 6). `next` SHALL be the first task of `parallel` (null when it is empty), and `held` SHALL give `{id: reason}` for every other ready task. The session
 status queue line SHALL count them (`, N held (reasons: /angon-next)`).
-Refs: ADR 0013 · ADR 0026 · ADR 0029 · task #0083 · task #0086 · task #0169 · task #0209
+Refs: ADR 0013 · ADR 0026 · ADR 0029 · task #0083 · task #0086 · task #0169 · task #0209 · task #0235
 
 #### Scenario: busy repo
 - **GIVEN** task 0003 on api is `in_progress` and the ready tasks 0004 (api, web), 0005 (web), 0006 (web), 0007
@@ -701,11 +823,16 @@ Refs: ADR 0013 · ADR 0026 · ADR 0029 · task #0083 · task #0086 · task #0169
 
 ### Requirement: Worktree roots run up to N tasks
 For a git root with `repos[].worktrees: N`, `next` and `after_close` SHALL hold a ready task on that root only when
-N tasks (`in_progress` work tasks plus tasks already picked for `parallel`) touch that root; a task on several parts
-of the root counts once. The reason SHALL be `git root <root> full (N worktrees: <id> in progress|picked, ...)`.
-Shared repos and shared parts of that root do not hold a task; contract conflicts (ADR 0013) and the coordinator
-slot still do; roots without the key keep the busy rule.
-Refs: ADR 0029 · task #0209
+N tasks (`in_progress` work tasks plus tasks already picked for `parallel`) touch that root, counting as well every
+other task of any status (blocked, done, abandoned) whose task.json still records a `worktree` slot on that root (the
+slot is taken until `tasks.py worktree remove`); a task on several parts of the root counts once. The reason SHALL be
+`git root <root> full (N worktrees: <id> in progress|picked|<status> (holds <slot>), ...)`.
+A shared repo of a plain worktree root (one repo on the root) does not hold a task. On a root with several parts
+(a monorepo), checked after the cap, a task SHALL be held while a task `in_progress`, picked, or `blocked` with a
+`worktree` slot on that root lists one of its parts: `part <alias> busy (<id> in progress|blocked)` or
+`shares part <alias> with <id>` (a done or abandoned task with a slot counts against the cap only). Contract
+conflicts (ADR 0013) and the coordinator slot still hold; roots without the key keep the busy rule.
+Refs: ADR 0029 · task #0209 · task #0237 · task #0246
 
 #### Scenario: two tasks on one repo
 - **GIVEN** repo api with `worktrees: 2` and the ready tasks 0001, 0002, 0003 on api
@@ -720,6 +847,26 @@ Refs: ADR 0029 · task #0209
 - **THEN** `parallel` is `["0001", "0002"]` and 0003 is held `git root mono full (2 worktrees: 0001 picked, 0002
   picked)`
 
+#### Scenario: one task per part
+- **GIVEN** parts web and api of git root `mono`, both `worktrees: 3`, and the ready tasks 0001 (web), 0002 (api),
+  0003 (web)
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001", "0002"]` and `held` is `{"0003": "shares part web with 0001"}`; with 0001
+  `in_progress`, `parallel` is `["0002"]` and 0003 is held `part web busy (0001 in progress)`
+
+#### Scenario: a blocked task holds its part
+- **GIVEN** the same parts, 0001 `blocked` on web recording `worktree: {"mono": "worktrees/mono-1"}` and 0002 ready
+  on web
+- **WHEN** `tasks.py next` runs
+- **THEN** 0002 is held `part web busy (0001 blocked)`; without the record, or with 0001 `done`, 0002 is in `parallel`
+
+#### Scenario: a blocked task holds its slot
+- **GIVEN** repo api with `worktrees: 2`, 0001 `blocked` recording `worktree: {"api": "worktrees/api-1"}`, 0002
+  `in_progress` on api and 0003 ready on api
+- **WHEN** `tasks.py next` runs
+- **THEN** 0003 is held `git root api full (2 worktrees: 0002 in progress, 0001 blocked (holds worktrees/api-1))`; the
+  same for a done or abandoned 0001 that still records the slot, and without the record 0003 is in `parallel`
+
 #### Scenario: a repo without the key
 - **GIVEN** the same three tasks on a repo api without `worktrees`
 - **WHEN** `tasks.py next` runs
@@ -728,11 +875,12 @@ Refs: ADR 0029 · task #0209
 ### Requirement: A task on a worktree root gets its own slot
 `tasks.py worktree add <id>` SHALL give each git root of the task with `repos[].worktrees: N` the lowest slot
 `worktrees/<root dir name>-<k>` (k <= N) that no unfinished task records and no dir occupies (after `git worktree
-prune`), create the task branch there from its start point (the recorded `start_point`, else the base; or check
-out the existing branch) and record
+prune`), create the task branch there with `--no-track` from its start point (the recorded `start_point`, else
+the base; or check out the existing branch) and record
 `worktree: {<root>: <slot>}` in task.json; a root already recorded with its slot dir present is kept. It SHALL refuse
-a task not in progress, a task with no such root, a full root (naming each slot's holder: a task, or a dir no task
-records) and a branch checked out in another checkout, writing nothing for that root. `tasks.py worktree remove
+a task not in progress, a task with no such root, a full root (naming each slot's holder: a task; a done or
+abandoned task that still records it, `task <id> (<status>) still records it (tasks.py worktree remove <id>)`; or a dir
+no task records) and a branch checked out in another checkout, writing nothing for that root. `tasks.py worktree remove
 <id>` SHALL run `git worktree remove` without force for each recorded slot, refuse a dirty slot (modified or
 untracked files; its record stays), prune a slot dir deleted by hand, keep the branch and drop `worktree` when no
 slot is left. `gate.work_path` SHALL resolve a repo to its slot plus its part prefix, else to the repo path. `new`
@@ -741,7 +889,7 @@ calls `worktree add` for them and `git checkout -b` for the other `branch_dirs`,
 repo when `next` lists it under `parallel`. `tasks.py update` SHALL refuse a `--repos` or `--branch` change that would
 leave a recorded slot behind (its root no longer a worktree dir of the task, or another branch), naming
 `tasks.py worktree remove <id>`, and write nothing.
-Refs: ADR 0029 · task #0210 · task #0213
+Refs: ADR 0029 · task #0210 · task #0213 · task #0237
 
 #### Scenario: first slot
 - **GIVEN** repo `web` with `worktrees: 2` and task 0001 on web `in_progress`
@@ -754,6 +902,11 @@ Refs: ADR 0029 · task #0210 · task #0213
 - **WHEN** a task runs `worktree add`
 - **THEN** it gets `worktrees/web-2`; with web-2 held by task 0001, a second task fails naming `worktrees/web-1: dir
   exists, no task records it` and `worktrees/web-2: task 0001`
+
+#### Scenario: a finished task still holds its slot
+- **GIVEN** `worktrees/web-1` recorded by task 0001, now `abandoned`, and `worktrees/web-2` held by task 0002
+- **WHEN** task 0003 runs `worktree add`
+- **THEN** it exits 1 naming `worktrees/web-1: task 0001 (abandoned) still records it (tasks.py worktree remove 0001)`
 
 #### Scenario: dirty remove refused
 - **GIVEN** an untracked file `x` in the task's slot
@@ -783,13 +936,14 @@ ref is the local branch, else `origin/<branch>` (no fetch); a branch on neither 
 abandoned dependencies and dependencies on other roots are ignored. Of several unmerged dependencies the one that
 contains the others wins; diverging ones are refused (exit 1, naming each, "one parent only"), and nothing is written.
 A root where the task branch already exists keeps its recorded start point. Without a stacked root there is no
-`start_point` (the base). `tasks.py worktree add` creates the branch from it; the new-task skill runs `git checkout -b
-<branch> <start_point>` for the other roots and, after telling the user, opens the child's PR against it (the
+`start_point` (the base). `tasks.py worktree add` creates the branch from it with `--no-track`; the new-task skill
+runs `git checkout --no-track -b <branch> <start>` (`branch_dirs`) for the other roots (so a branch started from
+`origin/<parent>` never gets the parent as its upstream) and, after telling the user, opens the child's PR against it (the
 start point, not the base; once the parent is merged the child's PR is retargeted to the base by hand). Limits: a
 dependency squash-merged into the base is not an ancestor, so it counts as unmerged while its branch exists; a merge
 done only on the remote counts after the next fetch (`angon-get-fresh-main.sh`), so fresh-main runs before a dependent
 task starts.
-Refs: ADR 0029 decision 11 · task #0200, task #0214
+Refs: ADR 0029 decision 11 · task #0200, task #0214, task #0237
 
 #### Scenario: done but unmerged dependency
 - **GIVEN** task 0001 on api `done` with `feature/0001-a` one commit ahead of main, and task 0002 depending on it
@@ -807,6 +961,11 @@ Refs: ADR 0029 decision 11 · task #0200, task #0214
 - **GIVEN** repo `web` with `worktrees: 2`, 0001 on web done and unmerged, 0002 depending on it and in progress
 - **WHEN** `tasks.py worktree add 2` runs
 - **THEN** the slot's HEAD is the commit of `feature/0001-a` and the output's `start` is that branch
+
+#### Scenario: start from origin has no upstream
+- **GIVEN** the dependency's branch only as `origin/feature/0001-a` (remote `origin`), and the child in progress on web
+- **WHEN** `tasks.py worktree add 2` runs
+- **THEN** the slot starts from `origin/feature/0001-a` and `branch.<child branch>.merge` is not set
 
 ### Requirement: Provider and consumer tasks pair only on a frozen contract
 With a `contracts` registry, two tasks (ready or `in_progress`) conflict on a contract when one
@@ -847,10 +1006,13 @@ Refs: ADR 0013 · ADR 0016 · task #0083 · task #0103
 root once, labeled `<root> (<parts>)`, ADR 0026) its current branch, read in the task's worktree slot when it has one
 (ADR 0029), against the task branch, clean or the number of uncommitted changes, ahead/behind its upstream (local refs, no fetch), and the
 task branch's pull request from `gh pr view` (number, state OPEN/MERGED/CLOSED, base, URL, CI `pass`/`fail`/`pending`
-with counts or `none`), plus `retarget` for an open PR whose base is neither the base branch nor an open PR's head. It
+with counts or `none`), plus `retarget to <base>: gh pr edit <n> --base <base>` for an open PR whose base is neither
+the base branch nor an open PR's head. For a stacked root (`start_point`, `origin/` dropped) with no PR yet, it SHALL ask
+`gh pr view <parent>` once and, when the parent's PR is MERGED, add `; parent <parent> (PR #<m>) is merged: open the PR
+with --base <base>` to the PR line. It
 SHALL exit 0 when `gh` is missing, offline or finds no PR, saying so in the PR line. The handoff pastes this output
 instead of recalling PR, CI or branch state.
-Refs: task #0108 · task #0170 · task #0213
+Refs: task #0108 · task #0170 · task #0213 · task #0237
 
 #### Scenario: open PR with green CI
 - **GIVEN** task 0001 on repo `r1`, branch `feature/0001-x` checked out, clean, one commit ahead of its upstream `main`,
@@ -872,7 +1034,14 @@ Refs: task #0108 · task #0170 · task #0213
 #### Scenario: parent of a stacked PR merged
 - **GIVEN** the task's open PR has base `feature/0099-y` and no open PR has that head
 - **WHEN** `tasks.py pr-state 1` runs
-- **THEN** the PR line ends with `— retarget: base is neither main nor an open PR's head`
+- **THEN** the PR line ends with `— retarget to main: gh pr edit 83 --base main`
+
+#### Scenario: stacked child without a PR, parent merged
+- **GIVEN** task 0001 with `start_point: {"r1": "origin/feature/0099-y"}`, no PR for its branch, and PR #99 of
+  `feature/0099-y` MERGED
+- **WHEN** `tasks.py pr-state 1` runs
+- **THEN** the PR line is `  PR: none for feature/0001-x; parent feature/0099-y (PR #99) is merged: open the PR with
+  --base main`; with the parent's PR still OPEN it is `  PR: none for feature/0001-x`
 
 ### Requirement: Model per task
 A task MAY carry a `model` in `task.json`: one of the Agent tool's model aliases `sonnet`, `opus`, `haiku`, set with

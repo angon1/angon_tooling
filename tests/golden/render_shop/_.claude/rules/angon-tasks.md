@@ -24,8 +24,9 @@ Skip it if the session already has a name or you proposed one before in this ses
   must be able to trace and re-run everything later.
 - **Resuming a task:** run `tasks.py show <id>` and read its `memo.md` first; open other task dirs only when they
   are relevant.
-- **Ideas** (`new --status idea`): an undecided suggestion or a follow-up that needs planning. Never start one;
-  `update <id> --status planned` turns it into work once it is decided and clear enough.
+- **Ideas** (`new --status idea`): an undecided suggestion or a follow-up that needs planning. Without `--parent`
+  it goes under the Backlog (a container the code creates once). Never start one; `update <id> --status planned`
+  turns it into work once it is decided and clear enough; `update <id> --parent <milestone>` moves it to a milestone.
 - **Plans are tasks too:** a big story is a parent task with `plan.md`; a blueprint is a `roadmap` task with
   `milestone` children, each decomposed when it becomes next. Roadmaps and milestones are never started with
   `/angon-new-task`.
@@ -58,8 +59,10 @@ the tooling renders (CLAUDE.md, specialist descriptions, maps): the config draft
 ## Keep project_dir clean
 At the close of every task and before a switch to a new session:
 - copy the logs the memo cites into the task's own `logs/` first;
-- run `tasks.py cleanup` and show the user one list; for `logs/` over 5 MB ask: delete, or keep for good
+- run `tasks.py cleanup`; delete the `tmp/` of a done or abandoned task without asking (what is worth keeping
+  belongs in `scripts/`, `logs/`, `decisions.md` or the memo);
+- show the user the other candidates in one list; for `logs/` over 5 MB ask: delete, or keep for good
   (`logs/KEEP` with the reason);
-- after the user's one ok delete with `tasks.py cleanup --delete <paths>` and record what was removed in the
-  memo; if it refuses a path, analyse what that path is and suggest to the user what to do with it;
+- delete with `tasks.py cleanup --delete <paths>` (the other candidates after the user's one ok) and record what was
+  removed in the memo; if it refuses a path, analyse what that path is and suggest to the user what to do with it;
 - never delete anything inside a repo, env files or data volumes this way.

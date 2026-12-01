@@ -89,8 +89,11 @@ For a task with a `worktree` record (ADR 0029), the main checkout of that git ro
 task's branch (it stays on the base); instead each slot SHALL get its own line after the root's line:
 `  - <repo> slot <slot> (task <dir>): <branch>, clean|N uncommitted change(s)`, with
 ` — ⚠ in-progress task expects branch <b>` when the slot is on another branch, or `MISSING (no worktree at <slot>/)`
-when its dir is gone.
-Refs: ADR 0029 · task #0213
+when its dir is gone. The root's own line SHALL warn ` — ⚠ main checkout of a worktree root is off its base <base>
+(tasks work in worktrees/; git -C <root> checkout <base>)` when the root has `repos[].worktrees` and its main checkout
+is on another branch (ADR 0029 decision 3 holds only while it stays on the base), unless the `expects branch` warning
+already applies.
+Refs: ADR 0029 · task #0213 · task #0237
 
 #### Scenario: task in a slot
 - **GIVEN** task 0001 on repo web (`worktrees: 2`) in slot `worktrees/web-1` with one changed file, web on `main`
@@ -103,3 +106,35 @@ Refs: ADR 0029 · task #0213
 - **WHEN** a session starts
 - **THEN** the web-1 line ends with `⚠ in-progress task expects branch feature/0001-t` and the web-2 line reads
   `MISSING (no worktree at worktrees/web-2/)`
+
+#### Scenario: main checkout off its base
+- **GIVEN** repo web with `worktrees: 2`, task 0001 in slot `worktrees/web-1`, and web's main checkout on `stray`
+- **WHEN** a session starts
+- **THEN** the block has `  - web: stray, clean — ⚠ main checkout of a worktree root is off its base main (tasks work
+  in worktrees/; git -C web checkout main)`
+
+### Requirement: Unlisted repos
+The block SHALL hold one line `Unlisted repo <dir>/: ...` for each directory directly in project_dir that has its own
+`.git` (dir or file) and is not part of the layout: not the first path segment of a configured repo, not a tooling dir
+(`angon_tooling`, `angon_local`, `tasks`, `notes`, `docs`, `worktrees`), not a rendered or seeded entry, not a
+dot-dir, and not in `layout.keep_in_project_dir`. The line SHALL tell the coordinator to ask the user whether to add
+the repo to the config (config draft → apply-config → render) and, if not, to add its name to
+`layout.keep_in_project_dir`. Detection reads the file system only (no git call); the line shows after `/compact`
+and `/clear` too.
+Refs: task #0240 (idea #0041)
+
+#### Scenario: new clone
+- **GIVEN** repos svc-api, svc-web in the config and a git repo `svc-new/` in project_dir
+- **WHEN** a session starts
+- **THEN** the block has exactly one line starting `Unlisted repo svc-new/:` and none for svc-api or svc-web
+
+#### Scenario: not reported
+- **GIVEN** `angon_tooling/.git`, `worktrees/svc-web-1/.git`, `data/` without `.git`, `.hidden/.git`, and a monorepo
+  part `mono/api` in the config with `mono/.git`
+- **WHEN** a session starts
+- **THEN** the block has no `Unlisted repo` line for any of them
+
+#### Scenario: kept on purpose
+- **GIVEN** `svc-new/` with `.git` and `layout.keep_in_project_dir: ["svc-new"]`
+- **WHEN** a session starts
+- **THEN** the block has no `Unlisted repo` line

@@ -13,6 +13,10 @@ Golden test project shaped like a real multi-repo project with a local module an
 - Talk to the user in **Polish**.
 - Everything written to files (code, docs, task files, commit messages) is in **English**, except verbatim
   user quotes (original language).
+- Technical terms stay in English inside Polish text, untranslated: branch, commit, merge, hook, render.
+- Tone: concise and technical. Result first, no long narration: the state and the next decision in a few lines.
+- Code goes in code blocks: a command, a path list, a config fragment or a diff is a snippet on its own lines.
+  A sentence names at most one or two identifiers; more becomes a snippet or a table.
 
 ## Layout
 ```
@@ -30,9 +34,9 @@ Nothing under `.claude/` is edited by agents — the harness guards it, and ango
 ## Repos
 | repo | alias | path | tech | test command | lint command | branches | git |
 |---|---|---|---|---|---|---|---|
-| pg-api | api | `pg-api/` | python | `uv run pytest` | — | task branches | push |
-| pg-web | web | `pg-web/` | node | `npm test` | — | task branches | commit |
-| pg-docs | docs | `pg-docs/` | ? | `true` | — | trunk (no task branch) | ask |
+| pg-api | api | `pg-api/` | python | `uv run pytest` | — | task branches from `main` | push |
+| pg-web | web | `pg-web/` | node | `npm test` | — | task branches from `main` | commit |
+| pg-docs | docs | `pg-docs/` | ? | `true` | — | trunk on `main` (no task branch) | ask |
 
 ## Your role: coordinator
 - You run in project_dir. You plan, delegate, integrate and report. Keep your own context lean.
@@ -49,7 +53,7 @@ working around it. A **user-only** row: reply with the exact command for the use
 
 | skill | use it when |
 |---|---|
-| `/angon-init` | set up, re-init or re-render (regenerate) the tooling. User-only: do not do it by hand, tell the user to type `/angon-init` (setup, missing keys only) or `/angon-init --regenerate` (re-render as-is) |
+| `/angon-init` | set up, re-init or re-render the tooling as-is. User-only: tell the user to type `/angon-init` (setup, missing keys only) or `/angon-init --regenerate` (re-render as-is). Render after your own config or `angon_local/` change: `.claude/rules/angon-tooling.md` |
 | `/angon-start` | a brand-new project with nothing written down yet: interview → description → repos |
 | `/angon-adopt` | bring angon into existing repos that have code but no config |
 | `/angon-get-setup-script` | share the project / onboard a teammate / set it up on another machine ("give me a setup script") |
@@ -74,8 +78,8 @@ working around it. A **user-only** row: reply with the exact command for the use
 - Existing code may violate these rules — don't propagate it, and don't refactor it unasked.
 
 ## Git rules
-- Base branch: `main`. A repo marked "trunk" in the Repos table has no task branches: work happens
-  directly on the base branch.
+- Base branch: each repo's own (Repos table, column `branches`; default `main`). A repo marked "trunk"
+  in the Repos table has no task branches: work happens directly on the base branch.
 - How much git you do without asking is set **per repo** (column `git` in the Repos table):
   - `ask`: commit and push **only when the user explicitly asks, every single time**. An earlier "push it" does
     not carry forward.

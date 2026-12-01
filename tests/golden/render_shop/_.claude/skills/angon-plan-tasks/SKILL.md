@@ -1,6 +1,6 @@
 ---
 name: angon-plan-tasks
-description: Plan work as small, sized, dependency-ordered tasks in tasks/. Three modes — a big story/feature → a parent with planned tasks; a project blueprint → a roadmap of milestones with the first milestone decomposed (--roadmap); a later milestone → its tasks (--milestone <id>). Use when the user wants to plan, break down, decompose, estimate or make a roadmap from a feature, story, epic, spec or blueprint before starting work.
+description: Plan work as small, sized, dependency-ordered tasks in tasks/. Three modes — a big story/feature → a parent with planned tasks; a project blueprint → a roadmap of milestones (a chain or a DAG) with every milestone that has no unmet dependency decomposed (--roadmap); a later milestone → its tasks (--milestone <id>). Use when the user wants to plan, break down, decompose, estimate or make a roadmap from a feature, story, epic, spec or blueprint before starting work.
 argument-hint: "<story or materials> | --roadmap <blueprint> | --milestone <id>"
 ---
 
@@ -15,8 +15,8 @@ This skill only **plans**: it creates task dirs with status `planned`. It does n
 ```
 story mode            tasks/NNNN_<story>/ (type feature, plan.md)  →  its planned tasks
 --roadmap             tasks/NNNN_<project>_roadmap/ (type roadmap: roadmap.md, blueprint.md)
-                        → milestones M1..Mn (type milestone, each depends on the previous one)
-                          → M1's planned tasks (decomposed now)
+                        → milestones M1..Mn (type milestone; depends_on: the previous one, or the blueprint's DAG)
+                          → the planned tasks of every unblocked milestone (decomposed now)
 --milestone <id>      a later milestone → its planned tasks (decomposed when it becomes next)
 ```
 Which mode:
@@ -75,6 +75,10 @@ Sizing rules (each task must satisfy all of them):
   (GIVEN / WHEN / THEN). The acceptance criteria of each task name the scenarios it delivers ("Scenario
   <capability>/<name> passes"). Planning writes no repo files: the task that delivers a scenario writes it.
 - Order by dependencies; avoid chains longer than needed — independent tasks can run in parallel.
+- **Parallel tasks on one worktree repo** (`repos[].worktrees`, no monorepo parts): cut them by module/area so they
+  touch disjoint files, name the area in each description and state the split in the rationale (step 4);
+  root-level shared files (lockfile, CI config) belong to one task. Parts of a monorepo need no split: `next` runs
+  one task per part.
 - Size: S (≤ 2h), M (≤ half a day), L (≤ 1 day). Anything bigger is split.
 
 ## 4. Show the plan and wait
@@ -139,34 +143,51 @@ on in parallel (different repos, or separate sessions).
    - These are config changes (`layout`, the `docs` component). Note them as a first task, or as a config step
      before M1.
 3. **Cut milestones.** A milestone is a **demoable increment** with exit criteria a person can check (e.g.
-   "compose up serves the app; a thought can be saved and listed"), typically 3–10 tasks. Rules:
-   - M1 is the walking skeleton: every repo builds, runs and is tested end to end with the thinnest feature;
-   - each next milestone adds user-visible value on top of the previous one; order by value and risk
-     (risky/unknown parts early);
-   - milestones form a chain (M2 depends on M1, …); keep parallel work inside a milestone, not across them;
-   - what the blueprint marks out of scope stays out — list it as "later / not planned".
+   "compose up serves the app; a thought can be saved and listed"), typically 3–10 tasks. First decide which case
+   this is (no flag: judge from the blueprint and the repos, and say which in step 2):
+   - **New project** (no code yet; the blueprint gives goals, not milestones):
+     - M1 is the walking skeleton: every repo builds, runs and is tested end to end with the thinnest feature;
+     - each next milestone adds user-visible value on top of the previous one; order by value and risk
+       (risky/unknown parts early);
+     - milestones form a chain (M2 depends on M1, …); keep parallel work inside a milestone, not across them.
+   - **Existing codebase, or a blueprint that already defines milestones and their dependencies**: take them as
+     given — a DAG (parallel roots, a milestone may depend on several). No walking skeleton (the code already
+     runs); do not re-cut or re-chain them; ask only about what is unclear (a missing exit criterion, a dependency
+     the text contradicts). A milestone the blueprint marks tentative or "maybe later" becomes an `idea`
+     milestone: not decomposed, never offered for planning until promoted.
+   - Both: what the blueprint marks out of scope stays out — list it as "later / not planned". A planned
+     milestone never depends on an `idea` milestone (it would wait silently forever): add that dependency only
+     after the idea is promoted (`tasks.py update <id> --status planned`).
 4. **Show the roadmap and wait:** a table (`#`, milestone, goal, exit criteria, rough size in tasks, depends
-   on), plus the rationale and assumptions. Then show **M1 decomposed** (the step 4 table of story mode).
-   Wait for approval of both. Later milestones are deliberately **not** decomposed yet: what is learned in M1
-   changes them.
-5. **Create** with two `new-batch` calls:
+   on — several refs in a DAG), plus the rationale and assumptions. Then show **every milestone with no unmet
+   dependency** decomposed (the step 4 table of story mode, one per milestone; in a new project that is M1 only).
+   Wait for one approval of all of it; with more than 3 such milestones, first ask which ones to decompose now
+   (the rest wait for `--milestone`). Later milestones are deliberately **not** decomposed yet: what is learned
+   in the first ones changes them.
+5. **Create** with `new-batch` calls:
    - roadmap + milestones: `"parent": {"slug": "<project>_roadmap", "type": "roadmap", "title": ...}` and
-     one task per milestone with `"type": "milestone"`, no repos, `depends_on` = the previous milestone's ref,
-     `goal`, `acceptance` = the exit criteria, `context` = in/out of scope notes;
-   - M1's tasks: `"parent_id": "<M1 id>"`, as in story mode.
+     one task per milestone with `"type": "milestone"`, no repos, `depends_on` = the refs from step 3 (the
+     previous milestone, or the DAG's), `goal`, `acceptance` = the exit criteria, `context` = in/out of scope
+     notes; an idea milestone gets `"status": "idea"`;
+   - the tasks of each decomposed milestone: one call per milestone, `"parent_id": "<milestone id>"`, as in
+     story mode (still no loops or scripts).
    Then write `<roadmap dir>/roadmap.md` (the milestone table with real ids and a status column, rationale,
    assumptions, the clarifying answers, "later / not planned"). If the layout has a tracked docs hub, also
    publish the roadmap there (e.g. `docs/project/roadmap.md`): no user quotes in it, and decisions as
    "Decided by: project owner, <date>, task #<id>" and `<roadmap dir>/blueprint.md` (a link to the original file,
-   plus a copy of pasted or fetched content). Write M1's `plan.md` in the M1 dir.
-6. **Report:** the roadmap table, M1's tasks, and the first task to start.
+   plus a copy of pasted or fetched content). Write each decomposed milestone's `plan.md` in its dir.
+6. **Report:** the roadmap table, the tasks of each decomposed milestone, and what can start now (`tasks.py
+   next`: the first task and the parallel set).
 
 ## Milestone mode (`--milestone <id>`)
 Also started by itself: when `/angon-new-task` closes a milestone's last task, it announces "milestone X is
-done, planning the next one" and invokes this mode. Nothing is created before the user approves the plan.
+done, planning the next one" and invokes this mode. When a close unblocks several milestones (`needs_planning`
+lists more than one), plan them one by one, one `--milestone <id>` run each. Nothing is created before the user approves the plan.
 1. Read `<roadmap dir>/roadmap.md`, the milestone's `memo.md` (goal, exit criteria, scope), and what the
    finished milestones taught: their `plan.md`, the memos of their done tasks (Progress log, decisions) and the
    project map. The roadmap may need an update — say so before planning.
+   Also show the Backlog's ideas (`tasks.py next` → `ideas`) and the ideas left under finished milestones; the
+   ones the user picks for this milestone move with `tasks.py update <id> --parent <milestone id>`.
 2. Continue with story mode steps 2–6 for this milestone: `"parent_id": "<milestone id>"`, its `plan.md` in
    the milestone dir. If the milestone's scope changed, update its memo and `roadmap.md` too.
 
@@ -175,6 +196,8 @@ done, planning the next one" and invokes this mode. Nothing is created before th
   planned --parent <roadmap id> --insert-before <id>`. The new one takes `<id>`'s place: it inherits its
   dependencies, and `<id>` then depends on it. The output lists what was rewired. Then update the
   `roadmap.md` table (and the published roadmap): order, titles, version numbers of the shifted milestones.
+- **Add a dependency in a DAG:** `tasks.py update <id> --depends-on <ids>` (replaces the list; a cycle is
+  refused). Update the `roadmap.md` table too.
 - **Split or narrow a planned task:** the old task's memo still holds the pre-split Goal and Acceptance
   criteria. Rewrite them in the same step (what stays in it, what moved to the new task id), and repoint
   `--depends-on` of the tasks that waited on the moved part.

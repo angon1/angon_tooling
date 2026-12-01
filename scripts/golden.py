@@ -222,6 +222,8 @@ TASK_STEPS = [
     ("cleanup delete", ["cleanup", "--delete", "notes/scratch/x.md", "stray.txt"]),
     ("cleanup delete refused", ["cleanup", "--delete", "tasks"]),
     ("cleanup delete top-level dir", ["cleanup", "--delete", "old_clone/"]),
+    ("new idea", ["new", "--slug", "golden idea", "--status", "idea"]),
+    ("new idea reuses backlog", ["new", "--slug", "second idea", "--status", "idea"]),
     ("list after", ["list"]),
     ("next after", ["next"]),
     ("stats after", ["stats", "--as-of", "2030-01-01", "--json"]),

@@ -4,6 +4,117 @@ All notable changes to angon_tooling. The format follows [Keep a Changelog](http
 versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
 version.
 
+## [Unreleased]
+
+## [0.14.0] - 2026-12-01
+Milestone M11: one-command upgrade, an ideas Backlog, monorepo parts as the unit of parallel work, roadmap milestones
+as a DAG, and the M10 review follow-ups.
+
+### Added
+- `angon.py upgrade [--ref vX.Y.Z]`: one-command upgrade of a git checkout of angon_tooling — refuses uncommitted
+  changes and a release archive, fetches tags, checks out the ref (default: the newest `vX.Y.Z` tag), runs render
+  and doctor of the new code, names the CHANGELOG migrations it crosses and asks to restart the session. A pending
+  config draft is not applied. README "Updating" is rewritten around it; the archive flow stays (task #0244).
+- `tasks.py new --status idea` without `--parent` puts the idea under a Backlog task (type `backlog`, created once
+  and reused; not a type users can set). The Backlog is never next, never started by a child and never proposed for
+  closing; a promoted idea stays under it until `update --parent <milestone>` moves it. `next` and the session status
+  count ideas as before. angon-plan-tasks `--milestone` shows the Backlog ideas; existing ideas are not migrated
+  (ADR 0030, task #0242).
+- Core `CLAUDE.md`: with a non-English `language`, "Communication" adds the style rules tried in this project —
+  technical terms stay in English, concise tone with the result first, code as snippets. English renders as before;
+  no config key (task #0241).
+- Session status: a git repo directly in project_dir that the config does not list gets one `Unlisted repo` line
+  telling the coordinator to ask the user whether to add it to the config; `layout.keep_in_project_dir` silences it
+  (task #0240).
+- HUD: a PostToolUse(Bash) hook `pr_cache.py` marks the PR cache due for refresh after `gh pr create` (and `gh pr
+  ready|edit|close|reopen`), so a new PR shows on the next status line render instead of after up to 60 s of cache TTL
+  plus the harness `refreshInterval` (W13, task #0232).
+- `tasks.py update --type` (with the existing `--repos`): promotes an idea to real work — type and repos set with
+  the checks of `new`, branch derived as `new` does, memo header refreshed; the type changes only while the task is
+  an idea or planned. `update --repos` on a milestone/roadmap is now refused like `new` (task #0233).
+- Session status: the line of a worktree root (`repos[].worktrees`) warns when its main checkout is off its base
+  branch, since ADR 0029 decision 3 holds only while it stays there (task #0237).
+- `tasks.py pr-state`: a stacked task (`start_point`) with no PR yet whose parent's PR is merged gets `; parent <b>
+  (PR #m) is merged: open the PR with --base <base>` (one extra `gh pr view`, task #0237).
+- The session status stale-instance line (for a git checkout of angon_tooling) and the tooling-guard block message
+  name `angon.py upgrade` (task #0245).
+- An end-to-end test of `angon.py upgrade` on the real tooling tree: a project rendered at one release tag is
+  upgraded to the next with real render and doctor (task #0245).
+
+### Changed
+- `tasks.py next` on a `repos[].worktrees` root with monorepo parts runs one task per part: a ready task is held
+  `part <alias> busy (<id> in progress|blocked)` or `shares part <alias> with <id>` while another task (in progress,
+  picked, or blocked with a slot on the root) has that part; different parts still run in parallel up to N, a plain
+  repo still takes N tasks. angon-plan-tasks splits parallel tasks of a plain worktree repo by module/area and gives
+  root-level shared files (lockfile, CI config) to one task. ADR 0029 decision 6 amended (task #0246).
+- angon-plan-tasks `--roadmap`: an existing codebase, or a blueprint that already defines milestones and their
+  dependencies, keeps its milestone DAG as given (no walking skeleton, no forced chain); every milestone with no
+  unmet dependency is decomposed, not only M1 (with more than 3, the skill asks which); a tentative milestone is
+  created as an `idea`. `tasks.py new-batch` takes an optional `"status": "planned" | "idea"` per task (an idea that
+  is not a roadmap/milestone needs the batch's parent). The DAG needed no other code: batch refs are topological and
+  `next` already lists every unblocked milestone (W12, task #0243).
+- Guards: env, tmp and tooling share one shell splitter (`angon/guards/shell.py`) instead of three copies; no
+  behavior change (task #0239).
+- Worktree polish from the M10 review (task #0237, ADR 0029):
+  - `next`/`after_close`: a worktree root's cap also counts slots still recorded by blocked, done or abandoned tasks
+    (`<id> <status> (holds <slot>)`), so `next` no longer offers a task that `worktree add` refuses.
+  - `worktree add` names a done or abandoned task that still records a slot (`tasks.py worktree remove <id>`) instead
+    of "dir exists, no task records it".
+  - Task branches are created with `--no-track` (`worktree add`, the new-task skill's `git checkout`), so a branch
+    started from `origin/<parent>` no longer tracks the parent.
+  - `pr-state` retarget hint names the target: `— retarget to <base>: gh pr edit <n> --base <base>` (was `—
+    retarget: base is neither <base> nor an open PR's head`).
+- `tasks.py next` (and `after_close`): ready tasks are ordered by how many unfinished tasks wait on them (directly or
+  transitively), then by id, so a task that unblocks others is proposed before a lower-id leaf; `parallel` is picked
+  in that order and a ready task's `why` ends with `; unblocks N` (task #0235).
+- The `/angon-init` routing row and `.claude/rules/angon-tooling.md` now say once who renders: the skill is
+  user-only, but after its own apply-config or `angon_local/` change the coordinator runs `angon.py render` itself
+  (W9, task #0228).
+- "Keep project_dir clean" (`.claude/rules/angon-tasks.md`, used by the new-task close and the handoff): the `tmp/` of
+  a done or abandoned task is deleted without asking; the user is asked once only about the other candidates (W10,
+  task #0228, task #0247).
+- Per-repo base branch (`repos[].base_branch`) reaches the new-task skill and CLAUDE.md: `tasks.py new`, `show` and
+  `update --status in_progress` print `branch_dirs` as `{dir: start}` (was a list; the start is the stacked
+  dependency branch, else the repo's own base), and the skill uses it for `git checkout -b` and `gh pr create
+  --base`. The Repos table `branches` column names each repo's base (``task branches from `develop` ``), and the
+  Git rules "Base branch" line points there. The git guard finds trunk repos with the same lookup as the base
+  (worktree slots, monorepo parts; a root is trunk only when all its parts are) (task #0236).
+
+### Fixed
+- git-guard: git in a throwaway repo of its own under `tasks/<task>/tmp/` (a probe sandbox, e.g. `git -C
+  tasks/<task>/tmp/probe init|commit`) is no longer blocked as git in a work dir; `..` and symlink escapes, `tmp/`
+  itself and a `tmp/` dir with no `.git` of its own inside a hub repo stay blocked, and so does a push from the
+  sandbox (`push`, `send-pack`, `http-push`: it has no pre-push hook) (W16, task #0238, task #0245).
+- An empty or non-string `conventions.base_branch` now stops config load (apply-config, render) instead of
+  silently meaning `main` (task #0236).
+- patterns: calls of angon's own generated script `angon-get-fresh-main.sh` (run by the `/angon-new-task`
+  pre-flight, `make fresh-main`, `/angon-ops`) are no longer counted as a pattern key, so it is not proposed as a
+  skill; `.claude/angon/bin/*` stays skipped (task #0234).
+- `tasks.py new-batch`: a task's memo `## Goal` is the plan entry's `goal` only; the `description` no longer leads it,
+  so a tag-like description (`[M0 | S | model]`) stays the one-liner in `task.json` (W11, task #0229).
+- `tasks.py close`: a passing test/lint check reads `green (tree of <branch> HEAD)`, the tree it validated, instead of
+  `green (run at <sha>)`, whose sha (HEAD at run time, often the pre-commit parent) looked stale (W14, task #0230).
+- env guard: the value of `--exclude` and `--exclude-dir` is no longer taken for an env file path, so `rsync -a
+  --exclude='.env' src/ dst/` and `tar --exclude .env` pass; a real env path in the same command is still blocked,
+  and so is `--exclude-from=.env` (the command reads that file) (W15, task #0231, task #0245).
+
+### Migration from 0.13.0
+No schema change and no apply-config migration.
+- Update: 0.13.0 has no `upgrade` command yet, so this once run `git -C angon_tooling fetch --tags && git -C
+  angon_tooling checkout v0.14.0` (a release archive: README "Updating"), then `python3 angon_tooling/scripts/angon.py
+  render`, `angon.py doctor`, and restart the Claude Code session. From 0.14.0 on: `python3
+  angon_tooling/scripts/angon.py upgrade`.
+- Ideas: a new idea without `--parent` goes under a Backlog task, created on the first one. Existing top-level ideas
+  stay where they are; move them with `tasks.py update <id> --parent <backlog id>` if you want them there.
+- Communication style: with a non-English `language`, `CLAUDE.md` now renders the style rules itself; a copy of them
+  in `CLAUDE.local.md` can go.
+- Behavior change: on a `repos[].worktrees` root with monorepo parts, `next` runs at most one task per part (a second
+  task on a busy part is held); plan parallel tasks on different parts, or split a plain repo's tasks by area.
+- `conventions.base_branch` set to an empty or non-string value now stops config load: set a branch name or remove
+  the key.
+- `tasks.py new`, `show` and `update --status in_progress` print `branch_dirs` as `{dir: start}` (was a list): a
+  script that parses it by hand needs the change.
+
 ## [0.13.0] - 2026-11-30
 Parallel work on git worktrees per task (milestone M10, ADR 0029): several tasks of one repo, or of disjoint parts
 of one monorepo, at once, each in its own worktree slot; stacked tasks; a per-repo base branch.

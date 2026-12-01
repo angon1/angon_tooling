@@ -36,11 +36,25 @@ def test_queue_ready_waiting_parallel_and_lanes():
               meta("0005"), meta("0006"),
               meta("0007", deps=["0003"]))
     q = graph.queue(m, cfg={"repos": [{"name": "svc-api", "alias": "api"}]})
-    assert q["first"] == "0002"
-    assert [t["id"] for t in q["ready"]] == ["0002", "0003", "0004", "0005", "0006"]
-    assert q["ready"][0]["why"] == "dependencies done (0001); repos api"
-    assert q["parallel"] == ["0002", "0004", "0005"]  # one api lane, one web lane, one coordinator lane
+    assert q["first"] == "0003"  # 0007 waits on it
+    assert [t["id"] for t in q["ready"]] == ["0003", "0002", "0004", "0005", "0006"]
+    assert q["ready"][1]["why"] == "dependencies done (0001); repos api"
+    assert q["parallel"] == ["0003", "0004", "0005"]  # one api lane, one web lane, one coordinator lane
     assert q["waiting"] == {"0007": ["0003"]}
+
+
+def test_queue_ranks_ready_by_transitive_unblocks_then_id():
+    m = metas(meta("0001"), meta("0002"),                  # leaves
+              meta("0003"), meta("0004", deps=["0003"]),   # 0003 unblocks 0004 and, through it, 0005
+              meta("0005", deps=["0004"]),
+              meta("0006"), meta("0007", deps=["0006"]),   # 0006 unblocks one
+              meta("0008"), meta("0009", "done", deps=["0008"]), meta("0010", "idea", deps=["0008"]))
+    q = graph.queue(m)
+    assert [t["id"] for t in q["ready"]] == ["0003", "0006", "0001", "0002", "0008"]
+    assert q["first"] == "0003" and q["parallel"] == ["0003"]  # coordinator slot: the top-ranked task
+    assert q["ready"][0]["why"] == "no dependencies; no repo (coordinator work); unblocks 2"
+    assert q["ready"][2]["why"] == "no dependencies; no repo (coordinator work)"  # leaf: no count
+    assert graph.unblocks(m) == {"0003": 2, "0004": 1, "0006": 1}  # done and idea dependents do not count
 
 
 def test_queue_replan_ideas_needs_planning_and_scope():
@@ -120,6 +134,23 @@ def test_after_close_ignores_idea_children():
     out = graph.after_close(m, {}, m["0002"])
     assert out["parent_complete"] == {"id": "0001", "title": "T0001", "type": "milestone"}
     assert set(out) == {"parent_complete", "ready", "parallel", "held", "needs_planning", "replan"}
+
+
+def test_backlog_container_is_silent_and_never_parent_complete():
+    m = metas(meta("0001", typ="backlog"), meta("0002", "idea", parent="0001"), meta("0003", "done", parent="0001"))
+    assert graph.readiness(m, "0001") == ("container", [])
+    assert graph.after_close(m, {}, m["0003"])["parent_complete"] is None
+    q = graph.queue(m)
+    assert q["ideas"] == [{"id": "0002", "title": "T0002"}] and q["needs_planning"] == [] and q["ready"] == []
+
+
+def test_status_line_counts_ideas_under_the_backlog(project):
+    from angon import status
+    root = project / "tasks"
+    ops.new_task(root, project, slug="a", status="idea")
+    ops.new_task(root, project, slug="b", status="idea")
+    assert store.all_meta(root)["0001"]["type"] == "backlog"
+    assert "Ideas (not planned yet): 2" in status.queue_summary(str(project)).splitlines()
 
 
 def test_status_page_marks_orphans_and_cycles():
@@ -414,9 +445,33 @@ def test_worktree_root_counts_monorepo_parts_together():
     q = graph.queue(m, cfg=cfg)
     assert q["parallel"] == ["0001", "0002"]
     assert q["held"] == {"0003": "git root mono full (2 worktrees: 0001 picked, 0002 picked)"}
-    m = metas(meta("0001", "in_progress", repos=["web"]), meta("0004", repos=["web", "api"]))
+    cfg = {"repos": [{"name": n, "git_root": "mono", "worktrees": 2} for n in ("web", "api", "docs")]}
+    m = metas(meta("0001", "in_progress", repos=["web"]), meta("0004", repos=["api", "docs"]),
+              meta("0005", repos=["web", "api"]))
     q = graph.queue(m, cfg=cfg)
-    assert q["parallel"] == ["0004"] and q["held"] == {}  # two parts of one root: one slot
+    assert q["parallel"] == ["0004"]  # two parts of one root: one slot; the cap is checked before the part
+    assert q["held"] == {"0005": "git root mono full (2 worktrees: 0001 in progress, 0004 picked)"}
+
+
+MONO3 = {"repos": [{"name": n, "git_root": "mono", "worktrees": 3} for n in ("web", "api")]}
+
+
+def test_a_part_of_a_worktree_root_takes_one_task_at_a_time():
+    """Task #0246: parts of a monorepo worktree root run in parallel, one task per part."""
+    m = metas(meta("0001", repos=["web"]), meta("0002", repos=["api"]), meta("0003", repos=["web"]))
+    q = graph.queue(m, cfg=MONO3)
+    assert q["parallel"] == ["0001", "0002"] and q["held"] == {"0003": "shares part web with 0001"}
+    m["0001"]["status"] = "in_progress"
+    q = graph.queue(m, cfg=MONO3)
+    assert q["parallel"] == ["0002"] and q["held"] == {"0003": "part web busy (0001 in progress)"}
+
+
+@pytest.mark.parametrize("status, slot, held", [
+    ("blocked", True, {"0002": "part web busy (0001 blocked)"}), ("blocked", False, {}), ("done", True, {})])
+def test_a_blocked_task_with_a_slot_holds_its_part(status, slot, held):
+    holder = {**meta("0001", status, repos=["web"]), **({"worktree": {"mono": "worktrees/mono-1"}} if slot else {})}
+    q = graph.queue(metas(holder, meta("0002", repos=["web"])), cfg=MONO3)
+    assert q["held"] == held and q["parallel"] == ([] if held else ["0002"])
 
 
 def test_worktree_root_keeps_contract_conflicts():
@@ -431,3 +486,16 @@ def test_worktree_root_keeps_contract_conflicts():
 def test_gate_invalid_registry_is_a_task_error():
     with pytest.raises(TaskError, match="contracts: the registry is invalid"):
         graph.queue(metas(meta("0001", repos=["api"])), cfg={**SHOP, "contracts": {"items": {"type": "x"}}})
+
+
+@pytest.mark.parametrize("status", ["blocked", "done", "abandoned"])
+def test_a_recorded_slot_of_a_task_not_in_progress_counts_against_the_cap(status):
+    """Task #0237: a slot stays taken until `worktree remove`, so `next` never offers a task `worktree add` refuses."""
+    cfg = {"repos": [{"name": "api", "path": "api", "worktrees": 2}]}
+    holder = {**meta("0001", status, repos=["api"]), "worktree": {"api": "worktrees/api-1"}}
+    m = metas(holder, meta("0002", "in_progress", repos=["api"]), meta("0003", repos=["api"]))
+    q = graph.queue(m, cfg=cfg)
+    assert q["parallel"] == [] and q["held"] == {
+        "0003": f"git root api full (2 worktrees: 0002 in progress, 0001 {status} (holds worktrees/api-1))"}
+    del holder["worktree"]
+    assert graph.queue(m, cfg=cfg)["parallel"] == ["0003"]

@@ -127,3 +127,14 @@ def test_stale_tooling_is_its_commit_in_a_checkout_and_its_version_in_an_archive
     assert stale_reasons(str(tmp_path), checkout) == [f"angon_tooling moved {first} → {now} (1 commit(s))"]
     archive = {"tooling_root": str(tooling), "tooling_version": "0.11.0", "tooling_commit": None}
     assert stale_reasons(str(tmp_path), archive) == ["angon_tooling 0.11.0 → 0.11.1"]
+
+
+def test_stale_line_names_upgrade_only_for_a_git_checkout():
+    """Follow-up of #0244: a git checkout of angon_tooling is updated with `angon.py upgrade`; an archive is not."""
+    from angon.status import stale_line
+    from angon.guards.tooling import UPGRADE_HINT
+    checkout = stale_line({"tooling_commit": "abc1234"}, ["angon_tooling moved"])
+    assert "angon.py render`, then restart the session." in checkout and UPGRADE_HINT in checkout
+    assert "angon.py upgrade" in UPGRADE_HINT
+    archive = stale_line({"tooling_commit": None, "tooling_version": "0.13.0"}, ["angon_tooling 0.13.0 → 0.14.0"])
+    assert "upgrade" not in archive and archive.endswith("then restart the session.")

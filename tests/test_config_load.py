@@ -21,7 +21,7 @@ def test_render_shows_the_project_default_level(project):
     project.config(components=["core", "tasks", "specialists", "permissions"], conventions={"git": "push"},
                    repos=[dict(r) for r in TWO_REPOS])
     project.angon("render")
-    assert "| `npm test` | — | task branches | push |" in project.read("CLAUDE.md")
+    assert "| `npm test` | — | task branches from `main` | push |" in project.read("CLAUDE.md")
 
 
 def test_an_unknown_conventions_git_stops(project):
@@ -165,3 +165,27 @@ def test_worktree_roots_with_the_same_dir_name_stop(project):
     repos[1].pop("worktrees")
     project.config(repos=repos)
     assert len(load_config(project.root)["repos"]) == 2
+
+
+@pytest.mark.parametrize("value", ["", 3, ["main"], True])
+def test_conventions_base_branch_must_be_a_branch_name(project, value):
+    project.config(conventions={"base_branch": value}, repos=[dict(r) for r in TWO_REPOS])
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and "conventions.base_branch must be a non-empty branch name" in out.stderr
+
+
+@pytest.mark.parametrize("conventions", [{"base_branch": "develop"}, {}])
+def test_conventions_base_branch_loads(project, conventions):
+    project.config(conventions=conventions, repos=[dict(r) for r in TWO_REPOS])
+    assert load_config(project.root)["repos"][0]["name"] == TWO_REPOS[0]["name"]
+
+
+def test_repos_table_shows_each_repo_base_branch(project):
+    repos = [dict(r) for r in TWO_REPOS]
+    repos[0]["base_branch"] = "develop"
+    repos[1]["workflow"] = "trunk"
+    project.config(components=["core"], conventions={"base_branch": "trunk-main"}, repos=repos)
+    project.angon("render")
+    text = project.read("CLAUDE.md")
+    assert "| task branches from `develop` |" in text and "| trunk on `trunk-main` (no task branch) |" in text
+    assert "Base branch: each repo's own (Repos table, column `branches`; default `trunk-main`)" in text

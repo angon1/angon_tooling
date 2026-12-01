@@ -103,3 +103,49 @@ Refs: task #0179 · `tests/test_build_release.py`, `tests/test_doctor.py`
 - **WHEN** the user runs `angon.py export-setup` and a teammate runs the script
 - **THEN** it downloads `angon_tooling-<VERSION>.tar.gz` with `gh release download`, or with `curl` of the asset URL
   when gh fails, unpacks it as `angon_tooling/` and runs `install.sh`
+
+### Requirement: Upgrade command
+`angon.py upgrade [--ref <ref>]` SHALL upgrade a git checkout of angon_tooling: refuse a checkout without `.git` (a
+release archive: README "Updating") or with uncommitted changes, `git fetch --tags`, check out the ref (default: the
+highest `vX.Y.Z` tag by number; pre-release and other tags ignored), then run `render` and then `doctor` of the
+**checked-out** `scripts/angon.py` in a subprocess, and end with a line to restart the Claude Code session. It prints
+the CHANGELOG versions crossed upward whose section has "Migration from", a note when it leaves a branch (detached
+at the tag, how to switch back), a note on a downgrade, and a note when a config draft is pending (never applied).
+Already at the ref, render and doctor still run. A failed render stops before doctor and prints how to go back; the
+exit code is render's, else doctor's. `apply-config` is not run (an unreviewed draft is never applied). Decided by:
+project owner, 2026-12-01, task #0244.
+Refs: task #0244 · `tests/test_upgrade.py`
+
+### Requirement: Upgrade is named where the tooling is out of date
+The session status line `Tooling instance is stale: ... → run render, then restart the session` SHALL add one
+sentence naming `angon.py upgrade` when the manifest records a tooling commit (a git checkout); for a release archive
+the line stays as is. The tooling-guard block message SHALL carry the same sentence (`angon.guards.tooling.UPGRADE_HINT`),
+since a `git pull` in `angon_tooling/` is blocked there.
+Refs: task #0245 · `tests/test_doctor.py`, `tests/test_hooks.py`
+
+#### Scenario: stale git checkout
+- **GIVEN** an instance rendered from a git checkout of angon_tooling that has moved since
+- **WHEN** a session starts
+- **THEN** the stale-instance line says to render and restart, then that a git checkout is updated with
+  `python3 angon_tooling/scripts/angon.py upgrade`; from a release archive it names no upgrade
+
+#### Scenario: newest tag by default
+- **GIVEN** a clean checkout at `v0.1.0` whose origin has `v0.2.0`, `v0.9.0`, `v0.10.0`, `v1.0.0-rc1`
+- **WHEN** the user runs `angon.py upgrade`
+- **THEN** angon_tooling is at `v0.10.0`, render and doctor of `0.10.0` ran, the Migration sections of 0.2.0 and
+  0.10.0 are named, and the last line asks to restart the session
+
+#### Scenario: dirty checkout refused
+- **GIVEN** a checkout with an uncommitted change
+- **WHEN** the user runs `angon.py upgrade`
+- **THEN** it exits 1 naming the uncommitted changes, and nothing is checked out or rendered
+
+#### Scenario: release archive refused
+- **GIVEN** an `angon_tooling/` without `.git`
+- **WHEN** the user runs `angon.py upgrade`
+- **THEN** it exits 1 pointing to README "Updating"
+
+#### Scenario: render fails
+- **GIVEN** a target version whose render fails
+- **WHEN** the user runs `angon.py upgrade`
+- **THEN** doctor does not run, the output names `git -C angon_tooling checkout <old>` and the exit code is render's

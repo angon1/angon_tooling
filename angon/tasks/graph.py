@@ -5,7 +5,7 @@ waiting: {id: [dep]}, needs_planning: [{id, title}], ideas: [{id, title}], repla
 reads or writes files.
 """
 from angon.contracts import registry
-from angon.tasks.store import FINISHED, PLANNING_TYPES, TaskError, id_key
+from angon.tasks.store import BACKLOG, FINISHED, PLANNING_TYPES, TaskError, id_key
 
 
 def ancestors(metas, tid):
@@ -26,6 +26,25 @@ def pending_deps(metas, tid):
     for t in [tid] + ancestors(metas, tid):
         deps += [d for d in metas.get(t, {}).get("depends_on", []) if metas.get(d, {}).get("status") != "done"]
     return sorted(set(deps), key=id_key)
+
+
+def unblocks(metas):
+    """{id: how many unfinished tasks (ideas excluded) wait on it, directly or through other tasks}; ids nobody
+    waits on are absent. A wait is pending_deps (own and inherited), so a task under milestone M2 counts for what M2
+    waits on."""
+    count = {}
+    for tid, m in metas.items():
+        if m.get("status") in FINISHED or m.get("status") == "idea":
+            continue
+        seen, stack = set(), pending_deps(metas, tid)
+        while stack:
+            d = stack.pop()
+            if d not in seen and d in metas:
+                seen.add(d)
+                stack += pending_deps(metas, d)
+        for d in seen:
+            count[d] = count.get(d, 0) + 1
+    return count
 
 
 def check_links(metas, task_id, parent, depends_on):
@@ -96,31 +115,44 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
     with one of them (ADR 0013 section 3; only when cfg has `contracts`), or, against the tasks already picked for
     the parallel set, a shared repo or git root, the one coordinator slot, a contract conflict. A git root in `cap`
     ({git root: N}, repos[].worktrees, ADR 0029) is never busy or shared: it holds the task only when N running or
-    picked tasks touch it (a task on several of its parts takes one slot)."""
+    picked tasks touch it (a task on several of its parts takes one slot), counting as well every other task that
+    records a slot on it (`worktree`: blocked, done, abandoned; the slot is taken until `worktree remove`). On such a
+    root with several parts a part is busy, one task at a time, while a running, picked or blocked task with a slot on
+    the root has it (task #0246)."""
     name = lambda r: alias.get(r, r)
     root = root or {}
     cap = cap or {}
     roots = lambda t: [root.get(r, r) for r in t.get("repos", [])]
+    multi = {g for g in cap if list(root.values()).count(g) > 1}
+    exclusive = lambda r: root.get(r, r) not in cap or root.get(r, r) in multi
+    kind = lambda r: "part" if root.get(r, r) in multi else "repo"
     repos = task.get("repos", [])
     for g in dict.fromkeys(roots(task)):
         if g in cap:
-            users = [o for o in running + picked if g in roots(o)]
+            users = [f"{o['id']} {'in progress' if o in running else 'picked'}" for o in running + picked
+                     if g in roots(o)]
+            users += [f"{o['id']} {o.get('status')} (holds {o['worktree'][g]})" for o in metas.values()
+                      if o is not task and o not in running and g in (o.get("worktree") or {})]
             if len(users) >= cap[g]:
-                return f"git root {g} full ({cap[g]} worktrees: " + ", ".join(
-                    f"{o['id']} {'in progress' if o in running else 'picked'}" for o in users) + ")"
+                return f"git root {g} full ({cap[g]} worktrees: " + ", ".join(users) + ")"
     for other in running:
-        shared = [r for r in repos if r in other.get("repos", []) and root.get(r, r) not in cap]
+        shared = [r for r in repos if r in other.get("repos", []) and exclusive(r)]
         if shared:
-            return f"repo {name(shared[0])} busy ({other['id']} in progress)"
+            return f"{kind(shared[0])} {name(shared[0])} busy ({other['id']} in progress)"
         if same := [g for g in roots(task) if g in roots(other) and g not in cap]:
             return f"git root {same[0]} busy ({other['id']} in progress)"
+    for tid, other in sorted(metas.items(), key=lambda kv: id_key(kv[0])):
+        if other is not task and other.get("status") == "blocked":
+            if shared := [r for r in repos if r in other.get("repos", []) and root.get(r, r) in multi
+                          and root.get(r, r) in (other.get("worktree") or {})]:
+                return f"part {name(shared[0])} busy ({tid} blocked)"
     gated = bool(cfg.get("contracts"))
     contract = lambda other: registry.conflicts(cfg, task, other, metas) if gated else []
     for other in running + picked:
         if other in picked:
-            shared = [r for r in repos if r in other.get("repos", []) and root.get(r, r) not in cap]
+            shared = [r for r in repos if r in other.get("repos", []) and exclusive(r)]
             if shared:
-                return f"shares repo {name(shared[0])} with {other['id']}"
+                return f"shares {kind(shared[0])} {name(shared[0])} with {other['id']}"
             if same := [g for g in roots(task) if g in roots(other) and g not in cap]:
                 return f"shares git root {same[0]} with {other['id']}"
             if not repos and not other.get("repos"):
@@ -131,10 +163,10 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
 
 
 def queue(metas, scope=None, cfg=None):
-    """The planning queue (same rules as `next`): every ready task with a one-line reason; the parallel set,
-    picked greedily in id order: ready tasks that touch no repo of an in-progress work task (1 agent per repo;
+    """The planning queue (same rules as `next`): every ready task with a one-line reason, ordered by how many tasks
+    wait on it (unblocks(), most first) then by id; the parallel set, picked greedily in that order: ready tasks that touch no repo of an in-progress work task (1 agent per repo;
     parts of one git root count as one repo, ADR 0026; a root with repos[].worktrees: N takes up to N tasks,
-    ADR 0029), share no repo or git root with each other (tasks without repos share the coordinator's slot) and, with `contracts` in
+    ADR 0029, one per part of a monorepo root, task #0246), share no repo or git root with each other (tasks without repos share the coordinator's slot) and, with `contracts` in
     cfg, have no contract conflict with an in-progress or picked task (ADR 0013 section 3); first = the first
     of that set; held: {id: reason} for every other ready task; what the rest wait on, ready milestones without tasks, ideas (not plannable work yet), and replan:
     unfinished tasks with a dependency that is abandoned or does not exist (never waited on, never unblocked).
@@ -169,6 +201,11 @@ def queue(metas, scope=None, cfg=None):
             why = (f"dependencies done ({', '.join(own)})" if own else "no dependencies") + \
                   (f"; repos {', '.join(alias.get(r, r) for r in repos)}" if repos else "; no repo (coordinator work)")
             ready.append({**entry, "type": meta.get("type"), "repos": repos, "why": why})
+    counts = unblocks(metas)
+    ready.sort(key=lambda t: -counts.get(t["id"], 0))  # stable: ties keep id order
+    for t in ready:
+        if n := counts.get(t["id"]):
+            t["why"] += f"; unblocks {n}"
     running = [m for tid, m in sorted(metas.items(), key=lambda kv: id_key(kv[0])) if m.get("status") == "in_progress"
                and m.get("type") not in PLANNING_TYPES and tid not in parents]
     parallel, held, picked = [], {}, []
@@ -186,11 +223,11 @@ def queue(metas, scope=None, cfg=None):
 
 def after_close(metas, cfg, meta):
     """What closing this task unlocks: its parent when every child is finished (the coordinator checks the
-    parent's exit criteria and closes it; ideas under it do not count), plus the queue
+    parent's exit criteria and closes it; ideas under it do not count; never the Backlog, ADR 0030), plus the queue
     (ready/parallel/held/needs_planning) and replan: tasks whose dependency is abandoned or missing."""
     out = {"parent_complete": None}
     parent = meta.get("parent")
-    if parent and metas.get(parent, {}).get("status") not in FINISHED:
+    if parent and metas.get(parent, {}).get("status") not in FINISHED and metas.get(parent, {}).get("type") != BACKLOG:
         kids = [m for m in metas.values() if m.get("parent") == parent and m.get("status") != "idea"]
         if kids and all(m.get("status") in FINISHED for m in kids):
             p = metas[parent]

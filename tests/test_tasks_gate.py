@@ -237,6 +237,7 @@ def test_test_then_commit_closes(project):
     out = close(project)
     assert out["status"] == "done"
     assert [(r["repo"], r["check"], r["ok"]) for r in out["checks"]] == [("web", "test", True), ("web", "test-paths", True)]
+    assert out["checks"][0]["detail"] == "green (tree of feature/0001-t HEAD)"  # not the pre-commit sha of the run
 
 
 def test_a_later_commit_makes_the_run_stale(project):
@@ -648,11 +649,11 @@ def edit(root, rel, do_commit=True):
 
 
 def test_new_and_show_list_one_branch_dir_per_git_root(mono):
-    assert ops.show_task(mono / "tasks", mono, "1")["branch_dirs"] == ["mono"]
+    assert ops.show_task(mono / "tasks", mono, "1")["branch_dirs"] == {"mono": "main"}
 
 
 def test_a_plain_repo_is_its_own_branch_dir(project):
-    assert task(project)["branch_dirs"] == ["web"]
+    assert task(project)["branch_dirs"] == {"web": "main"}
 
 
 def test_a_part_sees_only_its_own_changes(mono):

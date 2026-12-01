@@ -80,9 +80,11 @@ Refs: ADR 0001, ADR 0004, task #0014, task #0016, task #0045
 The guard and the pre-push hook SHALL guard each repo's own base branch (`repos[].base_branch`, else
 `conventions.base_branch`, else `main`). The guard SHALL find it from the git repo the command runs in: a task
 worktree counts as its main checkout (the parent of `git rev-parse --git-common-dir`), a monorepo part as its git
-root, and a repo outside the config gets the project base. A `gh api` ref write names no local repo, so every
-configured base counts there. Render SHALL write each git root's base into its pre-push hook.
-Refs: task #0040
+root, and a repo outside the config gets the project base. Trunk detection (`workflow: trunk`) SHALL use the same
+lookup: a git root is trunk when every configured repo in it is (a root with any task-branch part stays guarded).
+A `gh api` ref write names no local repo, so every configured base counts there. Render SHALL write each git root's
+base into its pre-push hook.
+Refs: task #0040, task #0236
 
 #### Scenario: a repo on develop
 - **GIVEN** repo `svc-dev` with `base_branch: develop` on `develop`, and the project base `main`
@@ -94,6 +96,12 @@ Refs: task #0040
 - **GIVEN** the same repo
 - **WHEN** the agent runs `git push origin main`, or `git switch main && git commit -m x`
 - **THEN** the guard lets the command through; in another repo a push of `develop` passes too
+
+#### Scenario: trunk monorepo parts
+- **GIVEN** parts `mono/web` and `mono/api` of git root `mono`, both `workflow: trunk`, on `main`
+- **WHEN** the agent runs `git commit -m x` in `mono/web`
+- **THEN** the guard lets it through; `git push --force origin main` is blocked; with one part on task branches the
+  commit is blocked
 
 #### Scenario: a task worktree
 - **GIVEN** a worktree slot of `svc-dev` on a task branch
@@ -416,8 +424,33 @@ Refs: ADR 0019, ADR 0017, ADR 0029, task #0121, task #0211
 The guard SHALL block every git command whose directory (the cwd after the line's `cd`, or its `-C` path) resolves
 with `realpath` inside `<project_dir>/tasks` or `<project_dir>/notes`, or inside their targets when they are
 symlinks into a hub repo, whatever the subcommand; git on a repo runs from project_dir as `git -C <repo>`. A
-directory L1 cannot resolve passes (ADR 0004).
-Refs: ADR 0004, task #0019
+directory L1 cannot resolve passes (ADR 0004). One exception: a directory that resolves below
+`tasks/<task>/tmp/` (not `tmp/` itself) is a throwaway sandbox, and the guard lets every git command there through
+when the sandbox is a repo of its own (`git rev-parse --show-toplevel` is below `tmp/` too, or there is no repo), and
+always for `git init`. A sandbox dir with no `.git` of its own inside a hub repo stays blocked, except `git init`.
+A push from a sandbox (`push`, `send-pack`, `http-push`, also through an alias) SHALL be blocked: the sandbox repo has
+no pre-push hook, and its remote may be a real one.
+Refs: ADR 0004, task #0019, task #0238, task #0245 (Opus review R1)
+
+#### Scenario: a throwaway repo under a task's tmp/
+- **GIVEN** a project whose `tasks/` is a symlink into a hub repo, and `tasks/<task>/tmp/probe` a repo of its own
+  on `main`
+- **WHEN** the agent runs `git -C tasks/<task>/tmp/probe commit -m x`, `cd tasks/<task>/tmp/probe && git commit -m
+  x`, or `git -C tasks/<task>/tmp/<dir> init` (also for a dir with no `.git` yet)
+- **THEN** the guard lets the command through, with no base-branch check
+
+#### Scenario: a push from a sandbox
+- **GIVEN** the same project, `tasks/<task>/tmp/probe` a clone of a real remote
+- **WHEN** the agent runs `git -C tasks/<task>/tmp/probe push origin HEAD:main`, `git push` with cwd in it, or `git
+  send-pack` there
+- **THEN** the guard blocks the command
+
+#### Scenario: an escape from tmp/
+- **GIVEN** the same project
+- **WHEN** the agent runs `git -C tasks/<task>/tmp/probe/../.. status`, git through a symlink in `tmp/` that leads
+  into the task dir, `git -C tasks/<task>/tmp init`, or `git commit` in a `tmp/` dir with no `.git` of its own
+  (git would work on the hub repo)
+- **THEN** the guard blocks the command
 
 #### Scenario: git in a task dir
 - **GIVEN** a project whose `tasks/` is a symlink into a hub repo

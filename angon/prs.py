@@ -4,11 +4,14 @@ The statusLine only reads it (`read`, `ensure_fresh`); the one writer is the det
 `python3 -m angon.prs <project_dir>` (`refresh`), which asks `gh` per repo and replaces the file atomically.
 Nothing here raises for a missing or failing gh: such a repo simply has no PRs.
 An open PR whose base is neither the repo's base branch nor the head of another open PR (its parent was merged or
-closed) gets status `retarget` (task #0108). `pr_state` is the text of `tasks.py pr-state <id>`: branch, PR and CI
+closed) gets status `retarget` (task #0108). A Bash call that changes PRs (`gh pr create|ready|edit|close|reopen`)
+makes the PostToolUse hook `pr_cache.py` call `invalidate`: the cache stays shown but is due, so the next statusLine
+render starts the refresher without waiting for TTL (task #0232). `pr_state` is the text of `tasks.py pr-state <id>`: branch, PR and CI
 state of a task's repos from git and gh, for handoffs and memos.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -28,6 +31,7 @@ FIELDS = "number,title,url,isDraft,mergeable,headRefName,baseRefName"
 VIEW_FIELDS = "number,url,state,baseRefName,statusCheckRollup"
 CI_PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED", ""}  # as components/tasks/bin/prchecks
 CI_OK = {"SUCCESS", "SKIPPED", "NEUTRAL"}
+PR_CHANGE = re.compile(r"\bgh\s+pr\s+(create|ready|edit|close|reopen)\b")
 
 
 def state_path(project_dir):
@@ -126,6 +130,41 @@ def ensure_fresh(project_dir, now=None):
     return True
 
 
+def changes_prs(command):
+    """True when a Bash command line contains a gh call that creates or changes a PR (a plain text match)."""
+    return bool(PR_CHANGE.search(command or ""))
+
+
+def invalidate(project_dir, now=None):
+    """Make an existing cache due for refresh (written_at at most now - TTL) while it stays shown, and drop the
+    refresher marker so GUARD does not hold the refresh back. Returns False when there is no cache to invalidate."""
+    now = time.time() if now is None else now
+    data = load(project_dir)
+    written = data.get("written_at")
+    if isinstance(written, bool) or not isinstance(written, (int, float)):
+        return False
+    data["written_at"] = min(written, now - TTL)
+    path = state_path(project_dir)
+    tmp = path.with_name(f"prs.json.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(data))
+    os.replace(tmp, path)
+    marker_path(project_dir).unlink(missing_ok=True)
+    return True
+
+
+def hook_main():
+    """PostToolUse(Bash) hook `pr_cache.py`: invalidate the cache after a PR-changing command. Prints nothing,
+    never calls gh, fails open."""
+    try:
+        event = json.load(sys.stdin)
+        command = ((event.get("tool_input") or {}).get("command") or "") if isinstance(event, dict) else ""
+        if changes_prs(command):
+            invalidate(os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or os.getcwd())
+    except Exception:
+        pass
+    return 0
+
+
 def ci_summary(rollup):
     """`CI pass 3/3`, `CI fail 1/3 (lint)`, `CI pending 2/3` or `CI none` from a statusCheckRollup (fail wins)."""
     checks = []
@@ -180,10 +219,17 @@ def branch_line(repo, repo_dir, expected):
     return f"{repo}: {where}, {state}, {tracking}"
 
 
-def pr_line(repo_dir, branch, base):
-    """`  PR #N STATE base B url — CI ...` (+ ` — retarget: ...` for an open PR on a vanished base) or `  PR: <reason>`."""
+def pr_line(repo_dir, branch, base, parent=None):
+    """`  PR #N STATE base B url — CI ...` (+ ` — retarget to <base>: ...` for an open PR on a vanished base) or
+    `  PR: <reason>`; with no PR and a stacked `parent` branch (start_point, task #0237) whose PR is merged, the
+    reason adds that the PR is opened against the base."""
     pr, reason = pr_view(repo_dir, branch)
     if pr is None:
+        if parent and reason.startswith("none for "):
+            parent_pr, _ = pr_view(repo_dir, parent)
+            if parent_pr and parent_pr.get("state") == "MERGED":
+                reason += (f"; parent {parent} (PR #{parent_pr.get('number')}) is merged: open the PR with "
+                           f"--base {base}")
         return f"  PR: {reason}"
     line = (f"  PR #{pr.get('number')} {pr.get('state')} base {pr.get('baseRefName')} {pr.get('url')} — "
             + ci_summary(pr.get("statusCheckRollup")))
@@ -191,7 +237,7 @@ def pr_line(repo_dir, branch, base):
     if pr.get("state") == "OPEN" and pr_base != base:
         heads = {p["branch"] for p in fetch_repo(repo_dir, base)}
         if needs_retarget(pr_base, base, heads):
-            line += f" — retarget: base is neither {base} nor an open PR's head"
+            line += f" — retarget to {base}: gh pr edit {pr.get('number')} --base {base}"
     return line
 
 
@@ -213,7 +259,9 @@ def pr_state(tasks_root, project_dir, task):
         label = f"{root} ({', '.join(repos)})" if len(repos) > 1 else repo
         base, branch = base_branch(cfg, repo), task_branch(cfg, meta, repo)
         lines.append(branch_line(label, repo_dir, branch))
-        lines.append("  PR: trunk repo (no task branch)" if branch == base else pr_line(repo_dir, branch, base))
+        parent = (meta.get("start_point") or {}).get(gate.root_key(cfg, repo))
+        parent = parent.removeprefix("origin/") if parent else None
+        lines.append("  PR: trunk repo (no task branch)" if branch == base else pr_line(repo_dir, branch, base, parent))
     return lines
 
 

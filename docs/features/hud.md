@@ -145,8 +145,10 @@ status line SHALL start one refresher (whatever the repos of the shown tasks), a
 than 30 s. A repo for which `gh` is missing, fails or prints invalid JSON SHALL have no PRs. Each cached PR SHALL
 carry its base branch, and an open PR whose base is neither the repo's base branch (`repos[].base_branch`, else
 `conventions.base_branch`, else `main`) nor the head of another open PR of the repo (its parent was merged or closed)
-SHALL get status `retarget`.
-Refs: ADR 0012 · task #0067, #0073, #0108
+SHALL get status `retarget`. The flag stays a plain `retarget` (the cache keeps no target): the target and the
+`gh pr edit` command come from `tasks.py pr-state <id>` (`retarget to <base>`, tasks feature "PR state from a
+command"), which also covers a stacked child with no PR yet whose parent PR is merged.
+Refs: ADR 0012 · task #0067, #0073, #0108, #0237
 
 #### Scenario: stale cache
 - **GIVEN** no `prs.json` (with or without a task or its repo)
@@ -157,6 +159,26 @@ Refs: ADR 0012 · task #0067, #0073, #0108
 - **GIVEN** open PRs `f1` (base `main`), `f2` (base `f1`) and `f3` (base `f0`, merged and gone)
 - **WHEN** the refresher runs
 - **THEN** `f3` has status `retarget`, `f1` and `f2` keep theirs
+
+### Requirement: Refresh right after a PR change
+The `hud` component SHALL register a `PostToolUse` hook with matcher `Bash` (`pr_cache.py`) that, when the command
+contains `gh pr create`, `ready`, `edit`, `close` or `reopen` (a text match), makes an existing `prs.json` due for
+refresh: its `written_at` becomes at most now − 60 s (still shown, since it is younger than 300 s) and the marker
+`prs.started` is removed, so the next status line run starts the refresher without waiting for the TTL or the guard.
+The hook SHALL NOT call `gh`, SHALL print nothing, SHALL leave the cache alone for any other command and SHALL fail
+open. The new PR then appears once the refresher has finished and the harness renders the status line again (on the
+next conversation update, at the latest after `refreshInterval` 30 s).
+Refs: task #0232
+
+#### Scenario: gh pr create
+- **GIVEN** a fresh `prs.json` and a `prs.started` marker younger than 30 s
+- **WHEN** a Bash call `gh pr create --fill` completes
+- **THEN** `prs.json` keeps its PRs with `written_at` at least 60 s old, the marker is gone, and `gh` is not called by the hook
+
+#### Scenario: unrelated command
+- **GIVEN** a fresh `prs.json`
+- **WHEN** a Bash call `ls` completes
+- **THEN** `prs.json` is unchanged and `gh` is not called
 
 ### Requirement: Retarget reminder at session start
 Session status SHALL list the open PRs the cache flags `retarget` (`<repo> #N <url> (base <branch>)`) under

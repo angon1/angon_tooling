@@ -10,8 +10,9 @@ Blocks (exit 2):
     `printenv QA_DB_URL`; under `envrun <repo> --` the names in `<repo>/.env` count too. `docker compose
     config|convert` (also `docker-compose`) prints the resolved values and is blocked unless a names-only flag
     is given. Using one in a command (`curl -H "X-Key: $API_KEY"`) is fine. Prose inside quotes,
-    heredoc bodies and grep/sed patterns that merely mention `.env` are not paths and pass (shlex-based;
-    unparseable commands are checked strictly).
+    heredoc bodies, grep/sed patterns and the values of `--exclude` and `--exclude-dir` that merely
+    mention `.env` are not paths and pass (`--exclude-from <file>` reads the file, so its value is checked;
+    shlex-based; unparseable commands are checked strictly).
 Env access modes (ADR 0007): `env.access` (project default) and `repos[].env_access`: `forbidden` (default, all of
 the above), `local` (only a top-level, gitignored `<repo>/.env.local` is open), `allowed` (the repo's env files,
 dumps and names are open). A file takes its repo's mode, a file outside every repo and the process env take the
@@ -27,9 +28,10 @@ import fnmatch
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
+
+from angon.guards.shell import HEREDOC_RE, simple_commands
 
 EXAMPLE_SUFFIXES = (".example", ".sample", ".template")
 # an env-file token: .env, x.env, .env.local ... but not .env.example etc.
@@ -184,10 +186,10 @@ def block(reason, hint=None):
     sys.exit(2)
 
 
-HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?\n\s*\2[ \t]*(?=\n|$)", re.S)
 SHELLS = {"sh", "bash", "zsh", "dash"}
 PATTERN_FIRST = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk"}  # first non-option arg is a pattern
-OPERATORS = {";", "&&", "||", "|", "&", "(", ")", ";;", "|&"}
+# rsync/tar/grep: the value names files NOT to touch (`--exclude=.env`, `--exclude .env`)
+EXCLUDE_FLAGS = ("--exclude", "--exclude-dir")  # not --exclude-from: it reads the file it names
 
 
 def env_path_token(token):
@@ -276,29 +278,6 @@ def check_glob_word(token, base, st):
         block(f"the glob `{token}` can match env files.", hint)
 
 
-def simple_commands(command):
-    """Split a command line into simple commands (lists of words), heredoc bodies removed. None = unparseable."""
-    command = HEREDOC_RE.sub("", command)
-    lex = shlex.shlex(command, posix=True, punctuation_chars=";&|()<>")
-    lex.whitespace_split = True
-    lex.commenters = ""
-    try:
-        tokens = list(lex)
-    except ValueError:
-        return None
-    out, cur = [], []
-    for t in tokens:
-        if t in OPERATORS:
-            if cur:
-                out.append(cur)
-            cur = []
-        else:
-            cur.append(t)
-    if cur:
-        out.append(cur)
-    return out
-
-
 def check_words(words, st):
     """st: project_dir, cwd, acc (access), secrets, strict (relative paths take the strictest mode), process
     (mode of the process env: the default, under envrun also the named repos), loaded (modes of envrun's repos)."""
@@ -345,6 +324,9 @@ def check_words(words, st):
     j = 0
     while j < len(args):
         a = args[j]
+        if a in EXCLUDE_FLAGS or a.split("=", 1)[0] in EXCLUDE_FLAGS:
+            j += 1 if "=" in a else 2
+            continue
         if skip_pattern and a in ("-e", "--regexp", "-f"):
             j += 2
             continue
@@ -365,7 +347,7 @@ def _git_c_dirs(args):
 
 
 def check_bash(command, st):
-    commands = simple_commands(command)
+    commands = simple_commands(HEREDOC_RE.sub("", command))
     if commands is None:  # unbalanced quotes etc.: fall back to the strict text scan
         mode = strictest(all_modes(st["acc"]))
         if (ENV_FILE_RE.search(command) or PROC_ENVIRON_RE.search(command)) and mode != "allowed":

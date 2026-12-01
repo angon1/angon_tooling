@@ -39,6 +39,12 @@ SKIPS = [TEST_CMD, "uv run pytest"]
     ("sudo apt install x", None),
     ("python3 .claude/angon/bin/tasks.py next", None),
     ("python3 angon_tooling/scripts/angon.py render", None),
+    ("./angon-get-fresh-main.sh angon_tooling_src", None),  # angon's own generated scripts (task #0234)
+    ("bash angon-get-fresh-main.sh", None),
+    ("/home/u/proj/angon-get-fresh-main.sh", None),
+    (".claude/angon/bin/prchecks 12", None),
+    ("/home/u/proj/.claude/angon/bin/code_index.py query x", None),
+    ("./scripts/get-fresh-data.sh", "get-fresh-data.sh"),  # a project's own script is still counted
     ("make up", None),
     ("make logs s=api n=50", None),
     (TEST_CMD + " -k x", None),

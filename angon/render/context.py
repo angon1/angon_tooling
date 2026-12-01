@@ -10,6 +10,7 @@ from angon.render import overlay
 from angon.render.githooks import wanted_git_hooks
 from angon.render.overlay import component_meta
 from angon.tasks.gate import part_prefix
+from angon.tasks.store import base_branch
 from angon.tasks.worktree import slot_dir
 
 
@@ -45,6 +46,18 @@ GIT_LEVEL_TEXT = {  # one entry per GIT_LEVELS; only the levels the repos use re
 }
 
 
+def communication_style(language):
+    """Task #0241: style rules for a user who talks a non-English language; empty for English."""
+    if language.strip().lower() == "english":
+        return ""
+    return (f"\n- Technical terms stay in English inside {language} text, untranslated: branch, commit, merge, hook,"
+            " render.\n"
+            "- Tone: concise and technical. Result first, no long narration: the state and the next decision in a few"
+            " lines.\n"
+            "- Code goes in code blocks: a command, a path list, a config fragment or a diff is a snippet on its own"
+            " lines.\n  A sentence names at most one or two identifiers; more becomes a snippet or a table.")
+
+
 def build_context(cfg, enabled):
     repos = cfg["repos"]
     conv = cfg.get("conventions", {})
@@ -52,7 +65,8 @@ def build_context(cfg, enabled):
         "project_name": cfg["project_name"],
         "project_description": cfg.get("project_description", "").strip() or "_(not described yet)_",
         "language": cfg.get("language", DEFAULT_LANGUAGE),
-        "base_branch": conv.get("base_branch", "main"),
+        "communication_style": communication_style(cfg.get("language", DEFAULT_LANGUAGE)),
+        "base_branch": base_branch(cfg),
         "task_types": " | ".join(conv.get("task_types", ["feature", "bugfix", "hotfix", "analysis"])),
         "commit_format": conv.get("commit_format", DEFAULT_COMMIT_FORMAT),
         # task #0157: where the {ticket} number comes from, only for a format that has one
@@ -99,7 +113,8 @@ def build_context(cfg, enabled):
             ["repo", "alias", "path", "tech", "test command", "lint command", "branches", "git"],
             [(r["name"], repo_alias(r), f"`{r.get('path', r['name'])}/`", ", ".join(r.get("tech", [])) or "?",
               test_label(r, "`{}`", "_unknown — ask_"), f"`{r['lint_command']}`" if r.get("lint_command") else "—",
-              "trunk (no task branch)" if r.get("workflow") == "trunk" else "task branches", git_level(r))
+              (f"trunk on `{base_branch(cfg, r['name'])}` (no task branch)" if r.get("workflow") == "trunk"
+               else f"task branches from `{base_branch(cfg, r['name'])}`"), git_level(r))
              for r in repos])
         ctx["repos_layout"] = "\n".join(
             f"- `{r.get('path', r['name'])}/` — {r.get('description', '').strip() or ', '.join(r.get('tech', [])) or 'repo'}"

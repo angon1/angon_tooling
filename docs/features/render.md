@@ -339,6 +339,13 @@ covers the `shop` fixture and the same fixture with the recommended preset plus 
 "Environment variables" section is at most 110 words.
 Refs: ADR 0015 ("Where the remaining prompt rules live", "Carriers on demand (task #0139)"), tasks #0112, #0139
 
+#### Scenario: who renders after apply-config
+- **GIVEN** the core component
+- **WHEN** render runs
+- **THEN** the `/angon-init` routing row in `CLAUDE.md` says the skill is user-only and points to
+  `.claude/rules/angon-tooling.md`, which says once that the coordinator runs `angon.py render` itself after its own
+  apply-config or `angon_local/` change (task #0228)
+
 #### Scenario: env rules on demand
 - **GIVEN** the env component enabled
 - **WHEN** render runs
@@ -361,6 +368,24 @@ Refs: ADR 0015 ("Where the remaining prompt rules live", "Carriers on demand (ta
 - **GIVEN** a rendered `.claude/rules/*.md` whose frontmatter has no `paths:` list, or an empty one
 - **WHEN** `tests/test_prompt_text.py` runs
 - **THEN** it fails and names the file
+
+### Requirement: Communication style rules for a non-English language
+When the config `language` is not English (case-insensitive), the "Communication" section of `CLAUDE.md` SHALL add
+three rules: technical terms stay in English inside text in that language, a concise technical tone with the result
+first, and code (commands, path lists, config fragments, diffs) as snippets with at most one or two identifiers per
+sentence. With English it SHALL add nothing. No config key turns them on or off.
+Refs: tasks #0042, #0241
+
+#### Scenario: non-English project
+- **GIVEN** a config with language `Polish`
+- **WHEN** render runs
+- **THEN** "Communication" in `CLAUDE.md` has "Technical terms stay in English inside Polish text" and "Code goes in
+  code blocks" (golden `render_playground`)
+
+#### Scenario: English project
+- **GIVEN** a config with language `English` or `english`
+- **WHEN** render runs
+- **THEN** "Communication" ends with the files-in-English rule, followed by one blank line (golden `render_shop`)
 
 ### Requirement: An own skill lives in a local component
 A skill of the project SHALL live in a whole component `angon_local/components/<name>/` with a `skills` map in its

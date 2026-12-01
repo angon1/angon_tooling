@@ -45,6 +45,7 @@
 .claude/angon/lib/angon/guards/__init__.py = angon/guards/__init__.py
 .claude/angon/lib/angon/guards/env.py = angon/guards/env.py
 .claude/angon/lib/angon/guards/git.py = angon/guards/git.py
+.claude/angon/lib/angon/guards/shell.py = angon/guards/shell.py
 .claude/angon/lib/angon/guards/tmp.py = angon/guards/tmp.py
 .claude/angon/lib/angon/guards/tooling.py = angon/guards/tooling.py
 .claude/angon/lib/angon/guards/worktree.py = angon/guards/worktree.py
@@ -85,6 +86,7 @@
 .claude/angon/lib/angon/tasks/store.py = angon/tasks/store.py
 .claude/angon/lib/angon/tasks/worktree.py = angon/tasks/worktree.py
 .claude/angon/lib/angon/uninstall.py = angon/uninstall.py
+.claude/angon/lib/angon/upgrade.py = angon/upgrade.py
 .claude/angon/lib/angon/usage.py = angon/usage.py
 .claude/angon/lib/angon/usage_guard.py = angon/usage_guard.py
 .claude/angon/templates/docs/adr.md = components/docs/templates/docs/adr.md

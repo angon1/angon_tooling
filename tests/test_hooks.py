@@ -232,6 +232,35 @@ def test_session_status_prints_standing_orders_of_in_progress_milestones(proj):
     assert "  - order 7\n  … (4 more lines in tasks/0001_m4/memo.md)" in out and "order 8" not in out
 
 
+def unlisted(out):
+    return [line for line in out.splitlines() if line.startswith("Unlisted repo")]
+
+
+def test_session_status_names_an_unlisted_repo(proj):
+    git_repo(proj.root / "svc-new")
+    (proj.root / "angon_tooling/.git").mkdir(parents=True, exist_ok=True)
+    (proj.root / "worktrees/svc-web-1").mkdir(parents=True)
+    (proj.root / "worktrees/svc-web-1/.git").write_text("gitdir: x\n")
+    (proj.root / "data").mkdir()
+    (proj.root / ".hidden/.git").mkdir(parents=True)
+    lines = unlisted(proj.hook("session_status.py", {}).stdout)
+    assert len(lines) == 1, lines
+    assert lines[0].startswith("Unlisted repo svc-new/:")
+    assert "ask the user whether to add it to the config" in lines[0]
+    assert "add svc-new to layout.keep_in_project_dir" in lines[0]
+    cfg = json.loads(proj.read(".claude/angon.config.json"))
+    proj.config(**{**cfg, "layout": {"keep_in_project_dir": ["svc-new"]}})
+    assert unlisted(proj.hook("session_status.py", {}).stdout) == []
+
+
+def test_session_status_monorepo_part_is_not_unlisted(project):
+    git_repo(project.root / "mono", {"api/app.py": "x\n"})
+    project.config(components=["core", "tasks", "session-status"],
+                   repos=[{**TWO_REPOS[0], "name": "mono-api", "alias": "api", "path": "mono/api"}])
+    project.angon("render")
+    assert unlisted(project.hook("session_status.py", {}).stdout) == []
+
+
 def test_session_status_newest_handoff_by_mtime(proj):
     proj.tasks("new", "--type", "feature", "--slug", "y", "--repos", "svc-web")
     d = proj.root / "tasks/0001_y"
@@ -278,6 +307,7 @@ def test_tooling_guard(proj, row):
     proc = check_row(proj, "tooling_guard.py", guard_event(proj.root, row), row.expect, "angon_local/")
     if row.expect == "block":
         assert '"editable": true' in proc.stderr
+        assert "angon.py upgrade" in proc.stderr  # updating angon_tooling itself (#0244 follow-up)
 
 
 def test_tooling_guard_symlink_in_a_scratch_copy(proj):

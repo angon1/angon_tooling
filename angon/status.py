@@ -13,12 +13,14 @@ from pathlib import Path
 
 from angon import prs, sessions
 from angon.contracts import check as contracts_check
+from angon.guards.tooling import UPGRADE_HINT
 from angon.manifest import enabled_components
 from angon.overlay import overlay_digest
 from angon.patterns import pattern_lines
+from angon.tasks.cleanup import layout_names
 from angon.tasks.current import standing_orders
 from angon.tasks.graph import queue
-from angon.tasks.store import all_meta, load_config, read_meta, root_groups, root_label, task_dirs
+from angon.tasks.store import all_meta, base_branch, load_config, read_meta, root_groups, root_label, task_dirs
 
 
 def git(repo_dir, *args):
@@ -262,6 +264,13 @@ def stale_reasons(project_dir, manifest):
     return stale
 
 
+def stale_line(manifest, stale):
+    """The stale-instance line; for a git checkout of angon_tooling it also names `angon.py upgrade`."""
+    line = ("Tooling instance is stale: " + "; ".join(stale) +
+            " → run `python3 angon_tooling/scripts/angon.py render`, then restart the session.")
+    return line + " " + UPGRADE_HINT if manifest.get("tooling_commit") else line
+
+
 def slot_lines(project_dir, label, slots):
     """One line per task worktree slot of a git root (ADR 0029): its branch and dirty state, a warning when it is
     not on the task's branch, MISSING when its dir is gone."""
@@ -280,8 +289,20 @@ def slot_lines(project_dir, label, slots):
     return out
 
 
+def unlisted_repo_lines(project_dir, cfg, manifest):
+    """One line per dir directly in project_dir with its own .git (dir or file) that is not part of the layout
+    (layout_names): a file check per dir, no git call (task #0240)."""
+    keep = layout_names(cfg, manifest)
+    names = sorted(e.name for e in os.scandir(project_dir) if e.is_dir() and not e.name.startswith(".")
+                   and e.name not in keep and os.path.exists(os.path.join(e.path, ".git")))
+    return [f"Unlisted repo {n}/: a git repo in project_dir the config does not list → ask the user whether to add it "
+            f"to the config (config draft → apply-config → render, .claude/rules/angon-tooling.md); if not, add {n} "
+            f"to layout.keep_in_project_dir so it is not reported again." for n in names]
+
+
 def status(project_dir, session_id=None, source=None):
     cfg = load_json(os.path.join(project_dir, ".claude/angon.config.json")) or {}
+    manifest = load_json(os.path.join(project_dir, ".claude/angon/manifest.json")) or {}
     lines = []
 
     every_task = all_tasks(project_dir)
@@ -343,6 +364,10 @@ def status(project_dir, session_id=None, source=None):
                   + expected_branch.get(r.get("alias") or r["name"], []) if b and root not in slotted]
         if wanted and branch not in wanted and not trunk:
             note += f" — ⚠ in-progress task expects branch {' or '.join(dict.fromkeys(wanted))}"
+        elif repo.get("worktrees") and head and branch != base_branch(cfg, repo["name"]):  # ADR 0029 decision 3
+            base = base_branch(cfg, repo["name"])
+            note += (f" — ⚠ main checkout of a worktree root is off its base {base} (tasks work in worktrees/; "
+                     f"git -C {root} checkout {base})")
         repo_lines.append(f"  - {label}: {branch}, {note}")
         repo_lines += slot_lines(project_dir, label, slots.get(root, []))
         for r in group:
@@ -352,6 +377,7 @@ def status(project_dir, session_id=None, source=None):
     if repo_lines:
         lines.append("Repos:")
         lines += repo_lines
+    lines += unlisted_repo_lines(project_dir, cfg, manifest)
     lines += retarget_lines(project_dir)
     if spec_lines:
         lines.append("Specs:")
@@ -361,7 +387,7 @@ def status(project_dir, session_id=None, source=None):
         lines.append("Stale maps:")
         lines += map_lines
 
-    stale = stale_reasons(project_dir, load_json(os.path.join(project_dir, ".claude/angon/manifest.json")) or {})
+    stale = stale_reasons(project_dir, manifest)
     if os.path.isdir(os.path.join(project_dir, "envs")):
         lines.append("envs/ is left over from the old env model: the values belong in each repo's gitignored .env "
                      "(the user moves them; never read them), then envs/ can go.")
@@ -369,8 +395,7 @@ def status(project_dir, session_id=None, source=None):
     if warning:
         lines.append(warning)
     if stale:
-        lines.append("Tooling instance is stale: " + "; ".join(stale) +
-                     " → run `python3 angon_tooling/scripts/angon.py render`, then restart the session.")
+        lines.append(stale_line(manifest, stale))
     return STATUS_HEADER + "\n" + "\n".join(lines)
 
 

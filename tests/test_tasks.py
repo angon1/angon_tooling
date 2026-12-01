@@ -181,7 +181,8 @@ def test_new_batch_creates_parent_children_and_memos(proj):
     assert m["0001_mvp"]["status"] == "planned" and m["0001_mvp"]["source"] == "materials"
     assert m["0003_api_skeleton"]["parent"] == "0001" and m["0003_api_skeleton"]["depends_on"] == ["0002"]
     memo = proj.read("tasks/0003_api_skeleton/memo.md")
-    assert "## Goal\nFastAPI app\n\nHealth endpoint and tooling." in memo
+    assert "## Goal\nHealth endpoint and tooling.\n\n## Acceptance" in memo  # goal only, not the description
+    assert "## Goal\nAPI contract\n" in proj.read("tasks/0002_contract/memo.md")  # no goal: the description
     assert "## Acceptance criteria\n- GET /api/v1/health -> ok\n- uv run pytest green" in memo
     assert "- docs/project-map.md" in memo and "<!-- testable" not in memo
     assert "<!-- testable" in proj.read("tasks/0004_web/memo.md")
@@ -370,7 +371,7 @@ def test_roadmap_milestones_and_inherited_dependencies(proj):
     out = nxt()
     assert out["next"]["id"] == "0005" and out["needs_planning"] == []
     assert out["ready"] == [{"id": "0005", "title": "contract", "type": "feature", "repos": [],
-                             "why": "no dependencies; no repo (coordinator work)"}]
+                             "why": "no dependencies; no repo (coordinator work); unblocks 1"}]  # 0006
     assert out["parallel"] == ["0005"]
     assert out["waiting"] == {"0006": ["0005"], "0007": ["0002"]}  # 0007 inherits M2's dependency on M1
     assert nxt("--parent", "1")["next"]["id"] == "0005"  # scope = any descendant of the roadmap
@@ -381,6 +382,50 @@ def test_roadmap_milestones_and_inherited_dependencies(proj):
     proj.tasks("close", "7")
     proj.tasks("close", "3")
     assert nxt()["needs_planning"] == [{"id": "0004", "title": "m3 polish"}]
+
+
+DAG_ROADMAP = {"parent": {"slug": "dag-roadmap", "type": "roadmap"},
+               "tasks": [{"ref": 1, "slug": "m0", "type": "milestone", "title": "M0"},
+                         {"ref": 2, "slug": "m1", "type": "milestone", "title": "M1"},
+                         {"ref": 3, "slug": "m2", "type": "milestone", "title": "M2", "depends_on": [1, 2]},
+                         {"ref": 4, "slug": "m3", "type": "milestone", "title": "M3", "status": "idea"}]}
+
+
+def test_roadmap_milestones_as_a_dag(proj):
+    """W12 (task #0243): parallel roots are planned together, a join waits for all its deps, an idea milestone is
+    never needs_planning."""
+    out = json.loads(proj.tasks("new-batch", plan_file(proj, DAG_ROADMAP)).stdout)
+    assert [t["depends_on"] for t in out["tasks"]] == [[], [], ["0002", "0003"], []]
+    nxt = lambda: json.loads(proj.tasks("next").stdout)
+    first = nxt()
+    assert first["needs_planning"] == [{"id": "0002", "title": "M0"}, {"id": "0003", "title": "M1"}]
+    assert first["ideas"] == [{"id": "0005", "title": "M3"}]
+    proj.tasks("new-batch", plan_file(proj, {"parent_id": "2", "tasks": [{"ref": 1, "slug": "a", "type": "feature"}]}))
+    proj.tasks("new-batch", plan_file(proj, {"parent_id": "3", "tasks": [{"ref": 1, "slug": "b", "type": "feature"}]}))
+    for t in ("6", "2"):
+        proj.tasks("close", t)
+    assert nxt()["needs_planning"] == []  # M2 still waits on M1
+    for t in ("7", "3"):
+        proj.tasks("close", t)
+    assert nxt()["needs_planning"] == [{"id": "0004", "title": "M2"}]
+
+
+def test_new_batch_status_idea(proj):
+    """Task #0243: optional status planned | idea per batch task; an idea needs a parent in the batch."""
+    out = json.loads(proj.tasks("new-batch", plan_file(proj, DAG_ROADMAP)).stdout)
+    statuses = {t["id"]: json.loads(proj.tasks("show", t["id"]).stdout)["status"] for t in out["tasks"]}
+    assert statuses == {"0002": "planned", "0003": "planned", "0004": "planned", "0005": "idea"}
+    out = json.loads(proj.tasks("new-batch", plan_file(proj, {"parent_id": "2", "tasks": [
+        {"ref": 1, "slug": "later", "type": "feature", "status": "idea"}]})).stdout)
+    meta = json.loads(proj.tasks("show", out["tasks"][0]["id"]).stdout)
+    assert meta["status"] == "idea" and meta["parent"] == "0002"
+    before = sorted(p.name for p in (proj.root / "tasks").glob("0*"))
+    bad = proj.tasks("new-batch", plan_file(proj, {"tasks": [{"ref": 1, "slug": "x", "status": "done"}]}), check=False)
+    assert bad.returncode == 1 and "status must be planned or idea" in bad.stderr
+    orphan = {"tasks": [{"ref": 1, "slug": "ok"}, {"ref": 2, "slug": "y", "type": "feature", "status": "idea"}]}
+    bad = proj.tasks("new-batch", plan_file(proj, orphan), check=False)
+    assert bad.returncode == 1 and "an idea needs a parent in a batch" in bad.stderr
+    assert sorted(p.name for p in (proj.root / "tasks").glob("0*")) == before
 
 
 def test_planning_types_have_no_repos(proj):
@@ -462,6 +507,38 @@ def test_update_repos_replaces_list_derives_branch_and_memo_header(cfg_proj):
     out = json.loads(cfg_proj.tasks("update", "1", "--repos", "").stdout)
     assert out["repos"] == [] and out["branch"] is None
     assert "**Repos:** - | **Branch:**  | **Started:**" in cfg_proj.read("tasks/0001_docs_only/memo.md")
+
+
+def test_update_type_and_repos_promote_an_idea(cfg_proj):
+    cfg_proj.tasks("new", "--slug", "some_idea", "--status", "idea")  # 0002 (0001 is the Backlog)
+    out = json.loads(cfg_proj.tasks("update", "2", "--status", "planned", "--repos", "api", "--type", "bugfix").stdout)
+    assert out["type"] == "bugfix" and out["repos"] == ["svc-api"] and out["branch"] == "bugfix/0002-some-idea"
+    memo = cfg_proj.read("tasks/0002_some_idea/memo.md")
+    assert "**Type:** bugfix | **Repos:** svc-api | **Branch:** bugfix/0002-some-idea |" in memo
+    out = json.loads(cfg_proj.tasks("update", "2", "--type", "feature").stdout)  # a derived branch follows the type
+    assert out["branch"] == "feature/0002-some-idea"
+    cfg_proj.tasks("update", "2", "--branch", "fix/custom")
+    assert json.loads(cfg_proj.tasks("update", "2", "--type", "bugfix").stdout)["branch"] == "fix/custom"
+
+
+@pytest.mark.parametrize("args, error", [
+    (("--type", "chore"), "unknown type 'chore'"),
+    (("--repos", "nope"), "unknown repo(s) ['nope']"),
+    (("--type", "milestone"), "plan container"),
+])
+def test_update_type_and_repos_are_validated(cfg_proj, args, error):
+    cfg_proj.tasks("new", "--slug", "x", "--status", "idea", "--repos", "api")  # 0002 (0001 is the Backlog)
+    err = cfg_proj.tasks("update", "2", *args, check=False)
+    assert err.returncode == 1 and error in err.stderr
+    meta = json.loads(cfg_proj.read("tasks/0002_x/task.json"))
+    assert meta["type"] is None and meta["repos"] == ["svc-api"]
+
+
+def test_update_type_is_refused_once_work_started(cfg_proj):
+    cfg_proj.tasks("new", "--slug", "x", "--type", "feature", "--repos", "api")
+    err = cfg_proj.tasks("update", "1", "--type", "bugfix", check=False)
+    assert err.returncode == 1 and "in_progress" in err.stderr
+    assert json.loads(cfg_proj.tasks("update", "1", "--type", "feature").stdout)["type"] == "feature"  # unchanged: ok
 
 
 def test_status_page(cfg_proj):
@@ -571,14 +648,89 @@ def test_new_batch_rewrites_plan_local_refs(cfg_proj):
 
 
 def test_idea_is_listed_but_never_next_until_planned(proj):
-    proj.tasks("new", "--slug", "maybe", "--title", "Maybe later", "--type", "feature", "--status", "idea")
+    proj.tasks("new", "--slug", "maybe", "--title", "Maybe later", "--type", "feature", "--status", "idea")  # 0002
     out = json.loads(proj.tasks("next").stdout)
-    assert out["next"] is None and out["ideas"] == [{"id": "0001", "title": "Maybe later"}]
+    assert out["next"] is None and out["ideas"] == [{"id": "0002", "title": "Maybe later"}]
     proj.tasks("build-map")
-    assert "💡 **0001** Maybe later" in proj.read("tasks/STATUS.md")
-    proj.tasks("update", "1", "--status", "planned")
+    assert "💡 **0002** Maybe later" in proj.read("tasks/STATUS.md")
+    proj.tasks("update", "2", "--status", "planned")
     out = json.loads(proj.tasks("next").stdout)
-    assert out["next"]["id"] == "0001" and out["ideas"] == []
+    assert out["next"]["id"] == "0002" and out["ideas"] == []
+
+
+# ---------------------------------------------------------------- Backlog parent for ideas (task 0242)
+
+def meta_of(proj, dirname):
+    return json.loads(proj.read(f"tasks/{dirname}/task.json"))
+
+
+def backlog_dirs(proj):
+    return sorted(d.name for d in (proj.root / "tasks").iterdir() if d.name.endswith("_backlog"))
+
+
+def test_idea_without_parent_goes_under_a_backlog_created_once(proj):
+    first = new(proj, "maybe", "--status", "idea")
+    assert first["id"] == "0002" and first["parent"] == "0001"
+    backlog = meta_of(proj, "0001_backlog")
+    assert (backlog["type"], backlog["status"], backlog["title"]) == ("backlog", "planned", "Backlog")
+    assert backlog["repos"] == [] and backlog["branch"] is None and backlog["parent"] is None
+    assert new(proj, "later", "--status", "idea")["parent"] == "0001"
+    assert backlog_dirs(proj) == ["0001_backlog"]
+
+
+def test_explicit_parent_container_ideas_and_work_get_no_backlog(proj):
+    new(proj, "m", "--type", "milestone", "--status", "planned")                # 0001
+    assert new(proj, "x", "--status", "idea", "--parent", "1")["parent"] == "0001"
+    assert new(proj, "later", "--type", "milestone", "--status", "idea")["parent"] is None
+    assert new(proj, "road", "--type", "roadmap", "--status", "idea")["parent"] is None
+    assert new(proj, "p", "--status", "planned")["parent"] is None
+    assert new(proj, "w")["parent"] is None
+    assert backlog_dirs(proj) == []
+
+
+def test_backlog_is_type_only_the_code_creates(proj):
+    err = proj.tasks("new", "--slug", "b", "--type", "backlog", check=False)
+    assert err.returncode == 1 and "unknown type 'backlog'" in err.stderr
+
+
+def test_backlog_stays_out_of_the_queue(proj):
+    new(proj, "a", "--status", "idea")                                          # 0001 backlog, 0002
+    new(proj, "b", "--status", "idea")                                          # 0003
+    out = json.loads(proj.tasks("next").stdout)
+    assert [i["id"] for i in out["ideas"]] == ["0002", "0003"]
+    assert out["ready"] == [] and out["parallel"] == [] and out["held"] == {} and out["waiting"] == {}
+    assert out["needs_planning"] == [] and out["replan"] == {}
+    assert out["message"] == "backlog done, waiting for new tasks"
+
+
+def test_promoted_idea_stays_under_the_backlog_which_never_starts_or_completes(cfg_proj):
+    cfg_proj.tasks("new", "--slug", "idea", "--status", "idea")                 # 0001 backlog, 0002
+    out = json.loads(cfg_proj.tasks("update", "2", "--status", "planned", "--type", "bugfix", "--repos", "api").stdout)
+    assert out["parent"] == "0001"
+    assert json.loads(cfg_proj.tasks("next").stdout)["next"]["id"] == "0002"
+    out = json.loads(cfg_proj.tasks("update", "2", "--status", "in_progress").stdout)
+    assert "containers_started" not in out and "containers_not_started" not in out
+    assert meta_of(cfg_proj, "0001_backlog")["status"] == "planned"
+    out = json.loads(cfg_proj.tasks("update", "2", "--status", "abandoned").stdout)
+    assert out["after_close"]["parent_complete"] is None
+
+
+def test_idea_moves_from_the_backlog_to_a_milestone_with_parent(proj):
+    new(proj, "idea", "--status", "idea")                                       # 0001 backlog, 0002
+    new(proj, "m", "--type", "milestone", "--status", "planned")                # 0003
+    assert json.loads(proj.tasks("update", "2", "--parent", "3").stdout)["parent"] == "0003"
+    assert meta_of(proj, "0001_backlog")["status"] == "planned"
+
+
+@pytest.mark.parametrize("status", ["abandoned", "done"])
+def test_a_finished_backlog_is_replaced_by_a_new_one(proj, status):
+    new(proj, "idea", "--status", "idea")                                       # 0001 backlog, 0002
+    if status == "done":
+        proj.tasks("close", "1")
+    else:
+        proj.tasks("update", "1", "--status", status)
+    assert new(proj, "next_idea", "--status", "idea")["parent"] == "0003"       # 0003 backlog, 0004
+    assert backlog_dirs(proj) == ["0001_backlog", "0003_backlog"]
 
 
 # ---------------------------------------------------------------- graph fixes (task 0025)
@@ -648,14 +800,14 @@ def test_starting_a_task_starts_its_planned_containers(proj):
     new(proj, "road", "--type", "roadmap", "--status", "planned")
     new(proj, "m1", "--type", "milestone", "--status", "planned", "--parent", "1")
     new(proj, "work", "--status", "planned", "--parent", "2")
-    new(proj, "idea-parent", "--status", "idea")
+    new(proj, "idea-parent", "--status", "idea")  # 0005 (0004 is the Backlog)
     out = json.loads(proj.tasks("update", "3", "--status", "in_progress").stdout)
     assert out["containers_started"] == ["0002", "0001"]
     status = lambda d: json.loads(proj.read(f"tasks/{d}/task.json"))["status"]
     assert status("0001_road") == status("0002_m1") == "in_progress"
     assert "containers_started" not in json.loads(proj.tasks("update", "3", "--status", "in_progress").stdout)
-    out = new(proj, "adhoc", "--parent", "4")  # an idea parent is not started
-    assert "containers_started" not in out and status("0004_idea_parent") == "idea"
+    out = new(proj, "adhoc", "--parent", "5")  # an idea parent is not started
+    assert "containers_started" not in out and status("0005_idea_parent") == "idea"
 
 
 def test_status_page_flags_orphans(proj):

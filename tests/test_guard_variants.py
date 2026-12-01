@@ -22,6 +22,9 @@ def guard_project(root):
     subprocess.run(["git", "init", "-q", "-b", "main", str(root / "svc-empty")], check=True)
     subprocess.run(["git", "init", "-q", "-b", "main", str(root / "hub")], check=True)
     (root / "hub/tasks/0001_x").mkdir(parents=True)
+    git_repo(root / "hub/tasks/0001_x/tmp/probe", {"a.txt": "x\n"})
+    (root / "hub/tasks/0001_x/tmp/plain").mkdir()
+    (root / "hub/tasks/0001_x/tmp/out").symlink_to("..")
     (root / "tasks").rmdir()  # render made it a plain dir: a hub layout links it into the hub repo instead
     (root / "tasks").symlink_to("hub/tasks")
     (root / "svc-web/tasks").mkdir()
@@ -87,6 +90,18 @@ def test_git_guard_uses_the_base_of_monorepo_parts(tmp_path):
     project.angon("render")
     assert run_git_guard(project, "mono/web", "git commit -m x").returncode == 2
     assert run_git_guard(project, "mono/web", "git switch main && git commit -m x").returncode == 0
+
+
+@pytest.mark.parametrize("workflows,trunk", [(("trunk", "trunk"), True), (("trunk", "branches"), False)])
+def test_git_guard_finds_trunk_monorepo_parts(tmp_path, workflows, trunk):
+    """is_trunk_repo uses the lookup of repo_base: a part is inside the git root; a root with a non-trunk part is guarded."""
+    project = Project(tmp_path)
+    git_repo(tmp_path / "mono", {"web/a.txt": "a\n", "api/b.txt": "b\n"})
+    project.config(components=["core", "git-guard"],
+                   repos=[{"name": n, "path": f"mono/{n}", "workflow": w} for n, w in zip(("web", "api"), workflows)])
+    project.angon("render")
+    assert run_git_guard(project, "mono/web", "git commit -m x").returncode == (0 if trunk else 2)
+    assert run_git_guard(project, "mono/web", "git push --force origin main").returncode == 2
 
 
 @pytest.mark.parametrize("cwd,command,expected", [

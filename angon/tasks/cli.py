@@ -69,8 +69,9 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
   tasks.py show 0002
   tasks.py pr-state 0002          per task repo: current vs task branch, clean/dirty, ahead/behind its upstream (local
                                   refs), and the task branch's PR from gh (number, state, base, url, CI pass/fail/
-                                  pending, `retarget` when an open PR's base is neither the base branch nor an open
-                                  PR's head); plain text to paste into a handoff or memo; exit 0 also without gh
+                                  pending, `retarget to <base>` when an open PR's base is neither the base branch
+                                  nor an open PR's head; a stacked task with no PR yet: whether its parent's PR is
+                                  merged); plain text to paste into a handoff or memo; exit 0 also without gh
   tasks.py list
   tasks.py new-batch plan.json    a parent feature task + planned children in one call (angon-plan-tasks):
            {"source": "materials", "parent": {"slug": ..., "title": ..., "description": ...},
@@ -78,12 +79,13 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                        "depends_on": [<earlier ref> | "<existing id>"], "description": ...,
                        "goal": ..., "acceptance": [...], "context": [...], "external_ref": ...,
                        "contract": ["<contract id>"], "contract_ref": {"<contract id>": <earlier ref> | "<id>" | "base"},
-                       "model": "sonnet" | "opus" | "haiku"}]}
+                       "model": "sonnet" | "opus" | "haiku", "status": "planned" | "idea"}]}
            ("parent_id": "0007" instead of "parent" adds children to an existing task)
            Contract: ref is an int; depends_on is a list of ints (earlier refs) and id strings (existing
            ids in canonical form, "0007" or "3241-1"; "7" is rejected); type (optional, no branch without it) is one of conventions.task_types
-           or roadmap/milestone; contract_ref refs follow the depends_on rule and are added to depends_on. The whole
-           plan is validated before the first task is created.
+           or roadmap/milestone; contract_ref refs follow the depends_on rule and are added to depends_on; status
+           (optional, default planned) is planned or idea, and an idea that is not a roadmap/milestone needs the
+           batch's parent. The whole plan is validated before the first task is created.
   tasks.py stats [--as-of DATE|DATETIME] [--json]
                                   read-only process and outcome metrics (closed/code tasks, tests in memo, plan,
                                   decisions, user decisions with a quote, feedback per 10 tasks)
@@ -112,7 +114,9 @@ Repos are validated against .claude/angon.config.json (an alias is stored as the
 
 Planned tasks (from angon-plan-tasks) are started by setting --status in_progress (planned parents follow).
 An idea (--status idea) is a suggestion that is not decided or needs planning first: listed in `next` (ideas),
-never started from there; `update --status planned` turns it into work.
+never started from there; `update --status planned` turns it into work. An idea created without --parent (not a
+roadmap/milestone) goes under the Backlog: a container of type backlog the code creates once and reuses (no user
+type; never started, never next, never parent_complete; ADR 0030). `update --parent <milestone>` moves it.
 """
 import argparse
 import json
@@ -168,6 +172,7 @@ def run(args, tasks_root, project_dir):
             tasks_root, project_dir, args.task, status=args.status, title=args.title, description=args.description,
             branch=args.branch,
             repos=[r.strip() for r in args.repos.split(",") if r.strip()] if args.repos is not None else None,
+            type=args.type,
             touch=[x.strip() for v in args.touch or [] for x in v.split(",")], parent=args.parent,
             depends_on=ids(args.depends_on), external_ref=args.external_ref,
             contract=[c.strip() for c in args.contract.split(",") if c.strip()] if args.contract is not None else None,
@@ -256,6 +261,8 @@ def tasks_main(argv=None, project_dir=None):
     u.add_argument("--description")
     u.add_argument("--branch")
     u.add_argument("--repos", help="comma-separated names or aliases, replaces the list ('' clears it)")
+    u.add_argument("--type", help="task type (only while the task is an idea or planned); "
+                                  "with --repos it turns an idea into real work")
     u.add_argument("--touch", nargs="+", action="extend",
                    help="paths/areas changed by this task (appended; repeatable, commas split)")
     u.add_argument("--parent", help="parent task id ('' clears it)")

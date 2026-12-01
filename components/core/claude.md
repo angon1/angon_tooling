@@ -10,7 +10,7 @@ angon_tooling from `.claude/angon.config.json`. It never enters any repo.
 ## Communication
 - Talk to the user in **{{language}}**.
 - Everything written to files (code, docs, task files, commit messages) is in **English**, except verbatim
-  user quotes (original language).
+  user quotes (original language).{{communication_style}}
 
 ## Layout
 {{layout_section}}
@@ -44,8 +44,8 @@ working around it. A **user-only** row: reply with the exact command for the use
 - Existing code may violate these rules — don't propagate it, and don't refactor it unasked.
 
 ## Git rules
-- Base branch: `{{base_branch}}`. A repo marked "trunk" in the Repos table has no task branches: work happens
-  directly on the base branch.
+- Base branch: each repo's own (Repos table, column `branches`; default `{{base_branch}}`). A repo marked "trunk"
+  in the Repos table has no task branches: work happens directly on the base branch.
 - How much git you do without asking is set **per repo** (column `git` in the Repos table):
 {{git_levels}}
   A user's "ask me first" in the conversation wins over the level for as long as they say.

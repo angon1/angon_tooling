@@ -24,8 +24,9 @@ What is where on one page, and how to add a component or a stack: [developer.md]
   (`cli.py`). Render copies it whole to `.claude/angon/lib/angon/` in every instance. `angon/tasks/` is the task
   logic (`store`, `graph`, `mapfile`, `ops`, `gate` (the close gate, ADR 0017), `reports` (subagent report capture and its format gate, ADR 0018, 0020), `stats`, `cleanup`, `roadmap` + `roadmap_render`, `cli` (the
   `tasks.py` and `roadmap.py` commands), `fresh_main`, `prchecks`). Since task #0129 the library holds the logic of
-  every instance script and hook (ADR 0010 step 1): `guards/` (`tooling`, `tmp`, `env`, `git`: the PreToolUse
-  guards; each imports only its own module, so a tool call pays for one small import), `status` (SessionStart),
+  every instance script and hook (ADR 0010 step 1): `guards/` (`tooling`, `tmp`, `env`, `git`, `worktree`: the
+  PreToolUse guards, and `shell`: the shlex splitting shared by env, tmp and tooling; each guard imports only its own
+  module plus `shell`, so a tool call pays for one or two small imports), `status` (SessionStart),
   `context` (context monitor), `usage_guard`, `patterns` (PostToolUse pattern counter, ADR 0025), `hud` (also the statusLine entry), `overlay` (the `angon_local/`
   digest), `env/envrun`, `db/` (`mcp`: dbmcp, `dbmap`), `maps/code_index`. The repo root must come first on
   `sys.path`, because `scripts/angon.py` (the launcher) is also importable as `angon`. Hooks never import
@@ -101,3 +102,4 @@ replace upstream files at render.
 - [0027 Release archives: dev and tester, built from `git archive`; the source is the publication form](decisions/0027-release-archives-dev-and-tester-from-git-archive.md)
 - [0028 The tooling collects and sends no data; network calls only where the user asked for one](decisions/0028-the-tooling-collects-and-sends-no-data.md)
 - [0029 Parallel work on git worktrees per task](decisions/0029-parallel-work-on-git-worktrees-per-task.md)
+- [0030 Ideas live under a code-created Backlog container](decisions/0030-ideas-live-under-a-code-created-backlog-container.md)

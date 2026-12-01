@@ -11,13 +11,14 @@ from angon.contracts import check, registry
 from angon.tasks import gate, worktree
 from angon.tasks.graph import after_close, ancestors, check_contracts, check_links, queue, work_parents
 from angon.tasks.mapfile import build_map
-from angon.tasks.store import (FINISHED, ID_RE, PLANNING_TYPES, SOURCES, TaskError, all_meta, append_to_section,
-                               check_model, check_type, create_task, derive_branch, find_task, id_key, load_config,
+from angon.tasks.store import (BACKLOG, FINISHED, ID_RE, PLANNING_TYPES, SOURCES, TaskError, all_meta,
+                               append_to_section, check_model, check_type, create_task, derive_branch, ensure_backlog,
+                               find_task, id_key, load_config,
                                normalize_repos, now, read_meta, refresh_memo_header, resolve_ids, slugify, task_id_of,
                                task_lock, ticket_of, write_meta)
 
 BATCH_KEYS = {"ref", "slug", "title", "type", "repos", "depends_on", "description", "goal", "acceptance",
-              "context", "external_ref", "contract", "contract_ref", "model"}
+              "context", "external_ref", "contract", "contract_ref", "model", "status"}
 
 
 def contract_registry(cfg):
@@ -47,7 +48,8 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
     that task's place in the dependency chain (inherits its depends_on unless given; that task then depends on
     the new one). contract: contract ids this contract task freezes; contract_ref: {contract id: task id |
     "base"}, each referenced task is added to depends_on. model: the specialist's Agent model (store.MODELS).
-    materials: a folder the user filled by hand, moved into <task dir>/materials/ and named in the memo's Context."""
+    materials: a folder the user filled by hand, moved into <task dir>/materials/ and named in the memo's Context.
+    An idea without a parent (not a roadmap/milestone) goes under the Backlog (store.ensure_backlog, ADR 0030)."""
     with task_lock(tasks_root):
         tasks_root.mkdir(exist_ok=True)
         if parent:
@@ -79,6 +81,8 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
             stacked = worktree.stack_start(project_dir, cfg, all_meta(tasks_root), draft)
         if source == "chat" and (src or ticket is not None):
             source = "materials" if src else None  # a ticket task defaults to source tracker (create_task)
+        if status == "idea" and not parent and type not in PLANNING_TYPES:  # ADR 0030
+            parent = ensure_backlog(tasks_root, project_dir)
         d, meta = create_task(tasks_root, project_dir, {
             "slug": slug, "title": title, "type": type, "status": status, "repos": list(repos), "branch": branch,
             "description": description, "parent": task_id_of(parent) if parent else None,
@@ -168,6 +172,11 @@ def _validate_batch(tasks_root, cfg, plan, children):
         slugify(t["slug"])
         check_type(cfg, t.get("type"), f"{where}: ")
         check_model(t.get("model"), f"{where}: ")
+        if t.get("status", "planned") not in ("planned", "idea"):
+            raise TaskError(f"{where}: status must be planned or idea")
+        if t.get("status") == "idea" and t.get("type") not in PLANNING_TYPES and not (
+                plan.get("parent") or plan.get("parent_id")):  # ADR 0030: a parentless idea lives under the Backlog
+            raise TaskError(f"{where}: an idea needs a parent in a batch (or tasks.py new --status idea: Backlog)")
         if parent_ticket and t.get("external_ref") not in (None, parent_ticket):
             raise TaskError(f"{where}: a task under ticket {parent_ticket} has external_ref {parent_ticket}, "
                             f"not {t['external_ref']!r}")
@@ -242,7 +251,7 @@ def new_batch(tasks_root, project_dir, plan):
             deps = sorted({ids[d] if isinstance(d, int) else d for d in t.get("depends_on", [])} | ref_tasks(cref),
                           key=id_key)
             d, meta = create_task(tasks_root, project_dir, {
-                **t, "status": "planned", "parent": parent_id, "depends_on": deps, "source": source,
+                **t, "status": t.get("status", "planned"), "parent": parent_id, "depends_on": deps, "source": source,
                 "contract": dict.fromkeys(t.get("contract", [])), "contract_ref": cref})
             ids[t["ref"]] = meta["id"]
             rows.append({"ref": t["ref"], "id": meta["id"], "task_dir": str(d.relative_to(project_dir)),
@@ -261,12 +270,14 @@ def new_batch(tasks_root, project_dir, plan):
 
 
 def update_task(tasks_root, project_dir, task, *, status=None, title=None, description=None, branch=None,
-                repos=None, touch=None, parent=None, depends_on=None, external_ref=None, contract=None,
+                repos=None, type=None, touch=None, parent=None, depends_on=None, external_ref=None, contract=None,
                 contract_ref=None, model=None):
     """Change one task. None leaves a field as it is; for parent, external_ref and model "" clears it; repos and
     depends_on replace the list ([] clears it); touch appends paths not yet listed. contract (ids) and
     contract_ref ({id: task id | "base"}) replace the key ([] / {} remove it): a frozen hash is kept and cannot be
-    removed; each referenced task is added to depends_on. status done is refused (close_task);
+    removed; each referenced task is added to depends_on. type is checked as in new_task and can change only while
+    the task is an idea or planned; a repos or type change re-derives a derived (or missing) branch, a branch set by
+    hand stays. status done is refused (close_task);
     abandoned adds after_close (its worktree slot stays: `tasks.py worktree remove`); in_progress starts planned
     ancestors. A repos or branch change that would leave a recorded worktree slot behind is refused (ADR 0029)."""
     with task_lock(tasks_root):
@@ -286,10 +297,21 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
             meta["title"] = title
         cfg = load_config(project_dir)
         old_branch = meta.get("branch")
+        old_derived = derive_branch(meta, cfg)
+        if type is not None and type != meta.get("type"):
+            check_type(cfg, type)
+            if meta.get("status") not in ("idea", "planned"):
+                raise TaskError(f"task {meta['id']} is {meta.get('status')}: its type (and branch) can change only "
+                                "while it is an idea or planned")
+            meta["type"] = type
         if repos is not None:
             meta["repos"] = normalize_repos(cfg, repos)
+        if meta.get("type") in PLANNING_TYPES and meta.get("repos"):
+            raise TaskError(f"a {meta['type']} is a plan container: it has no repos (its tasks do)")
+        if repos is not None or type is not None:
             derived = derive_branch(meta, cfg)
-            meta["branch"] = (meta.get("branch") or derived) if derived else None
+            by_hand = old_branch and old_branch != old_derived
+            meta["branch"] = (old_branch if by_hand else derived) if derived else None
         if branch:
             meta["branch"] = branch
         orphaned = {root: slot for root, slot in (meta.get("worktree") or {}).items()
@@ -329,7 +351,7 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
         refresh_memo_header(d, meta)
         started, not_started = start_ancestors(tasks_root, meta)
         build_map(tasks_root, project_dir)
-        out = dict(meta)
+        out = {**meta, **branch_output(cfg, meta)} if status == "in_progress" else dict(meta)
         if started:
             out["containers_started"] = started
         if not_started:
@@ -358,13 +380,15 @@ def _update_contract_keys(tasks_root, cfg, meta, contract, contract_ref):
 
 
 def start_ancestors(tasks_root, meta):
-    """A task that is in progress starts its planned parent, grandparent, ... (milestone -> roadmap).
+    """A task that is in progress starts its planned parent, grandparent, ... (milestone -> roadmap); a Backlog
+    ancestor is never started nor reported (ADR 0030).
     Returns (ids it started, {id: status} of idea/blocked ancestors it left alone), nearest first.
     The caller holds task_lock."""
     if meta.get("status") != "in_progress":
         return [], {}
     metas = all_meta(tasks_root)
-    ups = [(a, metas.get(a, {}).get("status")) for a in ancestors(metas, meta["id"])]
+    ups = [(a, metas.get(a, {}).get("status")) for a in ancestors(metas, meta["id"])
+           if metas.get(a, {}).get("type") != BACKLOG]
     started = [a for a, st in ups if st == "planned"]
     for a in started:
         write_meta(find_task(tasks_root, a), {**metas[a], "status": "in_progress"})
@@ -372,7 +396,7 @@ def start_ancestors(tasks_root, meta):
 
 
 def next_report(tasks_root, project_dir, parent=None):
-    """`next`: the first planned work task (lowest id) whose dependencies (own + ancestors') are done and that can
+    """`next`: the first planned work task (most tasks unblocked, then lowest id: graph.unblocks) whose dependencies (own + ancestors') are done and that can
     start now (no busy repo, no contract conflict: graph.queue), plus the queue. Parents and planning items (roadmap, milestone) are never next; a ready milestone without tasks is
     in needs_planning. parent limits it to that task's descendants."""
     metas = all_meta(tasks_root) if tasks_root.exists() else {}
@@ -403,8 +427,10 @@ def show_task(tasks_root, project_dir, task):
 
 
 def branch_output(cfg, meta):
-    """{"branch_dirs": gate.branch_dirs} plus "worktree_dirs" (gate.worktree_dirs, ADR 0029) when it is non-empty."""
-    out = {"branch_dirs": gate.branch_dirs(cfg, meta)}
+    """{"branch_dirs": {dir: start point}} (gate.branch_dirs; the start: worktree.start_point, the stacked dependency
+    branch or the repo's base) plus "worktree_dirs" (gate.worktree_dirs, ADR 0029) when it is non-empty."""
+    repo_of = {gate.root_key(cfg, r): r for r in reversed(meta.get("repos") or [])}
+    out = {"branch_dirs": {d: worktree.start_point(cfg, meta, repo_of[d]) for d in gate.branch_dirs(cfg, meta)}}
     wt = gate.worktree_dirs(cfg, meta)
     return {**out, "worktree_dirs": wt} if wt else out
 

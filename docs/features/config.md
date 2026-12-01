@@ -374,6 +374,25 @@ Refs: ADR 0026 · task #0169
 - **GIVEN** repos with paths `mono/web` and `mono/webapp`
 - **THEN** the config loads
 
+### Requirement: conventions.base_branch is a non-empty branch name
+`conventions.base_branch` (the project base, default `main`) SHALL be a non-empty branch name when present and not
+null; config load SHALL stop on anything else (apply-config, render and every config reader), instead of falling
+back to `main` silently. CLAUDE.md shows the effective base of each repo in the Repos table `branches` column
+(``task branches from `<base>` ``, ``trunk on `<base>` (no task branch)``), and its Git rules line names the
+project base as the default.
+Refs: task #0236
+
+#### Scenario: an empty value
+- **GIVEN** `"conventions": {"base_branch": ""}` (or `3`, `["main"]`, `true`)
+- **WHEN** render (or apply-config) runs
+- **THEN** it exits 1 with `conventions.base_branch must be a non-empty branch name`
+
+#### Scenario: each repo's base in the Repos table
+- **GIVEN** `conventions.base_branch: trunk-main`, repo `svc-api` with `base_branch: develop`, trunk repo `svc-web`
+- **WHEN** render runs
+- **THEN** the Repos table says ``task branches from `develop` `` for svc-api and ``trunk on `trunk-main` (no task
+  branch)`` for svc-web, and Git rules says ``Base branch: each repo's own (...; default `trunk-main`)``
+
 ### Requirement: repos[].base_branch names a repo's own base branch
 `repos[].base_branch` SHALL be a non-empty branch name (absent or null: `conventions.base_branch`, else `main`).
 Config load SHALL stop when it is anything else, naming the repo. Every reader of the base branch (the git guard,
