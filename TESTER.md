@@ -58,9 +58,9 @@ file. Its outbound calls all go to services you configured, with your own creden
 | `git fetch --prune` | `angon-get-fresh-main.sh` (`make fresh-main`) | your remote |
 | `gh pr list` | in the background, for the HUD and the session status | GitHub, read-only |
 | `gh pr view` | `tasks.py pr-state`, `prchecks` | GitHub, read-only |
-| `git ls-remote`, `git clone` | the setup script `setup_<project>.sh` | the remotes in your config |
-| `git clone` | render with `team`, once, when the team repo is not cloned yet | your team remote (`team.remote`) |
-| `git fetch`, `git push` | `tasks.py sync`, and with `team` the claim and create transactions | your team remote (`team.remote`) |
+| `git ls-remote`, `git clone` | the setup script `setup_<project>.sh` | the remotes in your config (with `team`, also `team.remote`) |
+| `git clone` | render with `team`, `tasks.py team init` or `join`, once, when the team repo is not cloned yet | your team remote (`team.remote`) |
+| `git fetch`, `git push` | `tasks.py sync`, `team init` / `join`, and with `team` the sync points (session start, `next`, close, handoff) and the claim and create transactions | your team remote (`team.remote`) |
 | `gh release download`, else `curl` | a setup script made from a release archive | the angon_tooling release |
 | TCP connect, DNS lookup | component `db`: is the database port open | your database (from your env) |
 | `curl` health probe | `make status` (component `ops`) | your local services |

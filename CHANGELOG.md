@@ -7,6 +7,43 @@ version.
 ## [Unreleased]
 
 ### Added
+- `tasks.py team init [--email E]` puts a project into team mode: it moves the local `tasks/` and `notes/` into the
+  team repo, links them, sets `owner` on your in-progress and blocked tasks and publishes all of it in one commit;
+  refused when the remote already holds tasks or no `user.email` is known; offline it exits 3 and the next sync
+  publishes. `tasks.py team join [--email E]` clones the team repo and links `tasks/` and `notes/` into it; refused
+  while `tasks/` holds task dirs or anything the team repo does not ignore. The setup script clones the team repo
+  with the code repos and its guide names the owner id step; render checks out the trunk of a clone with nothing
+  checked out and gives every task dir its `scripts/`, `logs/`, `tmp/`; render's stop for a `tasks/` with content
+  names both commands; discover skips the team repo. README "Working as a team" and the Network rows (ADR 0031,
+  task #0266).
+- With `team`, `tasks.py next` (and `after_close`) hold only for tasks owned by you or by nobody: another developer's
+  in-progress task never holds a repo, git root, part or worktree slot (its `worktree` record is not read) and is
+  listed in `also_in_progress` (`id`, `title`, `owner`, `repos`, `touched`); `overlaps` warns of a picked task on
+  its repo and of intersecting `touched` paths. Contract conflicts still hold across owners, and a task flagged
+  `conflict` is held until `tasks.py sync --resolve` (ADR 0031, task #0264).
+- With `team`, only a task's owner writes its task dir: `tasks.py update`, `test`, `close`, `worktree add|remove`
+  and `new --insert-before` on another developer's task exit 1 (`owned by <owner>`, with the `claim --take-over`
+  hint); the new file-tool hook `owner_guard.py` (tasks, registered only with `team`) blocks Edit/Write into such a
+  dir; and publish never sends a change to it: the dir is copied to `<dir>/.conflicts/<UTC>-<host>/`, restored to
+  the remote's version, logged in `tasks/conflicts.log` and listed under the sync's `conflicts`. Bash writes pass the
+  guard (documented limit) but not publish (ADR 0031, task #0262).
+- With `team`, sync loses no data: a pull resolves every conflict with the remote. task.json goes through the
+  `angon-task` merge driver (render registers it): a field changed on one side takes that side; changed on both,
+  lists are the union, status the furthest, `updated` the later, `owner` the remote's, other fields yours when you own
+  the task, else the remote's. Any other file changed on both sides keeps the remote's version and copies yours to
+  `<dir>/.conflicts/<UTC>-<host>/`; deleted vs changed keeps the changed one. Those and `done` vs `abandoned` set
+  task.json `conflict: true` (notes: `notes/.conflicts/`), every dropped value is a line in `tasks/conflicts.log`, and
+  `tasks.py sync` lists them under `conflicts`. `tasks.py sync --resolve <id|notes>` clears a flag, `tasks.py sync
+  --repair` restores the clone's local state and is idempotent (ADR 0031, task #0263).
+- With `team`, `tasks.py new` and `new-batch` are a create transaction: ids are allocated on the freshly pulled
+  state, a lost race re-runs the create (nothing renumbered, no leftover dir or reservation), `new` in progress sets
+  `owner`, a `--materials` folder is removed only once published; offline they exit 1 and create nothing. A pull gives
+  incoming task dirs their `scripts/`, `logs/`, `tmp/` (ADR 0031, task #0261).
+- With `team`, starting a task is a claim: `tasks.py update <id> --status in_progress` (or `tasks.py claim <id>`)
+  pulls, refuses a task another developer owns (`claimed by <owner>`, your local changes to it kept under
+  `.conflicts/`), sets task.json `owner` (the team clone's `git config user.email`) and publishes; offline it exits 1
+  and changes nothing. `tasks.py release <id>` (owner only) and `tasks.py claim <id> --take-over --reason ...`
+  (logged in the memo). Solo projects write no owner (ADR 0031, task #0260).
 - Config key `team: {"backend": "git", "remote": "<url>", "path": "team"}` (opt-in) for the shared task layer of a
   team: validated at config load (backend `git` only, a remote, a relative path; not together with `layout.dirs`
   holding `tasks` or `notes`) and listed in `options.json` (ADR 0031, task #0257).
@@ -20,8 +57,7 @@ version.
   `team.transaction` (pull, run the operation on the fresh state, publish; a rejected push re-runs it, at most 3
   rounds, then fails loudly and applies nothing). `tasks.py sync` commits the team repo's local changes as
   `sync: <owner>@<host> <what>`, rebases them onto the trunk (`main` for an empty remote), pushes and rebuilds the
-  derived files; offline it exits 3 and keeps everything committed locally; a conflict exits 1 with the local commits
-  kept. README Network: the fetch/push row (ADR 0031, task #0259).
+  derived files; offline it exits 3 and keeps everything committed locally. README Network: the fetch/push row (ADR 0031, task #0259).
 
 ## [0.14.0] - 2026-12-01
 Milestone M11: one-command upgrade, an ideas Backlog, monorepo parts as the unit of parallel work, roadmap milestones

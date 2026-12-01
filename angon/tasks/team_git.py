@@ -3,22 +3,71 @@
 pull commits pending local changes, fetches and rebases them onto origin; publish commits and pushes (a plain push:
 a non-fast-forward rejection is the compare-and-swap's "remote moved"). Commits are `sync: <owner>@<host> <what>`,
 made with --no-verify (bookkeeping, not code). Only fetch and push are network calls: no prompt, bounded by
-`timeout`. A rebase conflict is aborted (the local commits stay as they were) until conflict repair exists."""
+`timeout`. A rebase conflict is resolved by the rules of ADR 0031 decision 8 (task #0263): task.json through the
+`angon-task` merge driver (merge_driver, team_merge); any other file changed on both sides keeps the remote's version
+and copies the local one to `<dir>/.conflicts/<UTC>-<host>/`; deleted on one side and changed on the other keeps the
+changed one; the task gets `conflict: true`, and tasks/conflicts.log a line."""
+import json
 import os
-import platform
+import shlex
 import shutil
 import subprocess
+import sys
+from pathlib import Path
 
-from angon.tasks.team import Backend, TeamConflict, TeamError, TeamOffline
+from angon.tasks.store import SUBDIRS, TASK_DIR_RE, read_meta, write_meta
+from angon.tasks.team import Backend, TeamConflict, TeamError, TeamOffline, host, label, log_conflict, stamp
+from angon.tasks.team_merge import FLAG, merge_task_json
 
 NETWORK_TIMEOUT = 30  # seconds per fetch or push
 DEFAULT_TRUNK = "main"  # the trunk of a team remote that has no HEAD yet (an empty remote)
+DRIVER = "angon-task"  # the merge driver .gitattributes names for tasks/*/task.json (render/team.py)
+TASKS_BIN = ".claude/angon/bin/tasks.py"  # under project_dir: the driver runs `tasks.py merge-driver`
+SYNCED = ".git/angon-synced"  # its mtime: the last fetch that reached the remote (synced_at; never in the remote)
+MARKER = "^<<<<<<< "  # a conflict marker left in a committed file (sync --repair flags its task)
+
+
+def clone_email():
+    """user.email of the git repo in the working directory (the driver runs at the team clone's top level)."""
+    return subprocess.run(["git", "config", "user.email"], capture_output=True, text=True).stdout.strip()
+
+
+def merge_driver(base, ours, theirs, path):
+    """`tasks.py merge-driver %O %A %B %P`: merge task.json field by field (team_merge) into `ours`. Inside pull's
+    rebase `ours` is the remote and `theirs` the local commit being replayed. Logs every dropped value to
+    tasks/conflicts.log (relative to the team clone). Returns the exit code: 1 when a side is not JSON, which leaves
+    the file to the text-conflict rule."""
+    try:
+        o, a, b = (json.loads(Path(f).read_text() or "{}") for f in (base, ours, theirs))
+    except ValueError:
+        return 1
+    merged, losses = merge_task_json(o, a, b, clone_email())
+    Path(ours).write_text(json.dumps(merged, indent=2, ensure_ascii=False) + "\n")
+    for field, kept, lost in losses:
+        log_conflict(Path("tasks"), path, f"{field} changed on both sides", kept, lost)
+    return 0
+
+
+def register_driver(team_dir, tasks_bin):
+    """Set `merge.angon-task.*` in the clone's .git/config (absolute paths: moving project_dir needs a render or
+    `sync --repair`); True when something changed."""
+    want = {f"merge.{DRIVER}.name": "angon task.json merge (ADR 0031)",
+            f"merge.{DRIVER}.driver": f"{shlex.quote(sys.executable)} {shlex.quote(str(tasks_bin))} merge-driver "
+                                      "%O %A %B %P"}
+    changed = False
+    for key, value in want.items():
+        now = subprocess.run(["git", "-C", str(team_dir), "config", "--get", key], capture_output=True, text=True)
+        if now.stdout.strip() != value:
+            subprocess.run(["git", "-C", str(team_dir), "config", key, value], check=True, capture_output=True)
+            changed = True
+    return changed
 
 
 class GitBackend(Backend):
     def __init__(self, team_dir, tasks_root, timeout=NETWORK_TIMEOUT):
         self.dir, self.tasks_root, self.timeout = team_dir, tasks_root, timeout
         self.last_pull = None
+        self.kept_out = []  # task dirs of another owner that stage() set aside (stage)
 
     def git(self, *args, network=False, check=True):
         """Run git in the team clone; a failing call raises TeamError (check) and a silent remote TeamOffline."""
@@ -65,7 +114,139 @@ class GitBackend(Backend):
         owner = email.split("@")[0] or self.git("config", "user.name", check=False).stdout.strip()
         if not owner:
             raise TeamError(f"team: set `git config user.email` in {self.dir.name}/ (it is your owner id)")
-        return f"{owner}@{platform.node().split('.')[0]}"
+        return f"{owner}@{host()}"
+
+    def me(self):
+        email = self.git("config", "user.email", check=False).stdout.strip()
+        if not email:
+            raise TeamError(f"team: set `git config user.email` in {self.dir.name}/ (it is your owner id)")
+        return email
+
+    def set_aside(self, rel, rule=None):
+        theirs = self.origin(self.trunk())
+        if not theirs:
+            return None
+        if (self.dir / rel).exists():  # not stage(): its ownership filter calls set_aside
+            self.git("add", "-A", "--", rel)
+        else:
+            self.git("rm", "-r", "-q", "--cached", "--ignore-unmatch", "--", rel)
+        changed = self.out("diff", "--cached", "--name-only", theirs, "--", rel).splitlines()
+        if not changed:
+            return None
+        kept = self.dir / rel / ".conflicts" / f"{stamp()}-{host()}"
+        for f in changed:
+            src = self.dir / f
+            if src.exists():
+                dest = kept / Path(f).relative_to(rel)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dest)
+        self.git("restore", f"--source={theirs}", "--staged", "--worktree", "--", rel)
+        if rule is None:
+            owner = (read_meta(self.dir / rel) or {}).get("owner")
+            rule = f"claimed by {label(owner) if owner else 'another owner'}"
+        log_conflict(self.tasks_root, rel, rule, "remote", str(kept.relative_to(self.dir)))
+        return kept
+
+    def owner(self, rel, theirs):
+        """The owner of task dir `rel`: its task.json in the working tree, else the remote's (a deleted dir)."""
+        meta = read_meta(self.dir / rel)
+        if meta is None:
+            proc = self.git("show", f"{theirs}:{rel}/task.json", check=False)
+            try:
+                meta = json.loads(proc.stdout) if proc.returncode == 0 else {}
+            except ValueError:
+                meta = {}
+        return meta.get("owner")
+
+    def rebasing(self):
+        return (self.dir / ".git/rebase-merge").exists() or (self.dir / ".git/rebase-apply").exists()
+
+    @staticmethod
+    def home(path):
+        """(the dir that holds the `.conflicts/` copy of `path`, True when it is a task dir): tasks/<task dir>,
+        notes, or "" (the team root)."""
+        parts = path.split("/")
+        if parts[0] == "tasks" and len(parts) > 2 and TASK_DIR_RE.match(parts[1]):
+            return "/".join(parts[:2]), True
+        return ("notes", False) if parts[0] == "notes" else ("", False)
+
+    def flag(self, rel):
+        """Set `conflict: true` in the task.json of task dir `rel` and stage it; a task.json the other side deleted
+        comes back first (from HEAD, else from the commit being replayed)."""
+        d = self.dir / rel
+        if not (d / "task.json").exists() and not self.ok("checkout", "HEAD", "--", f"{rel}/task.json"):
+            self.ok("checkout", "REBASE_HEAD", "--", f"{rel}/task.json")
+        meta = read_meta(d)
+        if meta is not None:
+            meta[FLAG] = True
+            write_meta(d, meta)
+            self.git("add", "--", f"{rel}/task.json")
+
+    def resolve_rebase(self):
+        """Finish a rebase stopped by conflicts (ADR 0031 decision 8): for each conflicting path keep the remote's
+        version and copy the local one to `<dir>/.conflicts/<UTC>-<host>/` (changed on both sides), or keep the
+        changed side (deleted on the other); flag its task and log it; continue (skip a commit left empty) until
+        the rebase is done. Returns [{path, rule, kept, copy}]. A stop with no conflicting path aborts the rebase
+        and raises TeamConflict (local commits kept)."""
+        when, resolved = f"{stamp()}-{host()}", []
+        while self.rebasing():
+            paths = self.out("diff", "--name-only", "--diff-filter=U").splitlines()
+            if not paths:
+                self.git("rebase", "--abort")
+                raise TeamConflict("team: the rebase onto the remote stopped with no conflicting file; nothing lost: "
+                                   "your local commits are kept unchanged (`tasks.py sync --repair`, then retry)", [])
+            flagged = set()
+            for path in paths:
+                stages = {line.split()[2] for line in self.out("ls-files", "-u", "--", path).splitlines()}
+                home, is_task = self.home(path)
+                entry = {"path": path, "copy": None}
+                if {"2", "3"} <= stages:
+                    copy = self.dir / home / ".conflicts" / when / (Path(path).relative_to(home) if home else path)
+                    copy.parent.mkdir(parents=True, exist_ok=True)
+                    copy.write_text(self.git("show", f":3:{path}").stdout)
+                    self.git("checkout", "--ours", "--", path)
+                    entry.update(rule="changed on both sides", kept="remote", copy=str(copy.relative_to(self.dir)))
+                elif "3" in stages:
+                    self.git("checkout", "--theirs", "--", path)
+                    entry.update(rule="deleted on the remote, changed locally", kept="local")
+                else:
+                    self.git("checkout", "--ours", "--", path)
+                    entry.update(rule="deleted locally, changed on the remote", kept="remote")
+                self.git("add", "--", path)
+                log_conflict(self.tasks_root, path, entry["rule"], entry["kept"], entry["copy"] or "the deletion")
+                resolved.append(entry)
+                if is_task:
+                    flagged.add(home)
+            for rel in sorted(flagged):
+                self.flag(rel)
+            if self.ok("diff", "--cached", "--quiet", "HEAD"):
+                self.git("rebase", "--skip", check=False)
+            else:
+                self.git("-c", "core.editor=true", "rebase", "--continue", check=False)
+        return resolved
+
+    def repair(self):
+        fixed = []
+        if self.rebasing():
+            self.git("rebase", "--abort")
+            fixed.append("aborted a stopped rebase")
+        if register_driver(self.dir, self.tasks_root.parent / TASKS_BIN):
+            fixed.append(f"registered the task.json merge driver ({DRIVER})")
+        root = self.dir / "tasks"
+        dirs = sorted(p for p in root.iterdir() if p.is_dir() and TASK_DIR_RE.match(p.name)) if root.is_dir() else []
+        for d in dirs:
+            for sub in SUBDIRS:
+                if not (d / sub).is_dir():
+                    (d / sub).mkdir()
+                    fixed.append(f"created tasks/{d.name}/{sub}/")
+        for path in self.git("grep", "-l", "-E", MARKER, "--", "tasks", check=False).stdout.split():
+            rel, is_task = self.home(path)
+            meta = read_meta(self.dir / rel) if is_task else None
+            if meta is not None and not meta.get(FLAG):
+                meta[FLAG] = True
+                write_meta(self.dir / rel, meta)
+                fixed.append(f"flagged {rel}: conflict markers in {path}")
+        return fixed
 
     # -- steps -------------------------------------------------------------------------------------------------
     def on_trunk(self, trunk):
@@ -74,8 +255,28 @@ class GitBackend(Backend):
             self.git("symbolic-ref", "HEAD", f"refs/heads/{trunk}")
 
     def stage(self):
-        """Stage what a publish sends: everything not gitignored (the one place an ownership filter hooks in)."""
+        """Stage what a publish sends: everything not gitignored, except a change to a task dir another developer
+        owns (ADR 0031 decision 5, C5), uncommitted or in a local commit the remote lacks: that dir is set aside
+        (copied to `.conflicts/`, restored to the remote's version, logged) and listed in self.kept_out
+        ({path, rule, kept, copy}) for the pull's `conflicts`. The owner is read from the working tree, so a claim
+        or take-over that has just written `owner` passes."""
         self.git("add", "-A")
+        theirs = self.origin(self.trunk())
+        if not theirs:
+            return
+        dirs = {self.home(p) for p in self.out("diff", "--cached", "--name-only", theirs).splitlines()}
+        me = None
+        for rel in sorted(d for d, is_task in dirs if is_task):
+            owner = self.owner(rel, theirs)
+            if not owner:
+                continue
+            me = me or self.me()  # only now: a sync touching no owned dir needs no user.email
+            if owner != me:
+                rule = f"owned by {label(owner)}: not published"
+                kept = self.set_aside(rel, rule)
+                if kept:
+                    self.kept_out.append({"path": rel, "rule": rule, "kept": "remote",
+                                          "copy": str(kept.relative_to(self.dir))})
 
     def commit_pending(self, what):
         """Commit staged changes as `sync: <owner>@<host> <what>`; False when there was nothing to commit."""
@@ -89,6 +290,11 @@ class GitBackend(Backend):
         proc = self.git("fetch", "-q", "origin", network=True, check=False)
         if proc.returncode:
             raise TeamOffline(f"team: cannot reach the team remote: {proc.stderr.strip()}")
+        (self.dir / SYNCED).touch()
+
+    def synced_at(self):
+        path = self.dir / SYNCED
+        return path.stat().st_mtime if path.exists() else None
 
     def pull(self, what="checkpoint"):
         self.identity()  # fail before anything is committed or run
@@ -96,25 +302,29 @@ class GitBackend(Backend):
             self.git("rebase", "--abort")  # left by a sync that was killed; runs under task_lock
         trunk = self.trunk()
         self.on_trunk(trunk)
+        self.kept_out = []
         self.commit_pending(what)
+        kept_out = self.kept_out
         self.fetch()
         theirs, mine = self.origin(trunk), self.head()
-        self.last_pull = {"pulled": 0, "changed": []}
+        self.last_pull = {"pulled": 0, "changed": [], "conflicts": list(kept_out)}
         if not theirs or theirs == mine:
             return self.last_pull
         span = [theirs, "--not", mine] if mine else [theirs]
         files = self.out("log", "--format=", "--name-only", *span).split()
         changed = {"notes" if f.startswith("notes/") else "/".join(f.split("/")[:2])
                    for f in files if f.startswith("notes/") or (f.startswith("tasks/") and f.count("/") >= 2)}
-        self.last_pull = {"pulled": int(self.out("rev-list", "--count", *span)), "changed": sorted(changed)}
+        self.last_pull = {"pulled": int(self.out("rev-list", "--count", *span)), "changed": sorted(changed),
+                          "conflicts": list(kept_out)}
         if not mine:
             self.git("checkout", "-q", "-B", trunk, f"refs/remotes/origin/{trunk}")
         elif not self.ok("rebase", "-q", f"refs/remotes/origin/{trunk}"):
-            paths = self.out("diff", "--name-only", "--diff-filter=U").split()
-            self.git("rebase", "--abort")
-            raise TeamConflict(f"team: your local changes conflict with the remote in {', '.join(paths) or '?'}; "
-                               f"nothing lost: your local commits are kept unchanged (conflict repair comes with "
-                               f"`tasks.py sync --resolve`, ADR 0031)", paths)
+            self.last_pull["conflicts"] += self.resolve_rebase()
+        for rel in changed:  # git carries no empty dir: give the task dirs that came in their subdirs
+            d = self.dir / rel
+            if rel.startswith("tasks/") and TASK_DIR_RE.match(d.name) and d.is_dir():
+                for sub in SUBDIRS:
+                    (d / sub).mkdir(exist_ok=True)
         return self.last_pull
 
     def publish(self, what):

@@ -20,8 +20,9 @@ Row fields:
   layers    space-separated layers that block it ("" for allow rows)
   fixed_by  task whose L1 fix is still pending (the row runs as a strict xfail); None = L1 behaves as the row says
 
-The other guards (tmp, tooling, worktree, env) have one table each, of GuardRow: TMP_GUARD_ROWS (TMP..),
-TOOLING_GUARD_ROWS (TOOL..), WORKTREE_GUARD_ROWS (WT..), ENV_GUARD_ROWS (ENV..) and ENV_MODE_ROWS (ENVM..). A GuardRow
+The other guards (tmp, tooling, worktree, owner, env) have one table each, of GuardRow: TMP_GUARD_ROWS (TMP..),
+TOOLING_GUARD_ROWS (TOOL..), WORKTREE_GUARD_ROWS (WT..), OWNER_GUARD_ROWS (OWN..), ENV_GUARD_ROWS (ENV..) and
+ENV_MODE_ROWS (ENVM..). A GuardRow
 is a hook event plus the decision:
   tool, input  the event's tool_name and tool_input; "PROJECT" in a value stands for the project root
   expect       "block" | "allow"
@@ -749,6 +750,31 @@ WORKTREE_GUARD_ROWS = [
     GuardRow("WT24", "Bash", {"command": "echo x > svc-api/app.py"}, "allow", note="limit: Bash writes"),
     GuardRow("WT25", "Write", {"file_path": "PROJECT/worktrees/svc-api-2/x.py"}, "allow",
              note="limit: a write into another task's slot"),
+]
+
+# owner guard (ADR 0031, task 0262). Fixture (test_owner_guard.py): machine B (b@x) of a team project whose remote
+# holds tasks/0001_theirs (owner a@x), tasks/0002_mine (owner b@x) and tasks/0003_open (no owner).
+OWNER_GUARD_ROWS = [
+    GuardRow("OWN01", "Edit", {"file_path": "PROJECT/tasks/0001_theirs/memo.md"}, "block"),
+    GuardRow("OWN02", "Write", {"file_path": "tasks/0001_theirs/new.md"}, "block", note="relative to the event cwd"),
+    GuardRow("OWN03", "Edit", {"file_path": "PROJECT/team/tasks/0001_theirs/task.json"}, "block",
+             note="the real path in the team clone"),
+    GuardRow("OWN04", "Write", {"file_path": "memo.md"}, "block", cwd="tasks/0001_theirs"),
+    GuardRow("OWN05", "Edit", {"file_path": "PROJECT/tasks/0002_mine/../0001_theirs/memo.md"}, "block",
+             note="bypass: .. out of an own dir"),
+    GuardRow("OWN06", "MultiEdit", {"file_path": "PROJECT/tasks/0001_theirs/memo.md"}, "block"),
+    GuardRow("OWN07", "NotebookEdit", {"notebook_path": "PROJECT/tasks/0001_theirs/n.ipynb"}, "block"),
+    GuardRow("OWN08", "Write", {"file_path": "PROJECT/tasks/0001_theirs/tmp/x.txt"}, "block",
+             note="the whole dir, tmp/ too"),
+    GuardRow("OWN09", "Edit", {"file_path": "PROJECT/tasks/0002_mine/memo.md"}, "allow", note="own task"),
+    GuardRow("OWN10", "Edit", {"file_path": "PROJECT/tasks/0003_open/memo.md"}, "allow", note="no owner"),
+    GuardRow("OWN11", "Write", {"file_path": "PROJECT/tasks/0004_new/memo.md"}, "allow", note="no task.json"),
+    GuardRow("OWN12", "Write", {"file_path": "PROJECT/tasks/0001_theirs2/x.md"}, "allow", note="a sibling dir name"),
+    GuardRow("OWN13", "Write", {"file_path": "PROJECT/notes/x.md"}, "allow"),
+    GuardRow("OWN14", "Write", {"file_path": "PROJECT/tasks/STATUS.md"}, "allow"),
+    GuardRow("OWN15", "Read", {"file_path": "PROJECT/tasks/0001_theirs/memo.md"}, "allow"),
+    GuardRow("OWN16", "Bash", {"command": "echo x >> tasks/0001_theirs/memo.md"}, "allow",
+             note="limit: Bash writes (publish keeps them out of the remote)"),
 ]
 
 ENV_GUARD_ROWS = [

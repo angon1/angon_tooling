@@ -1,6 +1,6 @@
 """ADR 0031 (task #0259): every team sync runs through one adapter — publish as compare-and-swap, a transaction that
-re-runs its op on a rejected publish (at most 3 rounds), offline and conflicts reported, nothing lost. Two machines
-A and B share one bare remote on disk (tests/team_fixture.py)."""
+re-runs its op on a rejected publish (at most 3 rounds), offline reported, nothing lost (conflicts:
+test_team_conflicts.py). Two machines A and B share one bare remote on disk (tests/team_fixture.py)."""
 import json
 import platform
 import subprocess
@@ -90,22 +90,6 @@ def test_offline_transaction_never_runs_the_op(two_machines):
     assert ran == []
 
 
-def test_rebase_conflict_aborts_and_keeps_the_local_commit(two_machines):
-    t = two_machines
-    t.write("A", "notes/x.md", "base\n")
-    t.run("A", "sync")
-    t.run("B", "sync")
-    t.write("B", "notes/x.md", "from b\n")
-    t.run("B", "sync")
-    t.write("A", "notes/x.md", "from a\n")
-    proc = t.run("A", "sync", check=False)
-    assert proc.returncode == 1
-    assert "notes/x.md" in proc.stderr and "nothing lost" in proc.stderr
-    assert not (t.dir("A") / "team/.git/rebase-merge").exists()
-    assert (t.dir("A") / "notes/x.md").read_text() == "from a\n"
-    assert t.git("A", "log", "--format=%s", "-1").stdout.strip() == f"sync: a@{HOST} sync"
-
-
 def test_empty_remote_with_an_unborn_master_head_publishes_main(tmp_path):
     remote = bare(tmp_path, branch="master")
     t = Team(tmp_path, remote)
@@ -147,3 +131,36 @@ def test_a_network_timeout_is_offline(two_machines, monkeypatch):
     monkeypatch.setattr(team_git.subprocess, "run", slow)
     with pytest.raises(team.TeamOffline, match="no answer"):
         backend.fetch()
+
+
+def test_transaction_rollback_runs_after_each_undo(two_machines, monkeypatch):
+    t = two_machines
+    rolled, runs = [], []
+
+    def op():
+        runs.append(1)
+        t.write("B", f"notes/b{len(runs)}.md", "x\n")
+        return "ok"
+
+    assert team.transaction(t.backend("B"), op, "make b", rollback=lambda: rolled.append(1)) == ("ok", 1)
+    assert rolled == []
+    publish, fired = team_git.GitBackend.publish, []
+
+    def racing_publish(self, what):
+        if not fired:
+            fired.append(1)
+            t.write("A", "notes/a.md", "a\n")
+            t.run("A", "sync")
+        return publish(self, what)
+
+    monkeypatch.setattr(team_git.GitBackend, "publish", racing_publish)
+    assert team.transaction(t.backend("B"), op, "make b", rollback=lambda: rolled.append(1)) == ("ok", 2)
+    assert rolled == [1]
+
+    def offline_publish(self, what):
+        raise team.TeamOffline("team: cannot reach the team remote: test")
+
+    monkeypatch.setattr(team_git.GitBackend, "publish", offline_publish)
+    with pytest.raises(team.TeamOffline):
+        team.transaction(t.backend("B"), op, "make b", rollback=lambda: rolled.append(1))
+    assert rolled == [1, 1]

@@ -23,9 +23,11 @@ What is where on one page, and how to add a component or a stack: [developer.md]
 - `angon/` — the library (ADR 0010): importable stdlib-only Python, new code goes here; `python3 -m angon`
   (`cli.py`). Render copies it whole to `.claude/angon/lib/angon/` in every instance. `angon/tasks/` is the task
   logic (`store`, `graph`, `mapfile`, `ops`, `gate` (the close gate, ADR 0017), `reports` (subagent report capture and its format gate, ADR 0018, 0020), `stats`, `cleanup`, `roadmap` + `roadmap_render`, `cli` (the
-  `tasks.py` and `roadmap.py` commands), `fresh_main`, `prchecks`). Since task #0129 the library holds the logic of
-  every instance script and hook (ADR 0010 step 1): `guards/` (`tooling`, `tmp`, `env`, `git`, `worktree`: the
-  PreToolUse guards, and `shell`: the shlex splitting shared by env, tmp and tooling; each guard imports only its own
+  `tasks.py` and `roadmap.py` commands), `fresh_main`, `prchecks`, and the shared task layer of ADR 0031: `team` (the sync
+  adapter interface and the transaction), `team_git` (the git backend), `team_merge` (task.json field rules of the
+  merge driver), `team_setup` (`tasks.py team init|join`); `angon/render/team.py` clones and checks the team repo). Since task #0129 the library holds the logic of
+  every instance script and hook (ADR 0010 step 1): `guards/` (`tooling`, `tmp`, `env`, `git`, `worktree`, `owner`:
+  the PreToolUse guards, and `shell`: the shlex splitting shared by env, tmp and tooling; each guard imports only its own
   module plus `shell`, so a tool call pays for one or two small imports), `status` (SessionStart),
   `context` (context monitor), `usage_guard`, `patterns` (PostToolUse pattern counter, ADR 0025), `hud` (also the statusLine entry), `overlay` (the `angon_local/`
   digest), `env/envrun`, `db/` (`mcp`: dbmcp, `dbmap`), `maps/code_index`. The repo root must come first on
@@ -45,7 +47,9 @@ What is where on one page, and how to add a component or a stack: [developer.md]
   path `.claude/angon/bin|hooks/<file>`.
   `state` lists the runtime files the component's code writes under `.claude/angon/state/`; render deletes every
   file there that no enabled component declares, and per-session files after 7 days (ADR 0022). Rendered text may
-  hold `{{#<component>}}…{{/<component>}}` sections, kept only when that component is enabled.
+  hold `{{#<component>}}…{{/<component>}}` sections, kept only when that component is enabled; `{{#team}}…{{/team}}`
+  is kept only with the `team` config key (`CONFIG_SECTIONS` in `angon/render/context.py`, the ADR 0022 rule applied
+  to a config key).
 - `packages.json` and `angon/packages.py` — packages (named groups of components) and presets (named groups of
   packages), validated on every render (ADR 0021). The config's `packages` and `components` resolve to a set of
   components (`angon/render/overlay.py` adds `requires` and orders it canonically: `core`, `packages.json` order,

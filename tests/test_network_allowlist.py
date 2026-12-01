@@ -18,6 +18,8 @@ PROGRAMS = {
     "contracts/check.py": {"git", "<user>"}, "db/mcp.py": {"<user>"}, "env/envrun.py": {"git", "<user>"},
     "guards/env.py": {"git"}, "guards/git.py": {"git"}, "hud.py": {"git"}, "maps/code_index.py": {"git"},
     "prs.py": {"gh", "python"}, "render/commands.py": {"git", "python"}, "render/githooks.py": {"git"},
+    # the team remote (ADR 0028 exception a, README Network): render/team.py clones it (render, tasks.py team init and
+    # join, task #0266), tasks/team_git.py fetches and pushes it (sync points, transactions)
     "render/team.py": {"git"},
     "status.py": {"git", "claude"}, "tasks/fresh_main.py": {"git"}, "tasks/gate.py": {"git"},
     "tasks/prchecks.py": {"gh"}, "tasks/team_git.py": {"git"}, "tasks/reports.py": {"git"}, "upgrade.py": {"git", "python"},

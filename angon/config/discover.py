@@ -430,6 +430,9 @@ def scan_repos(project_dir, stacks, deep=False):
     for d in sorted(p for p in project_dir.iterdir() if p.is_dir() and not p.name.startswith(".")):
         if d.resolve() == TOOLING_ROOT.resolve() or (d.name in NON_REPO_DIRS and not (d / ".git").exists()):
             continue
+        if "merge=angon-task" in ((d / ".gitattributes").read_text(errors="ignore")
+                                  if (d / ".gitattributes").is_file() else ""):
+            continue  # the team repo of the shared task layer (ADR 0031), not a code repo
         if (d / ".git").exists():
             stack = detect_stack(d)
             is_empty = not any(p for p in d.iterdir() if p.name != ".git")

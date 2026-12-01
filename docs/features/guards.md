@@ -1,7 +1,8 @@
 # guards
 
 ## Purpose
-The PreToolUse guard hooks (`tooling_guard.py` in core, `env_guard.py`, `git_guard.py`, `worktree_guard.py`, `tmp_guard.py`) block an
+The PreToolUse guard hooks (`tooling_guard.py` in core, `env_guard.py`, `git_guard.py`, `worktree_guard.py`,
+`owner_guard.py` in tasks (with `team` only), `tmp_guard.py`) block an
 agent's tool call by exiting 2. Claude Code treats any other non-zero exit as non-blocking, so a guard that crashes
 would let the call through; this capability makes every guard fail closed. The rules of each guard live in its own
 file ([env-guard.md](env-guard.md), [git-guard.md](git-guard.md)); tmp-guard and tooling-guard are below.
@@ -19,6 +20,24 @@ Refs: task #0110
 - **WHEN** a guard gets input it crashes on (e.g. a JSON value that is not an event object)
 - **THEN** it exits 2 and prints `<guard>: crashed (<ExcType>: <message>) — blocked to be safe`, plus the hint to
   run the command yourself with `! <command>` if it is fine
+
+### Requirement: Edit/Write into another owner's task dir blocked
+With the `tasks` component and the `team` key (ADR 0031), render SHALL register the PreToolUse hook `owner_guard.py`
+(matcher `Edit|Write|MultiEdit|NotebookEdit`); without `team` it is not registered. The hook SHALL block (exit 2) an
+edit whose path lies in a task dir whose task.json `owner` is another developer (not the `git config user.email` of the
+team clone): the path resolves against the event cwd, `..` is normalised and symlinks are followed, so `tasks/<dir>/`
+and `team/tasks/<dir>/` match alike; the whole dir counts, `tmp/` too. The message SHALL name the owner and
+`tasks.py claim <id> --take-over --reason "..."`. The developer's own task dirs, unowned task dirs and paths outside a
+task dir pass. Documented limits (ADR 0004): Bash writes (publish keeps them out of the remote: tasks.md "sync loses
+no data") and an `owner` field changed by hand. Variant table: `OWNER_GUARD_ROWS` (OWN01-OWN16) in
+`tests/guard_variants.py`.
+Refs: ADR 0031 · task #0262
+
+#### Scenario: edit in another owner's task dir
+- **GIVEN** a team project on machine B and task 0001 owned by `a@x`
+- **WHEN** an agent on B edits `tasks/0001_x/memo.md`, relative or absolute, or through `team/tasks/0001_x/`
+- **THEN** the edit is blocked and the message names owner `a` and `--take-over`; an edit of B's own task or of an
+  unowned task passes
 
 ### Requirement: tmp-guard matches a system temp path only where a command can use it
 tmp-guard SHALL block a Bash command only when a system temp root (`/tmp`, `/var/tmp`, the `TMPDIR` value) starts

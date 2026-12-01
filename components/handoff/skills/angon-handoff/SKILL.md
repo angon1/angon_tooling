@@ -54,6 +54,10 @@ Branch, PR and CI state come only from that `pr-state` output, never from memory
 
 ## 4. Cleanup
 Run the cleanup of "Keep project_dir clean" in .claude/rules/angon-tasks.md; record the removals in the memo.
+{{#team}}
+Then run `python3 .claude/angon/bin/tasks.py sync`: it publishes the memo and the handoff to the team. Exit 3 is
+offline: nothing is lost, the next sync publishes them; say so in the switch message.
+{{/team}}
 
 ## 5. Give the user the switch instructions
 Print a short message in the user's language:

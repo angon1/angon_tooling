@@ -186,6 +186,52 @@ dependencies are refused. A dependency squash-merged into the base still counts 
 exists (delete the merged branch), and a merge done only on GitHub counts after the next fetch: run `make
 fresh-main` before starting a dependent task.
 
+## Working as a team
+By default `tasks/` and `notes/` are private to one machine. The `team` key shares them through a separate git repo
+(ADR 0031), one more private repo on the host you already use:
+```json
+"team": {"backend": "git", "remote": "git@github.com:acme/shop-tasks.git", "path": "team"}
+```
+Render clones it to `team/` and links `tasks/` and `notes/` into it. Machine-local files never leave your machine:
+`tasks_map.json`, the status page, `.lock`, `.ids/`, each task's `tmp/`, `notes/scratch/`, `notes/angon_feedback*.md`.
+
+Setup:
+- **First developer** (has tasks already): create the empty remote, add `team` with apply-config, then
+  `python3 .claude/angon/bin/tasks.py team init` (`--email you@x` sets your owner id in the clone; without it your
+  `git config user.email` is used). It moves `tasks/` and `notes/` into the team repo, links them, sets you as
+  `owner` of your in-progress and blocked tasks and publishes all of it. Run it with no other Claude session working,
+  then render (`/angon-init --regenerate`). An instance rendered before this tooling version has no `team` command:
+  render once without `team` first.
+- **Everyone else**: the setup script (`/angon-get-setup-script`) clones the team repo with the code repos and its
+  guide names the owner id step; the first render links `tasks/` and `notes/`. In an existing project_dir run
+  `tasks.py team join [--email you@x]`, then render. It refuses while your `tasks/` holds task dirs (only one
+  developer brings tasks in) and while `tasks/` or `notes/` hold anything the team repo does not ignore (a private
+  note never becomes shared by accident).
+
+Day to day:
+- Only `tasks.py` runs git in `team/` (the git guard blocks agents there). It syncs at the sync points: starting a
+  task (a claim) and `new` force a sync and fail loudly offline; session start and handoff pull and publish, `next`
+  pulls, close publishes (offline the close stands and publishes later). Each sync is one fetch and one push, at
+  most 30 s each; `tasks.py sync` runs one on demand.
+- A started task gets `owner` (your `user.email`). `tasks.py release <id>` gives it up; `tasks.py claim <id>
+  --take-over --reason "..."` takes over the task of someone who is away (logged in its memo).
+- Only the owner writes a task dir: `tasks.py` refuses, the `owner_guard.py` hook blocks Edit/Write into it, and a
+  publish never sends a change to it.
+- `/angon-next` never holds your work for another developer's task: it lists theirs under `also_in_progress` and
+  warns of `overlaps` (a shared repo or touched path).
+- Nothing is lost in a conflict: the losing version goes to `<dir>/.conflicts/<UTC>-<host>/` with a line in
+  `tasks/conflicts.log`; what needs a person sets `conflict: true` on the task (shown in the session status) until
+  `tasks.py sync --resolve <id|notes>`. `tasks.py sync --repair` restores the clone's local state.
+
+Limits:
+- Bash writes into another owner's task dir pass the guard; the next sync restores the dir and keeps a copy in
+  `.conflicts/`. Nothing cleans up `.conflicts/` copies yet: delete them by hand once read.
+- The same owner on two machines is not protected by ownership; the merge rules and the conflict flag cover it.
+- A session that starts while another session runs a claim or create waits for its lock.
+- The merge driver path in `team/.git/config` is absolute: after moving project_dir, render again.
+- Removing `team` from the config keeps the `tasks/` and `notes/` links into `team/`: move the content back by hand.
+- Two developers running `team init` at the same time is not supported: one developer runs it.
+
 ## Claude files inside your repos
 Claude Code runs from project_dir, so a repo's own Claude files are nested ones. Probed on Claude Code
 2.1.302-2.1.332:
@@ -344,9 +390,9 @@ file. Its outbound calls all go to services you configured, with your own creden
 | `git fetch --prune` | `angon-get-fresh-main.sh` (`make fresh-main`) | your remote |
 | `gh pr list` | in the background, for the HUD and the session status | GitHub, read-only |
 | `gh pr view` | `tasks.py pr-state`, `prchecks` | GitHub, read-only |
-| `git ls-remote`, `git clone` | the setup script `setup_<project>.sh` | the remotes in your config |
-| `git clone` | render with `team`, once, when the team repo is not cloned yet | your team remote (`team.remote`) |
-| `git fetch`, `git push` | `tasks.py sync`, and with `team` the claim and create transactions | your team remote (`team.remote`) |
+| `git ls-remote`, `git clone` | the setup script `setup_<project>.sh` | the remotes in your config (with `team`, also `team.remote`) |
+| `git clone` | render with `team`, `tasks.py team init` or `join`, once, when the team repo is not cloned yet | your team remote (`team.remote`) |
+| `git fetch`, `git push` | `tasks.py sync`, `team init` / `join`, and with `team` the sync points (session start, `next`, close, handoff) and the claim and create transactions | your team remote (`team.remote`) |
 | `gh release download`, else `curl` | a setup script made from a release archive | the angon_tooling release |
 | TCP connect, DNS lookup | component `db`: is the database port open | your database (from your env) |
 | `curl` health probe | `make status` (component `ops`) | your local services |

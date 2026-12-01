@@ -8,6 +8,8 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                [--status planned|idea] [--parent 0001] [--depends-on 0002,0003] [--source materials]
                [--external-ref PROJ-12 | --ticket 3241] [--insert-before 0012] [--contract items] [--contract-ref items=0007|base]
                [--model sonnet|opus|haiku] [--materials <folder>]
+           (with `team`, ADR 0031: new and new-batch are a create transaction — pull, allocate the ids, publish; a
+            lost race re-runs it, offline it exits 1 and creates nothing; new in progress sets owner)
            (--insert-before: the new task takes 0012's place in the chain — it inherits 0012's depends_on
             unless given, and 0012 then depends on the new task instead of the dependencies it carries;
             e.g. a milestone inserted into a roadmap;
@@ -34,7 +36,8 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
             start_point {git root: ref} when a done dependency's branch on that root is not merged into the
             base (ADR 0029 decision 11): create the task branch from it; diverging unmerged dependencies: exit 1;
             --contract / --contract-ref replace the key ('' removes it); a frozen contract hash cannot be removed;
-            --repos/--branch that would leave a recorded worktree slot behind are refused: worktree remove first)
+            --repos/--branch that would leave a recorded worktree slot behind are refused: worktree remove first;
+            with the `team` key --status in_progress is a claim: see claim)
   tasks.py test 0002 [--repo api] [--check test|lint|<close_check>]
            runs the repo's configured commands verbatim (default test and lint of every task repo) and records each
            run in task.json (test_runs: repo, check, cmd, head_sha, tree of the working tree, ok, at, env:
@@ -53,7 +56,9 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
            a check by name (test-paths, spec, report, generate, codegen, a close_check; never test, lint or
            uncommitted; stored in close_skipped, listed as `skipped`). Green: a contract task freezes its contracts, the task is done (closed, after_close as
            above), the contracts state file is rewritten; the task's worktree slots are removed first (never
-           --force: a dirty slot refuses close, nothing written; branch kept; `worktree_removed`, ADR 0029)
+           --force: a dirty slot refuses close, nothing written; branch kept; `worktree_removed`, ADR 0029);
+           with `team` close then syncs (pull and publish, ADR 0031): `published`; offline the close stands with
+           published: false, `unpublished` and `message`, and the next sync publishes it
   tasks.py commit-gate <repo dir>
            run by the git pre-commit hook (ADR 0019): exit 1 with the reason on stderr when the open task of the
            repo's current branch has no green test (and lint) record at the tree being committed (`git write-tree`);
@@ -96,9 +101,41 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                                   (fetch, rebase onto the trunk), push, rebuild the derived files; a push rejected
                                   because the remote moved pulls and retries (3 rounds); prints {synced, pulled,
                                   changed, published, rounds}; offline: exit 3 with {synced: false, offline: true,
-                                  unpublished}, the changes stay committed locally (nothing lost); a conflict with
-                                  the remote: exit 1 naming the paths, local commits kept; without `team`: exit 1
-Writers (new, new-batch, update, test, close, worktree, sync) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
+                                  unpublished}, the changes stay committed locally (nothing lost); conflicts with
+                                  the remote are resolved and listed under `conflicts` (task #0263): task.json merged
+                                  field by field (lists union, furthest status, `updated` the later, `owner` the
+                                  remote's, other fields yours when you own the task, else the remote's; `done` vs
+                                  `abandoned` keeps the remote's and flags), any other file changed on both sides
+                                  keeps the remote's version and copies yours to <dir>/.conflicts/<UTC>-<host>/,
+                                  deleted vs changed keeps the changed one; those set task.json `conflict: true`
+                                  (notes: the presence of notes/.conflicts/), every dropped value is a line in
+                                  tasks/conflicts.log; without `team`: exit 1
+  tasks.py sync --resolve 0002|notes
+                                  clear task 0002's `conflict` flag (a transaction, its owner or anyone for an
+                                  unowned task) and delete its .conflicts/ once published; `notes` deletes
+                                  notes/.conflicts/; no flag: exit 1
+  tasks.py sync --repair          restore the team clone's local state (a stopped rebase, the merge driver
+                                  registration, task subdirs, a task with committed conflict markers flagged), then
+                                  sync; prints `repaired` (empty when nothing needed it; a second run changes nothing)
+  tasks.py merge-driver O A B P   the task.json merge driver git runs during a sync (render registers it)
+  tasks.py claim 0002 [--take-over --reason "..."]
+                                  with `team` (ADR 0031), the same as `update 0002 --status in_progress`, which is a
+                                  claim there: a transaction that pulls, checks the task has no owner or is yours,
+                                  sets owner (your team clone's git user.email), status and planned ancestors, and
+                                  publishes; another owner: exit 1 `claimed by <owner>`, your local changes to the task
+                                  dir kept under <task dir>/.conflicts/<UTC>-<host>/ and the dir restored; offline:
+                                  exit 1, nothing changed; --take-over claims another owner's task, the reason goes to
+                                  the memo's Progress log; without `team`: exit 1
+  tasks.py release 0002           with `team`, its owner only (a transaction): removes owner, in_progress returns to
+                                  planned; refused for a finished task and while a worktree slot is recorded
+  tasks.py team init [--email E]  with `team` (ADR 0031): the first developer moves the local tasks/ and notes/ into
+                                  the team repo (cloned if missing), links them, sets owner on the in-progress and
+                                  blocked tasks and publishes; refused when the remote already holds tasks or no
+                                  user.email is known (--email sets it in the team clone); offline: exit 3, the next
+                                  sync publishes. Then render.
+  tasks.py team join [--email E]  with `team`: clone the team repo and link tasks/ and notes/ into it; refused while
+                                  tasks/ holds task dirs or any other entry the team repo does not ignore. Then render.
+Writers (new, new-batch, update, test, close, worktree, sync, claim, release) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
   tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done and that
                                   can start now, plus every ready task with a one-line reason (ready), the ready
                                   tasks that can start together (parallel: no repo of an in_progress task, no
@@ -106,7 +143,10 @@ Writers (new, new-batch, update, test, close, worktree, sync) hold an exclusive 
                                   (held: {id: reason}), what the rest wait on (waiting),
                                   ready milestones that have no tasks yet (needs_planning), and unfinished tasks
                                   with an abandoned or missing dependency (replan: remove or repoint it); an
-                                  empty queue (none of these; ideas aside) adds message "backlog done, ..."
+                                  empty queue (none of these; ideas aside) adds message "backlog done, ..."; with
+                                  team, it pulls first (non-fatal: offline adds stale_since, the last sync, and
+                                  sync_error), only my or unowned tasks hold, plus other owners' in-progress tasks
+                                  (also_in_progress) and warnings (overlaps: shared repo, touched path)
 Planning hierarchy (all in tasks/): roadmap -> milestone -> tasks (blueprint, angon-plan-tasks --roadmap), or
 story/feature parent -> tasks (one big story). roadmap/milestone are plan containers, never "next".
   tasks.py build-map             tasks/tasks_map.json + the human-readable status page (layout.status_page,
@@ -133,7 +173,7 @@ from angon import patterns, prs
 from angon.tasks import cleanup, gate, ops, roadmap, stats, team, worktree
 from angon.tasks.mapfile import ROADMAP_HTML, build_map, write_roadmap_html
 from angon.tasks.roadmap_render import render_md, render_text, terminal_width
-from angon.tasks.store import NEW_STATUSES, SOURCES, STATUSES, TaskError, read_meta, task_dirs
+from angon.tasks.store import NEW_STATUSES, SOURCES, STATUSES, TaskError, read_meta, task_dirs, task_lock
 
 
 def dump(data):
@@ -225,8 +265,29 @@ def run(args, tasks_root, project_dir):
         else:
             for line in cleanup.delete_candidates(tasks_root, project_dir, args.delete):
                 print(line)
+    elif args.cmd == "claim":
+        if args.take_over and not args.reason:
+            raise TaskError("--take-over needs --reason (it goes to the task's memo)")
+        dump(ops.claim_task(tasks_root, project_dir, args.task, take_over=args.reason if args.take_over else None))
+    elif args.cmd == "release":
+        dump(ops.release_task(tasks_root, project_dir, args.task))
     elif args.cmd == "sync":
-        sync(tasks_root, project_dir)
+        if args.resolve:
+            dump(ops.resolve_task(tasks_root, project_dir, args.resolve))
+        else:
+            sync(tasks_root, project_dir, repair=args.repair)
+    elif args.cmd == "merge-driver":
+        from angon.tasks.team_git import merge_driver
+        sys.exit(merge_driver(args.base, args.ours, args.theirs, args.path))
+    elif args.cmd == "team":
+        from angon.tasks import team_setup
+        out = (team_setup.init if args.action == "init" else team_setup.join)(project_dir, email=args.email)
+        if out["synced"]:
+            dump(out)
+            return
+        dump({**out, "message": f"team offline: nothing lost, {out['unpublished']} local commit(s) are published on "
+                                "the next sync"})
+        sys.exit(3)
     elif args.cmd == "build-map":
         tasks_root.mkdir(exist_ok=True)
         missing = build_map(tasks_root, project_dir)
@@ -234,20 +295,22 @@ def run(args, tasks_root, project_dir):
               (f" ({len(missing)} without task.json: {', '.join(missing)})" if missing else ""))
 
 
-def sync(tasks_root, project_dir):
-    """tasks.py sync: one pull and publish of the team repo, then the derived files; offline exits 3, nothing lost."""
+def sync(tasks_root, project_dir, repair=False):
+    """tasks.py sync: one pull and publish of the team repo, then the derived files; offline exits 3, nothing lost.
+    repair: first restore the clone's local state (Backend.repair), listed under `repaired`."""
     backend = team.backend_for(project_dir)
     if backend is None:
         raise TaskError("sync needs the team config key (ADR 0031); this project keeps tasks/ on this machine only")
-    try:
-        published, rounds = team.transaction(backend, backend.unpublished, "sync")
-    except team.TeamOffline as exc:
-        n = backend.unpublished()
-        dump({"synced": False, "offline": True, "unpublished": n, "error": str(exc),
-              "message": f"team offline: nothing lost, {n} local commit(s) are published on the next sync"})
+    repaired = {}
+    if repair:
+        with task_lock(tasks_root):
+            repaired = {"repaired": backend.repair()}
+    out = ops.sync_team(tasks_root, project_dir, "sync", backend=backend)
+    if not out["synced"]:
+        dump({**repaired, **out, "message": f"team offline: nothing lost, {out['unpublished']} local commit(s) are "
+                                            "published on the next sync"})
         sys.exit(3)
-    build_map(tasks_root, project_dir)
-    dump({"synced": True, **backend.last_pull, "published": published, "rounds": rounds})
+    dump({**repaired, **out})
 
 
 def tasks_main(argv=None, project_dir=None):
@@ -326,7 +389,21 @@ def tasks_main(argv=None, project_dir=None):
     b.add_argument("file", help="plan JSON (see the module docstring)")
     x = sub.add_parser("next")
     x.add_argument("--parent", help="only children of this task")
-    sub.add_parser("sync")
+    sy = sub.add_parser("sync")
+    sy.add_argument("--resolve", metavar="ID|notes", help="clear a task's conflict flag (or notes/.conflicts/)")
+    sy.add_argument("--repair", action="store_true", help="restore the team clone's local state, then sync")
+    md = sub.add_parser("merge-driver")
+    for name in ("base", "ours", "theirs", "path"):
+        md.add_argument(name)
+    cm = sub.add_parser("claim")
+    cm.add_argument("task", help="task id (e.g. 0002 or 2)")
+    cm.add_argument("--take-over", action="store_true", help="claim a task another developer owns (needs --reason)")
+    cm.add_argument("--reason", help="why the task is taken over (logged in its memo)")
+    rl = sub.add_parser("release")
+    rl.add_argument("task", help="task id (e.g. 0002 or 2)")
+    tm = sub.add_parser("team")
+    tm.add_argument("action", choices=("init", "join"))
+    tm.add_argument("--email", help="your owner id: set as user.email in the team clone")
     sub.add_parser("build-map")
     st = sub.add_parser("stats")
     st.add_argument("--as-of", help="date (end of that day) or datetime; default now")

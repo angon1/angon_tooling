@@ -1,8 +1,13 @@
 """The sync adapter of the shared task layer (ADR 0031): one Backend interface, the transaction that every team
 sync point runs through, and the backend of a project. Solo projects (no `team` key) never reach this module."""
+import json
+import platform
+from datetime import datetime, timezone
+
 from angon.tasks.store import TaskError, load_config, task_lock
 
 ROUNDS = 3  # a transaction re-runs its op at most this many times on a rejected publish
+CONFLICTS_LOG = "conflicts.log"  # tasks/conflicts.log: one line per value or file version a sync dropped (local only)
 
 
 class TeamError(TaskError):
@@ -14,7 +19,8 @@ class TeamOffline(TeamError):
 
 
 class TeamConflict(TeamError):
-    """Pulling hit a conflict; the local commits are kept unchanged. paths: the conflicting files."""
+    """Pulling stopped in a state the conflict rules do not cover; the local commits are kept unchanged.
+    paths: the files involved."""
 
     def __init__(self, message, paths):
         super().__init__(message)
@@ -31,8 +37,10 @@ class Backend:
     tasks_root = None
 
     def pull(self, what="checkpoint"):
-        """Commit pending local changes (`what` names that commit), bring the remote's changes in.
-        Returns {"pulled": n incoming commits, "changed": [top-level task dirs / "notes"]}."""
+        """Commit pending local changes (`what` names that commit), bring the remote's changes in; conflicts are
+        resolved by the rules of ADR 0031 decision 8 (nothing lost, `conflict` flag, tasks/conflicts.log).
+        Returns {"pulled": n incoming commits, "changed": [top-level task dirs / "notes"],
+        "conflicts": [{path, rule, kept, copy}]}."""
         raise NotImplementedError
 
     def publish(self, what):
@@ -51,16 +59,85 @@ class Backend:
         """Number of local commits the remote does not have."""
         raise NotImplementedError
 
+    def me(self):
+        """The current developer's owner id (task.json `owner`); TeamError when it is not set."""
+        raise NotImplementedError
+
+    def synced_at(self):
+        """Time (epoch seconds) of the last pull that reached the remote, None before the first one."""
+        raise NotImplementedError
+
+    def set_aside(self, rel, rule=None):
+        """Copy the local versions of the files under `rel` (a path in the team repo) that the remote lacks to
+        `rel/.conflicts/<UTC time>-<host>/` and restore `rel` to the remote's version; log it in tasks/conflicts.log
+        under `rule` (default: `claimed by <owner>`, a lost claim). Returns that dir, or None when nothing differs."""
+        raise NotImplementedError
+
+    def repair(self):
+        """Restore the local state of the team clone (a stopped rebase, the merge driver registration, task subdirs,
+        committed conflict markers flagged); returns what was fixed, [] when nothing needed it."""
+        raise NotImplementedError
+
     def claim(self, task_id, op):
-        """Claim a task: by default a transaction running `op` (which sets the owner, task #0260)."""
+        """Claim a task: by default a transaction running `op` (ops.claim_task: check and set the owner)."""
         return transaction(self, op, f"claim {task_id}")
 
 
-def transaction(backend, op, what, rounds=ROUNDS):
+def label(owner):
+    """How an owner is shown: the local part of the e-mail."""
+    return owner.split("@")[0]
+
+
+def me(project_dir):
+    """The current developer's owner id (Backend.me, one `git config` call), or None in a solo project."""
+    backend = backend_for(project_dir)
+    return backend.me() if backend else None
+
+
+def other_owner(project_dir, meta):
+    """The task's owner when it is another developer than the current one (ADR 0031 decision 5), else None. A task
+    without an owner and a solo project (no `team` key) never reach git."""
+    owner = (meta or {}).get("owner")
+    if not owner:
+        return None
+    backend = backend_for(project_dir)
+    return owner if backend and owner != backend.me() else None
+
+
+def check_owner(project_dir, meta):
+    """TaskError when another developer owns the task: only its owner writes its task dir (ADR 0031)."""
+    owner = other_owner(project_dir, meta)
+    if owner:
+        tid = meta.get("id")
+        raise TaskError(f"task {tid} is owned by {label(owner)} ({owner}): only its owner writes its task dir "
+                        f"(ADR 0031); ask them, or take it over: tasks.py claim {tid} --take-over --reason \"...\"")
+
+
+def host():
+    """This machine's short name (the `<host>` of commits and `.conflicts/<UTC>-<host>/`)."""
+    return platform.node().split(".")[0]
+
+
+def stamp():
+    """The `<UTC>` of a `.conflicts/<UTC>-<host>/` dir."""
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def log_conflict(tasks_root, path, rule, kept, lost):
+    """Append one line to tasks/conflicts.log: what was decided for `path` and what was dropped (a value or the path
+    of the kept copy)."""
+    at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    shown = [v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) for v in (kept, lost)]
+    with open(tasks_root / CONFLICTS_LOG, "a") as f:
+        f.write(f"{at} {host()} {path}: {rule}; kept {shown[0]}, lost {shown[1]}\n")
+
+
+def transaction(backend, op, what, rounds=ROUNDS, rollback=None):
     """Pull, run `op()` on the fresh state, publish; on a rejected publish undo the op's commit and repeat, at most
     `rounds` times, then raise TeamRaceLost. Any failure leaves the op unapplied. Holds task_lock throughout, so `op`
     must not take it, and must be re-runnable (read the state anew on every call). Pending local changes are committed
-    by the pull under the same `what`. Returns (op result, rounds)."""
+    by the pull under the same `what`. rollback(): called right after every undo, before the next pull, to remove what
+    the op made that git does not track (new dirs, id reservations). Returns (op result, rounds)."""
     with task_lock(backend.tasks_root):
         for n in range(1, rounds + 1):
             backend.pull(what)
@@ -71,8 +148,12 @@ def transaction(backend, op, what, rounds=ROUNDS):
                     return result, n
             except TeamError:
                 backend.undo(mark)
+                if rollback:
+                    rollback()
                 raise
             backend.undo(mark)
+            if rollback:
+                rollback()
     raise TeamRaceLost(f"team: the remote moved {rounds} times during '{what}'; it was not applied — retry")
 
 

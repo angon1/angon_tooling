@@ -19,15 +19,16 @@ def bare(root, files=None, branch="main"):
 
 
 class Team:
-    """machines {"A": Project, "B": Project}, each rendered with `team` pointing at `remote`."""
+    """machines {"A": Project, "B": Project}, each rendered with `team` pointing at `remote` (and `repos`,
+    `components`: default core and tasks)."""
 
-    def __init__(self, root, remote=None):
+    def __init__(self, root, remote=None, repos=(), components=("core", "tasks")):
         self.root = root
         self.remote = remote or bare(root)
         self.machines = {}
         for name in ("A", "B"):
             p = Project(_mkdir(root / name))
-            p.config(components=["core", "tasks"], repos=[], team={"backend": "git", "remote": str(self.remote)})
+            p.config(components=list(components), repos=list(repos), team={"backend": "git", "remote": str(self.remote)})
             p.angon("render")
             run(["git", "-C", str(p.root / "team"), "config", "user.email", f"{name.lower()}@x"])
             run(["git", "-C", str(p.root / "team"), "config", "user.name", name])
@@ -39,6 +40,10 @@ class Team:
     def run(self, machine, *args, check=True):
         """tasks.py of that machine."""
         return run([sys.executable, str(self.dir(machine) / ".claude/angon/bin/tasks.py"), *args], check=check)
+
+    def hook(self, machine, name="session_status.py", event=None):
+        """A hook of that machine (default: the session status at startup); its stdout."""
+        return self.machines[machine].hook(name, event if event is not None else {"source": "startup"}).stdout
 
     def git(self, machine, *args, check=True):
         """git in that machine's team clone."""
@@ -76,3 +81,17 @@ class Team:
 def _mkdir(path):
     Path(path).mkdir(parents=True)
     return path
+
+
+def solo(root, name="S"):
+    """A rendered project without `team` (core, tasks) under root/<name>: the starting point of `tasks.py team init`
+    and `join` (task #0266)."""
+    p = Project(_mkdir(Path(root) / name))
+    p.config(components=["core", "tasks"], repos=[])
+    p.angon("render")
+    return p
+
+
+def add_team(p, remote):
+    """Put the `team` key into p's config (as apply-config would); no render."""
+    p.config(components=["core", "tasks"], repos=[], team={"backend": "git", "remote": str(remote)})

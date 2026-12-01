@@ -47,8 +47,8 @@ def test_render_clones_the_team_repo_and_links_tasks_and_notes(team_project):
     assert not (p.root / "docs").is_symlink()
     assert f"clone {p.remote} -> team/" in out and "@ tasks -> team/tasks (layout symlink)" in out
     assert p.read("team/.gitignore") == GITIGNORE and p.read("team/.gitattributes") == GITATTRIBUTES
-    merge = run(["git", "-C", str(p.root / "team"), "config", "--get-regexp", "^merge\\."], check=False)
-    assert merge.stdout == ""  # the driver comes with task #0263; until then git merges task.json as text
+    driver = run(["git", "-C", str(p.root / "team"), "config", "merge.angon-task.driver"]).stdout
+    assert str(p.root / ".claude/angon/bin/tasks.py") in driver and driver.strip().endswith("merge-driver %O %A %B %P")
     assert (p.root / "team/tasks/STATUS.md").exists()  # build-map wrote through the link
     claude = p.read("CLAUDE.md")
     assert ("tasks/                  → team/tasks/ — one dir per task + generated tasks_map.json (shared through "
@@ -58,6 +58,7 @@ def test_render_clones_the_team_repo_and_links_tasks_and_notes(team_project):
     run(["rm", "-rf", str(p.remote)])  # a re-render makes no network call
     again = p.angon("render").stdout
     assert "0 written/updated" in again and "clone" not in again
+    assert run(["git", "-C", str(p.root / "team"), "config", "merge.angon-task.driver"]).stdout == driver
 
 
 def test_render_clones_a_seeded_remote(project, tmp_path_factory):
@@ -65,6 +66,7 @@ def test_render_clones_a_seeded_remote(project, tmp_path_factory):
     project.config(components=["core", "tasks"], repos=[], team={"backend": "git", "remote": str(remote)})
     project.angon("render")
     assert project.read("tasks/0001_x/task.json") == "{}\n" and project.read("notes/a.md") == "a\n"
+    assert all((project.root / "tasks/0001_x" / sub).is_dir() for sub in ("scripts", "logs", "tmp"))  # task #0266
 
 
 def test_unreachable_remote_stops_render_and_creates_nothing(project, tmp_path):
@@ -81,6 +83,7 @@ def test_tasks_with_content_stops_render_before_the_clone(team_project):
     (p.root / "notes/mine.md").write_text("x")
     out = p.angon("render", check=False)
     assert out.returncode == 1 and "notes/ is a real dir with content" in out.stderr
+    assert "tasks.py team init" in out.stderr and "tasks.py team join" in out.stderr  # task #0266
     assert (p.root / "notes/mine.md").exists() and not (p.root / "team").exists()
 
 
@@ -122,3 +125,20 @@ def test_cleanup_status_and_fresh_main_leave_the_team_repo_alone(team_project):
     assert "Unlisted repo" not in p.hook("session_status.py", {}).stdout
     out = run([str(p.root / "angon-get-fresh-main.sh")], cwd=p.root, check=False)
     assert "team" not in out.stdout + out.stderr
+
+
+def test_team_section_is_kept_only_with_the_team_key():  # task #0265
+    from angon.render.context import resolve_sections
+    known = frozenset({"tasks", "team"})
+    text = "a\n{{#team}}\nteam only\n{{/team}}\nb\n"
+    assert resolve_sections(text, (frozenset({"tasks", "team"}), known), "t") == "a\nteam only\nb\n"
+    assert resolve_sections(text, (frozenset({"tasks"}), known), "t") == "a\nb\n"
+
+
+def test_team_render_carries_the_team_skill_text(team_project):  # task #0265
+    team_project.config(components=["core", "tasks", "handoff"], repos=[],
+                        team={"backend": "git", "remote": str(team_project.remote)})
+    team_project.angon("render")
+    assert "tasks.py sync" in team_project.read(".claude/skills/angon-handoff/SKILL.md")
+    assert "stale_since" in team_project.read(".claude/skills/angon-next/SKILL.md")
+    assert "offline they exit 1" in team_project.read(".claude/skills/angon-new-task/SKILL.md")

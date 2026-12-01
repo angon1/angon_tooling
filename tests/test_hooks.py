@@ -420,7 +420,7 @@ def test_report_capture_is_registered_and_runs_in_the_instance(proj):
 
 @pytest.mark.parametrize("hook,name", [("tooling_guard.py", "tooling-guard"), ("env_guard.py", "env-guard"),
                                        ("git_guard.py", "git-guard"), ("tmp_guard.py", "tmp-guard"),
-                                       ("worktree_guard.py", "worktree-guard")])
+                                       ("worktree_guard.py", "worktree-guard"), ("owner_guard.py", "owner-guard")])
 def test_guard_crash_blocks(proj, hook, name):
     proc = proj.hook(hook, [])  # valid JSON that is not an event: the guard crashes on event.get
     assert proc.returncode == 2, proc.stderr

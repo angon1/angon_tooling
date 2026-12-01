@@ -7,7 +7,7 @@ worktree) reach the user as TaskError, and nothing is recorded for a root that f
 from pathlib import Path
 
 from angon.contracts.check import git
-from angon.tasks import gate
+from angon.tasks import gate, team
 from angon.tasks.store import (FINISHED, base_branch, TaskError, all_meta, find_task, load_config, read_meta, task_id_of,
                                task_lock, write_meta)
 
@@ -98,6 +98,7 @@ def add(tasks_root: Path, project_dir: Path, task: str) -> dict:
     with task_lock(tasks_root):
         d = find_task(tasks_root, task)
         meta = read_meta(d) or {}
+        team.check_owner(project_dir, meta)
         tid = meta.get("id", task_id_of(task))
         if meta.get("status") != "in_progress":
             raise TaskError(f"task {tid} is {meta.get('status')}, not in progress: start it first "
@@ -140,6 +141,7 @@ def remove(tasks_root: Path, project_dir: Path, task: str) -> dict:
     with task_lock(tasks_root):
         d = find_task(tasks_root, task)
         meta = read_meta(d) or {}
+        team.check_owner(project_dir, meta)
         record, removed = dict(meta.get("worktree") or {}), []
         for root, slot in list(record.items()):
             entry = {"root": root, "slot": slot}
