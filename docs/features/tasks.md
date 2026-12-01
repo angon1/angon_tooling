@@ -1270,6 +1270,33 @@ Refs: ADR 0031 · task #0260 · task #0271
 - **WHEN** B runs `tasks.py claim 0001 --take-over --reason "a is away"`
 - **THEN** the claim pulls 0001 and the remote's owner is `b@x`
 
+### Requirement: drive backend claim is best effort
+With `team.backend` `drive` (ADR 0031, task #0267) the team path SHALL be a link to a folder kept in sync by a
+sync client (OneDrive, Google Drive, Dropbox); `tasks.py` never syncs it, so pull and publish do nothing and the claim
+is not atomic across machines. A claim SHALL create `<task dir>/claim.lock` exclusively (owner, host, UTC time), wait
+a settle window, re-read it with the client's conflict copies (`claim*.lock`) and hold for the earliest lock: another
+owner's lock found before or after the window exits 1 with `claimed by <owner>` and removes the claimant's own lock; a
+claim whose operation fails removes its lock. The owner's own lock is reused without waiting; `release` removes the
+lock; `--take-over` replaces it. Claims that the client does not bring together within the window both succeed;
+the conflict copies they leave are detected later (task #0268). The owner id is the global `git config user.email`.
+`tasks.py team init` and `team join` exit 1 for a drive. The session status line names the drive folder.
+Refs: ADR 0031 · task #0267 · `tests/test_team_drive.py`
+
+#### Scenario: lost claim inside the settle window
+- **GIVEN** machines A and B on one drive folder, planned task 0001, and B's claim lock not yet synced
+- **WHEN** A claims 0001 and the client syncs during A's settle window
+- **THEN** A exits 1 with `claimed by b`, A's lock is removed, and 0001 is owned by `b@x`
+
+#### Scenario: synced lock refuses at once
+- **GIVEN** A's claim of 0001 synced to B
+- **WHEN** B claims 0001
+- **THEN** it exits 1 with `claimed by a` without waiting
+
+#### Scenario: release frees the lock
+- **GIVEN** 0001 claimed by A
+- **WHEN** A runs `tasks.py release 0001` and the client syncs
+- **THEN** B's claim of 0001 succeeds
+
 ### Requirement: owner
 With the `team` key, task.json `owner` SHALL be the `git config user.email` of the developer's team clone, shown by its
 local part; it SHALL be set only by a claim (or `tasks.py new` in progress), removed by `tasks.py release <id>` (its owner only; an in-progress task

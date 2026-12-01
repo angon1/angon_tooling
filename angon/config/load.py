@@ -362,14 +362,15 @@ def layout(cfg):
     return {"home": home, "dirs": dirs, "tracked": tracked, "status_page": page, "keep_in_project_dir": keep}
 
 
-TEAM_BACKENDS = ("git",)  # ADR 0031; the drive backend comes later
+TEAM_BACKENDS = ("git", "drive")  # ADR 0031; drive: a sync-client folder (task #0267)
 # top-level names in project_dir the team repo cannot take: the work dirs (they link into it), the tooling, the slots
 TEAM_RESERVED = WORK_DIRS + ("angon_tooling", LOCAL_DIR, "worktrees", "CLAUDE.md", "CLAUDE.local.md")
 
 
 def team(cfg):
     """Validated `team` (ADR 0031): the team repo of the shared task layer, {backend, remote, path} with path
-    defaulting to "team"; None when absent. tasks/ and notes/ link into it, so layout.dirs cannot move them."""
+    defaulting to "team"; None when absent. tasks/ and notes/ link into it, so layout.dirs cannot move them. Backend
+    drive: remote is the folder a sync client keeps in sync (absolute or ~/, task #0267)."""
     raw = cfg.get("team")
     if raw is None:
         return None
@@ -379,7 +380,10 @@ def team(cfg):
         die("team: allowed keys are backend, remote, path")
     if raw.get("backend") not in TEAM_BACKENDS:
         die(f"team.backend: {raw.get('backend')!r} is not one of {', '.join(TEAM_BACKENDS)}")
-    if not isinstance(raw.get("remote"), str) or not raw["remote"]:
+    if raw["backend"] == "drive":
+        if not isinstance(raw.get("remote"), str) or not raw["remote"].startswith(("/", "~/")):
+            die("team.remote of the drive backend must be the synced folder's absolute or ~/ path")
+    elif not isinstance(raw.get("remote"), str) or not raw["remote"]:
         die("team.remote must be the team repo's git URL")
     path = raw.get("path", "team")
     if not isinstance(path, str) or not Path(path).parts or Path(path).is_absolute() or ".." in Path(path).parts:

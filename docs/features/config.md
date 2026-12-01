@@ -486,9 +486,10 @@ Refs: ADR 0026 · task #0172
 
 ### Requirement: team config
 `team` (opt-in, absent by default) SHALL name the team repo of the shared task layer as
-`{"backend": "git", "remote": "<url>", "path": "team"}`: `backend` one of `git`, `remote` a non-empty git URL,
-`path` a relative path inside project_dir (default `team`). Config load SHALL stop on an unknown key, another
-backend, a missing remote, a non-string, empty, absolute or `..` path, on `team` together with `layout.dirs` or
+`{"backend": "git", "remote": "<url>", "path": "team"}`: `backend` one of `git`, `drive`, `remote` a non-empty git URL
+(`git`) or the absolute or `~/` path of the synced folder (`drive`, task #0267), `path` a relative path inside
+project_dir (default `team`). Config load SHALL stop on an unknown key, another backend, a missing remote, a drive
+remote that is neither absolute nor `~/`, a non-string, empty, absolute or `..` path, on `team` together with `layout.dirs` or
 `layout.tracked` holding `tasks` or `notes` (with a team, `tasks/` and `notes/` live in the team repo), on a path
 whose first segment is a name project_dir keeps (`tasks`, `notes`, `docs`, `angon_tooling`, `angon_local`,
 `worktrees`, `CLAUDE.md`, `CLAUDE.local.md`), and on a path that equals, contains or lies inside a repo's path.
@@ -496,7 +497,8 @@ whose first segment is a name project_dir keeps (`tasks`, `notes`, `docs`, `ango
 `team.path` are `advanced` entries of `options.json`. What render does with the key: render.md "Requirement: team
 checkout and symlinks". export-setup SHALL put the team repo into the setup script's clone list (`<team.path>|<team.remote>|`,
 so the access check covers it; a local-path remote gives a warning) and its guide SHALL name the owner id step
-(`git -C <team.path> config user.email ...`); discover SHALL skip a git dir whose `.gitattributes` names
+(`git -C <team.path> config user.email ...`; with `drive` it adds no clone line and its guide names the synced folder
+and `git config --global user.email`); discover SHALL skip a git dir whose `.gitattributes` names
 `merge=angon-task` (task #0266).
 Refs: ADR 0031 · task #0257, task #0258, task #0266
 

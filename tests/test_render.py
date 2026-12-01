@@ -580,7 +580,9 @@ def test_team_validation(project, tmp_path_factory):
     for team, layout, error, rs in (
             ("git", {}, "team must be a map", repos),
             ({**ok, "bogus": 1}, {}, "team: allowed keys", repos),
-            ({**ok, "backend": "drive"}, {}, "team.backend: 'drive' is not one of git", repos),
+            ({**ok, "backend": "s3"}, {}, "team.backend: 's3' is not one of git, drive", repos),
+            ({**ok, "backend": "drive"}, {}, "team.remote of the drive backend must be", repos),
+            ({"backend": "drive", "remote": "Drive/t"}, {}, "team.remote of the drive backend must be", repos),
             ({"backend": "git"}, {}, "team.remote must be", repos),
             ({**ok, "remote": ""}, {}, "team.remote must be", repos),
             ({**ok, "path": "/abs"}, {}, "team.path must be", repos),

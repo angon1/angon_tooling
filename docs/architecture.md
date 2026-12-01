@@ -24,8 +24,8 @@ What is where on one page, and how to add a component or a stack: [developer.md]
   (`cli.py`). Render copies it whole to `.claude/angon/lib/angon/` in every instance. `angon/tasks/` is the task
   logic (`store`, `graph`, `mapfile`, `ops`, `gate` (the close gate, ADR 0017), `reports` (subagent report capture and its format gate, ADR 0018, 0020), `stats`, `cleanup`, `roadmap` + `roadmap_render`, `cli` (the
   `tasks.py` and `roadmap.py` commands), `fresh_main`, `prchecks`, and the shared task layer of ADR 0031: `team` (the sync
-  adapter interface and the transaction), `team_git` (the git backend), `team_merge` (task.json field rules of the
-  merge driver), `team_setup` (`tasks.py team init|join`); `angon/render/team.py` clones and checks the team repo). Since task #0129 the library holds the logic of
+  adapter interface and the transaction), `team_git` (the git backend), `team_drive` (the drive backend), `team_merge` (task.json field rules of the
+  merge driver), `team_setup` (`tasks.py team init|join`); `angon/render/team.py` clones and checks the team repo, or links the drive folder). Since task #0129 the library holds the logic of
   every instance script and hook (ADR 0010 step 1): `guards/` (`tooling`, `tmp`, `env`, `git`, `worktree`, `owner`:
   the PreToolUse guards, and `shell`: the shlex splitting shared by env, tmp and tooling; each guard imports only its own
   module plus `shell`, so a tool call pays for one or two small imports), `status` (SessionStart),
@@ -76,6 +76,16 @@ What is where on one page, and how to add a component or a stack: [developer.md]
 Claude Code calls the instance's hooks (guards, session status, context monitor, report capture) and skills, and the skills
 call the instance's scripts (`tasks.py` and others). Project-specific changes live in `angon_local/` and
 replace upstream files at render.
+
+Team drive backend (ADR 0031 option 2, task #0267). With `team.backend` `drive`, `team.remote` is the path (absolute
+or `~/`, expanded on each machine) of a folder a sync client keeps in sync, and render links `<team.path>` to it, so
+`tasks/` and `notes/` are live in the drive. `tasks.py` never syncs it: `pull`, `publish` and `undo` do nothing and a
+transaction runs its op once. A claim creates `<task dir>/claim.lock` with `O_EXCL` (JSON `{owner, host, at}`, `at`
+in UTC with microseconds), waits `SETTLE` (15 s) for the client, then re-reads the lock and the client's conflict
+copies of it (`claim*.lock`): the earliest `at` (then owner) holds on every machine, whichever version the client
+kept under the plain name. A loser removes its own lock; `release` removes the lock; `--take-over` replaces it. The
+owner id is the global `git config user.email`. The derived files (`tasks_map.json`, the status page, `.lock`,
+`.ids/`, `tmp/`) sync through the drive as well; the conflict-copy scanner and duplicate-id repair are task #0268.
 
 ## Key decisions
 - [0001 Three layers of base branch protection](decisions/0001-three-layers-of-base-branch-protection.md)

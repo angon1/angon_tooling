@@ -75,7 +75,10 @@ def setup_guide(cfg, enabled, project_dir, dir_name):
                 if tm else "")
              + ("\nIt also creates each repo's .env from its .env.example (dev-only defaults for the local stack)."
                 if "env" in enabled else "")]
-    if tm:
+    if tm and tm["backend"] == "drive":
+        steps.insert(1, f"Let the sync client bring the team drive folder {tm['remote']} onto this machine (render\n"
+                        "links it), and set your owner id: git config --global user.email <you@example.com>")
+    elif tm:
         steps.insert(1, "Set your owner id in the team repo (the e-mail the team knows you by; a global user.email\n"
                         f"works too): git -C {tm['path']} config user.email <you@example.com>")
     repo_secrets, system = env_handover(cfg, enabled, project_dir)
@@ -167,7 +170,8 @@ def cmd_export_setup(args):
             f"(or --allow-missing to leave them out of the script)")
     warnings += [f"{m}: no origin remote, left out of the script" for m in missing]
     tm = team(cfg)
-    if tm:  # the team repo (ADR 0031) is cloned like a repo: access check first; render links tasks/, notes/ into it
+    if tm and tm["backend"] == "git":  # the team repo (ADR 0031) is cloned like a repo: access check first; render
+        # links tasks/, notes/ into it. A drive folder (task #0267) comes from the sync client, not from the script
         if tm["remote"].startswith(("/", ".", "file:")) or Path(tm["remote"]).exists():
             warnings.append(f"team: team.remote is a local path ({tm['remote']}); other machines cannot clone it")
         repos.append((tm["path"], tm["remote"], ""))

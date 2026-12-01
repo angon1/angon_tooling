@@ -76,6 +76,10 @@ def _prepare(project_dir, cmd, email):
     tm = team(cfg)
     if not tm:
         raise TaskError(f"team {cmd} needs the team config key (ADR 0031): add it with apply-config first")
+    if tm["backend"] == "drive":
+        raise TaskError(f"team {cmd} is for the git backend; with a drive folder, render links {tm['path']}/ to it: "
+                        f"move the content of tasks/ and notes/ into {tm['remote']}/tasks and /notes by hand (the "
+                        "first developer only), leave them empty here, then re-render")
     team_dir = project_dir / tm["path"]
     for d in DIRS:
         link = project_dir / d

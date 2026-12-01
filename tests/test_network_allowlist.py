@@ -23,6 +23,7 @@ PROGRAMS = {
     "render/team.py": {"git"},
     "status.py": {"git", "claude"}, "tasks/fresh_main.py": {"git"}, "tasks/gate.py": {"git"},
     "tasks/prchecks.py": {"gh"}, "tasks/team_git.py": {"git"}, "tasks/reports.py": {"git"}, "upgrade.py": {"git", "python"},
+    "tasks/team_drive.py": {"git"},  # `git config --global user.email` only (the owner id, task #0267): no network
 }
 GH_SUBCOMMANDS = {"pr"}  # read-only `gh pr list|view`; never `gh issue` or `gh api`
 EXPORT_CODE = ("feedback.py",)

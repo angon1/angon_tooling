@@ -35,6 +35,7 @@ class Backend:
     """pull, publish (compare-and-swap) and claim (ADR 0031). A backend also has `tasks_root` (its task_lock dir)."""
 
     tasks_root = None
+    synced_by_client = False  # True: a sync client moves the files, the tool never pulls or publishes (drive)
 
     def pull(self, what="checkpoint"):
         """Commit pending local changes (`what` names that commit), bring the remote's changes in; conflicts are
@@ -78,9 +79,15 @@ class Backend:
         committed conflict markers flagged); returns what was fixed, [] when nothing needed it."""
         raise NotImplementedError
 
-    def claim(self, task_id, op):
-        """Claim a task: by default a transaction running `op` (ops.claim_task: check and set the owner)."""
+    def claim(self, task_id, op, take_over=False):
+        """Claim a task: by default a transaction running `op` (ops.claim_task: check and set the owner); take_over:
+        the claim replaces another owner's (op checks the owner itself). Returns (op result, rounds)."""
         return transaction(self, op, f"claim {task_id}")
+
+    def release(self, task_id, op):
+        """Give a claimed task up: by default a transaction running `op` (ops.release_task). Returns (op result,
+        rounds)."""
+        return transaction(self, op, f"release {task_id}")
 
 
 def label(owner):
@@ -162,5 +169,8 @@ def backend_for(project_dir, **kw):
     team = load_config(project_dir).get("team")
     if not isinstance(team, dict):
         return None
+    if team.get("backend") == "drive":
+        from angon.tasks.team_drive import DriveBackend
+        return DriveBackend(project_dir / (team.get("path") or "team"), tasks_root=project_dir / "tasks", **kw)
     from angon.tasks.team_git import GitBackend
     return GitBackend(project_dir / (team.get("path") or "team"), tasks_root=project_dir / "tasks", **kw)
