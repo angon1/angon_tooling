@@ -1,6 +1,7 @@
 """Task operations: create, batch-create, update, close (each holds task_lock for the whole operation, including the map
 rebuild), plus the composed reads `next` and `show`. Each returns the dict the CLI prints; a refusal raises
-TaskError before anything is written."""
+TaskError before anything is written. With the `team` key, claim and release run as team transactions (team.py),
+which hold task_lock themselves: their ops call the lock-free _update and rebuild the maps afterwards."""
 import json
 import os
 import re
@@ -8,7 +9,7 @@ import shutil
 from pathlib import Path
 
 from angon.contracts import check, registry
-from angon.tasks import gate, worktree
+from angon.tasks import gate, team, worktree
 from angon.tasks.graph import after_close, ancestors, check_contracts, check_links, queue, work_parents
 from angon.tasks.mapfile import build_map
 from angon.tasks.store import (BACKLOG, FINISHED, ID_RE, PLANNING_TYPES, SOURCES, TaskError, all_meta,
@@ -279,86 +280,177 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
     the task is an idea or planned; a repos or type change re-derives a derived (or missing) branch, a branch set by
     hand stays. status done is refused (close_task);
     abandoned adds after_close (its worktree slot stays: `tasks.py worktree remove`); in_progress starts planned
-    ancestors. A repos or branch change that would leave a recorded worktree slot behind is refused (ADR 0029)."""
+    ancestors. A repos or branch change that would leave a recorded worktree slot behind is refused (ADR 0029).
+    With the `team` key status in_progress is a claim (claim_task)."""
+    if status == "in_progress" and team.backend_for(project_dir):
+        return claim_task(tasks_root, project_dir, task, title=title, description=description, branch=branch,
+                          repos=repos, type=type, touch=touch, parent=parent, depends_on=depends_on,
+                          external_ref=external_ref, contract=contract, contract_ref=contract_ref, model=model)
     with task_lock(tasks_root):
-        d = find_task(tasks_root, task)
-        meta = read_meta(d)
-        if not meta:
-            raise TaskError(f"{d}/task.json missing")
-        if status == "done":
-            raise TaskError("done comes only from `tasks.py close <id>` (it runs the close checks, ADR 0013); "
-                            "update sets the other statuses")
-        if status:
-            meta["status"] = status
-            meta.pop("closed", None)
-        if description is not None:
-            meta["description"] = description
-        if title:
-            meta["title"] = title
-        cfg = load_config(project_dir)
-        old_branch = meta.get("branch")
-        old_derived = derive_branch(meta, cfg)
-        if type is not None and type != meta.get("type"):
-            check_type(cfg, type)
-            if meta.get("status") not in ("idea", "planned"):
-                raise TaskError(f"task {meta['id']} is {meta.get('status')}: its type (and branch) can change only "
-                                "while it is an idea or planned")
-            meta["type"] = type
-        if repos is not None:
-            meta["repos"] = normalize_repos(cfg, repos)
-        if meta.get("type") in PLANNING_TYPES and meta.get("repos"):
-            raise TaskError(f"a {meta['type']} is a plan container: it has no repos (its tasks do)")
-        if repos is not None or type is not None:
-            derived = derive_branch(meta, cfg)
-            by_hand = old_branch and old_branch != old_derived
-            meta["branch"] = (old_branch if by_hand else derived) if derived else None
-        if branch:
-            meta["branch"] = branch
-        orphaned = {root: slot for root, slot in (meta.get("worktree") or {}).items()
-                    if root not in gate.worktree_dirs(cfg, meta) or meta.get("branch") != old_branch}
-        if orphaned:
-            root, slot = next(iter(orphaned.items()))
-            raise TaskError(f"task {meta['id']} has worktree {slot} on {root}: the new repos or branch would leave "
-                            f"it behind; tasks.py worktree remove {meta['id']} first (then worktree add again)")
-        if parent is not None:
-            meta["parent"] = task_id_of(parent) if parent else None
-            if meta["parent"]:
-                find_task(tasks_root, meta["parent"])
-        if depends_on is not None:
-            meta["depends_on"] = resolve_ids(tasks_root, depends_on)
-        if external_ref is not None:
-            if ticket_of(meta) and external_ref != ticket_of(meta):
-                raise TaskError(f"task {meta['id']} belongs to ticket {ticket_of(meta)}: its external_ref is the "
-                                "ticket and cannot change (ADR 0024)")
-            meta["external_ref"] = external_ref or None
-        if model is not None:
-            check_model(model or None)
-            meta.pop("model", None)
-            if model:
-                meta["model"] = model
-        if contract is not None or contract_ref is not None:
-            _update_contract_keys(tasks_root, cfg, meta, contract, contract_ref)
-        check_links(all_meta(tasks_root), meta["id"], meta.get("parent"), meta.get("depends_on", []))
-        for t in touch or []:
-            if t and t not in meta["touched"]:
-                meta["touched"].append(t)
-        if status == "in_progress":  # W8: the start point of a branch not created yet (ADR 0029 decision 11)
-            stacked = worktree.stack_start(project_dir, cfg, all_meta(tasks_root), meta)
-            meta.pop("start_point", None)
-            if stacked:
-                meta["start_point"] = stacked
-        write_meta(d, meta)
-        refresh_memo_header(d, meta)
-        started, not_started = start_ancestors(tasks_root, meta)
+        out = _update(tasks_root, project_dir, task, status=status, title=title, description=description,
+                      branch=branch, repos=repos, type=type, touch=touch, parent=parent, depends_on=depends_on,
+                      external_ref=external_ref, contract=contract, contract_ref=contract_ref, model=model)
         build_map(tasks_root, project_dir)
-        out = {**meta, **branch_output(cfg, meta)} if status == "in_progress" else dict(meta)
-        if started:
-            out["containers_started"] = started
-        if not_started:
-            out["containers_not_started"] = not_started
-        if status in FINISHED:
-            out["after_close"] = after_close(all_meta(tasks_root), load_config(project_dir), meta)
     return out
+
+
+def _update(tasks_root, project_dir, task, *, status=None, title=None, description=None, branch=None, repos=None,
+            type=None, touch=None, parent=None, depends_on=None, external_ref=None, contract=None, contract_ref=None,
+            model=None, claim_by=None):
+    """update_task without task_lock and the map rebuild (the caller holds the lock: solo, or a team transaction).
+    claim_by: the owner a claim sets; a new owner drops the previous owner's `worktree` (a slot on their machine)."""
+    d = find_task(tasks_root, task)
+    meta = read_meta(d)
+    if not meta:
+        raise TaskError(f"{d}/task.json missing")
+    if status == "done":
+        raise TaskError("done comes only from `tasks.py close <id>` (it runs the close checks, ADR 0013); "
+                        "update sets the other statuses")
+    if status:
+        meta["status"] = status
+        meta.pop("closed", None)
+    if claim_by:
+        if meta.get("owner") not in (None, claim_by):
+            meta.pop("worktree", None)
+        meta["owner"] = claim_by
+    if description is not None:
+        meta["description"] = description
+    if title:
+        meta["title"] = title
+    cfg = load_config(project_dir)
+    old_branch = meta.get("branch")
+    old_derived = derive_branch(meta, cfg)
+    if type is not None and type != meta.get("type"):
+        check_type(cfg, type)
+        if meta.get("status") not in ("idea", "planned"):
+            raise TaskError(f"task {meta['id']} is {meta.get('status')}: its type (and branch) can change only "
+                            "while it is an idea or planned")
+        meta["type"] = type
+    if repos is not None:
+        meta["repos"] = normalize_repos(cfg, repos)
+    if meta.get("type") in PLANNING_TYPES and meta.get("repos"):
+        raise TaskError(f"a {meta['type']} is a plan container: it has no repos (its tasks do)")
+    if repos is not None or type is not None:
+        derived = derive_branch(meta, cfg)
+        by_hand = old_branch and old_branch != old_derived
+        meta["branch"] = (old_branch if by_hand else derived) if derived else None
+    if branch:
+        meta["branch"] = branch
+    orphaned = {root: slot for root, slot in (meta.get("worktree") or {}).items()
+                if root not in gate.worktree_dirs(cfg, meta) or meta.get("branch") != old_branch}
+    if orphaned:
+        root, slot = next(iter(orphaned.items()))
+        raise TaskError(f"task {meta['id']} has worktree {slot} on {root}: the new repos or branch would leave "
+                        f"it behind; tasks.py worktree remove {meta['id']} first (then worktree add again)")
+    if parent is not None:
+        meta["parent"] = task_id_of(parent) if parent else None
+        if meta["parent"]:
+            find_task(tasks_root, meta["parent"])
+    if depends_on is not None:
+        meta["depends_on"] = resolve_ids(tasks_root, depends_on)
+    if external_ref is not None:
+        if ticket_of(meta) and external_ref != ticket_of(meta):
+            raise TaskError(f"task {meta['id']} belongs to ticket {ticket_of(meta)}: its external_ref is the "
+                            "ticket and cannot change (ADR 0024)")
+        meta["external_ref"] = external_ref or None
+    if model is not None:
+        check_model(model or None)
+        meta.pop("model", None)
+        if model:
+            meta["model"] = model
+    if contract is not None or contract_ref is not None:
+        _update_contract_keys(tasks_root, cfg, meta, contract, contract_ref)
+    check_links(all_meta(tasks_root), meta["id"], meta.get("parent"), meta.get("depends_on", []))
+    for t in touch or []:
+        if t and t not in meta["touched"]:
+            meta["touched"].append(t)
+    if status == "in_progress":  # W8: the start point of a branch not created yet (ADR 0029 decision 11)
+        stacked = worktree.stack_start(project_dir, cfg, all_meta(tasks_root), meta)
+        meta.pop("start_point", None)
+        if stacked:
+            meta["start_point"] = stacked
+    write_meta(d, meta)
+    refresh_memo_header(d, meta)
+    started, not_started = start_ancestors(tasks_root, meta)
+    out = {**meta, **branch_output(cfg, meta)} if status == "in_progress" else dict(meta)
+    if started:
+        out["containers_started"] = started
+    if not_started:
+        out["containers_not_started"] = not_started
+    if status in FINISHED:
+        out["after_close"] = after_close(all_meta(tasks_root), load_config(project_dir), meta)
+    return out
+
+
+def claim_task(tasks_root, project_dir, task, *, take_over=None, **update):
+    """Start a task in a team project (ADR 0031): a claim transaction that pulls, checks that the task has no owner
+    or is mine, sets owner, status in_progress and the planned ancestors (_update with `update`), and publishes.
+    Another owner: the local changes to the task dir are set aside (Backend.set_aside) and TaskError `claimed by
+    <owner>`; take_over (the reason) claims it anyway and logs the reason in the memo's Progress log."""
+    backend = team_backend(project_dir, "claim")
+    me = backend.me()
+    task_id = task_id_of(find_task(tasks_root, task).name)
+
+    def op():
+        d = find_task(tasks_root, task_id)
+        owner = (read_meta(d) or {}).get("owner")
+        if owner not in (None, me) and not take_over:
+            kept = backend.set_aside(str(d.relative_to(project_dir)))
+            raise TaskError(f"task {task_id} is claimed by {team.label(owner)} ({owner})"
+                            + (f"; your local changes to it are kept in {kept.relative_to(backend.dir)}/" if kept else "")
+                            + f"; pick another task (tasks.py next) or, with the user's ok, "
+                              f"tasks.py claim {task_id} --take-over --reason \"...\"")
+        out = _update(tasks_root, project_dir, task_id, status="in_progress", claim_by=me, **update)
+        if take_over and owner not in (None, me):
+            append_to_section(d, "Progress log", [f"- {now()[:16].replace('T', ' ')}: taken over from "
+                                                  f"{team.label(owner)} by {team.label(me)}: {take_over}"])
+        return out
+
+    try:
+        return backend.claim(task_id, op)[0]
+    finally:
+        build_map(tasks_root, project_dir)
+
+
+def release_task(tasks_root, project_dir, task):
+    """Give a claimed task up (team transaction, its owner only): remove `owner`; in_progress returns to planned.
+    Refused for a finished task and while a worktree slot is recorded."""
+    backend = team_backend(project_dir, "release")
+    me = backend.me()
+    task_id = task_id_of(find_task(tasks_root, task).name)
+
+    def op():
+        d = find_task(tasks_root, task_id)
+        meta = read_meta(d)
+        owner = meta.get("owner")
+        if not owner:
+            raise TaskError(f"task {task_id} is not claimed: nothing to release")
+        if owner != me:
+            raise TaskError(f"task {task_id} is owned by {team.label(owner)} ({owner}): only its owner releases it "
+                            f"(tasks.py claim {task_id} --take-over --reason \"...\" takes it over)")
+        if meta.get("status") in FINISHED:
+            raise TaskError(f"task {task_id} is {meta['status']}: a finished task keeps its owner")
+        if meta.get("worktree"):
+            raise TaskError(f"task {task_id} records worktree slots: tasks.py worktree remove {task_id} first")
+        meta.pop("owner")
+        if meta.get("status") == "in_progress":
+            meta["status"] = "planned"
+        write_meta(d, meta)
+        return meta
+
+    try:
+        return team.transaction(backend, op, f"release {task_id}")[0]
+    finally:
+        build_map(tasks_root, project_dir)
+
+
+def team_backend(project_dir, cmd):
+    """The team backend; TaskError in a solo project."""
+    backend = team.backend_for(project_dir)
+    if backend is None:
+        raise TaskError(f"{cmd} needs the team config key (ADR 0031); in this project `tasks.py update <id> "
+                        "--status in_progress` starts a task")
+    return backend
 
 
 def _update_contract_keys(tasks_root, cfg, meta, contract, contract_ref):

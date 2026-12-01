@@ -1185,3 +1185,47 @@ Refs: ADR 0031 · task #0259
 - **WHEN** A runs `tasks.py sync`
 - **THEN** it exits 3 with `offline: true` and the number of unpublished commits, the change stays committed locally,
   and the next sync with the remote reachable publishes it
+
+### Requirement: a claim forces a sync
+With the `team` key (ADR 0031), starting a task (`tasks.py update <id> --status in_progress`, `tasks.py claim <id>`)
+SHALL be a transaction: pull, check that the task has no owner or is owned by the current developer, set `owner`,
+the status and the planned ancestors, publish. A claim that loses a race or finds another owner SHALL exit 1 with
+`claimed by <owner>`, keep the developer's local changes to that task dir under `<task dir>/.conflicts/<UTC>-<host>/`
+and restore the dir to the remote's version. A claim with an unreachable remote SHALL exit 1 and change nothing.
+Refs: ADR 0031 · task #0260
+
+#### Scenario: claim race
+- **GIVEN** machines A and B joined to one team remote, planned task 0001 on both, and a local memo edit of 0001 on B
+- **WHEN** A and B start 0001 at the same time and A publishes first
+- **THEN** the remote has one claim, owner `a@x`; B exits 1 with `claimed by a`, its memo edit is under
+  `tasks/0001_x/.conflicts/`, and its task dir equals the remote's
+
+#### Scenario: claim offline
+- **GIVEN** an unreachable team remote
+- **WHEN** B runs `tasks.py update 0001 --status in_progress`
+- **THEN** it exits 1 and task 0001 and the remote are unchanged
+
+### Requirement: owner
+With the `team` key, task.json `owner` SHALL be the `git config user.email` of the developer's team clone, shown by its
+local part; it SHALL be set only by a claim, removed by `tasks.py release <id>` (its owner only; an in-progress task
+returns to planned; refused for a finished task and while a worktree slot is recorded) and moved by
+`tasks.py claim <id> --take-over --reason "..."`, which logs the reason in the task's memo and drops the previous
+owner's `worktree`. Without the `team` key no `owner` is written and `claim` and `release` exit 1.
+Refs: ADR 0031 · task #0260
+
+#### Scenario: set by the claim
+- **GIVEN** a team project and planned task 0001 under a planned milestone
+- **WHEN** A runs `tasks.py update 0001 --status in_progress`
+- **THEN** the remote's task 0001 has `owner` `a@x` and status in_progress, and the milestone is in_progress with no owner
+
+#### Scenario: release
+- **GIVEN** task 0001 owned by A
+- **WHEN** B runs `tasks.py release 0001`, then A runs it
+- **THEN** B's release exits 1 naming owner `a` and changes nothing; A's removes the owner and sets the task planned
+  on the remote, and B can then claim it
+
+#### Scenario: take-over
+- **GIVEN** task 0001 owned by A
+- **WHEN** B runs `tasks.py claim 0001 --take-over --reason "a is away"`
+- **THEN** the owner is `b@x` on the remote and the memo's Progress log names A, B and the reason; without `--reason`
+  it exits 1

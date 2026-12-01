@@ -7,6 +7,11 @@ version.
 ## [Unreleased]
 
 ### Added
+- With `team`, starting a task is a claim: `tasks.py update <id> --status in_progress` (or `tasks.py claim <id>`)
+  pulls, refuses a task another developer owns (`claimed by <owner>`, your local changes to it kept under
+  `.conflicts/`), sets task.json `owner` (the team clone's `git config user.email`) and publishes; offline it exits 1
+  and changes nothing. `tasks.py release <id>` (owner only) and `tasks.py claim <id> --take-over --reason ...`
+  (logged in the memo). Solo projects write no owner (ADR 0031, task #0260).
 - Config key `team: {"backend": "git", "remote": "<url>", "path": "team"}` (opt-in) for the shared task layer of a
   team: validated at config load (backend `git` only, a remote, a relative path; not together with `layout.dirs`
   holding `tasks` or `notes`) and listed in `options.json` (ADR 0031, task #0257).

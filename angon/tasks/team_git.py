@@ -8,6 +8,8 @@ import os
 import platform
 import shutil
 import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
 
 from angon.tasks.team import Backend, TeamConflict, TeamError, TeamOffline
 
@@ -66,6 +68,31 @@ class GitBackend(Backend):
         if not owner:
             raise TeamError(f"team: set `git config user.email` in {self.dir.name}/ (it is your owner id)")
         return f"{owner}@{platform.node().split('.')[0]}"
+
+    def me(self):
+        email = self.git("config", "user.email", check=False).stdout.strip()
+        if not email:
+            raise TeamError(f"team: set `git config user.email` in {self.dir.name}/ (it is your owner id)")
+        return email
+
+    def set_aside(self, rel):
+        theirs = self.origin(self.trunk())
+        if not theirs:
+            return None
+        self.stage()
+        changed = self.out("diff", "--cached", "--name-only", theirs, "--", rel).splitlines()
+        if not changed:
+            return None
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        kept = self.dir / rel / ".conflicts" / f"{stamp}-{platform.node().split('.')[0]}"
+        for f in changed:
+            src = self.dir / f
+            if src.exists():
+                dest = kept / Path(f).relative_to(rel)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dest)
+        self.git("restore", f"--source={theirs}", "--staged", "--worktree", "--", rel)
+        return kept
 
     # -- steps -------------------------------------------------------------------------------------------------
     def on_trunk(self, trunk):

@@ -51,9 +51,24 @@ class Backend:
         """Number of local commits the remote does not have."""
         raise NotImplementedError
 
+    def me(self):
+        """The current developer's owner id (task.json `owner`); TeamError when it is not set."""
+        raise NotImplementedError
+
+    def set_aside(self, rel):
+        """Copy the local versions of the files under `rel` (a path in the team repo) that the remote lacks to
+        `rel/.conflicts/<UTC time>-<host>/` and restore `rel` to the remote's version. Returns that dir, or None
+        when nothing differs."""
+        raise NotImplementedError
+
     def claim(self, task_id, op):
-        """Claim a task: by default a transaction running `op` (which sets the owner, task #0260)."""
+        """Claim a task: by default a transaction running `op` (ops.claim_task: check and set the owner)."""
         return transaction(self, op, f"claim {task_id}")
+
+
+def label(owner):
+    """How an owner is shown: the local part of the e-mail."""
+    return owner.split("@")[0]
 
 
 def transaction(backend, op, what, rounds=ROUNDS):

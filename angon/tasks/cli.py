@@ -34,7 +34,8 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
             start_point {git root: ref} when a done dependency's branch on that root is not merged into the
             base (ADR 0029 decision 11): create the task branch from it; diverging unmerged dependencies: exit 1;
             --contract / --contract-ref replace the key ('' removes it); a frozen contract hash cannot be removed;
-            --repos/--branch that would leave a recorded worktree slot behind are refused: worktree remove first)
+            --repos/--branch that would leave a recorded worktree slot behind are refused: worktree remove first;
+            with the `team` key --status in_progress is a claim: see claim)
   tasks.py test 0002 [--repo api] [--check test|lint|<close_check>]
            runs the repo's configured commands verbatim (default test and lint of every task repo) and records each
            run in task.json (test_runs: repo, check, cmd, head_sha, tree of the working tree, ok, at, env:
@@ -98,7 +99,17 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                                   changed, published, rounds}; offline: exit 3 with {synced: false, offline: true,
                                   unpublished}, the changes stay committed locally (nothing lost); a conflict with
                                   the remote: exit 1 naming the paths, local commits kept; without `team`: exit 1
-Writers (new, new-batch, update, test, close, worktree, sync) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
+  tasks.py claim 0002 [--take-over --reason "..."]
+                                  with `team` (ADR 0031), the same as `update 0002 --status in_progress`, which is a
+                                  claim there: a transaction that pulls, checks the task has no owner or is yours,
+                                  sets owner (your team clone's git user.email), status and planned ancestors, and
+                                  publishes; another owner: exit 1 `claimed by <owner>`, your local changes to the task
+                                  dir kept under <task dir>/.conflicts/<UTC>-<host>/ and the dir restored; offline:
+                                  exit 1, nothing changed; --take-over claims another owner's task, the reason goes to
+                                  the memo's Progress log; without `team`: exit 1
+  tasks.py release 0002           with `team`, its owner only (a transaction): removes owner, in_progress returns to
+                                  planned; refused for a finished task and while a worktree slot is recorded
+Writers (new, new-batch, update, test, close, worktree, sync, claim, release) hold an exclusive lock on tasks/.lock (fcntl, POSIX only).
   tasks.py next [--parent 0001]   first planned work task whose dependencies (own + ancestors') are done and that
                                   can start now, plus every ready task with a one-line reason (ready), the ready
                                   tasks that can start together (parallel: no repo of an in_progress task, no
@@ -225,6 +236,12 @@ def run(args, tasks_root, project_dir):
         else:
             for line in cleanup.delete_candidates(tasks_root, project_dir, args.delete):
                 print(line)
+    elif args.cmd == "claim":
+        if args.take_over and not args.reason:
+            raise TaskError("--take-over needs --reason (it goes to the task's memo)")
+        dump(ops.claim_task(tasks_root, project_dir, args.task, take_over=args.reason if args.take_over else None))
+    elif args.cmd == "release":
+        dump(ops.release_task(tasks_root, project_dir, args.task))
     elif args.cmd == "sync":
         sync(tasks_root, project_dir)
     elif args.cmd == "build-map":
@@ -327,6 +344,12 @@ def tasks_main(argv=None, project_dir=None):
     x = sub.add_parser("next")
     x.add_argument("--parent", help="only children of this task")
     sub.add_parser("sync")
+    cm = sub.add_parser("claim")
+    cm.add_argument("task", help="task id (e.g. 0002 or 2)")
+    cm.add_argument("--take-over", action="store_true", help="claim a task another developer owns (needs --reason)")
+    cm.add_argument("--reason", help="why the task is taken over (logged in its memo)")
+    rl = sub.add_parser("release")
+    rl.add_argument("task", help="task id (e.g. 0002 or 2)")
     sub.add_parser("build-map")
     st = sub.add_parser("stats")
     st.add_argument("--as-of", help="date (end of that day) or datetime; default now")
