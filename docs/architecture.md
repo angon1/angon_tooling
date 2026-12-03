@@ -95,6 +95,10 @@ machines can reserve one id before the client meets) keep the one created first;
 the highest task dir, so two machines repairing at once pick the same one. An in-progress or blocked duplicate is
 flagged, not renumbered; tasks whose `parent` or `depends_on` names a renumbered id are flagged, not rewritten. Every case flags the task and logs to `conflicts.log`; scans on two machines at
 once converge on the next scan (best effort).
+Drive limits (task #0276, README "Limits on a drive"): all of `notes/` (scratch, feedback, backups) and each task's
+`tmp/` reach every member; a `task.json` copy merge has no base (a removed key can return, the task is flagged);
+`team.remote` is one value for all machines, so each machine points the same `~/<name>` symlink at its mount.
+Both backends: a list union cannot express a removal, and `created`/`updated` are local wall-clock times.
 
 ## Key decisions
 - [0001 Three layers of base branch protection](decisions/0001-three-layers-of-base-branch-protection.md)

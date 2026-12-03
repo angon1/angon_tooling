@@ -85,6 +85,9 @@ version.
 - Drive backend: the conflict-copy scanner no longer matches OneDrive's `x-<HOST>.ext`, so `report-2.md`,
   `design-V2.md` or `plan-FINAL.md` next to the plain file are no longer moved to `.conflicts/`; `x (1).ext` next to
   `x.ext` is still taken for a copy (documented). The scanner lists each dir once (task #0275).
+- Docs: the drive limits now say that all of `notes/` (scratch, feedback, backups) and task `tmp/` sync to the team,
+  that a `task.json` copy merge has no base, and how to point every machine at the drive (the same `~/<name>`
+  symlink); the team limits add list-union removals and local wall-clock times (task #0276).
 
 ## [0.14.0] - 2026-12-01
 Milestone M11: one-command upgrade, an ideas Backlog, monorepo parts as the unit of parallel work, roadmap milestones
