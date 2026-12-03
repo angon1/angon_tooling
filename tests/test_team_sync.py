@@ -164,3 +164,24 @@ def test_transaction_rollback_runs_after_each_undo(two_machines, monkeypatch):
     with pytest.raises(team.TeamOffline):
         team.transaction(t.backend("B"), op, "make b", rollback=lambda: rolled.append(1))
     assert rolled == [1, 1]
+
+
+def test_a_rebase_that_does_not_run_fails_loudly(two_machines, monkeypatch):  # F3 (task #0274)
+    t = two_machines
+    t.write("A", "notes/a.md", "a\n")
+    t.run("A", "sync")
+    t.run("B", "sync")
+    t.write("A", "notes/a.md", "a2\n")
+    t.run("A", "sync")
+    t.write("B", "notes/b.md", "b\n")
+    fetch = team_git.GitBackend.fetch
+
+    def racing_fetch(self):  # a hook writes into the team clone while the pull fetches
+        fetch(self)
+        t.write("B", "notes/b.md", "b while fetching\n")
+
+    monkeypatch.setattr(team_git.GitBackend, "fetch", racing_fetch)
+    backend = t.backend("B")
+    with pytest.raises(team.TeamError, match="the rebase did not run: .*unstaged changes"):
+        backend.pull()
+    assert not backend.rebasing()

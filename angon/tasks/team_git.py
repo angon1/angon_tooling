@@ -6,7 +6,8 @@ made with --no-verify (bookkeeping, not code). Only fetch and push are network c
 `timeout`. A rebase conflict is resolved by the rules of ADR 0031 decision 8 (task #0263): task.json through the
 `angon-task` merge driver (merge_driver, team_merge); any other file changed on both sides keeps the remote's version
 and copies the local one to `<dir>/.conflicts/<UTC>-<host>/`; deleted on one side and changed on the other keeps the
-changed one; the task gets `conflict: true`, and tasks/conflicts.log a line."""
+changed one; the task gets `conflict: true`, and tasks/conflicts.log a line. A rebase left stopped by a killed sync is
+aborted only after the working-tree edits made since are copied to `.conflicts/` (task #0274)."""
 import json
 import os
 import shlex
@@ -27,11 +28,6 @@ SYNCED = ".git/angon-synced"  # its mtime: the last fetch that reached the remot
 MARKER = "^<<<<<<< "  # a conflict marker left in a committed file (sync --repair flags its task)
 
 
-def clone_email():
-    """user.email of the git repo in the working directory (the driver runs at the team clone's top level)."""
-    return subprocess.run(["git", "config", "user.email"], capture_output=True, text=True).stdout.strip()
-
-
 def merge_driver(base, ours, theirs, path):
     """`tasks.py merge-driver %O %A %B %P`: merge task.json field by field (team_merge) into `ours`. Inside pull's
     rebase `ours` is the remote and `theirs` the local commit being replayed. Logs every dropped value to
@@ -41,7 +37,7 @@ def merge_driver(base, ours, theirs, path):
         o, a, b = (json.loads(Path(f).read_text() or "{}") for f in (base, ours, theirs))
     except ValueError:
         return 1
-    merged, losses = merge_task_json(o, a, b, clone_email())
+    merged, losses = merge_task_json(o, a, b)
     Path(ours).write_text(json.dumps(merged, indent=2, ensure_ascii=False) + "\n")
     for field, kept, lost in losses:
         log_conflict(Path("tasks"), path, f"{field} changed on both sides", kept, lost)
@@ -69,16 +65,18 @@ class GitBackend(Backend):
         self.last_pull = None
         self.kept_out = []  # task dirs of another owner that stage() set aside (stage)
 
-    def git(self, *args, network=False, check=True):
-        """Run git in the team clone; a failing call raises TeamError (check) and a silent remote TeamOffline."""
+    def git(self, *args, network=False, check=True, text=True):
+        """Run git in the team clone; a failing call raises TeamError (check) and a silent remote TeamOffline.
+        text=False: stdout as bytes (a file's content)."""
         try:
-            proc = subprocess.run(["git", "-C", str(self.dir), *args], capture_output=True, text=True,
+            proc = subprocess.run(["git", "-C", str(self.dir), *args], capture_output=True, text=text,
                                   timeout=self.timeout if network else None,
                                   env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
         except subprocess.TimeoutExpired:
             raise TeamOffline(f"team: the remote gave no answer within {self.timeout} s") from None
         if check and proc.returncode:
-            raise TeamError(f"team: git {args[0]} failed: {proc.stderr.strip()}")
+            stderr = proc.stderr if text else proc.stderr.decode(errors="replace")
+            raise TeamError(f"team: git {args[0]} failed: {stderr.strip()}")
         return proc
 
     def ok(self, *args):
@@ -186,8 +184,19 @@ class GitBackend(Backend):
         """Finish a rebase stopped by conflicts (ADR 0031 decision 8): for each conflicting path keep the remote's
         version and copy the local one to `<dir>/.conflicts/<UTC>-<host>/` (changed on both sides), or keep the
         changed side (deleted on the other); flag its task and log it; continue (skip a commit left empty) until
-        the rebase is done. Returns [{path, rule, kept, copy}]. A stop with no conflicting path aborts the rebase
-        and raises TeamConflict (local commits kept)."""
+        the rebase is done. Returns [{path, rule, kept, copy}]. A stop with no conflicting path, or any failure
+        while resolving, aborts the rebase and raises TeamConflict (local commits kept)."""
+        try:
+            return self._resolve_rebase()
+        except TeamConflict:
+            raise
+        except Exception as e:
+            if self.rebasing():
+                self.git("rebase", "--abort", check=False)
+            raise TeamConflict(f"team: resolving the rebase onto the remote failed ({e}); nothing lost: your local "
+                               "commits are kept unchanged (`tasks.py sync --repair`, then retry)", []) from e
+
+    def _resolve_rebase(self):
         when, resolved = f"{stamp()}-{host()}", []
         while self.rebasing():
             paths = self.out("diff", "--name-only", "--diff-filter=U").splitlines()
@@ -203,7 +212,7 @@ class GitBackend(Backend):
                 if {"2", "3"} <= stages:
                     copy = self.dir / home / ".conflicts" / when / (Path(path).relative_to(home) if home else path)
                     copy.parent.mkdir(parents=True, exist_ok=True)
-                    copy.write_text(self.git("show", f":3:{path}").stdout)
+                    copy.write_bytes(self.git("show", f":3:{path}", text=False).stdout)
                     self.git("checkout", "--ours", "--", path)
                     entry.update(rule="changed on both sides", kept="remote", copy=str(copy.relative_to(self.dir)))
                 elif "3" in stages:
@@ -225,10 +234,26 @@ class GitBackend(Backend):
                 self.git("-c", "core.editor=true", "rebase", "--continue", check=False)
         return resolved
 
+    def abort_rebase(self):
+        """Abort a rebase left stopped by a killed sync; first copy the working-tree files changed since (vs HEAD)
+        to `<dir>/.conflicts/<UTC>-<host>/` and log them: the abort resets them."""
+        when = f"{stamp()}-{host()}"
+        for path in self.out("diff", "--name-only", "HEAD").splitlines():
+            src = self.dir / path
+            if not src.is_file():
+                continue
+            home, _ = self.home(path)
+            copy = self.dir / home / ".conflicts" / when / (Path(path).relative_to(home) if home else path)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, copy)
+            log_conflict(self.tasks_root, path, "changed during a stopped rebase (aborted)", "the state before the sync",
+                         str(copy.relative_to(self.dir)))
+        self.git("rebase", "--abort")
+
     def repair(self):
         fixed = []
         if self.rebasing():
-            self.git("rebase", "--abort")
+            self.abort_rebase()
             fixed.append("aborted a stopped rebase")
         if register_driver(self.dir, self.tasks_root.parent / TASKS_BIN):
             fixed.append(f"registered the task.json merge driver ({DRIVER})")
@@ -298,8 +323,8 @@ class GitBackend(Backend):
 
     def pull(self, what="checkpoint"):
         self.identity()  # fail before anything is committed or run
-        if (self.dir / ".git/rebase-merge").exists() or (self.dir / ".git/rebase-apply").exists():
-            self.git("rebase", "--abort")  # left by a sync that was killed; runs under task_lock
+        if self.rebasing():
+            self.abort_rebase()  # left by a sync that was killed; runs under task_lock
         trunk = self.trunk()
         self.on_trunk(trunk)
         self.kept_out = []
@@ -318,8 +343,12 @@ class GitBackend(Backend):
                           "conflicts": list(kept_out)}
         if not mine:
             self.git("checkout", "-q", "-B", trunk, f"refs/remotes/origin/{trunk}")
-        elif not self.ok("rebase", "-q", f"refs/remotes/origin/{trunk}"):
-            self.last_pull["conflicts"] += self.resolve_rebase()
+        else:
+            proc = self.git("rebase", "-q", f"refs/remotes/origin/{trunk}", check=False)
+            if proc.returncode:
+                self.last_pull["conflicts"] += self.resolve_rebase()
+            if not self.ok("merge-base", "--is-ancestor", theirs, "HEAD"):  # a rebase that refused to start
+                raise TeamError(f"team: the rebase did not run: {(proc.stderr or proc.stdout).strip()}")
         for rel in changed:  # git carries no empty dir: give the task dirs that came in their subdirs
             d = self.dir / rel
             if rel.startswith("tasks/") and TASK_DIR_RE.match(d.name) and d.is_dir():

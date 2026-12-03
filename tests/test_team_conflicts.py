@@ -57,9 +57,9 @@ def test_same_owner_field_merge(two_machines):  # T9
     out = sync(t, "B")
     assert out["conflicts"] == []
     remote = remote_meta(t)
-    assert remote["touched"] == ["pa", "pb"] and remote["status"] == "done" and remote["title"] == "B"
+    assert remote["touched"] == ["pa", "pb"] and remote["status"] == "done" and remote["title"] == "A"  # task #0274
     assert "conflict" not in remote
-    assert f"{TASK}/task.json: title changed on both sides; kept B, lost A" in log(t, "B")
+    assert f"{TASK}/task.json: title changed on both sides; kept A, lost B" in log(t, "B")
     t.run("A", "sync")
     assert meta(t, "A") == remote
 
@@ -195,3 +195,85 @@ def test_different_lines_of_one_memo_merge_cleanly(two_machines):  # C4
     assert remote_file(t, f"{TASK}/memo.md").stdout == "one by a\ntwo\nthree\nfour\nfive by b\n"
     assert "conflict" not in remote_meta(t)
     assert not (t.dir("B") / TASK / ".conflicts").exists()
+
+
+def test_binary_file_changed_on_both_sides_keeps_both(two_machines):  # F1 (task #0274)
+    t = two_machines
+    path = t.dir("A") / "notes/x.bin"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\x00base\xff")
+    t.run("A", "sync")
+    t.run("B", "sync")
+    path.write_bytes(b"\x00from a\xff\xfe")
+    t.run("A", "sync")
+    mine = b"\x00from b\xfe\xff\r\n"
+    (t.dir("B") / "notes/x.bin").write_bytes(mine)
+    out = sync(t, "B")
+    assert [(c["path"], c["kept"]) for c in out["conflicts"]] == [("notes/x.bin", "remote")]
+    assert (t.dir("B") / "notes/x.bin").read_bytes() == b"\x00from a\xff\xfe"
+    copies = list((t.dir("B") / "notes/.conflicts").glob("*/x.bin"))
+    assert len(copies) == 1 and copies[0].read_bytes() == mine
+    assert not t.backend("B").rebasing()
+
+
+def test_a_failure_while_resolving_aborts_the_rebase(two_machines, monkeypatch):  # F1 (task #0274)
+    import pytest
+    from angon.tasks import team, team_git
+    t = two_machines
+    t.write("A", "notes/x.md", "base\n")
+    t.run("A", "sync")
+    t.run("B", "sync")
+    t.write("A", "notes/x.md", "from a\n")
+    t.run("A", "sync")
+    t.write("B", "notes/x.md", "from b\n")
+
+    def boom(*a, **kw):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(team_git, "log_conflict", boom)
+    backend = t.backend("B")
+    with pytest.raises(team.TeamConflict, match="disk full"):
+        backend.pull()
+    assert not backend.rebasing()
+    assert t.git("B", "log", "-1", "--format=%s").stdout.startswith("sync: b@")  # the local commit is kept
+
+
+def test_a_killed_sync_loses_no_edit_made_after_it(two_machines):  # F2 (task #0274)
+    t = two_machines
+    planned_task(t)
+    t.write("A", "notes/x.md", "base\n")
+    t.run("A", "sync")
+    t.run("B", "sync")
+    t.write("B", "notes/x.md", "from b\n")
+    t.run("B", "sync")
+    t.write("A", "notes/x.md", "from a\n")
+    t.git("A", "add", "-A")
+    t.git("A", "commit", "-qm", "local")
+    t.git("A", "fetch", "-q", "origin")
+    assert t.git("A", "rebase", "origin/main", check=False).returncode != 0  # the sync was killed here
+    append(t, "A", f"{TASK}/memo.md", "written after the kill\n")
+    sync(t, "A")
+    copies = [p for p in (t.dir("A") / TASK / ".conflicts").glob("*/memo.md")
+              if p.read_text().endswith("written after the kill\n")]
+    assert len(copies) == 1
+    assert f"{TASK}/memo.md: changed during a stopped rebase" in log(t, "A")
+    assert not t.backend("A").rebasing()
+
+
+def test_repair_keeps_the_edits_of_a_stopped_rebase(two_machines):  # F2 (task #0274)
+    t = two_machines
+    planned_task(t)
+    t.write("A", "notes/x.md", "base\n")
+    t.run("A", "sync")
+    t.run("B", "sync")
+    t.write("B", "notes/x.md", "from b\n")
+    t.run("B", "sync")
+    t.write("A", "notes/x.md", "from a\n")
+    t.git("A", "add", "-A")
+    t.git("A", "commit", "-qm", "local")
+    t.git("A", "fetch", "-q", "origin")
+    assert t.git("A", "rebase", "origin/main", check=False).returncode != 0
+    append(t, "A", f"{TASK}/memo.md", "written after the kill\n")
+    assert "aborted a stopped rebase" in t.backend("A").repair()
+    assert any(p.read_text().endswith("written after the kill\n")
+               for p in (t.dir("A") / TASK / ".conflicts").glob("*/memo.md"))
