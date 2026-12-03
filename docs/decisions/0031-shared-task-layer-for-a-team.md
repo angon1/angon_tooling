@@ -102,6 +102,8 @@ hosting.
 ## Deferred
 M12 delivers the git backend; the drive backend is a stretch at its end, cut first.
 Update 2026-12-01: the drive backend was delivered in M12 (tasks #0267, #0268); details in `docs/architecture.md`.
+Update 2026-12-03 (task #0275): the scanner does not match `x-<HOST>.json` copies (false positives on ordinary
+names); duplicate-id repair flags in-progress/blocked duplicates and the referrers of a renumbered id.
 - Drive backend (option 2): `claim` = an `O_EXCL` lockfile with a settle window and a re-read, a scanner for
   sync-client conflict copies (`x (1).json`, `x-<HOST>.json`, `x (… conflicted copy …).md`), duplicate-id repair
   by `created` order; documented as best effort.

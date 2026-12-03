@@ -13,6 +13,9 @@ from drive_fixture import STYLES, DriveTeam
 from test_team_drive import TASK, claim, drive, locks, meta, planned, waits  # noqa: F401 (drive: a fixture)
 
 
+COPY_STYLES = ("gdrive", "dropbox")  # the copy names the scanner knows; OneDrive's `x-HOST.ext` is not one (F6)
+
+
 def sync(t, machine):
     with t.on(machine) as root:
         return ops.sync_team(root / "tasks", root, "sync")["conflicts"]
@@ -32,11 +35,14 @@ def log(t, machine):
 
 
 @pytest.mark.parametrize("name, original", [
-    ("task (1).json", "task.json"), ("memo-DESKTOP-AB12.md", "memo.md"),
-    ("memo (b's conflicted copy 2026-12-01).md", "memo.md"), ("claim (1).lock", LOCK), ("claim-B.lock", LOCK),
-    ("fix-login.md", None), ("report (1).md", None), ("notes-v2.md", None), ("task.json", None)])
+    ("task (1).json", "task.json"), ("x (1).md", "x.md"),
+    ("memo (b's conflicted copy 2026-12-01).md", "memo.md"), ("claim (1).lock", LOCK),
+    ("fix-login.md", None), ("spec (1).md", None), ("notes-v2.md", None), ("task.json", None),
+    ("memo-DESKTOP-AB12.md", None), ("claim-B.lock", None), ("report-2.md", None), ("design-V2.md", None),
+    ("plan-FINAL.md", None)])
 def test_copy_names(name, original):
-    names = {"task.json", "memo.md", LOCK, "notes.md", "fix.md", name}
+    """`(N)` and Dropbox names are copies; a `-suffix` never is (no OneDrive pattern: F6, task #0275)."""
+    names = {"task.json", "memo.md", LOCK, "notes.md", "fix.md", "x.md", "report.md", "design.md", "plan.md", name}
     assert copy_of(name, names) == original
 
 
@@ -47,7 +53,7 @@ def test_local_only_paths():
     assert not local_only("tasks/0001_x/memo.md") and not local_only("notes/x.md")
 
 
-@pytest.mark.parametrize("style", STYLES)
+@pytest.mark.parametrize("style", COPY_STYLES)
 def test_task_json_copy_is_merged(tmp_path, style):
     """C3 through a copy: lists union, one title kept, the other in the log, flagged, the copy set aside."""
     t = DriveTeam(tmp_path, style=style)
@@ -68,7 +74,7 @@ def test_task_json_copy_is_merged(tmp_path, style):
     assert sync(t, "B") == []
 
 
-@pytest.mark.parametrize("style", STYLES)
+@pytest.mark.parametrize("style", COPY_STYLES)
 def test_memo_copy_is_set_aside(tmp_path, style):
     """C4 through a copy: the plain memo stays, the copy goes to .conflicts/ under the memo's name, flagged;
     `sync --resolve` clears it."""
@@ -91,7 +97,7 @@ def test_memo_copy_is_set_aside(tmp_path, style):
     assert FLAG not in meta(t, "B") and not (t.dir("B") / TASK / ".conflicts").exists()
 
 
-@pytest.mark.parametrize("style", STYLES)
+@pytest.mark.parametrize("style", COPY_STYLES)
 def test_notes_copy_is_set_aside(tmp_path, style):
     t = DriveTeam(tmp_path, style=style)
     (t.dir("A") / "notes/x.md").write_text("note\n")
@@ -147,6 +153,54 @@ def test_duplicate_id_renumbers_the_later_task(tmp_path, style):
     t.client.sync()
     assert sorted(p.name for p in (t.dir("B") / "tasks").iterdir() if p.is_dir() and p.name[0].isdigit()) == dirs
     assert sync(t, "B") == [] and sync(t, "A") == []
+
+
+def made(t, machine, slug, created, **fields):
+    """Task `slug` created on `machine` with the next id there, its `created` and other task.json fields set."""
+    t.run(machine, "new", "--slug", slug, "--type", "feature", "--status", "planned")
+    d = next((t.dir(machine) / "tasks").glob(f"*_{slug}"))
+    m = json.loads((d / "task.json").read_text())
+    m.update(created=created, **fields)
+    (d / "task.json").write_text(json.dumps(m))
+    return d.name
+
+
+def task_meta(t, machine, name):
+    return json.loads((t.dir(machine) / "tasks" / name / "task.json").read_text())
+
+
+def test_duplicate_id_flags_the_referrers_of_the_renumbered_task(drive):
+    """B's 0001 (later) with a child and a dependent renumbered: they are flagged and listed in the log line, their
+    references left as they are (F4, task #0275)."""
+    made(drive, "A", "a", "2026-12-01T10:00:01")
+    made(drive, "B", "b", "2026-12-01T10:00:02", type="milestone")
+    made(drive, "B", "child", "2026-12-01T10:00:03", parent="0001")
+    made(drive, "B", "dep", "2026-12-01T10:00:04", depends_on=["0001"])
+    drive.client.sync()
+    out = sync(drive, "A")
+    assert [(e["path"], e["kept"]) for e in out] == [("tasks/0001_b", "tasks/0004_b")]
+    for name in ("0002_child", "0003_dep"):
+        assert task_meta(drive, "A", name)[FLAG] is True
+    assert task_meta(drive, "A", "0002_child")["parent"] == "0001"
+    assert task_meta(drive, "A", "0003_dep")["depends_on"] == ["0001"]
+    assert FLAG not in task_meta(drive, "A", "0001_a")
+    line = next(x for x in log(drive, "A").splitlines() if "duplicate id 0001" in x)
+    assert "0002, 0003" in line
+    assert sync(drive, "A") == []
+
+
+@pytest.mark.parametrize("status", ["in_progress", "blocked"])
+def test_duplicate_id_in_progress_is_flagged_not_renumbered(drive, status):
+    """A later duplicate in progress or blocked keeps its dir (its owner's agent writes there): flagged and logged
+    only (F4, task #0275)."""
+    made(drive, "A", "a", "2026-12-01T10:00:01")
+    made(drive, "B", "b", "2026-12-01T10:00:02", status=status)
+    drive.client.sync()
+    out = sync(drive, "A")
+    assert [(e["path"], e["kept"]) for e in out] == [("tasks/0001_b", "tasks/0001_b")]
+    assert task_meta(drive, "A", "0001_b")[FLAG] is True and FLAG not in task_meta(drive, "A", "0001_a")
+    assert f"duplicate id 0001 ({status})" in log(drive, "A")
+    assert sync(drive, "A") == []
 
 
 def test_copies_of_machine_local_files_are_ignored(drive):
