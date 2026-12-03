@@ -86,14 +86,19 @@ copies of it (`claim*.lock`): the earliest `at` (then owner) holds on every mach
 kept under the plain name. A loser removes its own lock; `release` removes the lock; `--take-over` replaces it. The
 owner id is the global `git config user.email`. The derived files (`tasks_map.json`, the status page, `.lock`,
 `.ids/`, `tmp/`) sync through the drive as well. Every sync point (`pull`) and `sync --repair` run the conflict-copy
-scanner (task #0268): a file named as a client's copy (`x (1).ext`, `x-<HOST>.ext`, `x (… conflicted copy …).ext`) of
+scanner (task #0268): a file named as a client's copy (`x (1).ext`, `x (… conflicted copy …).ext`; OneDrive's `x-<HOST>.ext` is not matched) of
 a file next to it, in a task dir or `notes/` and not machine-local (`LOCAL_ONLY`; the top-level `tasks/` files are
 never scanned), is the other side of a conflict under the git backend's rules: a task.json copy is merged by
 `team_merge` (C3), any other copy is moved to `<dir>/.conflicts/<UTC>-<host>/` (C4), several claim locks keep the
-earliest as `claim.lock` and the task's owner follows it (C1). Task dirs sharing a local id (`tasks/.ids` is per
-machine) keep the one created first; the others get the next id after the highest task dir, so two machines
-repairing at once pick the same one. Every case flags the task and logs to `conflicts.log`; scans on two machines at
+earliest as `claim.lock` and the task's owner follows it (C1). Task dirs sharing a local id (`tasks/.ids` syncs, but two
+machines can reserve one id before the client meets) keep the one created first; the others get the next id after
+the highest task dir, so two machines repairing at once pick the same one. An in-progress or blocked duplicate is
+flagged, not renumbered; tasks whose `parent` or `depends_on` names a renumbered id are flagged, not rewritten. Every case flags the task and logs to `conflicts.log`; scans on two machines at
 once converge on the next scan (best effort).
+Drive limits (task #0276, README "Limits on a drive"): all of `notes/` (scratch, feedback, backups) and each task's
+`tmp/` reach every member; a `task.json` copy merge has no base (a removed key can return, the task is flagged);
+`team.remote` is one value for all machines, so each machine points the same `~/<name>` symlink at its mount.
+Both backends: a list union cannot express a removal, and `created`/`updated` are local wall-clock times.
 
 ## Key decisions
 - [0001 Three layers of base branch protection](decisions/0001-three-layers-of-base-branch-protection.md)

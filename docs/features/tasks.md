@@ -1300,17 +1300,19 @@ Refs: ADR 0031 · task #0267 · `tests/test_team_drive.py`
 
 ### Requirement: drive conflict copies are resolved by the sync rules
 With `team.backend` `drive` (ADR 0031, task #0268) every sync point and `tasks.py sync --repair` SHALL scan the task
-dirs and `notes/` for the sync client's conflict copies (`x (1).ext`, `x-<HOST>.ext`, `x (… conflicted copy …).ext`)
-of a file that exists next to them, skipping the machine-local paths, and treat each copy as the other side of a
+dirs and `notes/` for the sync client's conflict copies (`x (1).ext`, `x (… conflicted copy …).ext`) of a file that
+exists next to them (so a user's own `x (1).ext` next to `x.ext` is treated as a copy too; OneDrive's
+`x-<HOST>.ext` is not matched, so `report-2.md` next to `report.md` is not a copy), skipping the machine-local paths, and treat each copy as the other side of a
 conflict: a `task.json` copy is merged into `task.json` by the field rules (C3); a copy of any other file is moved to
 `<dir>/.conflicts/<UTC>-<host>/` under the original name (C4); of several claim locks (`claim*.lock`) the earliest
 is kept as `claim.lock`, the others are moved to `.conflicts/` and the task's `owner` becomes the earliest lock's (C1).
 Each case SHALL set `conflict: true` on its task (for `notes/` the flag is `notes/.conflicts/`), add a line to
 `tasks/conflicts.log` and be listed in the sync's `conflicts`. Two task dirs with one local id SHALL keep the one
 created first (then by dir name) and renumber the other to the next free local id, flagged and logged; references
-to that id keep meaning the kept task. A ticket-scheme duplicate is flagged, not renumbered. A second scan changes
-nothing.
-Refs: ADR 0031 · task #0268 · `tests/test_team_drive_scan.py`
+to that id keep meaning the kept task, so every task whose `parent` or `depends_on` names it SHALL be flagged (not
+rewritten) and listed in the log line. A ticket-scheme duplicate and an `in_progress` or `blocked` duplicate are
+flagged, not renumbered. A second scan changes nothing.
+Refs: ADR 0031 · tasks #0268, #0275 · `tests/test_team_drive_scan.py`
 
 #### Scenario: a task.json copy is merged (C3)
 - **GIVEN** task 0001 changed on A and on B before the client synced, leaving a copy of its task.json
@@ -1334,6 +1336,23 @@ Refs: ADR 0031 · task #0268 · `tests/test_team_drive_scan.py`
 - **WHEN** A syncs
 - **THEN** the task created first keeps 0001, the other is renumbered to the next free id with `conflict: true`,
   and `tasks/conflicts.log` names both
+
+#### Scenario: the referrers of a renumbered id are flagged
+- **GIVEN** B's 0001 (created later than A's) is a milestone with child 0002 (`parent: 0001`) and 0003
+  (`depends_on: [0001]`)
+- **WHEN** A syncs
+- **THEN** B's 0001 is renumbered, 0002 and 0003 keep their references and get `conflict: true`, and the
+  `tasks/conflicts.log` line names 0002 and 0003
+
+#### Scenario: an in-progress duplicate is not renumbered
+- **GIVEN** B's 0001 (created later than A's) is `in_progress` or `blocked`
+- **WHEN** A syncs
+- **THEN** both dirs keep id 0001, B's gets `conflict: true` and a `tasks/conflicts.log` line
+
+#### Scenario: ordinary names are not copies
+- **GIVEN** `report-2.md`, `design-V2.md` and `plan-FINAL.md` next to `report.md`, `design.md` and `plan.md`
+- **WHEN** A syncs
+- **THEN** none of them is moved; `x (1).md` next to `x.md` is set aside
 
 #### Scenario: machine-local copies are ignored
 - **GIVEN** copies of `tasks/tasks_map.json`, of a file under a task's `tmp/` and under `notes/scratch/`

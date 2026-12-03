@@ -7,10 +7,13 @@ for the client, re-reads the lock with the client's conflict copies (`claim*.loc
 Every sync point (pull) and `sync --repair` scan the task dirs and notes/ for the client's conflict copies (task
 #0268) and resolve them by the git side's rules (ADR 0031 decision 8): a task.json copy is merged by the field rules
 (team_merge, C3), any other copy is moved to `<dir>/.conflicts/<UTC>-<host>/` under the original name (C4), several
-claim locks keep the earliest as `claim.lock` and its owner (C1); two task dirs with one local id (tasks/.ids
-reservations are per machine) keep the one created first and renumber the other. Each case flags the task and logs to
-tasks/conflicts.log. Copies of machine-local files (render/team.py LOCAL_ONLY) and the top-level tasks/ files (derived)
-are never scanned."""
+claim locks keep the earliest as `claim.lock` and its owner (C1); two task dirs with one local id (tasks/.ids syncs
+through the drive, but two machines can reserve one id before the client meets) keep the one created first and
+renumber the other, unless it is in progress or blocked (flagged only); tasks naming the renumbered id as `parent` or
+in `depends_on` are flagged. Each case flags the task and logs to tasks/conflicts.log. Copies of machine-local files
+(render/team.py LOCAL_ONLY) and the top-level tasks/ files (derived) are never scanned. A copy is `x (N).ext` or
+Dropbox's `x (… conflicted copy …).ext` next to `x.ext`: a user's own `x (1).ext` beside `x.ext` is taken for a copy
+too (set aside, nothing lost). OneDrive's `x-<HOST>.ext` is not matched: it is indistinguishable from `report-2.md`."""
 import json
 import os
 import re
@@ -30,7 +33,6 @@ LOCK = "claim.lock"  # the claim lock in a task dir; the client's copies of it m
 SETTLE = 15  # seconds a claim waits for the sync client before it re-reads the lock
 COPY_STEMS = (re.compile(r"(.+) \(\d+\)"),  # Google Drive: `x (1).ext`
               re.compile(r"(.+) \([^()]*conflicted copy[^()]*\)"))  # Dropbox: `x (host's conflicted copy <date>).ext`
-COPY_HOST = re.compile(r"[A-Z0-9][A-Z0-9-]*")  # OneDrive: `x-<HOST>.ext` (Windows computer names are upper case)
 COPY_RULE = "changed on two machines (sync-client copy)"
 
 
@@ -39,7 +41,6 @@ def copy_of(name, names):
     suffix = Path(name).suffix
     stem = name[:len(name) - len(suffix)]
     stems = [m.group(1) for r in COPY_STEMS if (m := r.fullmatch(stem))]
-    stems += [stem[:i] for i, c in enumerate(stem) if c == "-" and i and COPY_HOST.fullmatch(stem[i + 1:])]
     return next((s + suffix for s in stems if s + suffix in names), None)
 
 
@@ -104,12 +105,14 @@ class DriveBackend(Backend):
 
     def copies(self, base, task):
         """[(copy, original)] under `base`, machine-local files and claim locks (settle_locks) left out."""
-        out = []
+        out, names = [], {}
         for p in sorted(base.rglob("*")):
             if not p.is_file() or local_only(self.rel(p)) or (task and p.parent == base and
                                                              fnmatch(p.name, "claim*.lock")):
                 continue
-            original = copy_of(p.name, {q.name for q in p.parent.iterdir()})
+            if p.parent not in names:
+                names[p.parent] = {q.name for q in p.parent.iterdir()}
+            original = copy_of(p.name, names[p.parent])
             if original and original != p.name:
                 out.append((p, p.with_name(original)))
         return out
@@ -174,9 +177,11 @@ class DriveBackend(Backend):
         return owner if lost != [owner] else None
 
     def dedupe_ids(self, tasks):
-        """Task dirs that share an id (each machine reserves ids in its own tasks/.ids): the one created first (then
-        by dir name) keeps it, the others get the next free local id, flagged. A ticket-scheme duplicate is flagged,
-        not renumbered (the ticket is the id). References to the id keep meaning the kept task."""
+        """Task dirs that share an id (two machines reserved it in tasks/.ids before the client synced): the one
+        created first (then by dir name) keeps it, the others get the next free local id, flagged. A ticket-scheme
+        duplicate (the ticket is the id) and an in-progress or blocked one (its owner writes to its dir) are flagged,
+        not renumbered. References are not rewritten: the tasks naming a renumbered id as `parent` or in `depends_on`
+        are flagged and listed in its log line."""
         groups, out = {}, []
         for d in task_dirs(tasks):
             groups.setdefault(dir_id(d), []).append(d)
@@ -187,14 +192,17 @@ class DriveBackend(Backend):
             first, *later = sorted(dirs, key=lambda d: (metas[d].get("created", ""), d.name))
             for d in later:
                 meta = metas[d]
-                if "-" in tid or ticket_of(meta):
+                kept = ("ticket id" if "-" in tid or ticket_of(meta) else
+                        meta.get("status") if meta.get("status") in ("in_progress", "blocked") else None)
+                if kept:
                     if not meta.get(FLAG):
                         meta[FLAG] = True
                         write_meta(d, meta)
-                        log_conflict(self.tasks_root, self.rel(d), f"duplicate ticket id {tid}", self.rel(first),
+                        rule = (f"duplicate ticket id {tid}" if kept == "ticket id" else
+                                f"duplicate id {tid} ({kept})")
+                        log_conflict(self.tasks_root, self.rel(d), rule, self.rel(first),
                                      "nothing: flagged, not renumbered")
-                        out.append({"path": self.rel(d), "rule": f"duplicate ticket id {tid}", "kept": self.rel(d),
-                                    "copy": None})
+                        out.append({"path": self.rel(d), "rule": rule, "kept": self.rel(d), "copy": None})
                     continue
                 new = self.free_id(tasks)
                 dest = tasks / f"{new}_{d.name.split('_', 1)[1]}"
@@ -202,15 +210,30 @@ class DriveBackend(Backend):
                 (tasks / ".ids" / new).mkdir(parents=True, exist_ok=True)
                 meta.update(id=new, **{FLAG: True})
                 write_meta(dest, meta)
-                rule = f"duplicate id {tid}: renumbered to {new}; references to {tid} mean {self.rel(first)}"
+                referrers = self.flag_referrers(tasks, tid, (first, dest))
+                rule = (f"duplicate id {tid}: renumbered to {new}; references to {tid} mean {self.rel(first)}"
+                        + (f"; check the references of {', '.join(referrers)} (flagged)" if referrers else ""))
                 log_conflict(self.tasks_root, self.rel(d), rule, self.rel(first), self.rel(dest))
                 out.append({"path": self.rel(d), "rule": rule, "kept": self.rel(dest), "copy": None})
         return out
 
     @staticmethod
+    def flag_referrers(tasks, tid, skip):
+        """Flag the tasks (other than the dirs in `skip`) whose `parent` or `depends_on` names `tid`; their ids."""
+        out = []
+        for d in task_dirs(tasks):
+            meta = read_meta(d)
+            if d in skip or not meta or (meta.get("parent") != tid and tid not in (meta.get("depends_on") or [])):
+                continue
+            meta[FLAG] = True
+            write_meta(d, meta)
+            out.append(dir_id(d))
+        return out
+
+    @staticmethod
     def free_id(tasks):
-        """The next local id after the highest local task dir (not tasks/.ids, so machines repairing at once pick
-        the same one), skipping taken ids."""
+        """The next local id after the highest local task dir (not tasks/.ids, which may lag behind the client, so
+        machines repairing at once pick the same one), skipping taken ids."""
         numbers = [int(dir_id(d)) for d in task_dirs(tasks)
                    if "-" not in dir_id(d) and not ticket_of(read_meta(d) or {})]
         n, taken = max(numbers, default=0) + 1, taken_ids(tasks)

@@ -231,6 +231,8 @@ Limits:
 - The merge driver path in `team/.git/config` is absolute: after moving project_dir, render again.
 - Removing `team` from the config keeps the `tasks/` and `notes/` links into `team/`: move the content back by hand.
 - Two developers running `team init` at the same time is not supported: one developer runs it.
+- A list field merges as a union, so an item removed on one side (a `depends_on` entry) comes back, unlogged.
+- `created` and `updated` are local wall-clock times: across time zones "later" and "first" follow the zone.
 
 ### On a synced drive
 Without a shared git host, `tasks/` and `notes/` can live in a folder a sync client (OneDrive, Google Drive,
@@ -241,18 +243,28 @@ Dropbox) keeps in sync:
 `team.remote` is the folder's absolute or `~/` path on each machine; render links `team/` to it and `tasks.py` never
 syncs anything (the client does). Your owner id is the global `git config user.email`. `team init` and `team join`
 refuse a drive: create the folder, move `tasks/` and `notes/` into it by hand, then render.
+The client mounts the folder at a different path on each OS (`G:\My Drive`, `/mnt/g/My Drive` under WSL, a path
+with the account e-mail on macOS), and `team.remote` is one shared value: on every machine create the same
+`~/<name>` symlink to the synced folder and use `~/<name>` as `team.remote`.
 - A claim is best effort: it creates `<task dir>/claim.lock` exclusively, waits a 15 s settle window for the client,
   then re-reads the lock and its conflict copies; the earliest lock holds on every machine.
-- Every sync point and `tasks.py sync --repair` scan for the client's conflict copies (`x (1).ext`, `x-<HOST>.ext`,
+- Every sync point and `tasks.py sync --repair` scan for the client's conflict copies (`x (1).ext`,
   `x (… conflicted copy …).ext`) and resolve them by the git backend's rules (task.json merged, other files to
-  `.conflicts/`, the task flagged), and renumber a task dir that shares its id with an older one.
+  `.conflicts/`, the task flagged), and renumber a task dir that shares its id with an older one (an in-progress or
+  blocked one is flagged instead; tasks whose `parent` or `depends_on` names the renumbered id are flagged).
 
 Limits on a drive:
 - The derived files (`tasks_map.json`, the status page, `.lock`, `.ids/`, `tmp/`) sync too; their conflict copies
   are ignored.
+- All of `notes/` syncs, including `notes/scratch/`, `notes/angon_feedback*.md` and `notes/angon_backup/`, and so
+  does each task's `tmp/`: every team member gets them. Keep private notes outside `notes/`.
+- A `task.json` conflict copy is merged with no common base: a key removed on one side (`owner` after a release,
+  `conflict` after a resolve) can come back from the other. The task is flagged, so it shows.
 - Lock order uses each machine's clock: clock skew larger than the settle window can pick the wrong claim.
 - There is no publish filter: a Bash write into another owner's task dir reaches every machine. Only the owner guard
   (file tools) and `tasks.py` keep you out of it.
+- Your own `x (1).ext` next to `x.ext` is taken for a conflict copy and moved to `.conflicts/`. OneDrive's
+  `x-<HOST>.ext` copies are not recognized (they look like ordinary names such as `report-2.md`).
 
 ## Claude files inside your repos
 Claude Code runs from project_dir, so a repo's own Claude files are nested ones. Probed on Claude Code
