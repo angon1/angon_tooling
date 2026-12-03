@@ -6,6 +6,10 @@ version.
 
 ## [Unreleased]
 
+### Changed
+- Team sync: a task.json scalar changed on both sides keeps the remote's value (published first) also for your own
+  task on two machines; the lost value is logged (ADR 0031, task #0274).
+
 ### Added
 - README "Working as a team" documents the drive backend (config, best-effort claim, conflict-copy scanner, limits);
   ADR 0031 "Deferred" notes the drive backend as delivered; tests for a clean two-machine memo merge and for the
@@ -74,6 +78,10 @@ version.
   derived files; offline it exits 3 and keeps everything committed locally. README Network: the fetch/push row (ADR 0031, task #0259).
 
 ### Fixed
+- Team sync on git: a binary file changed on both sides is resolved (local bytes copied to `.conflicts/`) instead of
+  crashing and leaving a stopped rebase; any failure while resolving aborts the rebase; edits made after a killed
+  sync are copied to `.conflicts/` before its rebase is aborted; a rebase that does not run fails loudly instead of
+  reporting a pull (task #0274).
 - With `team`, `tasks.py worktree add` chooses a slot reading only the records of tasks owned by you or by nobody:
   another developer's slot no longer pushes yours to a higher number, and a root where they hold all N slots no longer
   refuses your add while `next` says startable (task #0271).

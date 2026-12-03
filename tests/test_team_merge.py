@@ -1,6 +1,6 @@
 """ADR 0031 (task #0263): the task.json field merge of the `angon-task` merge driver. A field changed on one side takes
 that side; changed on both: lists are the union, status the furthest (`done` vs `abandoned` flagged), `updated` the
-later, `owner` the remote's, other fields the owner's side when I own the task, else the remote's."""
+later, `owner` and any other scalar the remote's (task #0274)."""
 import json
 
 from angon.tasks import team_git
@@ -9,8 +9,8 @@ from angon.tasks.team_merge import merge_task_json
 BASE = {"id": "0001", "title": "t", "status": "planned", "touched": ["a"], "updated": "2026-12-01T10:00:00"}
 
 
-def merge(remote, local, me="a@x", base=BASE):
-    return merge_task_json(dict(base), {**base, **remote}, {**base, **local}, me)
+def merge(remote, local, base=BASE):
+    return merge_task_json(dict(base), {**base, **remote}, {**base, **local})
 
 
 def test_one_side_change_is_taken_and_a_one_side_removal_stays():
@@ -18,7 +18,7 @@ def test_one_side_change_is_taken_and_a_one_side_removal_stays():
     assert merged["title"] == "remote" and merged["status"] == "in_progress" and losses == []
     base = {**BASE, "owner": "a@x", "status": "in_progress"}
     released = {k: v for k, v in base.items() if k != "owner"}
-    merged, losses = merge_task_json(base, {**released, "status": "planned"}, {**base, "touched": ["a", "b"]}, "b@x")
+    merged, losses = merge_task_json(base, {**released, "status": "planned"}, {**base, "touched": ["a", "b"]})
     assert "owner" not in merged and merged["status"] == "planned" and merged["touched"] == ["a", "b"]
 
 
@@ -42,13 +42,11 @@ def test_done_vs_abandoned_keeps_the_remote_and_flags():
     assert ("status", "done", "abandoned") in losses
 
 
-def test_scalar_owner_side_else_remote():
+def test_scalar_changed_on_both_sides_keeps_the_remote():  # task #0274: also when I own the task
     owned = {**BASE, "owner": "a@x"}
-    merged, losses = merge_task_json(owned, {**owned, "title": "r"}, {**owned, "title": "l"}, "a@x")
-    assert merged["title"] == "l" and losses == [("title", "l", "r")]
-    merged, losses = merge_task_json(owned, {**owned, "title": "r"}, {**owned, "title": "l"}, "b@x")
+    merged, losses = merge_task_json(owned, {**owned, "title": "r"}, {**owned, "title": "l"})
     assert merged["title"] == "r" and losses == [("title", "r", "l")]
-    merged, _ = merge({"title": "r"}, {"title": "l"})  # unowned: the remote's
+    merged, _ = merge({"title": "r"}, {"title": "l"})  # unowned
     assert merged["title"] == "r"
 
 
@@ -74,7 +72,6 @@ def test_driver_writes_the_merge_into_ours(tmp_path, monkeypatch):
     for name, data in (("o", BASE), ("a", {**BASE, "status": "done"}), ("b", {**BASE, "status": "abandoned"})):
         files[name] = tmp_path / name
         files[name].write_text(json.dumps(data))
-    monkeypatch.setattr(team_git, "clone_email", lambda: "a@x")
     assert team_git.merge_driver(files["o"], files["a"], files["b"], "tasks/0001_x/task.json") == 0
     merged = json.loads(files["a"].read_text())
     assert merged["status"] == "done" and merged["conflict"] is True

@@ -1446,10 +1446,13 @@ Refs: ADR 0031 · task #0261
 ### Requirement: sync loses no data
 With the `team` key (ADR 0031), a pull SHALL resolve every conflict with the remote without losing a version: task.json
 through the `angon-task` merge driver (a field changed on one side takes that side; changed on both: lists are the
-union, status the furthest in the lifecycle, `updated` the later, `owner` the remote's, other fields the owner's side
-when the current developer owns the task, else the remote's); any other file changed on both sides keeps the remote's
-version and copies the local one to `<dir>/.conflicts/<UTC>-<host>/`; a file deleted on one side and changed on the
-other keeps the changed one. `done` against `abandoned`, a text conflict and a deletion conflict SHALL set
+union, status the furthest in the lifecycle, `updated` the later, `owner` and any other field the remote's, also for
+the owner's own task); any other file changed on both sides, binary files included, keeps the remote's version and
+copies the local one byte for byte to `<dir>/.conflicts/<UTC>-<host>/`; a file deleted on one side and changed on the
+other keeps the changed one. A failure while resolving SHALL abort the rebase (local commits kept) and fail loudly;
+a stopped rebase left by a killed sync SHALL be aborted by the next pull or `sync --repair` only after the
+working-tree files changed since are copied to `<dir>/.conflicts/<UTC>-<host>/` and logged; a rebase that does not
+run (a write into the clone during the fetch) SHALL fail with `the rebase did not run`, never report a pull. `done` against `abandoned`, a text conflict and a deletion conflict SHALL set
 `conflict: true` in the task's task.json (synced); for `notes/` the flag is the presence of `notes/.conflicts/`.
 Every decision that drops a value SHALL add a line to `tasks/conflicts.log` (machine-local). `tasks.py sync --resolve
 <id|notes>` SHALL clear the flag and remove that `.conflicts/`; `tasks.py sync --repair` SHALL restore the local
@@ -1458,13 +1461,13 @@ when run again. A local change to a task dir another developer owns (by its task
 remote's), uncommitted or in a local commit the remote lacks, SHALL never be published: publish copies the dir's
 changed files to `<dir>/.conflicts/<UTC>-<host>/`, restores the dir to the remote's version, lists it in the sync's
 `conflicts` and adds a line to `tasks/conflicts.log`.
-Refs: ADR 0031 · tasks #0263, #0262
+Refs: ADR 0031 · tasks #0263, #0262, #0274
 
 #### Scenario: task.json changed on both sides (C3)
 - **GIVEN** task 0001 owned by `a@x` on two machines of that owner
 - **WHEN** both add a different `touched` path, change the title and the status, and sync one after the other
-- **THEN** the remote has both paths, the furthest status, one title, the other title in `tasks/conflicts.log`,
-  and no `conflict` flag
+- **THEN** the remote has both paths, the furthest status, the title synced first, the other title in
+  `tasks/conflicts.log`, and no `conflict` flag
 
 #### Scenario: done against abandoned (C3)
 - **GIVEN** task 0001 on machines A and B
@@ -1494,6 +1497,23 @@ Refs: ADR 0031 · tasks #0263, #0262
 - **GIVEN** `decisions.md` of task 0001 deleted on A and changed on B
 - **WHEN** both sync
 - **THEN** the remote has B's `decisions.md` and task 0001 has `conflict: true`
+
+#### Scenario: a binary file changed on both sides
+- **GIVEN** `notes/x.bin` (not UTF-8) changed on A and on B
+- **WHEN** A syncs, then B syncs
+- **THEN** B keeps A's bytes, B's bytes are under `notes/.conflicts/<UTC>-<host>/x.bin`, and no rebase is left
+  stopped
+
+#### Scenario: an edit after a killed sync
+- **GIVEN** a sync on A killed in a stopped rebase, then a line appended to the memo of task 0001
+- **WHEN** A syncs (or runs `tasks.py sync --repair`)
+- **THEN** the memo with the line is under `tasks/0001_x/.conflicts/<UTC>-<host>/` and `tasks/conflicts.log` has
+  `changed during a stopped rebase`
+
+#### Scenario: a write during the fetch
+- **GIVEN** B has a local commit and A has published a change
+- **WHEN** a file of B's clone changes while B's pull fetches
+- **THEN** the pull fails with `team: the rebase did not run: ...` and no rebase is left stopped
 
 #### Scenario: repair twice
 - **GIVEN** a team clone with a stopped rebase, no merge driver registration and a task without `logs/`

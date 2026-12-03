@@ -75,6 +75,8 @@ hosting.
    remote's); text files via git's merge when clean. Everything else (non-mergeable text, `done` vs `abandoned`,
    deleted vs changed) keeps the remote version, sets `conflict: true` (synced), shows in the session status, and is
    cleared by `tasks.py sync --resolve <id>`. `sync --repair` is idempotent.
+   Update 2026-12-03 (task #0274): same-owner scalars now remote-wins (the value published first), like any other
+   task's; decided by: project owner, 2026-12-03, task #0274.
 9. **Per-machine state.** Worktree slots (ADR 0029), `.lock`, `.ids/`, derived maps and HUD state stay local. The
    task.json `worktree` field is still written but read only for the current owner's tasks.
 10. **Joining.** `tasks.py team init` turns the existing local `tasks/` and `notes/` into the team repo (own active

@@ -136,7 +136,7 @@ class DriveBackend(Backend):
                 except (OSError, ValueError):
                     other = None
                 if isinstance(other, dict):
-                    meta, losses = merge_task_json({}, meta or {}, other, self.me())
+                    meta, losses = merge_task_json({}, meta or {}, other)
                     for field, kept, lost in losses:
                         log_conflict(self.tasks_root, path, f"{field} {COPY_RULE}", kept, lost)
                     out.append({"path": path, "rule": COPY_RULE, "kept": "merged",
