@@ -798,8 +798,9 @@ task, directly or through other waiting tasks (own and inherited dependencies), 
 drives `next` and the greedy `parallel` pick. A ready task that unblocks N > 0 tasks SHALL end its `why` with
 `; unblocks N`. Only work tasks count as waiters (never milestones, roadmaps or parents with work children); a
 pending dependency on such a container passes the wait on to its open work descendants, so a ready task inside
-milestone M1 counts the work of every milestone that depends on M1.
-Refs: task #0235, task #0250
+milestone M1 counts the work of every milestone that depends on M1. A container with no open descendants (a
+milestone not decomposed yet) SHALL count as one waiter, since it stands for work not planned yet.
+Refs: task #0235, task #0250, task #0293
 
 #### Scenario: a blocker comes before a lower-id leaf
 - **GIVEN** ready tasks 0001, 0002, 0003 and 0006 (no repos), 0004 waiting on 0003, 0005 waiting on 0004 and 0007
@@ -811,6 +812,12 @@ Refs: task #0235, task #0250
 - **GIVEN** milestones M2 and M3 that depend on M1 and M4 with no dependencies, one planned task in each
 - **WHEN** `tasks.py next` runs
 - **THEN** the task of M1 comes before the task of M4 and its `why` ends with `; unblocks 2`
+
+#### Scenario: an empty milestone waiting on M1
+- **GIVEN** milestone M1 with ready task 0006, milestone M2 that depends on M1 and has no tasks yet, and milestone
+  M3 with no dependencies and ready task 0005
+- **WHEN** `tasks.py next` runs
+- **THEN** `next` is 0006 and its `why` ends with `; unblocks 1`
 
 ### Requirement: One agent per repo in the queue
 `next` and `after_close` SHALL keep out of `parallel` every ready task that touches a repo of an `in_progress`
