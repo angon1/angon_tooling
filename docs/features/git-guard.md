@@ -81,10 +81,12 @@ The guard and the pre-push hook SHALL guard each repo's own base branch (`repos[
 `conventions.base_branch`, else `main`). The guard SHALL find it from the git repo the command runs in: a task
 worktree counts as its main checkout (the parent of `git rev-parse --git-common-dir`), a monorepo part as its git
 root, and a repo outside the config gets the project base. Trunk detection (`workflow: trunk`) SHALL use the same
-lookup: a git root is trunk when every configured repo in it is (a root with any task-branch part stays guarded).
+lookup: a git root is trunk when every configured repo whose git root it is, is trunk (a root with any task-branch
+part stays guarded). A configured repo with its own git root nested inside another git repo does not make the outer
+repo configured.
 A `gh api` ref write names no local repo, so every configured base counts there. Render SHALL write each git root's
 base into its pre-push hook.
-Refs: task #0040, task #0236
+Refs: task #0040, task #0236, task #0253
 
 #### Scenario: a repo on develop
 - **GIVEN** repo `svc-dev` with `base_branch: develop` on `develop`, and the project base `main`
@@ -102,6 +104,11 @@ Refs: task #0040, task #0236
 - **WHEN** the agent runs `git commit -m x` in `mono/web`
 - **THEN** the guard lets it through; `git push --force origin main` is blocked; with one part on task branches the
   commit is blocked
+
+#### Scenario: an outer repo holding a trunk repo
+- **GIVEN** an unconfigured git repo `outer` on `main` that holds the configured trunk repo `outer/svc` (its own git root)
+- **WHEN** the agent runs `git commit -m x` or `git push --force origin main` in `outer`
+- **THEN** the guard blocks both (`outer` gets the project base, not trunk); `git commit -m x` in `outer/svc` passes
 
 #### Scenario: a task worktree
 - **GIVEN** a worktree slot of `svc-dev` on a task branch

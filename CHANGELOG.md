@@ -20,6 +20,9 @@ version.
   task that still records a slot (back to planned) counts once instead of twice (task #0251).
 - `tasks.py update --type` refuses changing the Backlog container's own type, which turned it into a work task
   and made the next parentless idea create a second Backlog (task #0252).
+- Git guard: a toplevel's configured repos are found by their git root, not by path prefix, so an unconfigured git
+  repo that holds a configured trunk repo no longer inherits its base and trunk flag (base-branch moves of the outer
+  repo were let through); monorepo parts resolve as before (task #0253).
 
 ### Changed
 - Team sync: a task.json scalar changed on both sides keeps the remote's value (published first) also for your own
