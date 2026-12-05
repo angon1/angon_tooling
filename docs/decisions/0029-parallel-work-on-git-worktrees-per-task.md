@@ -1,7 +1,8 @@
 # 0029 — Parallel work on git worktrees per task
 
 - **Status:** accepted. Amended 2026-11-30 by task #0221: decision 11, stacked PR target. Amended 2026-12-01 by
-  task #0246: decision 6, one task per monorepo part.
+  task #0246: decision 6, one task per monorepo part. Amended 2026-12-05 by task #0287: decision 11, stacking
+  opt-in.
 - **Date:** 2026-11-30
 - **Decided by:** project owner, 2026-11-29, task #0192 (design review, M10 plan) / #0208
 - **Supersedes:** for worktree-enabled git roots only: [0013](0013-contract-model.md) section 3 (the busy-repo
@@ -99,6 +100,12 @@ names the opt-in `repos[].parallel: "worktree"`; this ADR replaces that wording.
     `retarget`, ADR 0015 Y12-4). Was: "the child's PR targets the base".
     **Amended 2026-11-30 by task #0237:** `tasks.py pr-state` names the retarget target (`retarget to <base>`, also
     for a child with no PR yet whose parent's PR is merged), and task branches are created with `--no-track`.
+    **Amended 2026-12-05 by task #0287** (Decided by: project owner, 2026-12-05, task #0287): stacking is opt-in.
+    By default the start point is not recorded on its own: `tasks.py` reports the unmerged dependency
+    (`unmerged_dependency`) and the new-task skill asks the user per task to wait for the merge or to stack the
+    task once (`--stack`, which records the start point as above). `conventions.stacked_tasks: true` restores
+    automatic stacking. A stacked task's PR still targets its start point (amendment of task #0221 unchanged).
+    Was: "a dependent task starts from the dependency's branch" with no choice.
 
 ## Consequences
 - Two tasks on one repo, or on two disjoint parts of one monorepo, run in parallel with no change for repos

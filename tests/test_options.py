@@ -100,6 +100,10 @@ def test_unknown_keys_are_named():
                                                "repos[api].tset_command"]
 
 
+def test_unknown_keys_accept_conventions_stacked_tasks():
+    assert options.unknown_keys({"conventions": {"stacked_tasks": True}}, REAL) == []
+
+
 def test_unknown_keys_accept_repos_worktrees():
     assert options.unknown_keys({"repos": [{"name": "a", "worktrees": 2}]}, REAL) == []
 

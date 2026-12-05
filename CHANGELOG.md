@@ -31,6 +31,12 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
   tag, since `fetch --tags` does not update local branches and `--ref main` checked out a stale local main (task #0254).
 
 ### Changed
+- **Stacked tasks are opt-in now (default changed).** A task whose `done` dependency's branch is not merged yet no
+  longer starts from that branch on its own: `tasks.py update <id> --status in_progress` (and `new`) records no
+  `start_point`, prints `unmerged_dependency: {<git root>: {task, ref}}`, and the new-task skill asks per task
+  whether to wait for the merge or to stack the task once (`--stack`, the old behaviour for that task). To keep
+  automatic stacking for every task, set `"conventions": {"stacked_tasks": true}` (ADR 0029 decision 11 amended,
+  task #0287).
 - Team sync: a task.json scalar changed on both sides keeps the remote's value (published first) also for your own
   task on two machines; the lost value is logged (ADR 0031, task #0274).
 

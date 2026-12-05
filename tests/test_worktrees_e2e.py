@@ -30,12 +30,13 @@ def tasks_json(project, *args):
     return json.loads(project.tasks(*args).stdout)
 
 
-def start(project, slug, repos, **kw):
-    """A task created planned, then started and given its slot(s) as the new-task skill does; its task.json."""
+def start(project, slug, repos, *flags, **kw):
+    """A task created planned, then started (with `flags`, e.g. --stack) and given its slot(s) as the new-task skill
+    does; its task.json."""
     extra = [a for k, v in kw.items() for a in (f"--{k.replace('_', '-')}", v)]
     task = tasks_json(project, "new", "--slug", slug, "--type", "feature", "--status", "planned", "--repos", repos,
                       *extra)["id"]
-    project.tasks("update", task, "--status", "in_progress")
+    project.tasks("update", task, "--status", "in_progress", *flags)
     project.tasks("worktree", "add", task)
     return tasks_json(project, "show", task)
 
@@ -161,7 +162,7 @@ def test_a_dependent_task_starts_on_its_unmerged_dependency_branch(two):
     dep_head = out(slot, "rev-parse", "HEAD")
     report(two, dep["id"], "svc")
     two.tasks("close", dep["id"])
-    child = start(two, "b", "svc", depends_on=dep["id"])
+    child = start(two, "b", "svc", "--stack", depends_on=dep["id"])
     assert child["start_point"] == {"svc": dep["branch"]}
     assert out(two.root / "worktrees/svc-1", "merge-base", "--is-ancestor", dep_head, "HEAD") == ""
 

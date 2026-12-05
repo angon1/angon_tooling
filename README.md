@@ -179,9 +179,11 @@ Limits:
 - Brief each specialist with its task dir (`tasks/<dir>/`): with two tasks on one repo, that is how its report
   finds its task.
 
-**Stacked tasks** (with or without worktrees): a task whose `done` dependency's branch is not merged into the base
-yet starts from that branch (task.json `start_point`), and its PR targets that branch after the coordinator tells
-you; merge the parent first, then retarget the child's PR to the base. One parent only: diverging unmerged
+**Stacked tasks** (with or without worktrees, opt-in): when a task's `done` dependency's branch is not merged into
+the base yet, the coordinator asks you per task whether to wait for the merge or to stack the task on that branch
+(`tasks.py update <id> --status in_progress --stack`); `conventions.stacked_tasks: true` stacks every such task
+without asking. A stacked task starts from the dependency's branch (task.json `start_point`), and its PR targets
+that branch after the coordinator tells you; merge the parent first, then retarget the child's PR to the base. One parent only: diverging unmerged
 dependencies are refused. A dependency squash-merged into the base still counts as unmerged while its branch
 exists (delete the merged branch), and a merge done only on GitHub counts after the next fetch: run `make
 fresh-main` before starting a dependent task.
@@ -324,6 +326,8 @@ not there):
   The specialist reads the specs and reports the spec delta; the `openspec` component adds the full change flow.
 - `conventions.git: "ask" | "commit" | "push"` (default `commit`) — the project's git level, asked by the wizard;
   `repos[].git` overrides it for one repo.
+- `conventions.stacked_tasks: true` (default `false`) — a task whose `done` dependency's branch is not merged yet
+  starts from that branch without asking (stacked tasks, ADR 0029); with `false` the new-task skill asks per task.
 - `repos[].git: "ask" | "commit" | "push"` (default `conventions.git`) — how much git the agents do without asking:
   nothing (`ask`: every commit and push is asked); commit green steps on the task branch, push and PR asked
   (`commit`); or also push the task branch and open the PR (`push`). Never merge, never force-push the base
