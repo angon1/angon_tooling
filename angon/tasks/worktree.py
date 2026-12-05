@@ -9,7 +9,7 @@ from pathlib import Path
 from angon.contracts.check import git
 from angon.tasks import gate
 from angon.tasks.store import (FINISHED, base_branch, TaskError, all_meta, find_task, load_config, read_meta, task_id_of,
-                               task_lock, write_meta)
+                               stacked_tasks, task_lock, write_meta)
 
 SLOTS_DIR = "worktrees"
 
@@ -65,7 +65,7 @@ def stack_choice(project_dir: Path, cfg: dict, metas: dict, meta: dict, stack: b
     the task branch already exists on that root (kept); otherwise the task starts from the base and the root is
     returned as {root: {"task": <dependency id>, "ref": <its branch>}} for the user to decide."""
     stacked = stack_start(project_dir, cfg, metas, meta)
-    if stack or (cfg.get("conventions") or {}).get("stacked_tasks"):
+    if stacked_tasks(cfg) or stack:
         return stacked, {}
     keep, unmerged = {}, {}
     for root, ref in stacked.items():
