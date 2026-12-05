@@ -1196,11 +1196,12 @@ Refs: task #0158 · task #0187
 ### Requirement: sync runs through one adapter
 Every sync of the team repo (ADR 0031) SHALL go through the backend interface (`pull`, `publish` as compare-and-swap,
 `claim`), run under `task_lock`, and make one commit per publish named `sync: <owner>@<host> <what>`. A transaction
-SHALL pull, run its operation on the fresh state and publish; a rejected publish SHALL pull and re-run the operation,
-at most 3 rounds, then fail with exit 1 and leave the operation unapplied. A conflict with the remote SHALL be
-resolved by the rules of "sync loses no data" and listed under `conflicts` in the sync output. Without the `team` key
+SHALL pull, run its operation on the fresh state and publish; a rejected publish (a non-fast-forward push, or a remote
+that lost the ref lock to a concurrent push: `cannot lock ref`) SHALL pull and re-run the operation, at most 3 rounds,
+then fail with exit 1 and leave the operation unapplied; any other refusal of the remote SHALL fail loudly. A conflict
+with the remote SHALL be resolved by the rules of "sync loses no data" and listed under `conflicts` in the sync output. Without the `team` key
 `tasks.py sync` SHALL exit 1.
-Refs: ADR 0031 · tasks #0259, #0263
+Refs: ADR 0031 · tasks #0259, #0263, #0283
 
 #### Scenario: publish
 - **GIVEN** machines A and B joined to one team remote
@@ -1210,7 +1211,7 @@ Refs: ADR 0031 · tasks #0259, #0263
 
 #### Scenario: rejected publish re-runs the operation
 - **GIVEN** B publishes while A's transaction runs
-- **WHEN** A's push is rejected
+- **WHEN** A's push is rejected (non-fast-forward or `cannot lock ref`; any other remote refusal fails loudly)
 - **THEN** A pulls, re-runs the operation once more and publishes both changes; when the remote moves 3 times, A fails
   loudly and its operation is not applied
 
