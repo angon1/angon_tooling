@@ -94,7 +94,9 @@ hosting.
 
 ## Limits
 - The same owner on two machines is not protected by ownership; the merge rules and the conflict flag cover it.
-- Bash writes into another owner's dir bypass the guard (ADR 0004); publish keeps them out of the remote.
+- Bash writes into another owner's dir that the command text does not name (a variable path, a `cd` first) bypass
+  the guard (ADR 0004); publish keeps them out of the remote. A command that names the dir with a write marker is
+  blocked (task #0284).
 - Publish reads a task dir's owner from the local task.json (a take-over writes it before publishing): an `owner`
   field changed by hand passes the filter (task #0262).
 - The filter judges by the local state before the fetch: an edit to a task with no owner locally, which another

@@ -6,6 +6,11 @@ version.
 
 ## [Unreleased]
 
+### Fixed
+- Team sync: a push the remote refuses with `cannot lock ref` (GitHub, two concurrent pushes that both passed the
+  fast-forward check) counts as a rejected publish, so the transaction pulls and re-runs instead of failing with the
+  raw error; other remote refusals still fail loudly (task #0283).
+
 ### Changed
 - Team sync: a task.json scalar changed on both sides keeps the remote's value (published first) also for your own
   task on two machines; the lost value is logged (ADR 0031, task #0274).
@@ -84,6 +89,9 @@ version.
 - Evals: the M12 R4 queue check reads the first JSON object of a chained `tasks.py next; echo ---; ...` output;
   the runner counts a `tasks.py close <id>` with options before `close` (`--project-dir <ws>`); the R6 reply check
   accepts "isn't published" / "has not been published" (task #0285).
+- Owner guard: a Bash command that names another owner's task dir (`tasks/<id>_` or the dir name) with a write
+  marker (`>`/`>>` into it, `write_text`, `open(..., 'w')`, `sed -i`, `tee`, `cp`, `mv`, `rm`, `touch`, `mkdir`) is
+  blocked like Edit/Write; render registers the hook for Bash too. Read-only commands and `tasks.py` pass (task #0284).
 - Team sync on git: a binary file changed on both sides is resolved (local bytes copied to `.conflicts/`) instead of
   crashing and leaving a stopped rebase; any failure while resolving aborts the rebase; edits made after a killed
   sync are copied to `.conflicts/` before its rebase is aborted; a rebase that does not run fails loudly instead of

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse hook (Edit/Write, only with the `team` key): blocks edits in a task dir another developer owns (logic: angon/guards/owner.py)."""
+"""PreToolUse hook (Bash/Edit/Write, only with the `team` key): blocks edits in a task dir another developer owns (logic: angon/guards/owner.py)."""
 import os
 import sys
 from pathlib import Path
