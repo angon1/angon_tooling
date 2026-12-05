@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 ## [Unreleased]
 
 ### Fixed
+- `tasks.py next` and `after_close`: a ready task's `why` names a done dependency whose branch is not merged,
+  `dependency 0001 not merged (feature/0001-a)`, as `update --status in_progress` would report it (task #0299).
 - `tasks.py update --status in_progress` and `new` refuse a non-bool `conventions.stacked_tasks` (e.g. a hand-edited
   `"yes"` or `"false"`) with the message render gives, exit 1, instead of treating it as true (task #0298).
 - `tasks.py new --type roadmap|milestone` without `--status` creates the container `planned` instead of

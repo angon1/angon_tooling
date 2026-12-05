@@ -6,7 +6,7 @@ reads or writes files.
 """
 from angon.contracts import registry
 from angon.tasks.store import BACKLOG, FINISHED, PLANNING_TYPES, TaskError, id_key
-from angon.tasks.worktree import slot_exists
+from angon.tasks.worktree import dependency_of, slot_exists, stack_start
 
 
 def ancestors(metas, tid):
@@ -179,6 +179,17 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None, p
     return None
 
 
+def _unmerged_why(project_dir, cfg, metas, meta):
+    """`; dependency <id> not merged (<ref>)` per root of a ready task that would stack on a done, unmerged
+    dependency (worktree.stack_start, task #0299); '' when none."""
+    try:
+        stacked = stack_start(project_dir, cfg, metas, meta)
+    except TaskError:
+        return "; done dependencies not merged and diverging (one parent only)"
+    return "".join(f"; dependency {dep} not merged ({ref})" for ref in stacked.values()
+                   if (dep := dependency_of(metas, meta, ref)))
+
+
 def queue(metas, scope=None, cfg=None, project_dir=None):
     """The planning queue (same rules as `next`): every ready task with a one-line reason, ordered by how many tasks
     wait on it (unblocks(), most first) then by id; the parallel set, picked greedily in that order: ready tasks that touch no repo of an in-progress work task (1 agent per repo;
@@ -187,7 +198,8 @@ def queue(metas, scope=None, cfg=None, project_dir=None):
     cfg, have no contract conflict with an in-progress or picked task (ADR 0013 section 3); first = the first
     of that set; held: {id: reason} for every other ready task; what the rest wait on, ready milestones without tasks, ideas (not plannable work yet), and replan:
     unfinished tasks with a dependency that is abandoned or does not exist (never waited on, never unblocked).
-    Each task's state comes from readiness(). `project_dir`: where a done or abandoned task's slot dir is looked
+    Each task's state comes from readiness(); with `project_dir`, a ready task's why names a done dependency whose
+    branch is not merged (_unmerged_why). `project_dir`: also where a done or abandoned task's slot dir is looked
     up (held_reason)."""
     parents = work_parents(metas)
     cfg = cfg or {}
@@ -218,6 +230,9 @@ def queue(metas, scope=None, cfg=None, project_dir=None):
             repos = meta.get("repos", [])
             why = (f"dependencies done ({', '.join(own)})" if own else "no dependencies") + \
                   (f"; repos {', '.join(alias.get(r, r) for r in repos)}" if repos else "; no repo (coordinator work)")
+            if project_dir and meta.get("branch") and any(metas.get(i, {}).get("status") == "done"
+                                                          and metas[i].get("branch") for i in own):
+                why += _unmerged_why(project_dir, cfg, metas, meta)
             ready.append({**entry, "type": meta.get("type"), "repos": repos, "why": why})
     counts = unblocks(metas)
     ready.sort(key=lambda t: -counts.get(t["id"], 0))  # stable: ties keep id order

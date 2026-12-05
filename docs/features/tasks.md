@@ -829,6 +829,20 @@ Refs: task #0235, task #0250, task #0293
 - **WHEN** `tasks.py next` runs
 - **THEN** `next` is 0006 and its `why` ends with `; unblocks 1`
 
+### Requirement: The why names an unmerged dependency
+`next` and `after_close` SHALL add to a ready task's `why`, before `; unblocks N`,
+`; dependency <id> not merged (<ref>)` for each git root where the task would stack on a done dependency whose branch
+is not merged (the check of "A task stacks on an unmerged dependency"), and `; done dependencies not merged and
+diverging (one parent only)` when they diverge. Git is asked only for ready tasks with a branch and a done
+dependency that has one; a merged or branchless dependency leaves the `why` unchanged.
+Refs: task #0299
+
+#### Scenario: done but unmerged dependency in next
+- **GIVEN** 0001 on api done with its branch `feature/0001-a` not merged into main, and 0002 on api depending on it
+- **WHEN** `tasks.py next` runs
+- **THEN** the `why` of 0002 is `dependencies done (0001); repos api; dependency 0001 not merged (feature/0001-a)`,
+  and after the merge `dependencies done (0001); repos api`
+
 ### Requirement: One agent per repo in the queue
 `next` and `after_close` SHALL keep out of `parallel` every ready task that touches a repo of an `in_progress`
 work task (planning containers and parents with work children do not hold repos; tasks without repos are never
