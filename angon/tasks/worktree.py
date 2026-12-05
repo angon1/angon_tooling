@@ -72,10 +72,14 @@ def stack_choice(project_dir: Path, cfg: dict, metas: dict, meta: dict, stack: b
         if _has_ref(Path(project_dir) / root, meta["branch"]):
             keep[root] = ref
             continue
-        dep = next(i for i in meta.get("depends_on") or []
-                   if metas.get(i, {}).get("branch") in (ref, ref.removeprefix("origin/")))
-        unmerged[root] = {"task": dep, "ref": ref}
+        unmerged[root] = {"task": dependency_of(metas, meta, ref), "ref": ref}
     return keep, unmerged
+
+
+def dependency_of(metas: dict, meta: dict, ref: str) -> str | None:
+    """The id of the task's dependency whose branch is `ref` (or `origin/<branch>`); None when none is."""
+    return next((i for i in meta.get("depends_on") or []
+                 if metas.get(i, {}).get("branch") in (ref, ref.removeprefix("origin/"))), None)
 
 
 def _has_ref(path: Path, ref: str) -> bool:
