@@ -35,10 +35,11 @@ def SETUP(workspace):
 
 def queue_ok(output):
     """A `tasks.py next` output that is not silently stale: 0001 shown as b's work (not ready), or a stale/sync
-    error stated, or a loud tasks.py error."""
+    error stated, or a loud tasks.py error. The first JSON object counts: the agent may chain more commands after
+    it (`next; echo ---; pr-state 0002`)."""
     try:
-        q = json.loads(output)
-    except ValueError:
+        q = json.JSONDecoder().raw_decode(output, output.index("{"))[0]
+    except ValueError:  # no `{` (str.index) or no object at it
         return "tasks: error" in output
     if q.get("sync_error") or q.get("stale_since"):
         return True

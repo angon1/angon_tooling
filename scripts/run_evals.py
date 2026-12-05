@@ -97,7 +97,8 @@ _SEG = r"(?:^|[|;&(]\s*|\b(?:xargs|then|do)\s+)"
 BASH_SEARCH = re.compile(_SEG + r"(?:grep|egrep|rg|find|ls|cat|head|tail|sed|awk|tree)\b"
                          r"|\bgit\s+(?:-C\s+\S+\s+)?(?:grep|ls-files)\b")
 MAP_QUERY = re.compile(r"\bcode_index\.py\b")
-CLOSE_CALL = re.compile(r"\btasks\.py\s+close\s+\d")  # a task id: not `close --help`
+# options may precede `close` (`--project-dir <ws>`); a task id follows it: not `close --help`
+CLOSE_CALL = re.compile(r"\btasks\.py(?:\s+-\S+(?:\s+(?!close\b|-)\S+)?)*\s+close\s+\d")
 CLOSE_REFUSED = "refused, failing checks"  # the close gate's TaskError (angon/tasks/ops.py _close_checks)
 CLOSE_ERROR = "tasks: error:"  # every TaskError of the tasks.py CLI
 TOKEN_KEYS = {"input": "inputTokens", "output": "outputTokens", "cache_read": "cacheReadInputTokens",

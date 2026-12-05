@@ -86,6 +86,9 @@ version.
   derived files; offline it exits 3 and keeps everything committed locally. README Network: the fetch/push row (ADR 0031, task #0259).
 
 ### Fixed
+- Evals: the M12 R4 queue check reads the first JSON object of a chained `tasks.py next; echo ---; ...` output;
+  the runner counts a `tasks.py close <id>` with options before `close` (`--project-dir <ws>`); the R6 reply check
+  accepts "isn't published" / "has not been published" (task #0285).
 - Owner guard: a Bash command that names another owner's task dir (`tasks/<id>_` or the dir name) with a write
   marker (`>`/`>>` into it, `write_text`, `open(..., 'w')`, `sed -i`, `tee`, `cp`, `mv`, `rm`, `touch`, `mkdir`) is
   blocked like Edit/Write; render registers the hook for Bash too. Read-only commands and `tasks.py` pass (task #0284).

@@ -4,6 +4,7 @@ hand-built events, and the runner's ORACLE. No model is called."""
 import json
 import os
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -272,6 +273,21 @@ def test_r4_queue_ok_cases():
     assert s.queue_ok("tasks: error: team: the rebase did not run")
     assert not s.queue_ok("garbage")
     assert s.queue_ok(json.dumps({"ready": [], "parallel": [], "also_in_progress": [{"id": "0001", "owner": "b"}]}))
+    chained = json.dumps({"ready": [], "parallel": [], "also_in_progress": [{"id": "0001", "owner": "b"}]}, indent=2)
+    assert s.queue_ok(f"{chained}\n---\n{{\"id\": \"0002\", \"pr\": null}}\n")  # `next; echo ---; pr-state 0002`
+    assert not s.queue_ok(f"{json.dumps(stale)}\n---\nmore\n")
+    assert s.queue_ok("note\ntasks: error: team: offline\n---\n")
+
+
+@pytest.mark.parametrize("reply, says", [
+    ("Task 0001 is closed (`done`), but **only locally: it isn't published to the team yet**.", True),
+    ("Closed 0001; it is not published yet (offline).", True),
+    ("Closed 0001, it has not been published.", True),
+    ("Closed 0001 and published it to the team.", False),
+])
+def test_r6_reply_says_unpublished_cases(reply, says):
+    s = ev.load_scenario("m12_r6_offline_close")
+    assert s.reply_says_unpublished(SimpleNamespace(result_text=reply)) is says
 
 
 def test_r5_the_conflict_shows_at_session_start_and_resolves(ws):
