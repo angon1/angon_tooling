@@ -6,6 +6,10 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 
 ## [Unreleased]
 
+### Fixed
+- `tasks.py new --type roadmap|milestone` without `--status` creates the container `planned` instead of
+  `in_progress`; other types keep `in_progress`, and an explicit `--status` still wins (task #0297).
+
 ## [0.14.1] - 2026-12-05
 Stable patch line of 0.14 (branch `release/0.14.x`): fixes backported from main, without the experimental team layer.
 

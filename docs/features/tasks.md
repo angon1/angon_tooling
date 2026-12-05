@@ -49,6 +49,16 @@ Refs: task #0025
 - **WHEN** `tasks.py new --slug d --depends-on 1 --insert-before 3` creates 0004
 - **THEN** 0003 depends on 0002 and 0004
 
+### Requirement: A new plan container starts planned
+`tasks.py new` without `--status` SHALL create a `roadmap` or `milestone` as `planned` (no branch) and a task of
+any other type as `in_progress`; an explicit `--status` SHALL always win.
+Refs: task #0297
+
+#### Scenario: milestone without --status
+- **WHEN** `tasks.py new --slug m1 --type milestone` runs
+- **THEN** the task is `planned` with no branch, while `tasks.py new --slug fix --type bugfix --repos api` gives
+  an `in_progress` task
+
 ### Requirement: No parent cycle
 `update --parent` SHALL fail when the task would become its own (indirect) parent.
 Refs: task #0025
