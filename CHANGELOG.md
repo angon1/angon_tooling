@@ -7,6 +7,9 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 ## [Unreleased]
 
 ### Fixed
+- `angon.py upgrade` names the CHANGELOG Migration sections from the version the instance was rendered with
+  (manifest `tooling_version`), also when the checkout already was at the target; after a moved tag a failed
+  render's go-back hint names the old commit (task #0296).
 - `angon.py upgrade` at a tag the remote moved prints `<tag> (tag moved: <old sha> → <new sha>)` instead of
   `already at <tag>`; same tag and same commit still say `already at` (task #0295).
 - `tasks.py next` and `after_close`: a ready task's `why` names a done dependency whose branch is not merged,
