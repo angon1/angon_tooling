@@ -215,8 +215,9 @@ Day to day:
   most 30 s each; `tasks.py sync` runs one on demand.
 - A started task gets `owner` (your `user.email`). `tasks.py release <id>` gives it up; `tasks.py claim <id>
   --take-over --reason "..."` takes over the task of someone who is away (logged in its memo).
-- Only the owner writes a task dir: `tasks.py` refuses, the `owner_guard.py` hook blocks Edit/Write into it, and a
-  publish never sends a change to it.
+- Only the owner writes a task dir: `tasks.py` refuses, the `owner_guard.py` hook blocks Edit/Write into it and a
+  Bash command that names the dir with a write marker (`>`, `write_text`, `sed -i`, `cp`, `rm`, ...), and a publish
+  never sends a change to it.
 - `/angon-next` never holds your work for another developer's task: it lists theirs under `also_in_progress` and
   warns of `overlaps` (a shared repo or touched path).
 - Nothing is lost in a conflict: the losing version goes to `<dir>/.conflicts/<UTC>-<host>/` with a line in
@@ -224,8 +225,9 @@ Day to day:
   `tasks.py sync --resolve <id|notes>`. `tasks.py sync --repair` restores the clone's local state.
 
 Limits:
-- Bash writes into another owner's task dir pass the guard; the next sync restores the dir and keeps a copy in
-  `.conflicts/`. Nothing cleans up `.conflicts/` copies yet: delete them by hand once read.
+- The guard reads a Bash command as text: a write into another owner's task dir through a path it does not name
+  (a variable, a `cd` into the dir first) passes; the next sync restores the dir and keeps a copy in `.conflicts/`.
+  A marker command that only reads the dir (`cp` out of it) is blocked too: use Read. Nothing cleans up `.conflicts/` copies yet: delete them by hand once read.
 - The same owner on two machines is not protected by ownership; the merge rules and the conflict flag cover it.
 - A session that starts while another session runs a claim or create waits for its lock.
 - The merge driver path in `team/.git/config` is absolute: after moving project_dir, render again.
@@ -262,7 +264,7 @@ Limits on a drive:
   `conflict` after a resolve) can come back from the other. The task is flagged, so it shows.
 - Lock order uses each machine's clock: clock skew larger than the settle window can pick the wrong claim.
 - There is no publish filter: a Bash write into another owner's task dir reaches every machine. Only the owner guard
-  (file tools) and `tasks.py` keep you out of it.
+  (file tools, and Bash commands that name the dir) and `tasks.py` keep you out of it.
 - Your own `x (1).ext` next to `x.ext` is taken for a conflict copy and moved to `.conflicts/`. OneDrive's
   `x-<HOST>.ext` copies are not recognized (they look like ordinary names such as `report-2.md`).
 

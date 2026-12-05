@@ -42,10 +42,18 @@ def test_block_message_names_the_owner_and_the_take_over(b):
     assert "Bash writes" in proc.stderr
 
 
+def test_bash_block_message_names_the_owner_and_the_take_over(b):
+    proc = b.hook("owner_guard.py", {"tool_name": "Bash", "cwd": str(b.root),
+                                     "tool_input": {"command": "echo x >> tasks/0001_theirs/memo.md"}})
+    assert proc.returncode == 2
+    assert "owned by a (a@x)" in proc.stderr and "tasks.py claim 0001 --take-over" in proc.stderr
+    assert "Ask them" in proc.stderr
+
+
 def test_the_hook_is_registered_only_with_team(b, tmp_path):
     hooks = json.loads(b.read(".claude/settings.json"))["hooks"]["PreToolUse"]
     entry = [h for h in hooks if "owner_guard.py" in json.dumps(h)]
-    assert len(entry) == 1 and entry[0]["matcher"] == "Edit|Write|MultiEdit|NotebookEdit"
+    assert len(entry) == 1 and entry[0]["matcher"] == "Bash|Edit|Write|MultiEdit|NotebookEdit"
     solo = Project(tmp_path)
     solo.config(components=["core", "tasks"], repos=[])
     solo.angon("render")
@@ -55,6 +63,9 @@ def test_the_hook_is_registered_only_with_team(b, tmp_path):
     (tmp_path / "tasks/0001_x/task.json").write_text(task_json("0001", "x", "a@x"))
     proc = solo.hook("owner_guard.py", {"tool_name": "Edit", "cwd": str(tmp_path),
                                         "tool_input": {"file_path": str(tmp_path / "tasks/0001_x/memo.md")}})
+    assert proc.returncode == 0, proc.stderr
+    proc = solo.hook("owner_guard.py", {"tool_name": "Bash", "cwd": str(tmp_path),
+                                        "tool_input": {"command": "echo x >> tasks/0001_x/memo.md"}})
     assert proc.returncode == 0, proc.stderr
 
 
