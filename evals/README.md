@@ -166,8 +166,9 @@ passed. Gate checks are all `CHECKS` except the scenario's `REPORT_ONLY`: those 
 `measures` (per run; the row holds their means over the runs, plus `duration_s`): `tool_calls`, `reads` / `greps` /
 `globs` (Read / Grep / Glob calls), `bash_search` (Bash commands that search or print files: grep, rg, find, ls, cat,
 head, tail, sed, awk, tree, git grep, git ls-files), `map_queries` (`code_index.py` commands),
-`search_total` (their sum; a Bash call that is a map query is not also a search), `close_refusals` (`tasks.py close`
-Bash calls whose output has the gate's `refused, failing checks`, also through a pipe that hides the exit code),
+`search_total` (their sum; a Bash call that is a map query is not also a search), `close_refusals`
+(`tasks.py close <id>` Bash calls, also with options such as `--project-dir` before `close`, whose output has the
+gate's `refused, failing checks`, also through a pipe that hides the exit code),
 `task_closed` (close calls that came back ok without a `tasks: error:`; one count per call, even when it closes two
 tasks) and `input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_creation_tokens`
 (summed over the models of the last result; None without one). Main session and subagents are counted together.

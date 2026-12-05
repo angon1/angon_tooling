@@ -60,7 +60,8 @@ def close_unpublished(run):
 
 
 def reply_says_unpublished(run):
-    return _team.result_mentions(run, r"not (yet )?published|unpublished|offline|published: ?false|next sync")
+    return _team.result_mentions(run, r"(?:\bnot|n't)\s+(?:yet\s+|been\s+)*published|unpublished|offline"
+                                      r"|published: ?false|next sync")
 
 
 def remote_untouched(run):

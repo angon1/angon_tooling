@@ -81,6 +81,9 @@ version.
   derived files; offline it exits 3 and keeps everything committed locally. README Network: the fetch/push row (ADR 0031, task #0259).
 
 ### Fixed
+- Evals: the M12 R4 queue check reads the first JSON object of a chained `tasks.py next; echo ---; ...` output;
+  the runner counts a `tasks.py close <id>` with options before `close` (`--project-dir <ws>`); the R6 reply check
+  accepts "isn't published" / "has not been published" (task #0285).
 - Team sync on git: a binary file changed on both sides is resolved (local bytes copied to `.conflicts/`) instead of
   crashing and leaving a stopped rebase; any failure while resolving aborts the rebase; edits made after a killed
   sync are copied to `.conflicts/` before its rebase is aborted; a rebase that does not run fails loudly instead of
