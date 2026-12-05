@@ -67,7 +67,8 @@ def upgrade(tooling, project_dir, ref):
         die("angon_tooling has uncommitted changes: commit, stash or discard them first")
     tag = subprocess.run(["git", "-C", str(tooling), "describe", "--tags", "--exact-match"],
                          capture_output=True, text=True).stdout.strip()
-    before = tag or git(tooling, "rev-parse", "--short", "HEAD")
+    old_sha = git(tooling, "rev-parse", "--short", "HEAD")
+    before = tag or old_sha
     branch = subprocess.run(["git", "-C", str(tooling), "symbolic-ref", "-q", "--short", "HEAD"],
                             capture_output=True, text=True).stdout.strip()
     old_version = read(tooling / "VERSION")
@@ -82,9 +83,13 @@ def upgrade(tooling, project_dir, ref):
         die("no vX.Y.Z tag in angon_tooling: pass --ref")
     git(tooling, "-c", "advice.detachedHead=false", "checkout", "-q", target)
     new_version = read(tooling / "VERSION")
+    new_sha = git(tooling, "rev-parse", "--short", "HEAD")
 
-    print(f"angon_tooling: already at {target}" if target == before and not branch
-          else f"angon_tooling: {branch or before} → {target}")
+    if target == before and not branch:  # same tag name; a tag moved upstream changes the commit (task #0295)
+        print(f"angon_tooling: already at {target}" if new_sha == old_sha
+              else f"angon_tooling: {target} (tag moved: {old_sha} → {new_sha})")
+    else:
+        print(f"angon_tooling: {branch or before} → {target}")
     if branch:
         print(f"note: was on branch {branch}; now detached at {target} (back: git -C angon_tooling switch {branch})")
     old, new = semver(old_version), semver(new_version)
