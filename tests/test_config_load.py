@@ -180,6 +180,19 @@ def test_conventions_base_branch_loads(project, conventions):
     assert load_config(project.root)["repos"][0]["name"] == TWO_REPOS[0]["name"]
 
 
+@pytest.mark.parametrize("value", ["yes", 1, None])
+def test_conventions_stacked_tasks_must_be_a_bool(project, value):
+    project.config(conventions={"stacked_tasks": value}, repos=[dict(r) for r in TWO_REPOS])
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and "conventions.stacked_tasks must be true or false" in out.stderr
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_conventions_stacked_tasks_loads(project, value):
+    project.config(conventions={"stacked_tasks": value}, repos=[dict(r) for r in TWO_REPOS])
+    assert load_config(project.root)["conventions"]["stacked_tasks"] is value
+
+
 def test_repos_table_shows_each_repo_base_branch(project):
     repos = [dict(r) for r in TWO_REPOS]
     repos[0]["base_branch"] = "develop"

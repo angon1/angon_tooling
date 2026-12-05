@@ -956,24 +956,32 @@ Refs: ADR 0029 · task #0210 · task #0213 · task #0237
 - **THEN** `git worktree list` no longer shows web-2, web-1 and its change stay, and the main checkout is updated
 
 ### Requirement: A task stacks on an unmerged dependency
-`tasks.py update <id> --status in_progress` and `tasks.py new` (status in_progress) SHALL record in task.json
-`start_point: {<git root>: <ref>}` for each branch root of the task with a `done` dependency on the same root whose
-branch is not merged: not an ancestor (`git merge-base --is-ancestor`) of the local base nor of `origin/<base>`. The
+Stacking is opt-in (task #0287). `tasks.py update <id> --status in_progress` and `tasks.py new` (status in_progress)
+SHALL find, for each branch root of the task, a `done` dependency on the same root whose branch is not merged: not
+an ancestor (`git merge-base --is-ancestor`) of the local base nor of `origin/<base>`. They SHALL record it in
+task.json as `start_point: {<git root>: <ref>}` only when `conventions.stacked_tasks` is true, when `--stack` is
+given (stack this task once), or when the task branch already exists on that root (a resumed task keeps its start
+point). Otherwise nothing is recorded, the task starts from the base, and the output SHALL carry
+`unmerged_dependency: {<git root>: {"task": <dependency id>, "ref": <ref>}}`; the new-task skill then tells the user
+and asks, before creating any branch or slot: wait for the merge (the task goes back to planned), or stack it
+(`tasks.py update <id> --status in_progress --stack`). `--stack` without `--status in_progress` SHALL exit 1
+(`--stack needs --status in_progress`); with `conventions.stacked_tasks` true it changes nothing. The
 ref is the local branch, else `origin/<branch>` (no fetch); a branch on neither counts as merged. Unfinished and
 abandoned dependencies and dependencies on other roots are ignored. Of several unmerged dependencies the one that
 contains the others wins; diverging ones are refused (exit 1, naming each, "one parent only"), and nothing is written.
 A root where the task branch already exists keeps its recorded start point. Without a stacked root there is no
-`start_point` (the base). `tasks.py worktree add` creates the branch from it with `--no-track`; the new-task skill
+`start_point` (the base). Diverging dependencies are refused in both modes. `tasks.py worktree add` creates the branch from it with `--no-track`; the new-task skill
 runs `git checkout --no-track -b <branch> <start>` (`branch_dirs`) for the other roots (so a branch started from
 `origin/<parent>` never gets the parent as its upstream) and, after telling the user, opens the child's PR against it (the
 start point, not the base; once the parent is merged the child's PR is retargeted to the base by hand). Limits: a
 dependency squash-merged into the base is not an ancestor, so it counts as unmerged while its branch exists; a merge
 done only on the remote counts after the next fetch (`angon-get-fresh-main.sh`), so fresh-main runs before a dependent
 task starts.
-Refs: ADR 0029 decision 11 · task #0200, task #0214, task #0237
+Refs: ADR 0029 decision 11 · task #0200, task #0214, task #0237, task #0287
 
 #### Scenario: done but unmerged dependency
-- **GIVEN** task 0001 on api `done` with `feature/0001-a` one commit ahead of main, and task 0002 depending on it
+- **GIVEN** `conventions.stacked_tasks: true`, task 0001 on api `done` with `feature/0001-a` one commit ahead of
+  main, and task 0002 depending on it
 - **WHEN** `tasks.py update 2 --status in_progress` runs
 - **THEN** task.json of 0002 has `start_point: {"api": "feature/0001-a"}`; after merging 0001 into main (or into
   `origin/main`) it has none
@@ -983,6 +991,23 @@ Refs: ADR 0029 decision 11 · task #0200, task #0214, task #0237
 - **WHEN** 0003 is started
 - **THEN** it exits 1 naming both branches and "one parent only", and 0003 stays planned; when 0002 was built on
   0001 instead, 0003 records `feature/0002-b`
+
+#### Scenario: by default the unmerged dependency is reported, not recorded
+- **GIVEN** no `conventions.stacked_tasks`, task 0001 on api `done` with `feature/0001-a` unmerged, 0002 depending on it
+- **WHEN** `tasks.py update 2 --status in_progress` runs
+- **THEN** the output has `unmerged_dependency: {"api": {"task": "0001", "ref": "feature/0001-a"}}` and
+  `branch_dirs: {"api": "main"}`, and task.json of 0002 has no `start_point`
+
+#### Scenario: stack once
+- **GIVEN** the same, after the user chose to stack
+- **WHEN** `tasks.py update 2 --status in_progress --stack` runs (or `tasks.py new ... --depends-on 1 --stack`)
+- **THEN** task.json has `start_point: {"api": "feature/0001-a"}`, `branch_dirs` gives that branch, and the output
+  has no `unmerged_dependency`
+
+#### Scenario: a resumed stacked task keeps its start point
+- **GIVEN** 0002 stacked with `--stack`, its branch created, then set to blocked
+- **WHEN** `tasks.py update 2 --status in_progress` runs without `--stack`
+- **THEN** `start_point` stays `{"api": "feature/0001-a"}`
 
 #### Scenario: worktree slot from the start point
 - **GIVEN** repo `web` with `worktrees: 2`, 0001 on web done and unmerged, 0002 depending on it and in progress

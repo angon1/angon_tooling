@@ -374,6 +374,18 @@ Refs: ADR 0026 · task #0169
 - **GIVEN** repos with paths `mono/web` and `mono/webapp`
 - **THEN** the config loads
 
+### Requirement: conventions.stacked_tasks is a boolean
+`conventions.stacked_tasks` (default false) SHALL be `true` or `false` when present; config load SHALL stop on
+anything else with `conventions.stacked_tasks must be true or false`. True stacks a task on a done dependency's
+unmerged branch automatically; false (the default) leaves the choice to the user per task (tasks.md "Requirement:
+A task stacks on an unmerged dependency"). It is an `advanced` entry of `options.json`.
+Refs: ADR 0029 decision 11 · task #0287
+
+#### Scenario: not a boolean
+- **GIVEN** `"conventions": {"stacked_tasks": "yes"}` (or `1`, `null`)
+- **WHEN** render (or apply-config) runs
+- **THEN** it exits 1 with `conventions.stacked_tasks must be true or false`
+
 ### Requirement: conventions.base_branch is a non-empty branch name
 `conventions.base_branch` (the project base, default `main`) SHALL be a non-empty branch name when present and not
 null; config load SHALL stop on anything else (apply-config, render and every config reader), instead of falling
