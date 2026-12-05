@@ -71,7 +71,7 @@ Refs: task #0025
 `tasks.py new --status idea` without `--parent` SHALL put the idea under the Backlog: the lowest-id unfinished task
 of type `backlog`, created on first use (slug `backlog`, title `Backlog`, status `planned`, no parent, no repos). An
 explicit `--parent` wins, and a `roadmap` or `milestone` idea stays at the top level. `backlog` SHALL NOT be a type
-`new` or `update` accepts. The Backlog SHALL never be in `next` (ready, parallel, held, waiting, needs_planning,
+`new` or `update` accepts, and `update --type` SHALL refuse changing the Backlog's own type. The Backlog SHALL never be in `next` (ready, parallel, held, waiting, needs_planning,
 ideas, replan), never be started by a child and never be `after_close.parent_complete`. A promoted idea stays under
 the Backlog; `update --parent` moves it. A done or abandoned Backlog is replaced by a new one on the next idea.
 Refs: task #0242, ADR 0030
@@ -85,6 +85,11 @@ Refs: task #0242, ADR 0030
 - **GIVEN** planned milestone 0001
 - **WHEN** an idea is created with `--parent 1`, and a milestone idea without a parent
 - **THEN** the first has parent 0001, the second has no parent, and no Backlog exists
+
+#### Scenario: the Backlog's type cannot change
+- **GIVEN** the Backlog 0001 with idea 0002
+- **WHEN** `update 1 --type feature` runs
+- **THEN** it fails with an error naming the Backlog and 0001 keeps type `backlog` (task #0252)
 
 #### Scenario: the Backlog stays out of the queue
 - **GIVEN** the Backlog 0001 with ideas 0002 and 0003

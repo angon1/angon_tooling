@@ -104,6 +104,18 @@ def test_git_guard_finds_trunk_monorepo_parts(tmp_path, workflows, trunk):
     assert run_git_guard(project, "mono/web", "git push --force origin main").returncode == 2
 
 
+def test_git_guard_outer_repo_does_not_inherit_a_nested_trunk_repo(tmp_path):
+    """Opus review R6 (task #0253): an unconfigured git repo holding a configured trunk repo is not trunk itself."""
+    project = Project(tmp_path)
+    git_repo(tmp_path / "outer", {"a.txt": "a\n"})
+    git_repo(tmp_path / "outer/svc", {"b.txt": "b\n"})
+    project.config(components=["core", "git-guard"], repos=[{"name": "svc", "path": "outer/svc", "workflow": "trunk"}])
+    project.angon("render")
+    assert run_git_guard(project, "outer", "git commit -m x").returncode == 2
+    assert run_git_guard(project, "outer", "git push --force origin main").returncode == 2
+    assert run_git_guard(project, "outer/svc", "git commit -m x").returncode == 0
+
+
 @pytest.mark.parametrize("cwd,command,expected", [
     ("svc-web", "git reset --soft HEAD~1",
      ["Do not run it", "`! git reset --soft HEAD~1`", "`! git reset --hard origin/main`", "`! git switch -c <branch>`"]),
