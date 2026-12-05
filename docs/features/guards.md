@@ -21,18 +21,30 @@ Refs: task #0110
 - **THEN** it exits 2 and prints `<guard>: crashed (<ExcType>: <message>) — blocked to be safe`, plus the hint to
   run the command yourself with `! <command>` if it is fine
 
-### Requirement: Edit/Write into another owner's task dir blocked
+### Requirement: Edit/Write and Bash writes into another owner's task dir blocked
 With the `tasks` component and the `team` key (ADR 0031), render SHALL register the PreToolUse hook `owner_guard.py`
-(matcher `Edit|Write|MultiEdit|NotebookEdit`); without `team` it is not registered. The hook SHALL block (exit 2) an
+(matcher `Bash|Edit|Write|MultiEdit|NotebookEdit`); without `team` it is not registered. The hook SHALL block (exit 2) an
 edit whose path lies in a task dir whose task.json `owner` is another developer (not the `git config user.email` of the
 team clone; with `team.backend` `drive` the global `user.email`): the path resolves against the event cwd, `..` is normalised and symlinks are followed, so `tasks/<dir>/`
 and `team/tasks/<dir>/` match alike; the whole dir counts, `tmp/` too. The message SHALL name the owner and
 `tasks.py claim <id> --take-over --reason "..."`. The developer's own task dirs, unowned task dirs and paths outside a
-task dir pass. Documented limits (ADR 0004): Bash writes (publish keeps them out of the remote: tasks.md "sync loses
-no data"; on a drive nothing publishes, so the guard and the `tasks.py` owner check are the only protection and a Bash
-write reaches the other machines through the sync client) and an `owner` field changed by hand. Variant table:
-`OWNER_GUARD_ROWS` (OWN01-OWN16) in `tests/guard_variants.py`.
-Refs: ADR 0031 · tasks #0262, #0273 · `tests/test_owner_guard.py`, `tests/test_team_drive.py`
+task dir pass. A Bash command SHALL be blocked with the same message when its text names such a dir (the dir name or
+`tasks/<id>_`, relative or absolute) and carries a write marker: a `>`/`>>` redirect into the dir, `write_text`,
+`write_bytes`, `open(..., 'w'|'a')`, `sed -i`, or `tee`, `cp`, `mv`, `rm`, `touch`, `mkdir` as a command. A read-only
+command naming the dir (`cat`, `ls`, `grep`, a redirect out of it) and `tasks.py` (its own owner check) pass. The
+match is on the text, not a shell parser. Documented limits (ADR 0004): Bash writes the text does not show (a path
+built in a variable, a write after `cd` into the dir) pass (publish keeps them out of the remote: tasks.md "sync
+loses no data"; on a drive nothing publishes, so the guard and the `tasks.py` owner check are the only protection
+and such a write reaches the other machines through the sync client); a marker command that only reads the dir
+(`cp` out of it) is blocked too; an `owner` field changed by hand. Variant table: `OWNER_GUARD_ROWS` (OWN01-OWN33)
+in `tests/guard_variants.py`.
+Refs: ADR 0031 · tasks #0262, #0273, #0284 · `tests/test_owner_guard.py`, `tests/test_team_drive.py`
+
+#### Scenario: a heredoc python write into a taken-over task's memo
+- **WHEN** developer B took task 0001 over and A's agent runs
+  `python3 - <<'EOF' ... Path('tasks/0001_x/memo.md').write_text(...) ... EOF`
+- **THEN** owner-guard blocks it (exit 2) naming B and `tasks.py claim 0001 --take-over`, and
+  `cat tasks/0001_x/memo.md` still passes
 
 #### Scenario: edit in another owner's task dir
 - **GIVEN** a team project on machine B and task 0001 owned by `a@x`

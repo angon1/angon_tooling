@@ -1388,11 +1388,11 @@ Refs: ADR 0031 · tasks #0260, #0261
 With the `team` key (ADR 0031), a task with an `owner` SHALL be written only by that owner: `tasks.py update`, `test`,
 `close`, `worktree add|remove` and `new --insert-before` on another owner's task SHALL exit 1 naming the owner and
 `tasks.py claim <id> --take-over`, and change nothing. A claim (also `--take-over` and its memo line), `release` and
-`sync --resolve` keep their own checks. File tools are blocked by `owner_guard.py` (guards.md); a write that bypasses
-both is kept out of the remote by publish (requirement "sync loses no data"); with `team.backend` `drive` nothing
+`sync --resolve` keep their own checks. File tools, and Bash commands that name the dir with a write marker, are
+blocked by `owner_guard.py` (guards.md); a write that bypasses both is kept out of the remote by publish (requirement "sync loses no data"); with `team.backend` `drive` nothing
 publishes, so such a write syncs to every machine (a documented limit). Unowned tasks (planned work, ideas,
 roadmap, milestone and backlog containers) are written by anyone.
-Refs: ADR 0031 · task #0262
+Refs: ADR 0031 · tasks #0262, #0284
 
 #### Scenario: B writes A's task by the library
 - **GIVEN** task 0001 owned by `a@x`, synced to B

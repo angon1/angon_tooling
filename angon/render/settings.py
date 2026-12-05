@@ -92,7 +92,7 @@ def dynamic_settings(cfg, enabled):
     if "tasks" in enabled and cfg.get("team"):  # ADR 0031: only the owner writes a task dir
         hook = {"type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/angon/hooks/owner_guard.py\""}
         out.setdefault("hooks", {}).setdefault("PreToolUse", []).append(
-            {"matcher": "Edit|Write|MultiEdit|NotebookEdit", "hooks": [hook]})
+            {"matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit", "hooks": [hook]})
     if "git-guard" in enabled and cfg.get("git_guard", {}).get("hide_attribution", True):
         # object form (not `false`) so older Claude Code versions accept the file too
         out["attribution"] = {"commit": "", "pr": "", "sessionUrl": False}

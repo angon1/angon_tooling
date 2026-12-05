@@ -81,6 +81,9 @@ version.
   derived files; offline it exits 3 and keeps everything committed locally. README Network: the fetch/push row (ADR 0031, task #0259).
 
 ### Fixed
+- Owner guard: a Bash command that names another owner's task dir (`tasks/<id>_` or the dir name) with a write
+  marker (`>`/`>>` into it, `write_text`, `open(..., 'w')`, `sed -i`, `tee`, `cp`, `mv`, `rm`, `touch`, `mkdir`) is
+  blocked like Edit/Write; render registers the hook for Bash too. Read-only commands and `tasks.py` pass (task #0284).
 - Team sync on git: a binary file changed on both sides is resolved (local bytes copied to `.conflicts/`) instead of
   crashing and leaving a stopped rebase; any failure while resolving aborts the rebase; edits made after a killed
   sync are copied to `.conflicts/` before its rebase is aborted; a rebase that does not run fails loudly instead of
