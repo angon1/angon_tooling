@@ -106,15 +106,21 @@ Refs: task #0179 · `tests/test_build_release.py`, `tests/test_doctor.py`
 
 ### Requirement: Upgrade command
 `angon.py upgrade [--ref <ref>]` SHALL upgrade a git checkout of angon_tooling: refuse a checkout without `.git` (a
-release archive: README "Updating") or with uncommitted changes, `git fetch --tags`, check out the ref (default: the
-highest `vX.Y.Z` tag by number; pre-release and other tags ignored), then run `render` and then `doctor` of the
+release archive: README "Updating") or with uncommitted changes, `git fetch --tags --force` (a tag moved upstream
+replaces the local one instead of failing the fetch: task #0288), check out the ref (default: the highest stable
+`vX.Y.Z` tag by number; pre-release and other tags ignored), then run `render` and then `doctor` of the
 **checked-out** `scripts/angon.py` in a subprocess, and end with a line to restart the Claude Code session. It prints
 the CHANGELOG versions crossed upward whose section has "Migration from", a note when it leaves a branch (detached
 at the tag, how to switch back), a note on a downgrade, and a note when a config draft is pending (never applied).
 Already at the ref, render and doctor still run. A failed render stops before doctor and prints how to go back; the
 exit code is render's, else doctor's. `apply-config` is not run (an unreviewed draft is never applied). Decided by:
-project owner, 2026-12-01, task #0244.
-Refs: task #0244 · `tests/test_upgrade.py`
+project owner, 2026-12-01, task #0244. `--ref` SHALL name a tag (`refs/tags/<ref>` after the fetch; a pre-release
+tag is valid): anything else is refused before any checkout, naming the newest `vX.Y.Z` tag and that branches are not
+upgrade targets (a fetch does not update local branches). Decided by: coordinator, 2026-12-05, task #0254.
+Release tags SHALL follow one convention: a stable release is `vX.Y.Z`, an experimental release `vX.Y.Z-exp.N`; an
+experimental (or any suffixed) tag is never the default upgrade target, only an explicit `--ref`. Decided by: project
+owner, 2026-12-05, task #0286 (stable line 0.14, 0.15 experimental).
+Refs: task #0244, #0254, #0288 · `tests/test_upgrade.py`
 
 ### Requirement: Upgrade is named where the tooling is out of date
 The session status line `Tooling instance is stale: ... → run render, then restart the session` SHALL add one
@@ -144,6 +150,22 @@ Refs: task #0245 · `tests/test_doctor.py`, `tests/test_hooks.py`
 - **GIVEN** an `angon_tooling/` without `.git`
 - **WHEN** the user runs `angon.py upgrade`
 - **THEN** it exits 1 pointing to README "Updating"
+
+#### Scenario: a branch is not an upgrade target
+- **GIVEN** a clean checkout whose origin has release tags and a branch `main`
+- **WHEN** the user runs `angon.py upgrade --ref main`
+- **THEN** it exits 1 saying `main` is not a release tag and naming the newest tag, and nothing is checked out or
+  rendered; `--ref v0.2.0` or `--ref v1.0.0-rc1` checks out that tag
+
+#### Scenario: an experimental release is never the default
+- **GIVEN** a clean checkout whose origin has `v0.14.1` and `v0.15.0-exp.1`
+- **WHEN** the user runs `angon.py upgrade`
+- **THEN** angon_tooling is at `v0.14.1`; `angon.py upgrade --ref v0.15.0-exp.1` checks out `v0.15.0-exp.1`
+
+#### Scenario: a tag moved on the remote
+- **GIVEN** a checkout that has fetched `v0.10.0`, and the remote re-points `v0.10.0` to a newer commit
+- **WHEN** the user runs `angon.py upgrade`
+- **THEN** the fetch succeeds, the local tag follows the remote, and angon_tooling is at the new commit
 
 #### Scenario: render fails
 - **GIVEN** a target version whose render fails

@@ -1,8 +1,10 @@
 """`angon.py upgrade [--ref vX.Y.Z]` (task #0244): upgrade a git checkout of angon_tooling in one command.
 
-Refuses a dirty or non-git checkout, fetches tags, checks out the ref (default: the newest vX.Y.Z tag), then runs
-render and doctor of the **checked-out** code in a subprocess (this process still holds the old code). It never
-applies a pending config draft: render validates the installed config with the new code.
+Refuses a dirty or non-git checkout, fetches tags (forced: a tag moved upstream replaces the local one, task #0288),
+checks out the ref (a tag only, task #0254: a fetch does not move local branches; default: the newest stable vX.Y.Z
+tag, never a pre-release such as vX.Y.Z-exp.N), then runs render and doctor of the **checked-out** code in a
+subprocess (this process still holds the old code). It never applies a pending config draft: render validates the
+installed config with the new code.
 """
 import re
 import subprocess
@@ -69,8 +71,13 @@ def upgrade(tooling, project_dir, ref):
     branch = subprocess.run(["git", "-C", str(tooling), "symbolic-ref", "-q", "--short", "HEAD"],
                             capture_output=True, text=True).stdout.strip()
     old_version = read(tooling / "VERSION")
-    git(tooling, "fetch", "--tags", "--quiet")
-    target = ref or newest_tag(git(tooling, "tag", "-l", "v*").split())
+    git(tooling, "fetch", "--tags", "--force", "--quiet")
+    newest = newest_tag(git(tooling, "tag", "-l", "v*").split())
+    if ref and subprocess.run(["git", "-C", str(tooling), "rev-parse", "-q", "--verify", f"refs/tags/{ref}"],
+                              capture_output=True).returncode:
+        die(f"--ref '{ref}' is not a release tag: branches are not upgrade targets (a fetch does not update them); "
+            f"pass a tag (newest: {newest or 'none'})")
+    target = ref or newest
     if not target:
         die("no vX.Y.Z tag in angon_tooling: pass --ref")
     git(tooling, "-c", "advice.detachedHead=false", "checkout", "-q", target)

@@ -59,12 +59,37 @@ def stack_start(project_dir: Path, cfg: dict, metas: dict, meta: dict) -> dict:
     return out
 
 
+def stack_choice(project_dir: Path, cfg: dict, metas: dict, meta: dict, stack: bool = False) -> tuple[dict, dict]:
+    """(start_point, unmerged_dependency) of a task moving to in_progress (task #0287): the roots of stack_start are
+    recorded when `conventions.stacked_tasks` is true, when `stack` (tasks.py --stack: stack this task once), or when
+    the task branch already exists on that root (kept); otherwise the task starts from the base and the root is
+    returned as {root: {"task": <dependency id>, "ref": <its branch>}} for the user to decide."""
+    stacked = stack_start(project_dir, cfg, metas, meta)
+    if stack or (cfg.get("conventions") or {}).get("stacked_tasks"):
+        return stacked, {}
+    keep, unmerged = {}, {}
+    for root, ref in stacked.items():
+        if _has_ref(Path(project_dir) / root, meta["branch"]):
+            keep[root] = ref
+            continue
+        dep = next(i for i in meta.get("depends_on") or []
+                   if metas.get(i, {}).get("branch") in (ref, ref.removeprefix("origin/")))
+        unmerged[root] = {"task": dep, "ref": ref}
+    return keep, unmerged
+
+
 def _has_ref(path: Path, ref: str) -> bool:
     return git(path, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}").returncode == 0
 
 
 def _is_ancestor(path: Path, ref: str, of: str) -> bool:
     return git(path, "merge-base", "--is-ancestor", ref, of).returncode == 0
+
+
+def slot_exists(project_dir, slot: str) -> bool:
+    """Whether a slot's dir is on disk: a done or abandoned task's recorded slot is taken only then (free_slot and
+    the cap of graph.held_reason, task #0251)."""
+    return (Path(project_dir) / slot).exists()
 
 
 def free_slot(project_dir: Path, metas: dict, root: str, n: int) -> str:
@@ -80,10 +105,10 @@ def free_slot(project_dir: Path, metas: dict, root: str, n: int) -> str:
         slot = slot_dir(root, k)
         if slot in holders:
             taken.append(f"{slot}: task {holders[slot]}")
-        elif (Path(project_dir) / slot).exists() and slot in finished:
+        elif slot_exists(project_dir, slot) and slot in finished:
             m = finished[slot]
             taken.append(f"{slot}: task {m['id']} ({m['status']}) still records it (tasks.py worktree remove {m['id']})")
-        elif (Path(project_dir) / slot).exists():
+        elif slot_exists(project_dir, slot):
             taken.append(f"{slot}: dir exists, no task records it (git -C {root} worktree list; remove it or "
                          f"git worktree remove)")
         else:

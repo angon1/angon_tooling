@@ -1,34 +1,47 @@
 """W8 stacked start point (ADR 0029 decision 11, task #0200): a task whose `done` dependency's branch is not merged
-into the base starts from that branch, recorded in task.json `start_point`; merged or absent: the base. Real git."""
+into the base starts from that branch, recorded in task.json `start_point`; merged or absent: the base. Real git.
+Opt-in since task #0287: fixture `project` sets conventions.stacked_tasks; `asking` (default) reports the dependency
+as `unmerged_dependency` and records only with `stack`."""
 import json
 import subprocess
 
 import pytest
 
-from angon.tasks import ops, store, worktree
+from angon.tasks import cli, ops, store, worktree
 from angon.tasks.store import TaskError
 from conftest import git_repo, run
 
 
-@pytest.fixture
-def project(tmp_path):
+def make_project(tmp_path, **conventions):
     """Repo `web` with `worktrees: 2`, sequential repo `api`; both on main with one commit."""
     (tmp_path / ".claude/angon").mkdir(parents=True)
     (tmp_path / ".claude/angon.config.json").write_text(json.dumps({
         "repos": [{"name": "web", "path": "web", "worktrees": 2}, {"name": "api", "path": "api"}],
-        "conventions": {"base_branch": "main"}}))
+        "conventions": {"base_branch": "main", **conventions}}))
     git_repo(tmp_path / "web", {"src/app.py": "x = 1\n"})
     git_repo(tmp_path / "api", {"src/b.py": "b\n"})
     return tmp_path
+
+
+@pytest.fixture
+def project(tmp_path):
+    """conventions.stacked_tasks: true, the automatic stacking of task #0200."""
+    return make_project(tmp_path, stacked_tasks=True)
+
+
+@pytest.fixture
+def asking(tmp_path):
+    """No conventions.stacked_tasks (default false): stacking is the user's choice per task (task #0287)."""
+    return make_project(tmp_path)
 
 
 def git(path, *args):
     return run(["git", "-C", str(path), "-c", "user.email=t@t", "-c", "user.name=t", *args]).stdout.strip()
 
 
-def new(project, slug, repos=("api",), status="in_progress", depends_on=None):
+def new(project, slug, repos=("api",), status="in_progress", depends_on=None, **kw):
     return ops.new_task(project / "tasks", project, slug=slug, type="feature", repos=list(repos), status=status,
-                        depends_on=depends_on)
+                        depends_on=depends_on, **kw)
 
 
 def done_dep(project, slug, repo="api", start="main", status="done"):
@@ -44,8 +57,8 @@ def done_dep(project, slug, repo="api", start="main", status="done"):
     return m
 
 
-def start(project, task):
-    return ops.update_task(project / "tasks", project, task, status="in_progress")
+def start(project, task, **kw):
+    return ops.update_task(project / "tasks", project, task, status="in_progress", **kw)
 
 
 def meta(project, task):
@@ -168,3 +181,90 @@ def test_branch_dirs_give_the_start_point_of_each_dir(project):
     started = start(project, child["id"])
     assert started["branch_dirs"] == {"api": dep["branch"], "web": "develop"}
     assert ops.show_task(project / "tasks", project, child["id"])["branch_dirs"] == started["branch_dirs"]
+
+
+# task #0287: stacking is opt-in (conventions.stacked_tasks, else --stack once)
+
+def test_by_default_an_unmerged_dependency_is_reported_not_recorded(asking):
+    dep = done_dep(asking, "a")
+    child = new(asking, "b", status="planned", depends_on=[dep["id"]])
+    out = start(asking, child["id"])
+    assert out["unmerged_dependency"] == {"api": {"task": dep["id"], "ref": dep["branch"]}}
+    assert "start_point" not in out and "start_point" not in meta(asking, child["id"])
+    assert out["branch_dirs"] == {"api": "main"}
+
+
+def test_an_origin_only_dependency_branch_is_reported_with_its_task(asking):
+    dep = done_dep(asking, "a")
+    git(asking / "api", "update-ref", f"refs/remotes/origin/{dep['branch']}", dep["branch"])
+    git(asking / "api", "branch", "-qD", dep["branch"])
+    out = new(asking, "b", depends_on=[dep["id"]])
+    assert out["unmerged_dependency"] == {"api": {"task": dep["id"], "ref": f"origin/{dep['branch']}"}}
+
+
+def test_stack_records_the_start_point_once(asking):
+    dep = done_dep(asking, "a")
+    child = new(asking, "b", status="planned", depends_on=[dep["id"]])
+    start(asking, child["id"])
+    out = start(asking, child["id"], stack=True)
+    assert out["start_point"] == {"api": dep["branch"]} and "unmerged_dependency" not in out
+    assert meta(asking, child["id"])["start_point"] == {"api": dep["branch"]}
+    assert out["branch_dirs"] == {"api": dep["branch"]}
+
+
+def test_new_in_progress_reports_by_default_and_stacks_with_stack(asking):
+    dep = done_dep(asking, "a")
+    plain = new(asking, "b", depends_on=[dep["id"]])
+    assert "start_point" not in plain and plain["unmerged_dependency"]["api"]["task"] == dep["id"]
+    stacked = new(asking, "c", depends_on=[dep["id"]], stack=True)
+    assert stacked["start_point"] == {"api": dep["branch"]} and "unmerged_dependency" not in stacked
+
+
+def test_a_resumed_stacked_task_keeps_its_start_point_without_stack(asking):
+    dep = done_dep(asking, "a")
+    child = new(asking, "b", depends_on=[dep["id"]], stack=True)
+    git(asking / "api", "branch", child["branch"], dep["branch"])
+    ops.update_task(asking / "tasks", asking, child["id"], status="blocked")
+    out = start(asking, child["id"])
+    assert out["start_point"] == {"api": dep["branch"]} and "unmerged_dependency" not in out
+
+
+def test_a_merged_dependency_reports_nothing(asking):
+    dep = done_dep(asking, "a")
+    git(asking / "api", "merge", "-q", "--no-ff", "-m", "merge", dep["branch"])
+    out = new(asking, "b", depends_on=[dep["id"]])
+    assert "start_point" not in out and "unmerged_dependency" not in out
+
+
+def test_diverging_unmerged_dependencies_are_refused_by_default_too(asking):
+    a = done_dep(asking, "a")
+    b = done_dep(asking, "b")
+    child = new(asking, "c", status="planned", depends_on=[a["id"], b["id"]])
+    with pytest.raises(TaskError, match="one parent only"):
+        start(asking, child["id"])
+
+
+def test_stack_without_in_progress_is_refused(asking):
+    dep = done_dep(asking, "a")
+    child = new(asking, "b", status="planned", depends_on=[dep["id"]])
+    with pytest.raises(TaskError, match="--stack needs --status in_progress"):
+        ops.update_task(asking / "tasks", asking, child["id"], title="t", stack=True)
+    with pytest.raises(TaskError, match="--stack needs --status in_progress"):
+        new(asking, "c", status="planned", depends_on=[dep["id"]], stack=True)
+
+
+def test_stack_is_a_no_op_when_stacking_is_on(project):
+    dep = done_dep(project, "a")
+    assert new(project, "b", depends_on=[dep["id"]], stack=True)["start_point"] == {"api": dep["branch"]}
+    assert "unmerged_dependency" not in new(project, "c", depends_on=[dep["id"]])
+
+
+def test_cli_stack_flag(asking, capsys):
+    dep = done_dep(asking, "a")
+    child = new(asking, "b", status="planned", depends_on=[dep["id"]])
+    capsys.readouterr()
+    cli.tasks_main(["--project-dir", str(asking), "update", child["id"], "--status", "in_progress", "--stack"])
+    assert json.loads(capsys.readouterr().out)["start_point"] == {"api": dep["branch"]}
+    cli.tasks_main(["--project-dir", str(asking), "new", "--slug", "c", "--type", "feature", "--repos", "api",
+                    "--depends-on", dep["id"], "--stack"])
+    assert json.loads(capsys.readouterr().out)["start_point"] == {"api": dep["branch"]}
