@@ -113,8 +113,10 @@ the CHANGELOG versions crossed upward whose section has "Migration from", a note
 at the tag, how to switch back), a note on a downgrade, and a note when a config draft is pending (never applied).
 Already at the ref, render and doctor still run. A failed render stops before doctor and prints how to go back; the
 exit code is render's, else doctor's. `apply-config` is not run (an unreviewed draft is never applied). Decided by:
-project owner, 2026-12-01, task #0244.
-Refs: task #0244 · `tests/test_upgrade.py`
+project owner, 2026-12-01, task #0244. `--ref` SHALL name a tag (`refs/tags/<ref>` after the fetch; a pre-release
+tag is valid): anything else is refused before any checkout, naming the newest `vX.Y.Z` tag and that branches are not
+upgrade targets (a fetch does not update local branches). Decided by: coordinator, 2026-12-05, task #0254.
+Refs: task #0244, #0254 · `tests/test_upgrade.py`
 
 ### Requirement: Upgrade is named where the tooling is out of date
 The session status line `Tooling instance is stale: ... → run render, then restart the session` SHALL add one
@@ -144,6 +146,12 @@ Refs: task #0245 · `tests/test_doctor.py`, `tests/test_hooks.py`
 - **GIVEN** an `angon_tooling/` without `.git`
 - **WHEN** the user runs `angon.py upgrade`
 - **THEN** it exits 1 pointing to README "Updating"
+
+#### Scenario: a branch is not an upgrade target
+- **GIVEN** a clean checkout whose origin has release tags and a branch `main`
+- **WHEN** the user runs `angon.py upgrade --ref main`
+- **THEN** it exits 1 saying `main` is not a release tag and naming the newest tag, and nothing is checked out or
+  rendered; `--ref v0.2.0` or `--ref v1.0.0-rc1` checks out that tag
 
 #### Scenario: render fails
 - **GIVEN** a target version whose render fails

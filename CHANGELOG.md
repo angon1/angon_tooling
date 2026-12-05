@@ -23,6 +23,8 @@ version.
 - Git guard: a toplevel's configured repos are found by their git root, not by path prefix, so an unconfigured git
   repo that holds a configured trunk repo no longer inherits its base and trunk flag (base-branch moves of the outer
   repo were let through); monorepo parts resolve as before (task #0253).
+- `angon.py upgrade --ref` accepts release tags only (pre-release tags included): a branch is refused naming the newest
+  tag, since `fetch --tags` does not update local branches and `--ref main` checked out a stale local main (task #0254).
 
 ### Changed
 - Team sync: a task.json scalar changed on both sides keeps the remote's value (published first) also for your own
