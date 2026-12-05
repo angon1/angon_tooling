@@ -634,16 +634,25 @@ def base_branch(cfg, repo=None):
     return entry.get("base_branch") or cfg.get("conventions", {}).get("base_branch") or "main"
 
 
+def git_root(project_dir, path):
+    """angon.tasks.store.git_root, repeated here (a guard imports only its own module), as a realpath: the nearest
+    dir from `path` up to project_dir (exclusive) with a `.git` entry, else `path` itself."""
+    segs = os.path.normpath(path).split(os.sep)
+    for n in range(len(segs), 0, -1):
+        if os.path.exists(os.path.join(project_dir, *segs[:n], ".git")):
+            return os.path.realpath(os.path.join(project_dir, *segs[:n]))
+    return os.path.realpath(os.path.join(project_dir, path))
+
+
 def root_repos(cfg, project_dir, git):
-    """The configured repos of the git repo a command runs in: the one at its main checkout (the parent of the common
-    git dir, so a worktree slot counts as its root) or the monorepo parts inside it; [] for an unconfigured repo."""
+    """The configured repos of the git repo a command runs in: those whose git root is its main checkout (the parent
+    of the common git dir, so a worktree slot counts as its root), several for monorepo parts; [] for an unconfigured
+    repo, also one that holds configured repos with their own git root (Opus review R6, task #0253)."""
     common = git("rev-parse", "--path-format=absolute", "--git-common-dir")
     if not common:
         return []
     top = os.path.dirname(os.path.realpath(common))
-    return [r for r in cfg.get("repos", [])
-            if (path := os.path.realpath(os.path.join(project_dir, r.get("path", r["name"])))) == top
-            or path.startswith(top + os.sep)]
+    return [r for r in cfg.get("repos", []) if git_root(project_dir, r.get("path", r["name"])) == top]
 
 
 def repo_base(cfg, repos):

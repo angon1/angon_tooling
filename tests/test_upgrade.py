@@ -118,10 +118,63 @@ def test_default_ref_is_the_newest_fetched_tag_and_the_new_code_renders(fake, ca
     assert out.strip().splitlines()[-1].startswith("restart the Claude Code session")
 
 
-def test_explicit_ref(fake):
+def test_explicit_ref_to_a_tag_fetched_by_the_upgrade(fake):
     project, tooling = fake
     upgrade(tooling, project, "v0.2.0")
     assert head_tag(tooling) == "v0.2.0" and calls(project) == ["0.2.0 render", "0.2.0 doctor"]
+    upgrade(tooling, project, "v0.10.0")
+    assert head_tag(tooling) == "v0.10.0"
+
+
+def test_a_branch_ref_is_refused_naming_the_newest_tag(fake, capfd):
+    """Task #0254: `fetch --tags` does not move local branches, so `--ref main` would check out a stale local main."""
+    project, tooling = fake
+    with pytest.raises(SystemExit):
+        upgrade(tooling, project, "main")
+    err = capfd.readouterr().err
+    assert "'main' is not a release tag" in err and "branches are not upgrade targets" in err
+    assert "newest: v0.10.0" in err
+    assert head_tag(tooling) == "v0.1.0" and calls(project) == []
+
+
+def test_a_prerelease_tag_is_valid_with_an_explicit_ref(fake, capfd):
+    project, tooling = fake
+    assert upgrade(tooling, project, "v1.0.0-rc1") == 0
+    assert "angon_tooling: v0.1.0 → v1.0.0-rc1" in capfd.readouterr().out
+    assert git(tooling, "rev-parse", "HEAD") == git(tooling, "rev-parse", "v1.0.0-rc1^{commit}")
+
+
+def test_an_experimental_tag_is_never_the_default_target(tmp_path):
+    """Task #0288: stable `vX.Y.Z` is the default; `vX.Y.Z-exp.N` only with an explicit --ref."""
+    upstream = git_repo(tmp_path / "upstream", {"VERSION": "0.14.1\n", "CHANGELOG.md": CHANGELOG,
+                                                 "scripts/angon.py": STUB})
+    git(upstream, "tag", "v0.14.1")
+    release(upstream, "0.15.0-exp.1")
+    project = tmp_path / "project"
+    project.mkdir()
+    tooling = project / "angon_tooling"
+    run(["git", "clone", "-q", str(upstream), str(tooling)])
+    assert upgrade(tooling, project, None) == 0
+    assert head_tag(tooling) == "v0.14.1"
+    assert upgrade(tooling, project, "v0.15.0-exp.1") == 0
+    assert head_tag(tooling) == "v0.15.0-exp.1"
+
+
+def test_a_tag_moved_on_the_remote_is_fetched_and_checked_out(fake):
+    """Task #0288: a re-pointed tag on a bare remote updates the local tag instead of failing the fetch."""
+    project, tooling = fake
+    upstream, bare = tooling.parents[1] / "upstream", tooling.parents[1] / "bare.git"
+    run(["git", "clone", "-q", "--bare", str(upstream), str(bare)])
+    git(tooling, "remote", "set-url", "origin", str(bare))
+    git(tooling, "fetch", "-q", "--tags")
+    (upstream / "fix.txt").write_text("fix\n")
+    git(upstream, "add", "-A")
+    git(upstream, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "fix")
+    git(upstream, "tag", "-f", "v0.10.0")
+    run(["git", "-C", str(upstream), "push", "-q", "--force", str(bare), "refs/tags/v0.10.0"])
+    assert upgrade(tooling, project, None) == 0
+    assert git(tooling, "rev-parse", "HEAD") == git(upstream, "rev-parse", "HEAD")
+    assert (tooling / "fix.txt").exists()
 
 
 def test_from_a_branch_ends_detached_with_a_note(fake, capfd):

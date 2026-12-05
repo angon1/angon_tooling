@@ -179,9 +179,11 @@ Limits:
 - Brief each specialist with its task dir (`tasks/<dir>/`): with two tasks on one repo, that is how its report
   finds its task.
 
-**Stacked tasks** (with or without worktrees): a task whose `done` dependency's branch is not merged into the base
-yet starts from that branch (task.json `start_point`), and its PR targets that branch after the coordinator tells
-you; merge the parent first, then retarget the child's PR to the base. One parent only: diverging unmerged
+**Stacked tasks** (with or without worktrees, opt-in): when a task's `done` dependency's branch is not merged into
+the base yet, the coordinator asks you per task whether to wait for the merge or to stack the task on that branch
+(`tasks.py update <id> --status in_progress --stack`); `conventions.stacked_tasks: true` stacks every such task
+without asking. A stacked task starts from the dependency's branch (task.json `start_point`), and its PR targets
+that branch after the coordinator tells you; merge the parent first, then retarget the child's PR to the base. One parent only: diverging unmerged
 dependencies are refused. A dependency squash-merged into the base still counts as unmerged while its branch
 exists (delete the merged branch), and a merge done only on GitHub counts after the next fetch: run `make
 fresh-main` before starting a dependent task.
@@ -242,6 +244,8 @@ not there):
   The specialist reads the specs and reports the spec delta; the `openspec` component adds the full change flow.
 - `conventions.git: "ask" | "commit" | "push"` (default `commit`) — the project's git level, asked by the wizard;
   `repos[].git` overrides it for one repo.
+- `conventions.stacked_tasks: true` (default `false`) — a task whose `done` dependency's branch is not merged yet
+  starts from that branch without asking (stacked tasks, ADR 0029); with `false` the new-task skill asks per task.
 - `repos[].git: "ask" | "commit" | "push"` (default `conventions.git`) — how much git the agents do without asking:
   nothing (`ask`: every commit and push is asked); commit green steps on the task branch, push and PR asked
   (`commit`); or also push the task branch and open the PR (`push`). Never merge, never force-push the base
@@ -287,16 +291,22 @@ is built without your now. A `never` stays in `notes/angon_patterns.json`; `patt
 The instance is regenerated, never patched. A git checkout of `angon_tooling/` upgrades with one command, in
 project_dir:
 ```bash
-python3 angon_tooling/scripts/angon.py upgrade                # the newest vX.Y.Z release tag
+python3 angon_tooling/scripts/angon.py upgrade                # the newest stable vX.Y.Z release tag
 python3 angon_tooling/scripts/angon.py upgrade --ref v0.13.0  # a given tag (a downgrade is allowed, with a note)
 ```
-It refuses a checkout with uncommitted changes, fetches tags, checks out the ref (the checkout ends detached at the
+Release tags: a stable release is `vX.Y.Z`; an experimental one carries a suffix, `vX.Y.Z-exp.N` (other pre-releases
+too, e.g. `-rc1`). The default target is always the newest stable tag, never an experimental one: install that with
+`--ref vX.Y.Z-exp.N` only.
+It refuses a checkout with uncommitted changes, fetches tags (forced, so a tag moved upstream replaces the local one
+instead of failing the fetch), checks out the ref (the checkout ends detached at the
 tag; a note says how to switch back to a branch you were on), then runs `render` and `doctor` of the new version.
+`--ref` takes a release tag only, a pre-release tag too: a branch is refused, since a fetch does not update local
+branches.
 It names the CHANGELOG "Migration from ..." sections of the versions it crosses: a new minor version can need config
 or `angon_local/` edits; render stops on a config the new version rejects. A pending config draft
 (`notes/angon.config.draft.json`) is not applied: apply-config it, then render. If render fails, the command prints how
 to go back (`git -C angon_tooling checkout <old>`). A version older than `upgrade` has no such command: from there,
-`git -C angon_tooling fetch --tags && git -C angon_tooling checkout vX.Y.Z`, then render and doctor as below.
+`git -C angon_tooling fetch --tags --force && git -C angon_tooling checkout vX.Y.Z`, then render and doctor as below.
 
 A release archive (no `.git` in `angon_tooling/`) is replaced as a whole:
 ```bash

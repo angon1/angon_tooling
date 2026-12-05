@@ -371,9 +371,10 @@ def test_roadmap_milestones_and_inherited_dependencies(proj):
     out = nxt()
     assert out["next"]["id"] == "0005" and out["needs_planning"] == []
     assert out["ready"] == [{"id": "0005", "title": "contract", "type": "feature", "repos": [],
-                             "why": "no dependencies; no repo (coordinator work); unblocks 1"}]  # 0006
+                             "why": "no dependencies; no repo (coordinator work); unblocks 3"}]  # 0006; 0007 through M2 -> M1 (task #0250); empty M3 0004 (task #0293)
     assert out["parallel"] == ["0005"]
-    assert out["waiting"] == {"0006": ["0005"], "0007": ["0002"]}  # 0007 inherits M2's dependency on M1
+    # 0007 inherits M2's dependency on M1; milestones 0003 and 0004 wait too (task #0249)
+    assert out["waiting"] == {"0003": ["0002"], "0004": ["0003"], "0006": ["0005"], "0007": ["0002"]}
     assert nxt("--parent", "1")["next"]["id"] == "0005"  # scope = any descendant of the roadmap
     for t in ("5", "6", "2"):
         proj.tasks("close", t)
@@ -442,7 +443,7 @@ def test_session_status_lists_milestones_to_plan(project):
     project.tasks("new-batch", plan_file(project, ROADMAP))
     out = project.hook("session_status.py", {}).stdout
     assert "Milestones ready to plan: 0002 M1 skeleton — /angon-plan-tasks --milestone <id>" in out
-    assert "Queue" not in out
+    assert "Queue: 0 ready, 2 waiting on dependencies" in out  # milestones 0003 and 0004 (task #0249)
     m1 = next(p for p in (project.root / "tasks").iterdir() if p.name.startswith("0002_"))
     (m1 / "handoff_2026-10-08_1200.md").write_text("planning half done")
     out = project.hook("session_status.py", {}).stdout
@@ -676,6 +677,13 @@ def test_idea_without_parent_goes_under_a_backlog_created_once(proj):
     assert backlog["repos"] == [] and backlog["branch"] is None and backlog["parent"] is None
     assert new(proj, "later", "--status", "idea")["parent"] == "0001"
     assert backlog_dirs(proj) == ["0001_backlog"]
+
+
+def test_update_refuses_changing_the_backlog_type(proj):
+    new(proj, "maybe", "--status", "idea")                                      # 0001 Backlog, 0002 idea
+    err = proj.tasks("update", "1", "--type", "feature", check=False)
+    assert err.returncode == 1 and "Backlog" in err.stderr
+    assert meta_of(proj, "0001_backlog")["type"] == "backlog"
 
 
 def test_explicit_parent_container_ideas_and_work_get_no_backlog(proj):

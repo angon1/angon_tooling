@@ -71,7 +71,7 @@ Refs: task #0025
 `tasks.py new --status idea` without `--parent` SHALL put the idea under the Backlog: the lowest-id unfinished task
 of type `backlog`, created on first use (slug `backlog`, title `Backlog`, status `planned`, no parent, no repos). An
 explicit `--parent` wins, and a `roadmap` or `milestone` idea stays at the top level. `backlog` SHALL NOT be a type
-`new` or `update` accepts. The Backlog SHALL never be in `next` (ready, parallel, held, waiting, needs_planning,
+`new` or `update` accepts, and `update --type` SHALL refuse changing the Backlog's own type. The Backlog SHALL never be in `next` (ready, parallel, held, waiting, needs_planning,
 ideas, replan), never be started by a child and never be `after_close.parent_complete`. A promoted idea stays under
 the Backlog; `update --parent` moves it. A done or abandoned Backlog is replaced by a new one on the next idea.
 Refs: task #0242, ADR 0030
@@ -85,6 +85,11 @@ Refs: task #0242, ADR 0030
 - **GIVEN** planned milestone 0001
 - **WHEN** an idea is created with `--parent 1`, and a milestone idea without a parent
 - **THEN** the first has parent 0001, the second has no parent, and no Backlog exists
+
+#### Scenario: the Backlog's type cannot change
+- **GIVEN** the Backlog 0001 with idea 0002
+- **WHEN** `update 1 --type feature` runs
+- **THEN** it fails with an error naming the Backlog and 0001 keeps type `backlog` (task #0252)
 
 #### Scenario: the Backlog stays out of the queue
 - **GIVEN** the Backlog 0001 with ideas 0002 and 0003
@@ -118,8 +123,9 @@ Refs: task #0076
 ### Requirement: Milestones form a DAG
 `next` SHALL list in `needs_planning` every planned milestone with no pending dependency, so parallel roots are
 planned together; a milestone with several dependencies SHALL wait for all of them. A milestone with status `idea`
-SHALL never be in `needs_planning` (it is listed under `ideas`).
-Refs: task #0243
+SHALL never be in `needs_planning` (it is listed under `ideas`). A planned milestone with a pending dependency
+SHALL be listed in `waiting` with what it waits on, as a task is, and its children SHALL NOT be ready.
+Refs: task #0243, task #0249
 
 #### Scenario: parallel roots
 - **GIVEN** a roadmap batch with milestones 0002 and 0003 without dependencies, 0004 depending on both and an
@@ -131,6 +137,11 @@ Refs: task #0243
 - **GIVEN** 0002 and its task are done, 0003 has a planned task
 - **WHEN** `tasks.py next` runs
 - **THEN** 0004 is not in `needs_planning`; once 0003 is done too, it is
+
+#### Scenario: milestone with unmet dependencies
+- **GIVEN** milestone 0002 has a planned task, milestones 0004 and 0005 depend on 0002, 0005 has task 0006
+- **WHEN** `tasks.py next` runs
+- **THEN** `waiting` lists 0004, 0005 and 0006 on 0002, and neither 0004 nor 0006 is in `needs_planning` or ready
 
 ### Requirement: Starting a task starts its containers
 Setting a task `in_progress` (by `update`, or `new` under a parent) SHALL set its `planned` ancestors to
@@ -785,14 +796,28 @@ Refs: ADR 0013 · task #0082
 `next` and `after_close` SHALL order `ready` by the number of unfinished tasks (ideas excluded) that wait on the
 task, directly or through other waiting tasks (own and inherited dependencies), most first, then by id; that order
 drives `next` and the greedy `parallel` pick. A ready task that unblocks N > 0 tasks SHALL end its `why` with
-`; unblocks N`.
-Refs: task #0235
+`; unblocks N`. Only work tasks count as waiters (never milestones, roadmaps or parents with work children); a
+pending dependency on such a container passes the wait on to its open work descendants, so a ready task inside
+milestone M1 counts the work of every milestone that depends on M1. A container with no open descendants (a
+milestone not decomposed yet) SHALL count as one waiter, since it stands for work not planned yet.
+Refs: task #0235, task #0250, task #0293
 
 #### Scenario: a blocker comes before a lower-id leaf
 - **GIVEN** ready tasks 0001, 0002, 0003 and 0006 (no repos), 0004 waiting on 0003, 0005 waiting on 0004 and 0007
   waiting on 0006
 - **WHEN** `tasks.py next` runs
 - **THEN** `ready` is 0003, 0006, 0001, 0002, `next` is 0003 and its `why` ends with `; unblocks 2`
+
+#### Scenario: work inside a milestone others depend on comes first
+- **GIVEN** milestones M2 and M3 that depend on M1 and M4 with no dependencies, one planned task in each
+- **WHEN** `tasks.py next` runs
+- **THEN** the task of M1 comes before the task of M4 and its `why` ends with `; unblocks 2`
+
+#### Scenario: an empty milestone waiting on M1
+- **GIVEN** milestone M1 with ready task 0006, milestone M2 that depends on M1 and has no tasks yet, and milestone
+  M3 with no dependencies and ready task 0005
+- **WHEN** `tasks.py next` runs
+- **THEN** `next` is 0006 and its `why` ends with `; unblocks 1`
 
 ### Requirement: One agent per repo in the queue
 `next` and `after_close` SHALL keep out of `parallel` every ready task that touches a repo of an `in_progress`
@@ -825,14 +850,15 @@ Refs: ADR 0013 · ADR 0026 · ADR 0029 · task #0083 · task #0086 · task #0169
 For a git root with `repos[].worktrees: N`, `next` and `after_close` SHALL hold a ready task on that root only when
 N tasks (`in_progress` work tasks plus tasks already picked for `parallel`) touch that root, counting as well every
 other task of any status (blocked, done, abandoned) whose task.json still records a `worktree` slot on that root (the
-slot is taken until `tasks.py worktree remove`); a task on several parts of the root counts once. The reason SHALL be
+slot is taken until `tasks.py worktree remove`; a done or abandoned task's slot only while its dir exists, the rule
+of `tasks.py worktree add`); a task on several parts of the root, or a picked task that records a slot, counts once. The reason SHALL be
 `git root <root> full (N worktrees: <id> in progress|picked|<status> (holds <slot>), ...)`.
 A shared repo of a plain worktree root (one repo on the root) does not hold a task. On a root with several parts
 (a monorepo), checked after the cap, a task SHALL be held while a task `in_progress`, picked, or `blocked` with a
 `worktree` slot on that root lists one of its parts: `part <alias> busy (<id> in progress|blocked)` or
 `shares part <alias> with <id>` (a done or abandoned task with a slot counts against the cap only). Contract
 conflicts (ADR 0013) and the coordinator slot still hold; roots without the key keep the busy rule.
-Refs: ADR 0029 · task #0209 · task #0237 · task #0246
+Refs: ADR 0029 · task #0209 · task #0237 · task #0246 · task #0251
 
 #### Scenario: two tasks on one repo
 - **GIVEN** repo api with `worktrees: 2` and the ready tasks 0001, 0002, 0003 on api
@@ -865,7 +891,15 @@ Refs: ADR 0029 · task #0209 · task #0237 · task #0246
   `in_progress` on api and 0003 ready on api
 - **WHEN** `tasks.py next` runs
 - **THEN** 0003 is held `git root api full (2 worktrees: 0002 in progress, 0001 blocked (holds worktrees/api-1))`; the
-  same for a done or abandoned 0001 that still records the slot, and without the record 0003 is in `parallel`
+  same for a done or abandoned 0001 that still records the slot while its dir exists, and without the record (or a
+  done or abandoned 0001 whose slot dir was deleted) 0003 is in `parallel`
+
+#### Scenario: a picked task with a slot counts once
+- **GIVEN** repo api with `worktrees: 2`, 0001 `planned` (back from `in_progress`) recording
+  `worktree: {"api": "worktrees/api-1"}`, and 0002, 0003 ready on api
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001", "0002"]` and 0003 is held `git root api full (2 worktrees: 0001 picked, 0002
+  picked)`
 
 #### Scenario: a repo without the key
 - **GIVEN** the same three tasks on a repo api without `worktrees`
@@ -883,13 +917,15 @@ abandoned task that still records it, `task <id> (<status>) still records it (ta
 no task records) and a branch checked out in another checkout, writing nothing for that root. `tasks.py worktree remove
 <id>` SHALL run `git worktree remove` without force for each recorded slot, refuse a dirty slot (modified or
 untracked files; its record stays), prune a slot dir deleted by hand, keep the branch and drop `worktree` when no
-slot is left. `gate.work_path` SHALL resolve a repo to its slot plus its part prefix, else to the repo path. `new`
+slot is left. It SHALL never remove a slot whose dir is not checked out on the task's own branch (a slot deleted by
+hand and handed to another task): it lists it under `skipped` with the reason and drops the stale record (close: the
+same, as `worktree_skipped`). `gate.work_path` SHALL resolve a repo to its slot plus its part prefix, else to the repo path. `new`
 and `show` SHALL print `worktree_dirs` (the `branch_dirs` on such roots) when the task has any; the new-task skill
 calls `worktree add` for them and `git checkout -b` for the other `branch_dirs`, and a parallel set may share a
 repo when `next` lists it under `parallel`. `tasks.py update` SHALL refuse a `--repos` or `--branch` change that would
 leave a recorded slot behind (its root no longer a worktree dir of the task, or another branch), naming
 `tasks.py worktree remove <id>`, and write nothing.
-Refs: ADR 0029 · task #0210 · task #0213 · task #0237
+Refs: ADR 0029 · task #0210 · task #0213 · task #0237 · task #0292
 
 #### Scenario: first slot
 - **GIVEN** repo `web` with `worktrees: 2` and task 0001 on web `in_progress`
@@ -914,6 +950,13 @@ Refs: ADR 0029 · task #0210 · task #0213 · task #0237
 - **THEN** it exits 1 and the slot, the record and the branch stay; after deleting `x` the slot is gone, the branch
   stays and task.json has no `worktree`
 
+#### Scenario: a reused slot is not removed
+- **GIVEN** abandoned task 0001 still recording `worktrees/web-1`, whose dir was deleted by hand, and task 0002 given
+  `worktrees/web-1` by `worktree add`
+- **WHEN** `tasks.py worktree remove 1` runs
+- **THEN** it exits 0 with `removed: []` and `skipped: [{"root": "web", "slot": "worktrees/web-1", "reason":
+  "checked out on feature/0002-beta, not this task's branch"}]`, 0001 has no `worktree`, and 0002's slot and record stay
+
 #### Scenario: part prefix
 - **GIVEN** parts `mono/web` and `mono/api` with `worktrees: 2` and a task whose slot is `worktrees/mono-1`
 - **THEN** `work_path(..., "web")` is `worktrees/mono-1/web`; a repo without the key gives its repo path
@@ -929,24 +972,32 @@ Refs: ADR 0029 · task #0210 · task #0213 · task #0237
 - **THEN** `git worktree list` no longer shows web-2, web-1 and its change stay, and the main checkout is updated
 
 ### Requirement: A task stacks on an unmerged dependency
-`tasks.py update <id> --status in_progress` and `tasks.py new` (status in_progress) SHALL record in task.json
-`start_point: {<git root>: <ref>}` for each branch root of the task with a `done` dependency on the same root whose
-branch is not merged: not an ancestor (`git merge-base --is-ancestor`) of the local base nor of `origin/<base>`. The
+Stacking is opt-in (task #0287). `tasks.py update <id> --status in_progress` and `tasks.py new` (status in_progress)
+SHALL find, for each branch root of the task, a `done` dependency on the same root whose branch is not merged: not
+an ancestor (`git merge-base --is-ancestor`) of the local base nor of `origin/<base>`. They SHALL record it in
+task.json as `start_point: {<git root>: <ref>}` only when `conventions.stacked_tasks` is true, when `--stack` is
+given (stack this task once), or when the task branch already exists on that root (a resumed task keeps its start
+point). Otherwise nothing is recorded, the task starts from the base, and the output SHALL carry
+`unmerged_dependency: {<git root>: {"task": <dependency id>, "ref": <ref>}}`; the new-task skill then tells the user
+and asks, before creating any branch or slot: wait for the merge (the task goes back to planned), or stack it
+(`tasks.py update <id> --status in_progress --stack`). `--stack` without `--status in_progress` SHALL exit 1
+(`--stack needs --status in_progress`); with `conventions.stacked_tasks` true it changes nothing. The
 ref is the local branch, else `origin/<branch>` (no fetch); a branch on neither counts as merged. Unfinished and
 abandoned dependencies and dependencies on other roots are ignored. Of several unmerged dependencies the one that
 contains the others wins; diverging ones are refused (exit 1, naming each, "one parent only"), and nothing is written.
 A root where the task branch already exists keeps its recorded start point. Without a stacked root there is no
-`start_point` (the base). `tasks.py worktree add` creates the branch from it with `--no-track`; the new-task skill
+`start_point` (the base). Diverging dependencies are refused in both modes. `tasks.py worktree add` creates the branch from it with `--no-track`; the new-task skill
 runs `git checkout --no-track -b <branch> <start>` (`branch_dirs`) for the other roots (so a branch started from
 `origin/<parent>` never gets the parent as its upstream) and, after telling the user, opens the child's PR against it (the
 start point, not the base; once the parent is merged the child's PR is retargeted to the base by hand). Limits: a
 dependency squash-merged into the base is not an ancestor, so it counts as unmerged while its branch exists; a merge
 done only on the remote counts after the next fetch (`angon-get-fresh-main.sh`), so fresh-main runs before a dependent
 task starts.
-Refs: ADR 0029 decision 11 · task #0200, task #0214, task #0237
+Refs: ADR 0029 decision 11 · task #0200, task #0214, task #0237, task #0287
 
 #### Scenario: done but unmerged dependency
-- **GIVEN** task 0001 on api `done` with `feature/0001-a` one commit ahead of main, and task 0002 depending on it
+- **GIVEN** `conventions.stacked_tasks: true`, task 0001 on api `done` with `feature/0001-a` one commit ahead of
+  main, and task 0002 depending on it
 - **WHEN** `tasks.py update 2 --status in_progress` runs
 - **THEN** task.json of 0002 has `start_point: {"api": "feature/0001-a"}`; after merging 0001 into main (or into
   `origin/main`) it has none
@@ -956,6 +1007,23 @@ Refs: ADR 0029 decision 11 · task #0200, task #0214, task #0237
 - **WHEN** 0003 is started
 - **THEN** it exits 1 naming both branches and "one parent only", and 0003 stays planned; when 0002 was built on
   0001 instead, 0003 records `feature/0002-b`
+
+#### Scenario: by default the unmerged dependency is reported, not recorded
+- **GIVEN** no `conventions.stacked_tasks`, task 0001 on api `done` with `feature/0001-a` unmerged, 0002 depending on it
+- **WHEN** `tasks.py update 2 --status in_progress` runs
+- **THEN** the output has `unmerged_dependency: {"api": {"task": "0001", "ref": "feature/0001-a"}}` and
+  `branch_dirs: {"api": "main"}`, and task.json of 0002 has no `start_point`
+
+#### Scenario: stack once
+- **GIVEN** the same, after the user chose to stack
+- **WHEN** `tasks.py update 2 --status in_progress --stack` runs (or `tasks.py new ... --depends-on 1 --stack`)
+- **THEN** task.json has `start_point: {"api": "feature/0001-a"}`, `branch_dirs` gives that branch, and the output
+  has no `unmerged_dependency`
+
+#### Scenario: a resumed stacked task keeps its start point
+- **GIVEN** 0002 stacked with `--stack`, its branch created, then set to blocked
+- **WHEN** `tasks.py update 2 --status in_progress` runs without `--stack`
+- **THEN** `start_point` stays `{"api": "feature/0001-a"}`
 
 #### Scenario: worktree slot from the start point
 - **GIVEN** repo `web` with `worktrees: 2`, 0001 on web done and unmerged, 0002 depending on it and in progress

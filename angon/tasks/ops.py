@@ -42,14 +42,17 @@ def ref_tasks(contract_ref):
 
 def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), branch=None, description=None,
              status="in_progress", parent=None, depends_on=None, insert_before=None, source="chat",
-             external_ref=None, contract=None, contract_ref=None, model=None, ticket=None, materials=None):
+             external_ref=None, contract=None, contract_ref=None, model=None, ticket=None, materials=None,
+             stack=False):
     """Create one task. ticket: an external ticket number that becomes the id (ADR 0024); a task whose parent is a
     ticket-scheme task gets the id '<ticket>-N'. repos: names or aliases; depends_on: ids in any form. insert_before: the new task takes
     that task's place in the dependency chain (inherits its depends_on unless given; that task then depends on
     the new one). contract: contract ids this contract task freezes; contract_ref: {contract id: task id |
     "base"}, each referenced task is added to depends_on. model: the specialist's Agent model (store.MODELS).
     materials: a folder the user filled by hand, moved into <task dir>/materials/ and named in the memo's Context.
-    An idea without a parent (not a roadmap/milestone) goes under the Backlog (store.ensure_backlog, ADR 0030)."""
+    An idea without a parent (not a roadmap/milestone) goes under the Backlog (store.ensure_backlog, ADR 0030).
+    stack: record the start point on an unmerged dependency (worktree.stack_choice, task #0287); in progress only."""
+    check_stack(stack, status)
     with task_lock(tasks_root):
         tasks_root.mkdir(exist_ok=True)
         if parent:
@@ -74,11 +77,11 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
         if type in PLANNING_TYPES and repos:
             raise TaskError(f"a {type} is a plan container: it has no repos (its tasks do)")
         src = check_materials(tasks_root, project_dir, cfg, materials) if materials else None
-        stacked = {}
+        stacked, unmerged = {}, {}
         if status == "in_progress" and deps:  # W8: refuse diverging dependencies before anything is created
             draft = {"id": "new", "type": type, "slug": slug, "repos": normalize_repos(cfg, repos), "depends_on": deps}
             draft["branch"] = branch or derive_branch(draft, cfg)
-            stacked = worktree.stack_start(project_dir, cfg, all_meta(tasks_root), draft)
+            stacked, unmerged = worktree.stack_choice(project_dir, cfg, all_meta(tasks_root), draft, stack)
         if source == "chat" and (src or ticket is not None):
             source = "materials" if src else None  # a ticket task defaults to source tracker (create_task)
         if status == "idea" and not parent and type not in PLANNING_TYPES:  # ADR 0030
@@ -95,6 +98,8 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
             meta["start_point"] = stacked
             write_meta(d, meta)
         out = {"task_dir": str(d.relative_to(project_dir)), **meta, **branch_output(load_config(project_dir), meta)}
+        if unmerged:
+            out["unmerged_dependency"] = unmerged
         started, not_started = start_ancestors(tasks_root, meta)
         if started:
             out["containers_started"] = started
@@ -271,7 +276,7 @@ def new_batch(tasks_root, project_dir, plan):
 
 def update_task(tasks_root, project_dir, task, *, status=None, title=None, description=None, branch=None,
                 repos=None, type=None, touch=None, parent=None, depends_on=None, external_ref=None, contract=None,
-                contract_ref=None, model=None):
+                contract_ref=None, model=None, stack=False):
     """Change one task. None leaves a field as it is; for parent, external_ref and model "" clears it; repos and
     depends_on replace the list ([] clears it); touch appends paths not yet listed. contract (ids) and
     contract_ref ({id: task id | "base"}) replace the key ([] / {} remove it): a frozen hash is kept and cannot be
@@ -279,7 +284,10 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
     the task is an idea or planned; a repos or type change re-derives a derived (or missing) branch, a branch set by
     hand stays. status done is refused (close_task);
     abandoned adds after_close (its worktree slot stays: `tasks.py worktree remove`); in_progress starts planned
-    ancestors. A repos or branch change that would leave a recorded worktree slot behind is refused (ADR 0029)."""
+    ancestors. A repos or branch change that would leave a recorded worktree slot behind is refused (ADR 0029).
+    stack: with status in_progress, record the start point on an unmerged dependency (worktree.stack_choice,
+    task #0287)."""
+    check_stack(stack, status)
     with task_lock(tasks_root):
         d = find_task(tasks_root, task)
         meta = read_meta(d)
@@ -299,6 +307,9 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
         old_branch = meta.get("branch")
         old_derived = derive_branch(meta, cfg)
         if type is not None and type != meta.get("type"):
+            if meta.get("type") == BACKLOG:
+                raise TaskError(f"task {meta['id']} is the Backlog: only the tooling manages it, its type cannot "
+                                "change")
             check_type(cfg, type)
             if meta.get("status") not in ("idea", "planned"):
                 raise TaskError(f"task {meta['id']} is {meta.get('status')}: its type (and branch) can change only "
@@ -342,8 +353,9 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
         for t in touch or []:
             if t and t not in meta["touched"]:
                 meta["touched"].append(t)
+        unmerged = {}
         if status == "in_progress":  # W8: the start point of a branch not created yet (ADR 0029 decision 11)
-            stacked = worktree.stack_start(project_dir, cfg, all_meta(tasks_root), meta)
+            stacked, unmerged = worktree.stack_choice(project_dir, cfg, all_meta(tasks_root), meta, stack)
             meta.pop("start_point", None)
             if stacked:
                 meta["start_point"] = stacked
@@ -352,13 +364,22 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
         started, not_started = start_ancestors(tasks_root, meta)
         build_map(tasks_root, project_dir)
         out = {**meta, **branch_output(cfg, meta)} if status == "in_progress" else dict(meta)
+        if unmerged:
+            out["unmerged_dependency"] = unmerged
         if started:
             out["containers_started"] = started
         if not_started:
             out["containers_not_started"] = not_started
         if status in FINISHED:
-            out["after_close"] = after_close(all_meta(tasks_root), load_config(project_dir), meta)
+            out["after_close"] = after_close(all_meta(tasks_root), load_config(project_dir), meta,
+                                           project_dir)
     return out
+
+
+def check_stack(stack, status):
+    """--stack belongs to the move to in_progress (task #0287)."""
+    if stack and status != "in_progress":
+        raise TaskError("--stack needs --status in_progress: it stacks the task on an unmerged dependency as it starts")
 
 
 def _update_contract_keys(tasks_root, cfg, meta, contract, contract_ref):
@@ -400,7 +421,7 @@ def next_report(tasks_root, project_dir, parent=None):
     start now (no busy repo, no contract conflict: graph.queue), plus the queue. Parents and planning items (roadmap, milestone) are never next; a ready milestone without tasks is
     in needs_planning. parent limits it to that task's descendants."""
     metas = all_meta(tasks_root) if tasks_root.exists() else {}
-    q = queue(metas, task_id_of(parent) if parent else None, load_config(project_dir))
+    q = queue(metas, task_id_of(parent) if parent else None, load_config(project_dir), project_dir)
     nxt = None
     if q["first"]:
         d = find_task(tasks_root, q["first"])
@@ -508,7 +529,8 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
     contracts, the task becomes done (`closed`, after_close) and, with contracts, the binding check rewrites the
     state file. Containers: no checks. An abandoned task is refused. The checks run before task_lock is taken: their
     commands can be slow. Green: the task's worktree slots are removed first (worktree.remove, never --force; a
-    dirty slot refuses close and nothing is written; the branch stays; listed as `worktree_removed`, ADR 0029)."""
+    dirty slot refuses close and nothing is written; the branch stays; listed as `worktree_removed`, ADR 0029; a slot
+    not on the task's branch is left in place: `worktree_skipped`, task #0292)."""
     if (additive or skip) and not (reason or "").strip():
         raise TaskError("--additive and --skip need --reason")
     d = find_task(tasks_root, task)
@@ -534,7 +556,7 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
         rows = _close_checks(project_dir, cfg, meta, additive, skip, contracts)
     elif additive or skip:
         raise TaskError(f"no checks apply to task {meta['id']}: drop --additive/--skip")
-    removed = worktree.remove(tasks_root, project_dir, task)["removed"] if meta.get("worktree") else []
+    wt = worktree.remove(tasks_root, project_dir, task) if meta.get("worktree") else {}
     with task_lock(tasks_root):
         meta = read_meta(d)
         if contracts:
@@ -554,11 +576,13 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
                     f.write(f"- {stamp[:10]} Agent decision (tasks.py close --additive {r['contract']}): "
                             f"{r['repo']} {r['detail']}; accepted without a new contract task. Reason: {reason}\n")
         build_map(tasks_root, project_dir)
-        out = {**meta, "after_close": after_close(all_meta(tasks_root), cfg, meta)}
+        out = {**meta, "after_close": after_close(all_meta(tasks_root), cfg, meta, project_dir)}
     if rows:
         out["checks"] = rows
-    if removed:
-        out["worktree_removed"] = removed
+    if wt.get("removed"):
+        out["worktree_removed"] = wt["removed"]
+    if wt.get("skipped"):
+        out["worktree_skipped"] = wt["skipped"]
     if skip:
         out["skipped"] = [{"check": name, "reason": reason} for name in skip]
     if contracts:

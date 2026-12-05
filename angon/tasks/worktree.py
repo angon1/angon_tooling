@@ -59,12 +59,37 @@ def stack_start(project_dir: Path, cfg: dict, metas: dict, meta: dict) -> dict:
     return out
 
 
+def stack_choice(project_dir: Path, cfg: dict, metas: dict, meta: dict, stack: bool = False) -> tuple[dict, dict]:
+    """(start_point, unmerged_dependency) of a task moving to in_progress (task #0287): the roots of stack_start are
+    recorded when `conventions.stacked_tasks` is true, when `stack` (tasks.py --stack: stack this task once), or when
+    the task branch already exists on that root (kept); otherwise the task starts from the base and the root is
+    returned as {root: {"task": <dependency id>, "ref": <its branch>}} for the user to decide."""
+    stacked = stack_start(project_dir, cfg, metas, meta)
+    if stack or (cfg.get("conventions") or {}).get("stacked_tasks"):
+        return stacked, {}
+    keep, unmerged = {}, {}
+    for root, ref in stacked.items():
+        if _has_ref(Path(project_dir) / root, meta["branch"]):
+            keep[root] = ref
+            continue
+        dep = next(i for i in meta.get("depends_on") or []
+                   if metas.get(i, {}).get("branch") in (ref, ref.removeprefix("origin/")))
+        unmerged[root] = {"task": dep, "ref": ref}
+    return keep, unmerged
+
+
 def _has_ref(path: Path, ref: str) -> bool:
     return git(path, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}").returncode == 0
 
 
 def _is_ancestor(path: Path, ref: str, of: str) -> bool:
     return git(path, "merge-base", "--is-ancestor", ref, of).returncode == 0
+
+
+def slot_exists(project_dir, slot: str) -> bool:
+    """Whether a slot's dir is on disk: a done or abandoned task's recorded slot is taken only then (free_slot and
+    the cap of graph.held_reason, task #0251)."""
+    return (Path(project_dir) / slot).exists()
 
 
 def free_slot(project_dir: Path, metas: dict, root: str, n: int) -> str:
@@ -80,10 +105,10 @@ def free_slot(project_dir: Path, metas: dict, root: str, n: int) -> str:
         slot = slot_dir(root, k)
         if slot in holders:
             taken.append(f"{slot}: task {holders[slot]}")
-        elif (Path(project_dir) / slot).exists() and slot in finished:
+        elif slot_exists(project_dir, slot) and slot in finished:
             m = finished[slot]
             taken.append(f"{slot}: task {m['id']} ({m['status']}) still records it (tasks.py worktree remove {m['id']})")
-        elif (Path(project_dir) / slot).exists():
+        elif slot_exists(project_dir, slot):
             taken.append(f"{slot}: dir exists, no task records it (git -C {root} worktree list; remove it or "
                          f"git worktree remove)")
         else:
@@ -135,27 +160,36 @@ def add(tasks_root: Path, project_dir: Path, task: str) -> dict:
 
 def remove(tasks_root: Path, project_dir: Path, task: str) -> dict:
     """`git worktree remove` (no force) every recorded slot of the task and clear its record; the branch stays. A slot
-    dir deleted by hand is pruned. A dirty slot: TaskError, its record stays (roots removed before it are cleared)."""
+    dir deleted by hand is pruned. A slot not checked out on the task's branch (reused by another task after its dir
+    was deleted by hand, task #0292) is never removed: listed as `skipped` with the reason, its record dropped. A dirty
+    slot: TaskError, its record stays (roots removed before it are cleared)."""
     project_dir = Path(project_dir)
     with task_lock(tasks_root):
         d = find_task(tasks_root, task)
         meta = read_meta(d) or {}
-        record, removed = dict(meta.get("worktree") or {}), []
+        record, removed, skipped = dict(meta.get("worktree") or {}), [], []
         for root, slot in list(record.items()):
             entry = {"root": root, "slot": slot}
-            if (project_dir / slot).exists():
-                proc = git(project_dir / root, "worktree", "remove", str(project_dir / slot))
-                if proc.returncode:
-                    raise TaskError(f"git -C {root} worktree remove {slot} failed: {proc.stderr.decode().strip()}; "
-                                    f"commit or stash in {slot} first")
-            else:
+            if not (project_dir / slot).exists():
                 git(project_dir / root, "worktree", "prune")
-                entry["missing"] = True
+                removed.append({**entry, "missing": True})
+            else:
+                proc = git(project_dir / slot, "symbolic-ref", "-q", "--short", "HEAD")
+                head = proc.stdout.decode().strip() if proc.returncode == 0 else ""
+                if head != meta.get("branch"):
+                    skipped.append({**entry, "reason": f"checked out on {head}, not this task's branch" if head
+                                    else "not on a branch (detached HEAD or not a git worktree)"})
+                else:
+                    proc = git(project_dir / root, "worktree", "remove", str(project_dir / slot))
+                    if proc.returncode:
+                        raise TaskError(f"git -C {root} worktree remove {slot} failed: "
+                                        f"{proc.stderr.decode().strip()}; commit or stash in {slot} first")
+                    removed.append(entry)
             del record[root]
             if record:
                 meta["worktree"] = record
             else:
                 meta.pop("worktree", None)
             write_meta(d, meta)
-            removed.append(entry)
-    return {"id": meta.get("id"), "removed": removed, "branch_kept": meta.get("branch")}
+    return {"id": meta.get("id"), "removed": removed, **({"skipped": skipped} if skipped else {}),
+            "branch_kept": meta.get("branch")}

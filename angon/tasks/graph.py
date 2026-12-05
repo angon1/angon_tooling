@@ -6,6 +6,7 @@ reads or writes files.
 """
 from angon.contracts import registry
 from angon.tasks.store import BACKLOG, FINISHED, PLANNING_TYPES, TaskError, id_key
+from angon.tasks.worktree import slot_exists
 
 
 def ancestors(metas, tid):
@@ -29,19 +30,28 @@ def pending_deps(metas, tid):
 
 
 def unblocks(metas):
-    """{id: how many unfinished tasks (ideas excluded) wait on it, directly or through other tasks}; ids nobody
+    """{id: how many unfinished work tasks (ideas excluded) wait on it, directly or through other tasks}; ids nobody
     waits on are absent. A wait is pending_deps (own and inherited), so a task under milestone M2 counts for what M2
-    waits on."""
+    waits on. Containers (planning types, tasks with work children) with open descendants are not waiters; a pending
+    container dependency passes the wait on to its open work descendants, so a ready task in M1 counts the work
+    waiting on M1 (task #0250). An open container with no open descendants (a milestone not decomposed yet) counts
+    as one waiter: it stands for work not planned yet (task #0293)."""
+    open_ids = [t for t, m in metas.items() if m.get("status") not in FINISHED and m.get("status") != "idea"]
+    has_open = {a for t in open_ids for a in ancestors(metas, t)}  # only containers have open descendants
+    waiters = [t for t in open_ids if t not in has_open]
+    under = {}  # container -> its waiting descendants
+    for t in waiters:
+        for a in ancestors(metas, t):
+            under.setdefault(a, []).append(t)
     count = {}
-    for tid, m in metas.items():
-        if m.get("status") in FINISHED or m.get("status") == "idea":
-            continue
+    for tid in waiters:
         seen, stack = set(), pending_deps(metas, tid)
         while stack:
             d = stack.pop()
             if d not in seen and d in metas:
                 seen.add(d)
                 stack += pending_deps(metas, d)
+                stack += under.get(d, [])
         for d in seen:
             count[d] = count.get(d, 0) + 1
     return count
@@ -90,7 +100,7 @@ def readiness(metas, tid, parents=None):
     States, checked in this order: replan (unfinished, deps = its dead dependencies: abandoned or missing), idea,
     not_planned (any other status), needs_planning (a planned milestone without work children and nothing
     pending), container (a planning container or a task with work children; deps = pending), waiting (deps =
-    pending, own and inherited), ready. `parents` is work_parents(metas), passed when asking for many tasks."""
+    pending, own and inherited; also a planned milestone with pending deps, task #0249), ready. `parents` is work_parents(metas), passed when asking for many tasks."""
     meta = metas[tid]
     status = meta.get("status")
     dead = [d for d in meta.get("depends_on") or [] if d not in metas or metas[d].get("status") == "abandoned"]
@@ -103,20 +113,25 @@ def readiness(metas, tid, parents=None):
     pending = pending_deps(metas, tid)
     has_work = tid in (work_parents(metas) if parents is None else parents)
     if meta.get("type") in PLANNING_TYPES or has_work:
-        if meta.get("type") == "milestone" and not has_work and not pending:
-            return "needs_planning", []
+        if meta.get("type") == "milestone":
+            if pending:
+                return "waiting", pending
+            if not has_work:
+                return "needs_planning", []
         return "container", pending
     return ("waiting", pending) if pending else ("ready", [])
 
 
-def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
+def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None, project_dir=None):
     """Why a ready task cannot start now, or None: a repo or git root busy with an in-progress work task (running,
     id order; `root`: {repo name: git root}, parts of one root are one busy unit, ADR 0026), a contract conflict
     with one of them (ADR 0013 section 3; only when cfg has `contracts`), or, against the tasks already picked for
     the parallel set, a shared repo or git root, the one coordinator slot, a contract conflict. A git root in `cap`
     ({git root: N}, repos[].worktrees, ADR 0029) is never busy or shared: it holds the task only when N running or
     picked tasks touch it (a task on several of its parts takes one slot), counting as well every other task that
-    records a slot on it (`worktree`: blocked, done, abandoned; the slot is taken until `worktree remove`). On such a
+    records a slot on it (`worktree`: blocked, done, abandoned; the slot is taken until `worktree remove`; a done or
+    abandoned task's slot only while its dir exists under `project_dir`, the rule of worktree.free_slot, task #0251;
+    without `project_dir` the record alone counts; a picked task counts once). On such a
     root with several parts a part is busy, one task at a time, while a running, picked or blocked task with a slot on
     the root has it (task #0246)."""
     name = lambda r: alias.get(r, r)
@@ -132,7 +147,9 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
             users = [f"{o['id']} {'in progress' if o in running else 'picked'}" for o in running + picked
                      if g in roots(o)]
             users += [f"{o['id']} {o.get('status')} (holds {o['worktree'][g]})" for o in metas.values()
-                      if o is not task and o not in running and g in (o.get("worktree") or {})]
+                      if o is not task and o not in running and o not in picked and g in (o.get("worktree") or {})
+                      and (o.get("status") not in FINISHED or project_dir is None
+                           or slot_exists(project_dir, o["worktree"][g]))]
             if len(users) >= cap[g]:
                 return f"git root {g} full ({cap[g]} worktrees: " + ", ".join(users) + ")"
     for other in running:
@@ -162,7 +179,7 @@ def held_reason(cfg, task, running, picked, metas, alias, root=None, cap=None):
     return None
 
 
-def queue(metas, scope=None, cfg=None):
+def queue(metas, scope=None, cfg=None, project_dir=None):
     """The planning queue (same rules as `next`): every ready task with a one-line reason, ordered by how many tasks
     wait on it (unblocks(), most first) then by id; the parallel set, picked greedily in that order: ready tasks that touch no repo of an in-progress work task (1 agent per repo;
     parts of one git root count as one repo, ADR 0026; a root with repos[].worktrees: N takes up to N tasks,
@@ -170,7 +187,8 @@ def queue(metas, scope=None, cfg=None):
     cfg, have no contract conflict with an in-progress or picked task (ADR 0013 section 3); first = the first
     of that set; held: {id: reason} for every other ready task; what the rest wait on, ready milestones without tasks, ideas (not plannable work yet), and replan:
     unfinished tasks with a dependency that is abandoned or does not exist (never waited on, never unblocked).
-    Each task's state comes from readiness()."""
+    Each task's state comes from readiness(). `project_dir`: where a done or abandoned task's slot dir is looked
+    up (held_reason)."""
     parents = work_parents(metas)
     cfg = cfg or {}
     alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
@@ -210,7 +228,7 @@ def queue(metas, scope=None, cfg=None):
                and m.get("type") not in PLANNING_TYPES and tid not in parents]
     parallel, held, picked = [], {}, []
     for t in ready:
-        why = held_reason(cfg, metas[t["id"]], running, picked, metas, alias, root, cap)
+        why = held_reason(cfg, metas[t["id"]], running, picked, metas, alias, root, cap, project_dir)
         if why:
             held[t["id"]] = why
         else:
@@ -221,10 +239,11 @@ def queue(metas, scope=None, cfg=None):
             "needs_planning": needs_planning, "ideas": ideas, "replan": replan}
 
 
-def after_close(metas, cfg, meta):
+def after_close(metas, cfg, meta, project_dir=None):
     """What closing this task unlocks: its parent when every child is finished (the coordinator checks the
     parent's exit criteria and closes it; ideas under it do not count; never the Backlog, ADR 0030), plus the queue
-    (ready/parallel/held/needs_planning) and replan: tasks whose dependency is abandoned or missing."""
+    (ready/parallel/held/needs_planning) and replan: tasks whose dependency is abandoned or missing. `project_dir`:
+    as in queue."""
     out = {"parent_complete": None}
     parent = meta.get("parent")
     if parent and metas.get(parent, {}).get("status") not in FINISHED and metas.get(parent, {}).get("type") != BACKLOG:
@@ -232,6 +251,6 @@ def after_close(metas, cfg, meta):
         if kids and all(m.get("status") in FINISHED for m in kids):
             p = metas[parent]
             out["parent_complete"] = {"id": parent, "title": p.get("title"), "type": p.get("type")}
-    q = queue(metas, cfg=cfg)
+    q = queue(metas, cfg=cfg, project_dir=project_dir)
     out.update(ready=q["ready"], parallel=q["parallel"], held=q["held"], needs_planning=q["needs_planning"], replan=q["replan"])
     return out

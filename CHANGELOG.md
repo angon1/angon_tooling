@@ -1,10 +1,54 @@
 # Changelog
 
 All notable changes to angon_tooling. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
-versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
-version.
+versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (experimental releases
+`vX.Y.Z-exp.N`); the `VERSION` file holds the bare version.
 
 ## [Unreleased]
+
+## [0.14.1] - 2026-12-05
+Stable patch line of 0.14 (branch `release/0.14.x`): fixes backported from main, without the experimental team layer.
+
+### Changed
+- **Stacked tasks are opt-in now (default changed).** A task whose `done` dependency's branch is not merged yet no
+  longer starts from that branch on its own: `tasks.py update <id> --status in_progress` (and `new`) records no
+  `start_point`, prints `unmerged_dependency: {<git root>: {task, ref}}`, and the new-task skill asks per task
+  whether to wait for the merge or to stack the task once (`--stack`, the old behaviour for that task). To keep
+  automatic stacking for every task, set `"conventions": {"stacked_tasks": true}` (ADR 0029 decision 11 amended,
+  task #0287).
+
+### Fixed
+- `tasks.py worktree remove` (and the slot cleanup of `close`) never removes a slot that is not checked out on the
+  task's own branch: an abandoned task whose slot dir was deleted by hand and handed to another task no longer removes
+  that task's worktree; the slot is listed under `skipped` (`worktree_skipped` in close) with the reason and the stale
+  record is dropped (task #0292).
+- `tasks.py next`: a milestone with no tasks yet that waits on another milestone (the normal state right after
+  roadmap planning) counts as one waiter in the `unblocks` ranking, so the ready task it waits on comes first
+  instead of a lower-id task nothing waits on; containers with open work still pass the credit to it (task #0293).
+- `tasks.py next`: a planned milestone whose dependencies are not all done is listed under `waiting` with what it
+  waits on, instead of nowhere (task #0249).
+- `tasks.py next`: the `unblocks` ranking credits a ready task inside a milestone with the work waiting on that
+  milestone (a DAG of milestones no longer falls back to id order), and milestones or feature parents are no longer
+  counted as waiters next to their own tasks (task #0250).
+- `tasks.py next` and `after_close`: the worktree cap counts a done or abandoned task's recorded slot only while its
+  dir exists (the rule of `worktree add`), so a slot deleted by hand no longer reports the root full, and a picked
+  task that still records a slot (back to planned) counts once instead of twice (task #0251).
+- `tasks.py update --type` refuses changing the Backlog container's own type, which turned it into a work task
+  and made the next parentless idea create a second Backlog (task #0252).
+- Git guard: a toplevel's configured repos are found by their git root, not by path prefix, so an unconfigured git
+  repo that holds a configured trunk repo no longer inherits its base and trunk flag (base-branch moves of the outer
+  repo were let through); monorepo parts resolve as before (task #0253).
+- `angon.py upgrade --ref` accepts release tags only (pre-release tags included): a branch is refused naming the newest
+  tag, since `fetch --tags` does not update local branches and `--ref main` checked out a stale local main (task #0254).
+- `angon.py upgrade` fetches tags with `--force`, so a tag moved on the remote replaces the local one instead of
+  failing with "would clobber existing tag"; the default target stays the newest stable `vX.Y.Z` tag, never an
+  experimental `vX.Y.Z-exp.N` (now covered by a test and documented as the release tag convention in README
+  "Updating") (task #0288).
+
+### Migration from 0.14.0
+No schema change and no apply-config migration. One default changed: a task no longer stacks on a done dependency's
+unmerged branch by itself. To keep the 0.14.0 behaviour, add `"conventions": {"stacked_tasks": true}` to
+`.claude/angon.config.json` and re-render; otherwise pass `--stack` per task when you want it stacked.
 
 ## [0.14.0] - 2026-12-01
 Milestone M11: one-command upgrade, an ideas Backlog, monorepo parts as the unit of parallel work, roadmap milestones

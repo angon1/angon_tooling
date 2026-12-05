@@ -57,6 +57,42 @@ def test_queue_ranks_ready_by_transitive_unblocks_then_id():
     assert graph.unblocks(m) == {"0003": 2, "0004": 1, "0006": 1}  # done and idea dependents do not count
 
 
+def test_unblocks_credits_work_inside_a_milestone_others_wait_on():
+    """Opus M11 review R3 (task #0250): M2 and M3 depend on M1, M4 on nothing; the ready task of M1 is credited
+    with the open work of M2 and M3, the one of M4 with nothing."""
+    m = metas(meta("0001", typ="roadmap"),
+              meta("0010", typ="milestone", parent="0001"), meta("0011", parent="0010"),
+              meta("0020", typ="milestone", parent="0001", deps=["0010"]), meta("0021", parent="0020"),
+              meta("0022", "idea", parent="0020"),
+              meta("0030", typ="milestone", parent="0001", deps=["0010"]), meta("0031", parent="0030"),
+              meta("0040", typ="milestone", parent="0001"), meta("0041", parent="0040"))
+    q = graph.queue(m)
+    assert [t["id"] for t in q["ready"]] == ["0011", "0041"]
+    assert q["ready"][0]["why"] == "no dependencies; no repo (coordinator work); unblocks 2"
+    assert graph.unblocks(m)["0011"] == 2 and "0041" not in graph.unblocks(m)
+
+
+def test_unblocks_does_not_count_containers_as_waiters():
+    """A task under a milestone that depends on X counts once for X, not twice (task and milestone)."""
+    m = metas(meta("0001"),
+              meta("0010", typ="milestone", deps=["0001"]), meta("0011", parent="0010"),
+              meta("0020", deps=["0001"]), meta("0021", parent="0020"))  # 0020: a feature parent
+    assert graph.unblocks(m)["0001"] == 2  # 0011 and 0021, not 0010 or 0020
+
+
+def test_unblocks_counts_an_empty_milestone_waiting_on_a_task_as_one_waiter():
+    """Field test 0290 F2 (task #0293): right after roadmap planning M2 (depends on M1) has no tasks yet; it stands
+    for unplanned work, so the ready task of M1 outranks the lower-id ready task of M3."""
+    m = metas(meta("0001", typ="roadmap"),
+              meta("0002", typ="milestone", parent="0001"), meta("0006", parent="0002"),
+              meta("0003", typ="milestone", parent="0001", deps=["0002"]),
+              meta("0004", typ="milestone", parent="0001"), meta("0005", parent="0004"))
+    q = graph.queue(m)
+    assert q["first"] == "0006" and [t["id"] for t in q["ready"]] == ["0006", "0005"]
+    assert q["ready"][0]["why"] == "no dependencies; no repo (coordinator work); unblocks 1"
+    assert graph.unblocks(m) == {"0002": 1, "0006": 1}  # 0003 counts once; the roadmap with open work does not
+
+
 def test_queue_replan_ideas_needs_planning_and_scope():
     m = metas(meta("0001", "abandoned"),
               meta("0002", deps=["0001"]), meta("0003", deps=["0099"]), meta("0004", "done", deps=["0099"]),
@@ -81,6 +117,20 @@ def test_queue_milestone_with_only_idea_children_needs_planning():
     q = graph.queue(m)
     assert q["needs_planning"] == [{"id": "0003", "title": "T0003"}]
     assert q["first"] is None and q["ready"] == []
+
+
+def test_queue_milestone_with_unmet_dependencies_waits():
+    m = metas(meta("0001", typ="roadmap", status="in_progress"),
+              meta("0002", typ="milestone", parent="0001"), meta("0003", parent="0002"),
+              meta("0004", typ="milestone", parent="0001", deps=["0002"]),
+              meta("0005", typ="milestone", parent="0001", deps=["0002"]), meta("0006", parent="0005"))
+    q = graph.queue(m)
+    assert q["waiting"] == {"0004": ["0002"], "0005": ["0002"], "0006": ["0002"]}
+    assert [t["id"] for t in q["ready"]] == ["0003"] and q["needs_planning"] == []
+    m["0003"]["status"] = m["0002"]["status"] = "done"
+    q = graph.queue(m)
+    assert q["needs_planning"] == [{"id": "0004", "title": "T0004"}] and q["waiting"] == {}
+    assert [t["id"] for t in q["ready"]] == ["0006"]
 
 
 def test_task_with_only_idea_children_is_ready_work():
@@ -499,3 +549,29 @@ def test_a_recorded_slot_of_a_task_not_in_progress_counts_against_the_cap(status
         "0003": f"git root api full (2 worktrees: 0002 in progress, 0001 {status} (holds worktrees/api-1))"}
     del holder["worktree"]
     assert graph.queue(m, cfg=cfg)["parallel"] == ["0003"]
+
+
+@pytest.mark.parametrize("status", ["done", "abandoned"])
+def test_a_finished_task_slot_counts_only_while_its_dir_exists(tmp_path, status):
+    """Task #0251: the cap uses free_slot's rule; a finished task's slot whose dir was deleted by hand is free."""
+    cfg = {"repos": [{"name": "api", "path": "api", "worktrees": 2}]}
+    holder = {**meta("0001", status, repos=["api"]), "worktree": {"api": "worktrees/api-1"}}
+    m = metas(holder, meta("0002", "in_progress", repos=["api"]), meta("0003", repos=["api"]))
+    assert graph.queue(m, cfg=cfg, project_dir=tmp_path)["parallel"] == ["0003"]
+    (tmp_path / "worktrees" / "api-1").mkdir(parents=True)
+    q = graph.queue(m, cfg=cfg, project_dir=tmp_path)
+    assert q["parallel"] == [] and q["held"] == {
+        "0003": f"git root api full (2 worktrees: 0002 in progress, 0001 {status} (holds worktrees/api-1))"}
+    m["0001"]["status"] = "blocked"
+    (tmp_path / "worktrees" / "api-1").rmdir()
+    assert graph.queue(m, cfg=cfg, project_dir=tmp_path)["parallel"] == []  # unfinished: the record holds
+
+
+def test_a_picked_task_that_records_a_slot_counts_once():
+    """Task #0251: a planned task back from in_progress keeps its slot; picked, it is one user of the root."""
+    cfg = {"repos": [{"name": "api", "path": "api", "worktrees": 2}]}
+    m = metas({**meta("0001", repos=["api"]), "worktree": {"api": "worktrees/api-1"}}, meta("0002", repos=["api"]),
+              meta("0003", repos=["api"]))
+    q = graph.queue(m, cfg=cfg)
+    assert q["parallel"] == ["0001", "0002"]
+    assert q["held"] == {"0003": "git root api full (2 worktrees: 0001 picked, 0002 picked)"}

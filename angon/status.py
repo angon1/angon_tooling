@@ -90,7 +90,7 @@ def queue_summary(project_dir):
     metas = all_meta(Path(root))
     cfg = load_config(Path(project_dir))
     alias = {r["name"]: r.get("alias") or r["name"] for r in cfg.get("repos", [])}
-    q = queue(metas, cfg=cfg)
+    q = queue(metas, cfg=cfg, project_dir=project_dir)
     lines = []
     replan = q.get("replan") or {}
     if q["ready"] or q["waiting"] or replan:

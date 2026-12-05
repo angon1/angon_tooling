@@ -20,8 +20,9 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
             ticket task (--parent 3241, or new-batch parent_id) gets 3241-1, 3241-2, ... and external_ref "3241";
             tasks under local tasks keep local numbers, which ticket ids never move;
             --materials: a folder the user filled by hand (description, screenshots) is MOVED into
-            tasks/<id>/materials/ and named in the memo's Context; refused when missing, inside a repo or tasks/)
-  tasks.py update 0002 [--status in_progress] [--touch api/src/auth.py,web/x.py ... (repeatable)] [--description ...] [--branch ...]
+            tasks/<id>/materials/ and named in the memo's Context; refused when missing, inside a repo or tasks/;
+            --stack: see update)
+  tasks.py update 0002 [--status in_progress [--stack]] [--touch api/src/auth.py,web/x.py ... (repeatable)] [--description ...] [--branch ...]
                        [--repos api,web | --repos ""] [--parent 0001] [--depends-on 0002,0003] [--external-ref PROJ-12]
                        [--contract items | --contract ""] [--contract-ref items=0007,docs=base | --contract-ref ""]
                        [--model opus | --model ""]
@@ -30,9 +31,12 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
             (ideas aside) are all finished,
             the queue, and `replan`: tasks whose dependency is abandoned or missing;
             --status in_progress also starts planned ancestors, listed in containers_started; idea/blocked
-            ancestors stay as they are and are listed in containers_not_started; it (and new) also records
-            start_point {git root: ref} when a done dependency's branch on that root is not merged into the
-            base (ADR 0029 decision 11): create the task branch from it; diverging unmerged dependencies: exit 1;
+            ancestors stay as they are and are listed in containers_not_started; when a done dependency's branch
+            on a git root is not merged into the base (ADR 0029 decision 11), it (and new) records start_point
+            {git root: ref} to create the task branch from only with conventions.stacked_tasks: true or --stack
+            (or when the task branch already exists: kept); otherwise it prints unmerged_dependency
+            {git root: {task, ref}} and the branch starts from the base (task #0287); --stack without
+            --status in_progress: exit 1; diverging unmerged dependencies: exit 1;
             --contract / --contract-ref replace the key ('' removes it); a frozen contract hash cannot be removed;
             --repos/--branch that would leave a recorded worktree slot behind are refused: worktree remove first)
   tasks.py test 0002 [--repo api] [--check test|lint|<close_check>]
@@ -53,7 +57,8 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
            a check by name (test-paths, spec, report, generate, codegen, a close_check; never test, lint or
            uncommitted; stored in close_skipped, listed as `skipped`). Green: a contract task freezes its contracts, the task is done (closed, after_close as
            above), the contracts state file is rewritten; the task's worktree slots are removed first (never
-           --force: a dirty slot refuses close, nothing written; branch kept; `worktree_removed`, ADR 0029)
+           --force: a dirty slot refuses close, nothing written; branch kept; `worktree_removed`; a slot not on the
+           task's branch stays: `worktree_skipped`, ADR 0029)
   tasks.py commit-gate <repo dir>
            run by the git pre-commit hook (ADR 0019): exit 1 with the reason on stderr when the open task of the
            repo's current branch has no green test (and lint) record at the tree being committed (`git write-tree`);
@@ -65,7 +70,9 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                                   a full root, a branch checked out elsewhere or a task not in progress: exit 1,
                                   nothing written for that root
   tasks.py worktree remove 0002  git worktree remove (never --force) of each recorded slot, the record cleared, the
-                                  branch kept; a dirty slot: exit 1, its record stays; prints {id, removed, branch_kept}
+                                  branch kept; a dirty slot: exit 1, its record stays; a slot not on the task's
+                                  branch (reused by another task) is never removed: `skipped` with the reason, its
+                                  record dropped; prints {id, removed, [skipped,] branch_kept}
   tasks.py show 0002
   tasks.py pr-state 0002          per task repo: current vs task branch, clean/dirty, ahead/behind its upstream (local
                                   refs), and the task branch's PR from gh (number, state, base, url, CI pass/fail/
@@ -160,7 +167,7 @@ def run(args, tasks_root, project_dir):
             status=args.status, parent=args.parent, depends_on=ids(args.depends_on or None),
             insert_before=args.insert_before, source=args.source, external_ref=args.external_ref, ticket=args.ticket,
             contract=ids(args.contract or None), contract_ref=contract_refs(args.contract_ref), model=args.model,
-            materials=args.materials))
+            materials=args.materials, stack=args.stack))
     elif args.cmd == "new-batch":
         try:
             plan = json.loads(Path(args.file).read_text())
@@ -176,7 +183,7 @@ def run(args, tasks_root, project_dir):
             touch=[x.strip() for v in args.touch or [] for x in v.split(",")], parent=args.parent,
             depends_on=ids(args.depends_on), external_ref=args.external_ref,
             contract=[c.strip() for c in args.contract.split(",") if c.strip()] if args.contract is not None else None,
-            contract_ref=contract_refs(args.contract_ref), model=args.model))
+            contract_ref=contract_refs(args.contract_ref), model=args.model, stack=args.stack))
     elif args.cmd == "test":
         out = ops.test_task(tasks_root, project_dir, args.task, repo=args.repo, check_name=args.check)
         dump(out)
@@ -253,6 +260,8 @@ def tasks_main(argv=None, project_dir=None):
     n.add_argument("--model", help="the specialist's Agent model for this task: sonnet, opus or haiku")
     n.add_argument("--materials", help="a hand-filled folder, moved into the task's materials/ "
                                        "(not in a repo or tasks/)")
+    n.add_argument("--stack", action="store_true", help="in progress: stack the task on a done dependency's unmerged "
+                                                        "branch (start_point; conventions.stacked_tasks does it always)")
 
     u = sub.add_parser("update")
     u.add_argument("task", help="task id (e.g. 0002 or 2)")
@@ -272,6 +281,9 @@ def tasks_main(argv=None, project_dir=None):
     u.add_argument("--contract-ref", help="comma-separated <contract id>=<task id | base>, replaces the key "
                                           "('' removes it)")
     u.add_argument("--model", help="sonnet, opus or haiku ('' removes it)")
+    u.add_argument("--stack", action="store_true", help="with --status in_progress: stack the task on a done "
+                                                        "dependency's unmerged branch (start_point; "
+                                                        "conventions.stacked_tasks does it always)")
 
     cl = sub.add_parser("close")
     cl.add_argument("task", help="task id (e.g. 0002 or 2)")
