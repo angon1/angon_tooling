@@ -798,8 +798,9 @@ task, directly or through other waiting tasks (own and inherited dependencies), 
 drives `next` and the greedy `parallel` pick. A ready task that unblocks N > 0 tasks SHALL end its `why` with
 `; unblocks N`. Only work tasks count as waiters (never milestones, roadmaps or parents with work children); a
 pending dependency on such a container passes the wait on to its open work descendants, so a ready task inside
-milestone M1 counts the work of every milestone that depends on M1.
-Refs: task #0235, task #0250
+milestone M1 counts the work of every milestone that depends on M1. A container with no open descendants (a
+milestone not decomposed yet) SHALL count as one waiter, since it stands for work not planned yet.
+Refs: task #0235, task #0250, task #0293
 
 #### Scenario: a blocker comes before a lower-id leaf
 - **GIVEN** ready tasks 0001, 0002, 0003 and 0006 (no repos), 0004 waiting on 0003, 0005 waiting on 0004 and 0007
@@ -811,6 +812,12 @@ Refs: task #0235, task #0250
 - **GIVEN** milestones M2 and M3 that depend on M1 and M4 with no dependencies, one planned task in each
 - **WHEN** `tasks.py next` runs
 - **THEN** the task of M1 comes before the task of M4 and its `why` ends with `; unblocks 2`
+
+#### Scenario: an empty milestone waiting on M1
+- **GIVEN** milestone M1 with ready task 0006, milestone M2 that depends on M1 and has no tasks yet, and milestone
+  M3 with no dependencies and ready task 0005
+- **WHEN** `tasks.py next` runs
+- **THEN** `next` is 0006 and its `why` ends with `; unblocks 1`
 
 ### Requirement: One agent per repo in the queue
 `next` and `after_close` SHALL keep out of `parallel` every ready task that touches a repo of an `in_progress`
@@ -910,13 +917,15 @@ abandoned task that still records it, `task <id> (<status>) still records it (ta
 no task records) and a branch checked out in another checkout, writing nothing for that root. `tasks.py worktree remove
 <id>` SHALL run `git worktree remove` without force for each recorded slot, refuse a dirty slot (modified or
 untracked files; its record stays), prune a slot dir deleted by hand, keep the branch and drop `worktree` when no
-slot is left. `gate.work_path` SHALL resolve a repo to its slot plus its part prefix, else to the repo path. `new`
+slot is left. It SHALL never remove a slot whose dir is not checked out on the task's own branch (a slot deleted by
+hand and handed to another task): it lists it under `skipped` with the reason and drops the stale record (close: the
+same, as `worktree_skipped`). `gate.work_path` SHALL resolve a repo to its slot plus its part prefix, else to the repo path. `new`
 and `show` SHALL print `worktree_dirs` (the `branch_dirs` on such roots) when the task has any; the new-task skill
 calls `worktree add` for them and `git checkout -b` for the other `branch_dirs`, and a parallel set may share a
 repo when `next` lists it under `parallel`. `tasks.py update` SHALL refuse a `--repos` or `--branch` change that would
 leave a recorded slot behind (its root no longer a worktree dir of the task, or another branch), naming
 `tasks.py worktree remove <id>`, and write nothing.
-Refs: ADR 0029 · task #0210 · task #0213 · task #0237
+Refs: ADR 0029 · task #0210 · task #0213 · task #0237 · task #0292
 
 #### Scenario: first slot
 - **GIVEN** repo `web` with `worktrees: 2` and task 0001 on web `in_progress`
@@ -940,6 +949,13 @@ Refs: ADR 0029 · task #0210 · task #0213 · task #0237
 - **WHEN** `tasks.py worktree remove 1` runs
 - **THEN** it exits 1 and the slot, the record and the branch stay; after deleting `x` the slot is gone, the branch
   stays and task.json has no `worktree`
+
+#### Scenario: a reused slot is not removed
+- **GIVEN** abandoned task 0001 still recording `worktrees/web-1`, whose dir was deleted by hand, and task 0002 given
+  `worktrees/web-1` by `worktree add`
+- **WHEN** `tasks.py worktree remove 1` runs
+- **THEN** it exits 0 with `removed: []` and `skipped: [{"root": "web", "slot": "worktrees/web-1", "reason":
+  "checked out on feature/0002-beta, not this task's branch"}]`, 0001 has no `worktree`, and 0002's slot and record stay
 
 #### Scenario: part prefix
 - **GIVEN** parts `mono/web` and `mono/api` with `worktrees: 2` and a task whose slot is `worktrees/mono-1`

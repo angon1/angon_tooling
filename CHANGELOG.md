@@ -18,6 +18,13 @@ Stable patch line of 0.14 (branch `release/0.14.x`): fixes backported from main,
   task #0287).
 
 ### Fixed
+- `tasks.py worktree remove` (and the slot cleanup of `close`) never removes a slot that is not checked out on the
+  task's own branch: an abandoned task whose slot dir was deleted by hand and handed to another task no longer removes
+  that task's worktree; the slot is listed under `skipped` (`worktree_skipped` in close) with the reason and the stale
+  record is dropped (task #0292).
+- `tasks.py next`: a milestone with no tasks yet that waits on another milestone (the normal state right after
+  roadmap planning) counts as one waiter in the `unblocks` ranking, so the ready task it waits on comes first
+  instead of a lower-id task nothing waits on; containers with open work still pass the credit to it (task #0293).
 - `tasks.py next`: a planned milestone whose dependencies are not all done is listed under `waiting` with what it
   waits on, instead of nowhere (task #0249).
 - `tasks.py next`: the `unblocks` ranking credits a ready task inside a milestone with the work waiting on that

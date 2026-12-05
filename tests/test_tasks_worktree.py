@@ -202,6 +202,23 @@ def test_remove_of_a_slot_dir_deleted_by_hand_prunes_and_clears(project):
     assert "web-1" not in git_out(project / "web", "worktree", "list")
 
 
+def test_remove_never_removes_a_slot_reused_by_another_task(project):
+    """Field test 0290 F1: an abandoned task's slot deleted by hand and handed to another task stays with it."""
+    new(project, "alpha")
+    add(project, "1")
+    ops.update_task(project / "tasks", project, "1", status="abandoned")
+    shutil.rmtree(project / "worktrees/web-1")
+    beta = new(project, "beta")
+    assert add(project, "2")["worktree"] == {"web": "worktrees/web-1"}
+    out = remove(project, "1")
+    assert out["removed"] == []
+    assert out["skipped"] == [{"root": "web", "slot": "worktrees/web-1",
+                               "reason": f"checked out on {beta['branch']}, not this task's branch"}]
+    assert "worktree" not in meta(project, "1")
+    assert git_out(project / "worktrees/web-1", "symbolic-ref", "--short", "HEAD") == beta["branch"]
+    assert meta(project, "2")["worktree"] == {"web": "worktrees/web-1"}
+
+
 def test_remove_without_a_worktree_is_a_no_op(project):
     m = new(project)
     assert remove(project) == {"id": "0001", "removed": [], "branch_kept": m["branch"]}
