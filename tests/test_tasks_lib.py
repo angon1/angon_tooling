@@ -80,6 +80,19 @@ def test_unblocks_does_not_count_containers_as_waiters():
     assert graph.unblocks(m)["0001"] == 2  # 0011 and 0021, not 0010 or 0020
 
 
+def test_unblocks_counts_an_empty_milestone_waiting_on_a_task_as_one_waiter():
+    """Field test 0290 F2 (task #0293): right after roadmap planning M2 (depends on M1) has no tasks yet; it stands
+    for unplanned work, so the ready task of M1 outranks the lower-id ready task of M3."""
+    m = metas(meta("0001", typ="roadmap"),
+              meta("0002", typ="milestone", parent="0001"), meta("0006", parent="0002"),
+              meta("0003", typ="milestone", parent="0001", deps=["0002"]),
+              meta("0004", typ="milestone", parent="0001"), meta("0005", parent="0004"))
+    q = graph.queue(m)
+    assert q["first"] == "0006" and [t["id"] for t in q["ready"]] == ["0006", "0005"]
+    assert q["ready"][0]["why"] == "no dependencies; no repo (coordinator work); unblocks 1"
+    assert graph.unblocks(m) == {"0002": 1, "0006": 1}  # 0003 counts once; the roadmap with open work does not
+
+
 def test_queue_replan_ideas_needs_planning_and_scope():
     m = metas(meta("0001", "abandoned"),
               meta("0002", deps=["0001"]), meta("0003", deps=["0099"]), meta("0004", "done", deps=["0099"]),

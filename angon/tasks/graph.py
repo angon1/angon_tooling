@@ -35,18 +35,19 @@ def pending_deps(metas, tid):
 def unblocks(metas):
     """{id: how many unfinished work tasks (ideas excluded) wait on it, directly or through other tasks}; ids nobody
     waits on are absent. A wait is pending_deps (own and inherited), so a task under milestone M2 counts for what M2
-    waits on. Containers (planning types, tasks with work children) are not waiters; a pending container dependency
-    passes the wait on to its open work descendants, so a ready task in M1 counts the work waiting on M1 (task #0250)."""
-    parents = work_parents(metas)
-    container = lambda t: metas[t].get("type") in PLANNING_TYPES or t in parents
-    open_work = [t for t, m in metas.items() if m.get("status") not in FINISHED and m.get("status") != "idea"
-                 and not container(t)]
-    under = {}  # container -> its open work descendants
-    for t in open_work:
+    waits on. Containers (planning types, tasks with work children) with open descendants are not waiters; a pending
+    container dependency passes the wait on to its open work descendants, so a ready task in M1 counts the work
+    waiting on M1 (task #0250). An open container with no open descendants (a milestone not decomposed yet) counts
+    as one waiter: it stands for work not planned yet (task #0293)."""
+    open_ids = [t for t, m in metas.items() if m.get("status") not in FINISHED and m.get("status") != "idea"]
+    has_open = {a for t in open_ids for a in ancestors(metas, t)}  # only containers have open descendants
+    waiters = [t for t in open_ids if t not in has_open]
+    under = {}  # container -> its waiting descendants
+    for t in waiters:
         for a in ancestors(metas, t):
             under.setdefault(a, []).append(t)
     count = {}
-    for tid in open_work:
+    for tid in waiters:
         seen, stack = set(), pending_deps(metas, tid)
         while stack:
             d = stack.pop()

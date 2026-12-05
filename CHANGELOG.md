@@ -7,6 +7,9 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 ## [Unreleased]
 
 ### Fixed
+- `tasks.py next`: a milestone with no tasks yet that waits on another milestone (the normal state right after
+  roadmap planning) counts as one waiter in the `unblocks` ranking, so the ready task it waits on comes first
+  instead of a lower-id task nothing waits on; containers with open work still pass the credit to it (task #0293).
 - `angon.py upgrade` fetches tags with `--force`, so a tag moved on the remote replaces the local one instead of
   failing with "would clobber existing tag"; the default target stays the newest stable `vX.Y.Z` tag, never an
   experimental `vX.Y.Z-exp.N` (now covered by a test and documented as the release tag convention in README
