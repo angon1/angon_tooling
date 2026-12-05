@@ -450,7 +450,8 @@ def _update(tasks_root, project_dir, task, *, status=None, title=None, descripti
     if not_started:
         out["containers_not_started"] = not_started
     if status in FINISHED:
-        out["after_close"] = after_close(all_meta(tasks_root), load_config(project_dir), meta, team.me(project_dir))
+        out["after_close"] = after_close(all_meta(tasks_root), load_config(project_dir), meta, team.me(project_dir),
+                                       project_dir)
     return out
 
 
@@ -629,7 +630,8 @@ def next_report(tasks_root, project_dir, parent=None):
         except team.TeamError as exc:
             error = str(exc)
     metas = all_meta(tasks_root) if tasks_root.exists() else {}
-    q = queue(metas, task_id_of(parent) if parent else None, load_config(project_dir), team.me(project_dir))
+    q = queue(metas, task_id_of(parent) if parent else None, load_config(project_dir), team.me(project_dir),
+              project_dir)
     nxt = None
     if q["first"]:
         d = find_task(tasks_root, q["first"])
@@ -791,7 +793,7 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
                     f.write(f"- {stamp[:10]} Agent decision (tasks.py close --additive {r['contract']}): "
                             f"{r['repo']} {r['detail']}; accepted without a new contract task. Reason: {reason}\n")
         build_map(tasks_root, project_dir)
-        out = {**meta, "after_close": after_close(all_meta(tasks_root), cfg, meta, team.me(project_dir))}
+        out = {**meta, "after_close": after_close(all_meta(tasks_root), cfg, meta, team.me(project_dir), project_dir)}
     if rows:
         out["checks"] = rows
     if removed:

@@ -847,7 +847,8 @@ task #0264
 For a git root with `repos[].worktrees: N`, `next` and `after_close` SHALL hold a ready task on that root only when
 N tasks (`in_progress` work tasks plus tasks already picked for `parallel`) touch that root, counting as well every
 other task of any status (blocked, done, abandoned) whose task.json still records a `worktree` slot on that root (the
-slot is taken until `tasks.py worktree remove`); a task on several parts of the root counts once. The reason SHALL be
+slot is taken until `tasks.py worktree remove`; a done or abandoned task's slot only while its dir exists, the rule
+of `tasks.py worktree add`); a task on several parts of the root, or a picked task that records a slot, counts once. The reason SHALL be
 `git root <root> full (N worktrees: <id> in progress|picked|<status> (holds <slot>), ...)`.
 A shared repo of a plain worktree root (one repo on the root) does not hold a task. On a root with several parts
 (a monorepo), checked after the cap, a task SHALL be held while a task `in_progress`, picked, or `blocked` with a
@@ -856,7 +857,7 @@ A shared repo of a plain worktree root (one repo on the root) does not hold a ta
 conflicts (ADR 0013) and the coordinator slot still hold; roots without the key keep the busy rule.
 With the `team` key (ADR 0031), only tasks owned by the current developer or by nobody count against the cap or hold
 a part: another owner's `worktree` record is never read (its slot lives on another machine).
-Refs: ADR 0029 · ADR 0031 · task #0209 · task #0237 · task #0246 · task #0264
+Refs: ADR 0029 · ADR 0031 · task #0209 · task #0237 · task #0246 · task #0264 · task #0251
 
 #### Scenario: two tasks on one repo
 - **GIVEN** repo api with `worktrees: 2` and the ready tasks 0001, 0002, 0003 on api
@@ -889,7 +890,15 @@ Refs: ADR 0029 · ADR 0031 · task #0209 · task #0237 · task #0246 · task #02
   `in_progress` on api and 0003 ready on api
 - **WHEN** `tasks.py next` runs
 - **THEN** 0003 is held `git root api full (2 worktrees: 0002 in progress, 0001 blocked (holds worktrees/api-1))`; the
-  same for a done or abandoned 0001 that still records the slot, and without the record 0003 is in `parallel`
+  same for a done or abandoned 0001 that still records the slot while its dir exists, and without the record (or a
+  done or abandoned 0001 whose slot dir was deleted) 0003 is in `parallel`
+
+#### Scenario: a picked task with a slot counts once
+- **GIVEN** repo api with `worktrees: 2`, 0001 `planned` (back from `in_progress`) recording
+  `worktree: {"api": "worktrees/api-1"}`, and 0002, 0003 ready on api
+- **WHEN** `tasks.py next` runs
+- **THEN** `parallel` is `["0001", "0002"]` and 0003 is held `git root api full (2 worktrees: 0001 picked, 0002
+  picked)`
 
 #### Scenario: another owner's slots never count
 - **GIVEN** a team project, repo web with `worktrees: 2`, A's 0001 `in_progress` recording

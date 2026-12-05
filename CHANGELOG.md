@@ -15,6 +15,9 @@ version.
 - `tasks.py next`: the `unblocks` ranking credits a ready task inside a milestone with the work waiting on that
   milestone (a DAG of milestones no longer falls back to id order), and milestones or feature parents are no longer
   counted as waiters next to their own tasks (task #0250).
+- `tasks.py next` and `after_close`: the worktree cap counts a done or abandoned task's recorded slot only while its
+  dir exists (the rule of `worktree add`), so a slot deleted by hand no longer reports the root full, and a picked
+  task that still records a slot (back to planned) counts once instead of twice (task #0251).
 
 ### Changed
 - Team sync: a task.json scalar changed on both sides keeps the remote's value (published first) also for your own
