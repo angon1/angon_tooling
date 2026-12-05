@@ -88,13 +88,21 @@ not move the old owner's code branch: fetch it in each repo (`git -C <repo> fetc
 `close` publishes the task; offline it stands (`published: false`) and the next sync publishes it.
 {{/team}}
 
+**Unmerged dependency:** when the output (of `update` or `new`) has `unmerged_dependency` (`{dir: {task, ref}}`:
+a `done` dependency whose branch is not merged into the base yet), ask before creating any branch or slot. Tell the
+user which task and branch it is, then ask once for this task:
+- **wait:** `tasks.py update <id> --status planned`, stop, and start the task again once the dependency's PR is
+  merged (`make fresh-main` first);
+- **stack:** `tasks.py update <id> --status in_progress --stack`. It records `start_point` and prints `branch_dirs`
+  from it, and the PR (step 7) targets the dependency's branch.
+`conventions.stacked_tasks: true` in the config stacks without asking.
+
 Then create the branch. When the output has `worktree_dirs` (git roots with `repos[].worktrees`), run
 `python3 .claude/angon/bin/tasks.py worktree add <id>` once: it creates the branch in a free slot
 `worktrees/<root>-<k>` for each of them and prints it; the task's work happens there, the main checkout stays on
 its base branch. For every other dir in `branch_dirs` (`{dir: start}`, also printed by `update --status
 in_progress` and `show`): `git -C <dir> checkout --no-track -b <branch> <start>`. The start is the repo's own base branch, or
-the branch of a `done` dependency not merged yet when the output has `start_point[<dir>]` (the task stacks on it;
-tell the user). A refusal naming "one parent only": ask the user which dependency to merge first. `branch_dirs`
+the dependency's branch when the output has `start_point[<dir>]` (the task stacks on it; tell the user). A refusal naming "one parent only": ask the user which dependency to merge first. `branch_dirs`
 lists one
 dir per git root: monorepo parts of one git repo share one branch (and later one PR). A repo marked **trunk** in the Repos
 table gets no branch: work on its base branch. A task whose repos are all trunk has `branch: null`.

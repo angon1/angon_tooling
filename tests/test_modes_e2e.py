@@ -84,10 +84,10 @@ def plan(p, slug, alias, *extra):
                       *extra)["id"]
 
 
-def begin(p, mode, tid, alias):
-    """Start a task as the new-task skill does: claim it, then a worktree slot, or the branch in the repo itself
-    (from its recorded start point). Returns (task.json, the dir the work happens in)."""
-    p.tasks("update", tid, "--status", "in_progress")
+def begin(p, mode, tid, alias, *flags):
+    """Start a task as the new-task skill does: claim it (with `flags`, e.g. --stack), then a worktree slot, or the
+    branch in the repo itself (from its recorded start point). Returns (task.json, the dir the work happens in)."""
+    p.tasks("update", tid, "--status", "in_progress", *flags)
     if alias in mode.worktrees:
         p.tasks("worktree", "add", tid)
     meta = tasks_json(p, "show", tid)
@@ -164,7 +164,7 @@ def solo(request, tmp_path_factory):
                               f"refs/heads/{w.meta['branch']}", check=False).returncode == 0
                      for tid, w in o.work.items()}
     o.next1 = tasks_json(p, "next")
-    o.child, wd = begin(p, mode, "0003", "api")
+    o.child, wd = begin(p, mode, "0003", "api", "--stack")
     o.child_ancestor = git(wd, "merge-base", "--is-ancestor", o.work["0001"].done.head, "HEAD",
                            check=False).returncode == 0
     o.p, o.m = p, mode

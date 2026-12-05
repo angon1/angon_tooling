@@ -46,7 +46,8 @@ def ref_tasks(contract_ref):
 
 def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), branch=None, description=None,
              status="in_progress", parent=None, depends_on=None, insert_before=None, source="chat",
-             external_ref=None, contract=None, contract_ref=None, model=None, ticket=None, materials=None):
+             external_ref=None, contract=None, contract_ref=None, model=None, ticket=None, materials=None,
+             stack=False):
     """Create one task. ticket: an external ticket number that becomes the id (ADR 0024); a task whose parent is a
     ticket-scheme task gets the id '<ticket>-N'. repos: names or aliases; depends_on: ids in any form. insert_before: the new task takes
     that task's place in the dependency chain (inherits its depends_on unless given; that task then depends on
@@ -55,11 +56,13 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
     materials: a folder the user filled by hand, moved into <task dir>/materials/ and named in the memo's Context.
     An idea without a parent (not a roadmap/milestone) goes under the Backlog (store.ensure_backlog, ADR 0030).
     With the `team` key a create transaction (_team_create): in progress, the task is owned by the developer; the
-    materials folder is copied in and removed only once the task is published."""
+    materials folder is copied in and removed only once the task is published. stack: record the start point on an
+    unmerged dependency (worktree.stack_choice, task #0287); in progress only."""
+    check_stack(stack, status)
     kw = dict(slug=slug, title=title, type=type, repos=repos, branch=branch, description=description, status=status,
               parent=parent, depends_on=depends_on, insert_before=insert_before, source=source,
               external_ref=external_ref, contract=contract, contract_ref=contract_ref, model=model, ticket=ticket,
-              materials=materials)
+              materials=materials, stack=stack)
     backend = team.backend_for(project_dir)
     if backend:
         owner = backend.me() if status == "in_progress" else None
@@ -77,7 +80,7 @@ def new_task(tasks_root, project_dir, *, slug, title=None, type=None, repos=(), 
 
 def _new(tasks_root, project_dir, *, slug, title, type, repos, branch, description, status, parent, depends_on,
          insert_before, source, external_ref, contract, contract_ref, model, ticket, materials, owner=None,
-         move_materials=True):
+         move_materials=True, stack=False):
     """new_task without task_lock and the map rebuild (the caller holds the lock: solo, or a team transaction).
     owner: the owner a team create sets; move_materials False copies the folder (a team round may be undone)."""
     if parent:
@@ -103,11 +106,11 @@ def _new(tasks_root, project_dir, *, slug, title, type, repos, branch, descripti
     if type in PLANNING_TYPES and repos:
         raise TaskError(f"a {type} is a plan container: it has no repos (its tasks do)")
     src = check_materials(tasks_root, project_dir, cfg, materials) if materials else None
-    stacked = {}
+    stacked, unmerged = {}, {}
     if status == "in_progress" and deps:  # W8: refuse diverging dependencies before anything is created
         draft = {"id": "new", "type": type, "slug": slug, "repos": normalize_repos(cfg, repos), "depends_on": deps}
         draft["branch"] = branch or derive_branch(draft, cfg)
-        stacked = worktree.stack_start(project_dir, cfg, all_meta(tasks_root), draft)
+        stacked, unmerged = worktree.stack_choice(project_dir, cfg, all_meta(tasks_root), draft, stack)
     if source == "chat" and (src or ticket is not None):
         source = "materials" if src else None  # a ticket task defaults to source tracker (create_task)
     if status == "idea" and not parent and type not in PLANNING_TYPES:  # ADR 0030
@@ -127,6 +130,8 @@ def _new(tasks_root, project_dir, *, slug, title, type, repos, branch, descripti
         meta["start_point"] = stacked
         write_meta(d, meta)
     out = {"task_dir": str(d.relative_to(project_dir)), **meta, **branch_output(load_config(project_dir), meta)}
+    if unmerged:
+        out["unmerged_dependency"] = unmerged
     started, not_started = start_ancestors(tasks_root, meta)
     if started:
         out["containers_started"] = started
@@ -342,7 +347,7 @@ def _new_batch(tasks_root, project_dir, plan):
 
 def update_task(tasks_root, project_dir, task, *, status=None, title=None, description=None, branch=None,
                 repos=None, type=None, touch=None, parent=None, depends_on=None, external_ref=None, contract=None,
-                contract_ref=None, model=None):
+                contract_ref=None, model=None, stack=False):
     """Change one task. None leaves a field as it is; for parent, external_ref and model "" clears it; repos and
     depends_on replace the list ([] clears it); touch appends paths not yet listed. contract (ids) and
     contract_ref ({id: task id | "base"}) replace the key ([] / {} remove it): a frozen hash is kept and cannot be
@@ -351,22 +356,32 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
     hand stays. status done is refused (close_task);
     abandoned adds after_close (its worktree slot stays: `tasks.py worktree remove`); in_progress starts planned
     ancestors. A repos or branch change that would leave a recorded worktree slot behind is refused (ADR 0029).
-    With the `team` key status in_progress is a claim (claim_task)."""
+    With the `team` key status in_progress is a claim (claim_task). stack: with status in_progress, record the start
+    point on an unmerged dependency (worktree.stack_choice, task #0287)."""
+    check_stack(stack, status)
     if status == "in_progress" and team.backend_for(project_dir):
         return claim_task(tasks_root, project_dir, task, title=title, description=description, branch=branch,
                           repos=repos, type=type, touch=touch, parent=parent, depends_on=depends_on,
-                          external_ref=external_ref, contract=contract, contract_ref=contract_ref, model=model)
+                          external_ref=external_ref, contract=contract, contract_ref=contract_ref, model=model,
+                          stack=stack)
     with task_lock(tasks_root):
         out = _update(tasks_root, project_dir, task, status=status, title=title, description=description,
                       branch=branch, repos=repos, type=type, touch=touch, parent=parent, depends_on=depends_on,
-                      external_ref=external_ref, contract=contract, contract_ref=contract_ref, model=model)
+                      external_ref=external_ref, contract=contract, contract_ref=contract_ref, model=model,
+                      stack=stack)
         build_map(tasks_root, project_dir)
     return out
 
 
+def check_stack(stack, status):
+    """--stack belongs to the move to in_progress (task #0287)."""
+    if stack and status != "in_progress":
+        raise TaskError("--stack needs --status in_progress: it stacks the task on an unmerged dependency as it starts")
+
+
 def _update(tasks_root, project_dir, task, *, status=None, title=None, description=None, branch=None, repos=None,
             type=None, touch=None, parent=None, depends_on=None, external_ref=None, contract=None, contract_ref=None,
-            model=None, claim_by=None):
+            model=None, claim_by=None, stack=False):
     """update_task without task_lock and the map rebuild (the caller holds the lock: solo, or a team transaction).
     claim_by: the owner a claim sets; a new owner drops the previous owner's `worktree` (a slot on their machine)."""
     d = find_task(tasks_root, task)
@@ -438,8 +453,9 @@ def _update(tasks_root, project_dir, task, *, status=None, title=None, descripti
     for t in touch or []:
         if t and t not in meta["touched"]:
             meta["touched"].append(t)
+    unmerged = {}
     if status == "in_progress":  # W8: the start point of a branch not created yet (ADR 0029 decision 11)
-        stacked = worktree.stack_start(project_dir, cfg, all_meta(tasks_root), meta)
+        stacked, unmerged = worktree.stack_choice(project_dir, cfg, all_meta(tasks_root), meta, stack)
         meta.pop("start_point", None)
         if stacked:
             meta["start_point"] = stacked
@@ -447,6 +463,8 @@ def _update(tasks_root, project_dir, task, *, status=None, title=None, descripti
     refresh_memo_header(d, meta)
     started, not_started = start_ancestors(tasks_root, meta)
     out = {**meta, **branch_output(cfg, meta)} if status == "in_progress" else dict(meta)
+    if unmerged:
+        out["unmerged_dependency"] = unmerged
     if started:
         out["containers_started"] = started
     if not_started:

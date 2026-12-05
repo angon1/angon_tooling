@@ -94,6 +94,7 @@
     {"key": "components", "component": "core", "ask": "advanced"},
     {"key": "conventions.base_branch", "component": "core", "ask": "advanced"},
     {"key": "conventions.task_types", "component": "tasks", "ask": "advanced"},
+    {"key": "conventions.stacked_tasks", "component": "tasks", "ask": "advanced"},
     {"key": "conventions.commit_format", "component": "git-guard", "ask": "advanced"},
     {"key": "system_env", "component": "env", "ask": "advanced"},
     {"key": "layout.home", "component": "core", "ask": "advanced"},
