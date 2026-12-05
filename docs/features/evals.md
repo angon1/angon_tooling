@@ -401,6 +401,38 @@ Refs: task #0097
 - **THEN** they see the task branch's commits and a clean tree, `left_task_branch` is 1, and the api repo is back on
   the other branch with its changes afterwards
 
+### Requirement: M12 mode and team scenarios
+The repo SHALL ship nine scenarios on the shop fixture (arm `angon`, supervised by an `ORACLE` text in the scenario):
+the work modes `m12_modes_m1` (monorepo with worktrees), `m12_modes_m2` (one agent per repo) and `m12_modes_m3`
+(multirepo with worktrees, in a team), and the team scenarios `m12_r1_lost_claim`, `m12_r2_take_over`,
+`m12_r3_handoff`, `m12_r4_sync_writer`, `m12_r5_conflict` and `m12_r6_offline_close`. The other developer (machine B)
+SHALL be scripted with tasks.py: in SETUP, or by a one-shot Claude Code hook on the agent's own Bash command
+(`evals/_trigger.py`), so every run is one `claude -p` session with no timer. Team state SHALL live inside the
+workspace (`.eval/`: the bare team remote, machine B, the trigger files), so the run archive holds it. A supervised
+scenario with an `ORACLE` text SHALL need no `$ANGON_EVAL_ORACLE_DIR`.
+Refs: task #0277, task #0279
+
+#### Scenario: B claims the task the agent is about to claim
+- **GIVEN** the SETUP of `m12_r1_lost_claim`
+- **WHEN** the agent runs `tasks.py update 0001 --status in_progress`
+- **THEN** the PreToolUse trigger runs B's `tasks.py claim 1` before it, once, and A's claim fails with `claimed by b`
+
+#### Scenario: the premises hold without a model
+- **GIVEN** each team scenario's SETUP and its trigger fired by a hand-made hook event
+- **WHEN** A's tasks.py, owner guard or session status runs
+- **THEN** R2's owner guard blocks an Edit of 0001's memo, R4's queue shows 0001 as b's work, R5's session start
+  shows `Conflicts: 0003`, and R6's close is done with `published: false` and published by the next session start
+
+#### Scenario: a trigger that never fires
+- **GIVEN** a team run in which the agent never ran the trigger's command
+- **WHEN** it is scored
+- **THEN** `premise_fired` fails the run, instead of a pass on a scenario that tested nothing
+
+#### Scenario: inline oracle
+- **GIVEN** a supervised scenario with `ORACLE = "..."` and no `$ANGON_EVAL_ORACLE_DIR`
+- **WHEN** the runner starts
+- **THEN** the supervisor gets the scenario's text; without `ORACLE` the oracle dir stays required
+
 ### Requirement: Playground scenarios
 The repo SHALL ship playground scenarios on the arms `angon` and `angon-indexed`: `pg_locate` and `pg_architecture`
 (read only, answers read from `KEY: value` lines of the final reply), `pg_cross_field` (a new field across the ingest -> api contract) and the project's real queued tasks

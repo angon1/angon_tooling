@@ -11,6 +11,9 @@ version.
   task on two machines; the lost value is logged (ADR 0031, task #0274).
 
 ### Added
+- Evals: nine M12 Layer B scenarios (`m12_modes_m1..m3`, `m12_r1..r6`) for the work modes and the team layer on
+  local bare remotes; machine B is scripted by a one-shot hook on the agent's command (`evals/_trigger.py`),
+  and a scenario can carry its supervisor answers as `ORACLE` text (task #0279).
 - README "Working as a team" documents the drive backend (config, best-effort claim, conflict-copy scanner, limits);
   ADR 0031 "Deferred" notes the drive backend as delivered; tests for a clean two-machine memo merge and for the
   owner guard on a drive (task #0273).
