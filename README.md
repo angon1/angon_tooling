@@ -384,7 +384,8 @@ instead of failing the fetch), checks out the ref (the checkout ends detached at
 tag; a note says how to switch back to a branch you were on), then runs `render` and `doctor` of the new version.
 `--ref` takes a release tag only, a pre-release tag too: a branch is refused, since a fetch does not update local
 branches.
-It names the CHANGELOG "Migration from ..." sections of the versions it crosses: a new minor version can need config
+It names the CHANGELOG "Migration from ..." sections of the versions it crosses, counted from the version the
+instance was last rendered with (so a checkout moved by hand still gets them): a new minor version can need config
 or `angon_local/` edits; render stops on a config the new version rejects. A pending config draft
 (`notes/angon.config.draft.json`) is not applied: apply-config it, then render. If render fails, the command prints how
 to go back (`git -C angon_tooling checkout <old>`). A version older than `upgrade` has no such command: from there,
