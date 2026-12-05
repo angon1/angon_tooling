@@ -163,28 +163,37 @@ def add(tasks_root: Path, project_dir: Path, task: str) -> dict:
 
 def remove(tasks_root: Path, project_dir: Path, task: str) -> dict:
     """`git worktree remove` (no force) every recorded slot of the task and clear its record; the branch stays. A slot
-    dir deleted by hand is pruned. A dirty slot: TaskError, its record stays (roots removed before it are cleared)."""
+    dir deleted by hand is pruned. A slot not checked out on the task's branch (reused by another task after its dir
+    was deleted by hand, task #0292) is never removed: listed as `skipped` with the reason, its record dropped. A dirty
+    slot: TaskError, its record stays (roots removed before it are cleared)."""
     project_dir = Path(project_dir)
     with task_lock(tasks_root):
         d = find_task(tasks_root, task)
         meta = read_meta(d) or {}
         team.check_owner(project_dir, meta)
-        record, removed = dict(meta.get("worktree") or {}), []
+        record, removed, skipped = dict(meta.get("worktree") or {}), [], []
         for root, slot in list(record.items()):
             entry = {"root": root, "slot": slot}
-            if (project_dir / slot).exists():
-                proc = git(project_dir / root, "worktree", "remove", str(project_dir / slot))
-                if proc.returncode:
-                    raise TaskError(f"git -C {root} worktree remove {slot} failed: {proc.stderr.decode().strip()}; "
-                                    f"commit or stash in {slot} first")
-            else:
+            if not (project_dir / slot).exists():
                 git(project_dir / root, "worktree", "prune")
-                entry["missing"] = True
+                removed.append({**entry, "missing": True})
+            else:
+                proc = git(project_dir / slot, "symbolic-ref", "-q", "--short", "HEAD")
+                head = proc.stdout.decode().strip() if proc.returncode == 0 else ""
+                if head != meta.get("branch"):
+                    skipped.append({**entry, "reason": f"checked out on {head}, not this task's branch" if head
+                                    else "not on a branch (detached HEAD or not a git worktree)"})
+                else:
+                    proc = git(project_dir / root, "worktree", "remove", str(project_dir / slot))
+                    if proc.returncode:
+                        raise TaskError(f"git -C {root} worktree remove {slot} failed: "
+                                        f"{proc.stderr.decode().strip()}; commit or stash in {slot} first")
+                    removed.append(entry)
             del record[root]
             if record:
                 meta["worktree"] = record
             else:
                 meta.pop("worktree", None)
             write_meta(d, meta)
-            removed.append(entry)
-    return {"id": meta.get("id"), "removed": removed, "branch_kept": meta.get("branch")}
+    return {"id": meta.get("id"), "removed": removed, **({"skipped": skipped} if skipped else {}),
+            "branch_kept": meta.get("branch")}
