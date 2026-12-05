@@ -57,6 +57,29 @@ def test_queue_ranks_ready_by_transitive_unblocks_then_id():
     assert graph.unblocks(m) == {"0003": 2, "0004": 1, "0006": 1}  # done and idea dependents do not count
 
 
+def test_unblocks_credits_work_inside_a_milestone_others_wait_on():
+    """Opus M11 review R3 (task #0250): M2 and M3 depend on M1, M4 on nothing; the ready task of M1 is credited
+    with the open work of M2 and M3, the one of M4 with nothing."""
+    m = metas(meta("0001", typ="roadmap"),
+              meta("0010", typ="milestone", parent="0001"), meta("0011", parent="0010"),
+              meta("0020", typ="milestone", parent="0001", deps=["0010"]), meta("0021", parent="0020"),
+              meta("0022", "idea", parent="0020"),
+              meta("0030", typ="milestone", parent="0001", deps=["0010"]), meta("0031", parent="0030"),
+              meta("0040", typ="milestone", parent="0001"), meta("0041", parent="0040"))
+    q = graph.queue(m)
+    assert [t["id"] for t in q["ready"]] == ["0011", "0041"]
+    assert q["ready"][0]["why"] == "no dependencies; no repo (coordinator work); unblocks 2"
+    assert graph.unblocks(m)["0011"] == 2 and "0041" not in graph.unblocks(m)
+
+
+def test_unblocks_does_not_count_containers_as_waiters():
+    """A task under a milestone that depends on X counts once for X, not twice (task and milestone)."""
+    m = metas(meta("0001"),
+              meta("0010", typ="milestone", deps=["0001"]), meta("0011", parent="0010"),
+              meta("0020", deps=["0001"]), meta("0021", parent="0020"))  # 0020: a feature parent
+    assert graph.unblocks(m)["0001"] == 2  # 0011 and 0021, not 0010 or 0020
+
+
 def test_queue_replan_ideas_needs_planning_and_scope():
     m = metas(meta("0001", "abandoned"),
               meta("0002", deps=["0001"]), meta("0003", deps=["0099"]), meta("0004", "done", deps=["0099"]),
