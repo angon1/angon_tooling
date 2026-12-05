@@ -67,6 +67,12 @@ def _is_ancestor(path: Path, ref: str, of: str) -> bool:
     return git(path, "merge-base", "--is-ancestor", ref, of).returncode == 0
 
 
+def slot_exists(project_dir, slot: str) -> bool:
+    """Whether a slot's dir is on disk: a done or abandoned task's recorded slot is taken only then (free_slot and
+    the cap of graph.held_reason, task #0251)."""
+    return (Path(project_dir) / slot).exists()
+
+
 def free_slot(project_dir: Path, metas: dict, root: str, n: int) -> str:
     """The lowest slot of `root` that no unfinished task records and no path occupies; TaskError naming each slot's
     holder when all N are taken (a done or abandoned task that still records its slot: by id, with the remove
@@ -80,10 +86,10 @@ def free_slot(project_dir: Path, metas: dict, root: str, n: int) -> str:
         slot = slot_dir(root, k)
         if slot in holders:
             taken.append(f"{slot}: task {holders[slot]}")
-        elif (Path(project_dir) / slot).exists() and slot in finished:
+        elif slot_exists(project_dir, slot) and slot in finished:
             m = finished[slot]
             taken.append(f"{slot}: task {m['id']} ({m['status']}) still records it (tasks.py worktree remove {m['id']})")
-        elif (Path(project_dir) / slot).exists():
+        elif slot_exists(project_dir, slot):
             taken.append(f"{slot}: dir exists, no task records it (git -C {root} worktree list; remove it or "
                          f"git worktree remove)")
         else:
