@@ -679,6 +679,13 @@ def test_idea_without_parent_goes_under_a_backlog_created_once(proj):
     assert backlog_dirs(proj) == ["0001_backlog"]
 
 
+def test_update_refuses_changing_the_backlog_type(proj):
+    new(proj, "maybe", "--status", "idea")                                      # 0001 Backlog, 0002 idea
+    err = proj.tasks("update", "1", "--type", "feature", check=False)
+    assert err.returncode == 1 and "Backlog" in err.stderr
+    assert meta_of(proj, "0001_backlog")["type"] == "backlog"
+
+
 def test_explicit_parent_container_ideas_and_work_get_no_backlog(proj):
     new(proj, "m", "--type", "milestone", "--status", "planned")                # 0001
     assert new(proj, "x", "--status", "idea", "--parent", "1")["parent"] == "0001"
