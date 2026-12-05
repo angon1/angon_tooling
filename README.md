@@ -287,10 +287,14 @@ is built without your now. A `never` stays in `notes/angon_patterns.json`; `patt
 The instance is regenerated, never patched. A git checkout of `angon_tooling/` upgrades with one command, in
 project_dir:
 ```bash
-python3 angon_tooling/scripts/angon.py upgrade                # the newest vX.Y.Z release tag
+python3 angon_tooling/scripts/angon.py upgrade                # the newest stable vX.Y.Z release tag
 python3 angon_tooling/scripts/angon.py upgrade --ref v0.13.0  # a given tag (a downgrade is allowed, with a note)
 ```
-It refuses a checkout with uncommitted changes, fetches tags, checks out the ref (the checkout ends detached at the
+Release tags: a stable release is `vX.Y.Z`; an experimental one carries a suffix, `vX.Y.Z-exp.N` (other pre-releases
+too, e.g. `-rc1`). The default target is always the newest stable tag, never an experimental one: install that with
+`--ref vX.Y.Z-exp.N` only.
+It refuses a checkout with uncommitted changes, fetches tags (forced, so a tag moved upstream replaces the local one
+instead of failing the fetch), checks out the ref (the checkout ends detached at the
 tag; a note says how to switch back to a branch you were on), then runs `render` and `doctor` of the new version.
 `--ref` takes a release tag only, a pre-release tag too: a branch is refused, since a fetch does not update local
 branches.
@@ -298,7 +302,7 @@ It names the CHANGELOG "Migration from ..." sections of the versions it crosses:
 or `angon_local/` edits; render stops on a config the new version rejects. A pending config draft
 (`notes/angon.config.draft.json`) is not applied: apply-config it, then render. If render fails, the command prints how
 to go back (`git -C angon_tooling checkout <old>`). A version older than `upgrade` has no such command: from there,
-`git -C angon_tooling fetch --tags && git -C angon_tooling checkout vX.Y.Z`, then render and doctor as below.
+`git -C angon_tooling fetch --tags --force && git -C angon_tooling checkout vX.Y.Z`, then render and doctor as below.
 
 A release archive (no `.git` in `angon_tooling/`) is replaced as a whole:
 ```bash
