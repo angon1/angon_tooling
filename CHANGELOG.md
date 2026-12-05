@@ -1,12 +1,16 @@
 # Changelog
 
 All notable changes to angon_tooling. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
-versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z`; the `VERSION` file holds the bare
-version.
+versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (experimental releases
+`vX.Y.Z-exp.N`); the `VERSION` file holds the bare version.
 
 ## [Unreleased]
 
 ### Fixed
+- `angon.py upgrade` fetches tags with `--force`, so a tag moved on the remote replaces the local one instead of
+  failing with "would clobber existing tag"; the default target stays the newest stable `vX.Y.Z` tag, never an
+  experimental `vX.Y.Z-exp.N` (now covered by a test and documented as the release tag convention in README
+  "Updating") (task #0288).
 - Team sync: a push the remote refuses with `cannot lock ref` (GitHub, two concurrent pushes that both passed the
   fast-forward check) counts as a rejected publish, so the transaction pulls and re-runs instead of failing with the
   raw error; other remote refusals still fail loudly (task #0283).
