@@ -373,7 +373,8 @@ def test_roadmap_milestones_and_inherited_dependencies(proj):
     assert out["ready"] == [{"id": "0005", "title": "contract", "type": "feature", "repos": [],
                              "why": "no dependencies; no repo (coordinator work); unblocks 1"}]  # 0006
     assert out["parallel"] == ["0005"]
-    assert out["waiting"] == {"0006": ["0005"], "0007": ["0002"]}  # 0007 inherits M2's dependency on M1
+    # 0007 inherits M2's dependency on M1; milestones 0003 and 0004 wait too (task #0249)
+    assert out["waiting"] == {"0003": ["0002"], "0004": ["0003"], "0006": ["0005"], "0007": ["0002"]}
     assert nxt("--parent", "1")["next"]["id"] == "0005"  # scope = any descendant of the roadmap
     for t in ("5", "6", "2"):
         proj.tasks("close", t)
@@ -442,7 +443,7 @@ def test_session_status_lists_milestones_to_plan(project):
     project.tasks("new-batch", plan_file(project, ROADMAP))
     out = project.hook("session_status.py", {}).stdout
     assert "Milestones ready to plan: 0002 M1 skeleton — /angon-plan-tasks --milestone <id>" in out
-    assert "Queue" not in out
+    assert "Queue: 0 ready, 2 waiting on dependencies" in out  # milestones 0003 and 0004 (task #0249)
     m1 = next(p for p in (project.root / "tasks").iterdir() if p.name.startswith("0002_"))
     (m1 / "handoff_2026-10-08_1200.md").write_text("planning half done")
     out = project.hook("session_status.py", {}).stdout

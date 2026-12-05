@@ -93,7 +93,7 @@ def readiness(metas, tid, parents=None):
     States, checked in this order: replan (unfinished, deps = its dead dependencies: abandoned or missing), idea,
     not_planned (any other status), needs_planning (a planned milestone without work children and nothing
     pending), container (a planning container or a task with work children; deps = pending), waiting (deps =
-    pending, own and inherited), ready. `parents` is work_parents(metas), passed when asking for many tasks."""
+    pending, own and inherited; also a planned milestone with pending deps, task #0249), ready. `parents` is work_parents(metas), passed when asking for many tasks."""
     meta = metas[tid]
     status = meta.get("status")
     dead = [d for d in meta.get("depends_on") or [] if d not in metas or metas[d].get("status") == "abandoned"]
@@ -106,8 +106,11 @@ def readiness(metas, tid, parents=None):
     pending = pending_deps(metas, tid)
     has_work = tid in (work_parents(metas) if parents is None else parents)
     if meta.get("type") in PLANNING_TYPES or has_work:
-        if meta.get("type") == "milestone" and not has_work and not pending:
-            return "needs_planning", []
+        if meta.get("type") == "milestone":
+            if pending:
+                return "waiting", pending
+            if not has_work:
+                return "needs_planning", []
         return "container", pending
     return ("waiting", pending) if pending else ("ready", [])
 
