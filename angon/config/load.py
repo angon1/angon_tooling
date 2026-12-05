@@ -6,7 +6,7 @@ from pathlib import Path
 from angon.config.base import CONFIG_REL, LOCAL_DIR, WORK_DIRS, die
 from angon.contracts import registry
 from angon.tasks.gate import RESERVED
-from angon.tasks.store import base_branch, git_root
+from angon.tasks.store import TaskError, base_branch, git_root, stacked_tasks
 
 
 SCHEMA_VERSION = 3
@@ -89,9 +89,10 @@ def load_config(project_dir, path=None, partial=False):
     conv_base = (cfg.get("conventions") or {}).get("base_branch")
     if conv_base is not None and not (isinstance(conv_base, str) and conv_base):
         die("conventions.base_branch must be a non-empty branch name (absent: main)")
-    if not isinstance((cfg.get("conventions") or {}).get("stacked_tasks", False), bool):
-        die("conventions.stacked_tasks must be true or false (default false: the new-task skill asks per task "
-            "whether to stack it on an unmerged dependency, task #0287)")
+    try:
+        stacked_tasks(cfg)
+    except TaskError as exc:
+        die(str(exc))
     for r in cfg["repos"]:
         r.setdefault("git", conv_git)  # in memory only: apply-config and export-setup write the file as written
         for old, new in RENAMED_REPO_KEYS.items():

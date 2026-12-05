@@ -11,3 +11,11 @@ def enabled_components(project_dir):
     if not path.is_file():
         return []
     return json.loads(path.read_text()).get("components") or []
+
+
+def instance_version(project_dir):
+    """The tooling_version the last render recorded (the instance's version); None before a render or without one."""
+    path = Path(project_dir) / MANIFEST_REL
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text()).get("tooling_version") or None

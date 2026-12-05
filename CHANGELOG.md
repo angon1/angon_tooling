@@ -7,6 +7,17 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 ## [Unreleased]
 
 ### Fixed
+- `angon.py upgrade` names the CHANGELOG Migration sections from the version the instance was rendered with
+  (manifest `tooling_version`), also when the checkout already was at the target; after a moved tag a failed
+  render's go-back hint names the old commit (task #0296).
+- `angon.py upgrade` at a tag the remote moved prints `<tag> (tag moved: <old sha> → <new sha>)` instead of
+  `already at <tag>`; same tag and same commit still say `already at` (task #0295).
+- `tasks.py next` and `after_close`: a ready task's `why` names a done dependency whose branch is not merged,
+  `dependency 0001 not merged (feature/0001-a)`, as `update --status in_progress` would report it (task #0299).
+- `tasks.py update --status in_progress` and `new` refuse a non-bool `conventions.stacked_tasks` (e.g. a hand-edited
+  `"yes"` or `"false"`) with the message render gives, exit 1, instead of treating it as true (task #0298).
+- `tasks.py new --type roadmap|milestone` without `--status` creates the container `planned` instead of
+  `in_progress`; other types keep `in_progress`, and an explicit `--status` still wins (task #0297).
 - `tasks.py worktree remove` (and the slot cleanup of `close`) never removes a slot that is not checked out on the
   task's own branch: an abandoned task whose slot dir was deleted by hand and handed to another task no longer removes
   that task's worktree; the slot is listed under `skipped` (`worktree_skipped` in close) with the reason and the stale

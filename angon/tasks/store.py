@@ -42,6 +42,8 @@ CONFIG_REL = Path(".claude/angon.config.json")
 MEMO_HEADER_RE = re.compile(r"^\*\*Type:\*\* .*\| \*\*Started:\*\* (\S*)$", re.M)
 ACCEPTANCE_HINT = "<!-- testable: behavior, tests that must pass, commands to run -->"
 CONTEXT_HINT = "<!-- relevant repos/files; what you learned before changing anything -->"
+STACKED_TASKS_ERROR = ("conventions.stacked_tasks must be true or false (default false: the new-task skill asks per "
+                       "task whether to stack it on an unmerged dependency, task #0287)")
 
 
 class TaskError(Exception):
@@ -50,6 +52,14 @@ class TaskError(Exception):
 
 def now():
     return dt.datetime.now().isoformat(timespec="seconds")
+
+
+def stacked_tasks(cfg) -> bool:
+    """conventions.stacked_tasks (default false); TaskError(STACKED_TASKS_ERROR) when it is not a bool (task #0298)."""
+    value = (cfg.get("conventions") or {}).get("stacked_tasks", False)
+    if not isinstance(value, bool):
+        raise TaskError(STACKED_TASKS_ERROR)
+    return value
 
 
 def load_config(project_dir):
