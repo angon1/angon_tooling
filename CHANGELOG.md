@@ -6,6 +6,22 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 
 ## [Unreleased]
 
+## [0.14.2] - 2026-12-05
+Patch release of the 0.14 line (branch `release/0.14.x`): fixes from the 0.14.1 field test, backported from main.
+
+### Fixed
+- `angon.py upgrade` at a tag the remote moved prints `<tag> (tag moved: <old sha> → <new sha>)` instead of
+  `already at <tag>`; same tag and same commit still say `already at` (task #0295).
+- `angon.py upgrade` names the CHANGELOG Migration sections from the version the instance was rendered with
+  (manifest `tooling_version`), also when the checkout already was at the target; after a moved tag a failed
+  render's go-back hint names the old commit (task #0296).
+- `tasks.py new --type roadmap|milestone` without `--status` creates the container `planned` instead of
+  `in_progress`; other types keep `in_progress`, and an explicit `--status` still wins (task #0297).
+- `tasks.py update --status in_progress` and `new` refuse a non-bool `conventions.stacked_tasks` (e.g. a hand-edited
+  `"yes"` or `"false"`) with the message render gives, exit 1, instead of treating it as true (task #0298).
+- `tasks.py next` and `after_close`: a ready task's `why` names a done dependency whose branch is not merged,
+  `dependency 0001 not merged (feature/0001-a)`, as `update --status in_progress` would report it (task #0299).
+
 ## [0.14.1] - 2026-12-05
 Stable patch line of 0.14 (branch `release/0.14.x`): fixes backported from main, without the experimental team layer.
 

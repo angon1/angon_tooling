@@ -1,5 +1,6 @@
 """`angon.py upgrade` (task #0244) on a fake tooling repo: a git upstream with release tags and a stub angon.py that
 logs which version ran which command."""
+import json
 import sys
 
 import pytest
@@ -177,6 +178,25 @@ def test_a_tag_moved_on_the_remote_is_fetched_and_checked_out(fake):
     assert (tooling / "fix.txt").exists()
 
 
+def test_a_moved_tag_at_head_names_the_commit_change(fake, capfd):
+    """Task #0295: the checked-out tag moved upstream: not "already at", the old and new commit are named."""
+    project, tooling = fake
+    upstream, bare = tooling.parents[1] / "upstream", tooling.parents[1] / "bare.git"
+    run(["git", "clone", "-q", "--bare", str(upstream), str(bare)])
+    git(tooling, "remote", "set-url", "origin", str(bare))
+    old = git(tooling, "rev-parse", "--short", "HEAD")
+    (upstream / "fix.txt").write_text("fix\n")
+    git(upstream, "add", "-A")
+    git(upstream, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "fix")
+    git(upstream, "tag", "-f", "v0.1.0")
+    run(["git", "-C", str(upstream), "push", "-q", "--force", str(bare), "refs/tags/v0.1.0"])
+    assert upgrade(tooling, project, "v0.1.0") == 0
+    new = git(tooling, "rev-parse", "--short", "HEAD")
+    out = capfd.readouterr().out
+    assert old != new and f"angon_tooling: v0.1.0 (tag moved: {old} → {new})" in out and "already at" not in out
+    assert [c.split()[1] for c in calls(project)] == ["render", "doctor"]
+
+
 def test_from_a_branch_ends_detached_with_a_note(fake, capfd):
     project, tooling = fake
     git(tooling, "checkout", "-q", "main")
@@ -190,6 +210,45 @@ def test_already_at_the_target_still_renders(fake, capfd):
     upgrade(tooling, project, "v0.1.0")
     assert "angon_tooling: already at v0.1.0" in capfd.readouterr().out
     assert calls(project) == ["0.1.0 render", "0.1.0 doctor"]
+
+
+def manifest(project, version):
+    path = project / ".claude/angon/manifest.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"tooling_version": version, "components": []}))
+
+
+def test_migrations_count_from_the_instance_manifest(fake, capfd):
+    """Task #0296: the tooling was checked out to the target by hand after a render by 0.1.0: already at, and the
+    notes from the manifest's tooling_version."""
+    project, tooling = fake
+    manifest(project, "0.1.0")
+    git(tooling, "-c", "advice.detachedHead=false", "checkout", "-q", "v0.2.0")
+    upgrade(tooling, project, "v0.2.0")
+    out = capfd.readouterr().out
+    assert "angon_tooling: already at v0.2.0" in out
+    assert 'read CHANGELOG.md [0.2.0] "Migration from ..." before going on' in out and "[0.10.0]" not in out
+
+
+def test_migrations_from_the_manifest_also_on_a_real_upgrade(fake, capfd):
+    project, tooling = fake
+    manifest(project, "0.9.0")  # the checkout (v0.1.0) is older than the rendered instance
+    upgrade(tooling, project, None)
+    out = capfd.readouterr().out
+    assert "[0.10.0]" in out and "[0.2.0]" not in out
+
+
+def test_a_moved_tag_render_failure_points_back_to_the_old_commit(fake, capfd, monkeypatch):
+    project, tooling = fake
+    upstream, bare = tooling.parents[1] / "upstream", tooling.parents[1] / "bare.git"
+    run(["git", "clone", "-q", "--bare", str(upstream), str(bare)])
+    git(tooling, "remote", "set-url", "origin", str(bare))
+    old = git(tooling, "rev-parse", "--short", "HEAD")
+    git(upstream, "tag", "-f", "v0.1.0", "v0.2.0")
+    run(["git", "-C", str(upstream), "push", "-q", "--force", str(bare), "refs/tags/v0.1.0"])
+    monkeypatch.setenv("FAKE_RENDER_FAIL", "1")
+    assert upgrade(tooling, project, "v0.1.0") == 1
+    assert f"back: git -C angon_tooling checkout {old})" in capfd.readouterr().out
 
 
 def test_downgrade_is_allowed_with_a_note(fake, capfd):
