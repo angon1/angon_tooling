@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 ## [Unreleased]
 
 ### Fixed
+- `tasks.py update --status in_progress` and `new` refuse a non-bool `conventions.stacked_tasks` (e.g. a hand-edited
+  `"yes"` or `"false"`) with the message render gives, exit 1, instead of treating it as true (task #0298).
 - `tasks.py new --type roadmap|milestone` without `--status` creates the container `planned` instead of
   `in_progress`; other types keep `in_progress`, and an explicit `--status` still wins (task #0297).
 - `tasks.py worktree remove` (and the slot cleanup of `close`) never removes a slot that is not checked out on the

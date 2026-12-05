@@ -1017,7 +1017,8 @@ point). Otherwise nothing is recorded, the task starts from the base, and the ou
 `unmerged_dependency: {<git root>: {"task": <dependency id>, "ref": <ref>}}`; the new-task skill then tells the user
 and asks, before creating any branch or slot: wait for the merge (the task goes back to planned), or stack it
 (`tasks.py update <id> --status in_progress --stack`). `--stack` without `--status in_progress` SHALL exit 1
-(`--stack needs --status in_progress`); with `conventions.stacked_tasks` true it changes nothing. The
+(`--stack needs --status in_progress`); with `conventions.stacked_tasks` true it changes nothing. A
+`conventions.stacked_tasks` that is not a bool SHALL exit 1 with the message render gives for it (task #0298). The
 ref is the local branch, else `origin/<branch>` (no fetch); a branch on neither counts as merged. Unfinished and
 abandoned dependencies and dependencies on other roots are ignored. Of several unmerged dependencies the one that
 contains the others wins; diverging ones are refused (exit 1, naming each, "one parent only"), and nothing is written.
@@ -1029,7 +1030,7 @@ start point, not the base; once the parent is merged the child's PR is retargete
 dependency squash-merged into the base is not an ancestor, so it counts as unmerged while its branch exists; a merge
 done only on the remote counts after the next fetch (`angon-get-fresh-main.sh`), so fresh-main runs before a dependent
 task starts.
-Refs: ADR 0029 decision 11 · task #0200, task #0214, task #0237, task #0287
+Refs: ADR 0029 decision 11 · task #0200, task #0214, task #0237, task #0287, task #0298
 
 #### Scenario: done but unmerged dependency
 - **GIVEN** `conventions.stacked_tasks: true`, task 0001 on api `done` with `feature/0001-a` one commit ahead of
@@ -1060,6 +1061,11 @@ Refs: ADR 0029 decision 11 · task #0200, task #0214, task #0237, task #0287
 - **GIVEN** 0002 stacked with `--stack`, its branch created, then set to blocked
 - **WHEN** `tasks.py update 2 --status in_progress` runs without `--stack`
 - **THEN** `start_point` stays `{"api": "feature/0001-a"}`
+
+#### Scenario: a non-bool stacked_tasks is refused
+- **GIVEN** the installed config has `conventions.stacked_tasks: "yes"` (edited by hand)
+- **WHEN** `tasks.py update 2 --status in_progress` runs
+- **THEN** it exits 1 with `conventions.stacked_tasks must be true or false ...` and 0002 stays planned
 
 #### Scenario: worktree slot from the start point
 - **GIVEN** repo `web` with `worktrees: 2`, 0001 on web done and unmerged, 0002 depending on it and in progress
