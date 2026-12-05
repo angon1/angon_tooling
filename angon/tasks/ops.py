@@ -357,7 +357,8 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
         if not_started:
             out["containers_not_started"] = not_started
         if status in FINISHED:
-            out["after_close"] = after_close(all_meta(tasks_root), load_config(project_dir), meta)
+            out["after_close"] = after_close(all_meta(tasks_root), load_config(project_dir), meta,
+                                           project_dir)
     return out
 
 
@@ -400,7 +401,7 @@ def next_report(tasks_root, project_dir, parent=None):
     start now (no busy repo, no contract conflict: graph.queue), plus the queue. Parents and planning items (roadmap, milestone) are never next; a ready milestone without tasks is
     in needs_planning. parent limits it to that task's descendants."""
     metas = all_meta(tasks_root) if tasks_root.exists() else {}
-    q = queue(metas, task_id_of(parent) if parent else None, load_config(project_dir))
+    q = queue(metas, task_id_of(parent) if parent else None, load_config(project_dir), project_dir)
     nxt = None
     if q["first"]:
         d = find_task(tasks_root, q["first"])
@@ -554,7 +555,7 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
                     f.write(f"- {stamp[:10]} Agent decision (tasks.py close --additive {r['contract']}): "
                             f"{r['repo']} {r['detail']}; accepted without a new contract task. Reason: {reason}\n")
         build_map(tasks_root, project_dir)
-        out = {**meta, "after_close": after_close(all_meta(tasks_root), cfg, meta)}
+        out = {**meta, "after_close": after_close(all_meta(tasks_root), cfg, meta, project_dir)}
     if rows:
         out["checks"] = rows
     if removed:

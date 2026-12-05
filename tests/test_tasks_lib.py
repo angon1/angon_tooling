@@ -536,3 +536,29 @@ def test_a_recorded_slot_of_a_task_not_in_progress_counts_against_the_cap(status
         "0003": f"git root api full (2 worktrees: 0002 in progress, 0001 {status} (holds worktrees/api-1))"}
     del holder["worktree"]
     assert graph.queue(m, cfg=cfg)["parallel"] == ["0003"]
+
+
+@pytest.mark.parametrize("status", ["done", "abandoned"])
+def test_a_finished_task_slot_counts_only_while_its_dir_exists(tmp_path, status):
+    """Task #0251: the cap uses free_slot's rule; a finished task's slot whose dir was deleted by hand is free."""
+    cfg = {"repos": [{"name": "api", "path": "api", "worktrees": 2}]}
+    holder = {**meta("0001", status, repos=["api"]), "worktree": {"api": "worktrees/api-1"}}
+    m = metas(holder, meta("0002", "in_progress", repos=["api"]), meta("0003", repos=["api"]))
+    assert graph.queue(m, cfg=cfg, project_dir=tmp_path)["parallel"] == ["0003"]
+    (tmp_path / "worktrees" / "api-1").mkdir(parents=True)
+    q = graph.queue(m, cfg=cfg, project_dir=tmp_path)
+    assert q["parallel"] == [] and q["held"] == {
+        "0003": f"git root api full (2 worktrees: 0002 in progress, 0001 {status} (holds worktrees/api-1))"}
+    m["0001"]["status"] = "blocked"
+    (tmp_path / "worktrees" / "api-1").rmdir()
+    assert graph.queue(m, cfg=cfg, project_dir=tmp_path)["parallel"] == []  # unfinished: the record holds
+
+
+def test_a_picked_task_that_records_a_slot_counts_once():
+    """Task #0251: a planned task back from in_progress keeps its slot; picked, it is one user of the root."""
+    cfg = {"repos": [{"name": "api", "path": "api", "worktrees": 2}]}
+    m = metas({**meta("0001", repos=["api"]), "worktree": {"api": "worktrees/api-1"}}, meta("0002", repos=["api"]),
+              meta("0003", repos=["api"]))
+    q = graph.queue(m, cfg=cfg)
+    assert q["parallel"] == ["0001", "0002"]
+    assert q["held"] == {"0003": "git root api full (2 worktrees: 0001 picked, 0002 picked)"}
