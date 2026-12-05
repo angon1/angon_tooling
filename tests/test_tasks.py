@@ -261,6 +261,16 @@ def test_new_rejects_unknown_type(project):
     assert new(project, "m", "--type", "milestone")["type"] == "milestone"
 
 
+def test_new_default_status_by_type(proj):
+    """Task #0297: a roadmap or milestone created without --status is planned; other types stay in_progress."""
+    for slug, typ in (("road", "roadmap"), ("m1", "milestone")):
+        task = new(proj, slug, "--type", typ)
+        assert task["status"] == "planned" and not task.get("branch")
+    assert new(proj, "fix", "--type", "bugfix", "--repos", "api")["status"] == "in_progress"
+    assert new(proj, "m2", "--type", "milestone", "--status", "idea")["status"] == "idea"
+    assert new(proj, "feat", "--type", "feature", "--repos", "api", "--status", "planned")["status"] == "planned"
+
+
 def test_parallel_update_touch_keeps_every_entry(proj):
     new(proj, "x")
     procs = [subprocess.Popen([sys.executable, str(proj.root / ".claude/angon/bin/tasks.py"), "update", "1",

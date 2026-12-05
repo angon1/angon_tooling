@@ -216,7 +216,7 @@ STANDING = "## Standing orders\n- push + PR after every task without asking\n\n-
 
 
 def test_session_status_prints_standing_orders_of_in_progress_milestones(proj):
-    proj.tasks("new", "--type", "milestone", "--slug", "m4", "--title", "M4")
+    proj.tasks("new", "--type", "milestone", "--slug", "m4", "--title", "M4", "--status", "in_progress")
     proj.tasks("new", "--type", "milestone", "--slug", "m5", "--status", "planned")
     for name in ("0001_m4", "0002_m5"):
         memo = proj.root / "tasks" / name / "memo.md"
