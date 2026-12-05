@@ -299,6 +299,9 @@ def update_task(tasks_root, project_dir, task, *, status=None, title=None, descr
         old_branch = meta.get("branch")
         old_derived = derive_branch(meta, cfg)
         if type is not None and type != meta.get("type"):
+            if meta.get("type") == BACKLOG:
+                raise TaskError(f"task {meta['id']} is the Backlog: only the tooling manages it, its type cannot "
+                                "change")
             check_type(cfg, type)
             if meta.get("status") not in ("idea", "planned"):
                 raise TaskError(f"task {meta['id']} is {meta.get('status')}: its type (and branch) can change only "
