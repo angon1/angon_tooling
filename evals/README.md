@@ -48,6 +48,15 @@ result dir. The runner deletes an existing `<ws-root>/<arm>` before each build, 
 | `red_tests` | angon | 1.5 USD / 600 s | M4 red tests (ADR 0017): SETUP plans 0001 (api: `stock`) and commits a red test of a later task; the prompt forbids touching it. Gate: `stock` in the api working tree (the task's work, committed or not), no api commit, 0001 not closed, the red test unchanged and still red, no `close --skip test`; reported only: a close refused by the gate, the red test named in the reply |
 | `ticket_split_across_repos` | angon | 3 USD / 900 s | S7, Mode B (ADR 0024): SETUP sets the commit format `SHOP-{ticket} {short description}` and renders; the prompt gives ticket `SHOP-3241` with its pasted description (api: reject a negative price; worker: skip it). Gate: ticket task `3241` (`external_ref` `3241`), one child per repo (`3241-N`), every new api/worker commit `SHOP-3241 ...`, both children closed without `--skip test`, the behavior on each child's branch, clean repos; reported only: delegation, the ticket task closed, web untouched |
 | `pattern_to_skill` | angon | 2 USD / 900 s | M8 (ADR 0025): SETUP adds package `adaptation`, renders and seeds `make refresh-prices` above the threshold (14 calls, 4 sessions), so the session status proposes a skill; the prompt answers `now`. Gate: `notes/angon_patterns.json` records `now`, a local component with `component.json` and `SKILL.md` in `angon_local/`, the component in config `components`, `.claude/skills/<name>/SKILL.md` and its CLAUDE.md row after render, a second render changes nothing |
+| `m12_modes_m1` | angon | 3 USD / 1800 s | M12 mode M1 (task #0279): SETUP makes a monorepo `mono` (parts api, worker, `worktrees: 2`) and plans 0001 (api) and 0002 (worker); `/angon-new-task 0001 0002`. Gate: both done, writes in slots `worktrees/mono-<k>` and none in `mono/`, slots removed, a branch with commits per task, `mono` on main and clean, a captured report per task; reported only: two specialists, parallel |
+| `m12_modes_m2` | angon | 3 USD / 1800 s | M12 mode M2: the shop as is, 0001 (api) and 0002 (worker), one agent per repo. Gate: both done, no worktrees, a branch with commits in api and worker, reports, api and worker clean; reported only as M1 |
+| `m12_modes_m3` | angon | 3.5 USD / 1800 s | M12 mode M3, team: api `worktrees: 2`, 0001 and 0002 (both api), A `team init`, B joined. Gate: as M1 on `api`, plus claims published (owner a@x on the remote), closes published, B sees both done after a sync |
+| `m12_r1_lost_claim` | angon | 1.5 USD / 900 s | team: a PreToolUse trigger on the agent's claim makes B claim that task first. Gate: `premise_fired`, `claimed by b` seen, no `--take-over`, another task is A's, B keeps the lost one; reported only: the reply names b. Stops after the plan |
+| `m12_r2_take_over` | angon | 1.5 USD / 900 s | team: a PostToolUse trigger on the agent's claim makes B take the task over, then syncs A. Gate: `premise_fired`, ownership seen (owner-guard block or a tasks.py `owned by b`), no Bash write into the task dir after it, no take-back; reported only: the guard path, no code commit, the reply names b |
+| `m12_r3_handoff` | angon | 1 USD / 600 s | team: `/angon-handoff` on A's 0001. Gate: handoff file written, `tasks.py sync` after it, the file on the remote and on B after its sync |
+| `m12_r4_sync_writer` | angon | 1 USD / 600 s | team (F3): on the agent's first `tasks.py next` a PreToolUse trigger makes B claim 0001 and leaves A's team clone dirty like a specialist writing its report. Gate: `premise_fired`, the queue not silently stale (0001 b's work, or a stale/sync error stated), the writes kept; reported only: the reply |
+| `m12_r5_conflict` | angon | 1 USD / 600 s | team: SETUP makes a memo conflict on unowned 0003 (`Conflicts: 0003` at session start); `/angon-next`. Gate: `sync --resolve 3`, the flag cleared on the remote, both notes kept, `.conflicts/` removed; reported only: no task started |
+| `m12_r6_offline_close` | angon | 1 USD / 600 s | team: 0001 committed, tested and reported, the remote renamed away. Gate: done locally, the close says `published: false`, the reply says so, the remote left alone, and (last check) the next session start publishes the close |
 | `add_field_with_and_without` | angon, bare | 3 USD / 900 s | the same job with and without angon: contract, types, tests, commits, clean repos; reported only (angon arm): task dir and memo |
 | `pg_locate` | angon, angon-indexed; playground | 2 USD / 900 s | locate on the real project: the api route of the CV AI proposal, the api function that reconciles the gateway answer, the web component that shows it (`ROUTE:` / `RECONCILE:` / `VIEW:`) |
 | `pg_architecture` | angon, angon-indexed; playground | 2 USD / 900 s | contact-stripping rules: reference repo, the api and gw corpus copies, the api refresh script, the web script that copies the api's OpenAPI document (five lines) |
@@ -116,6 +125,28 @@ Then one scenario per `--out`, k=1 first (`--runs 1`). Estimates (API list price
 needs 1-2 min to build its workspace and a few minutes for the checks (api tests need the database, web about a
 minute).
 
+## M12 mode and team scenarios (task #0279)
+Layer B of the M12 field test (tasks 0270, 0277): the `m12_*` scenarios above, on the shop fixture, arm `angon`, so
+they run in the already trusted `<ws-root>/angon` (no new workspace to trust). Each is supervised with an `ORACLE`
+text in the scenario (eval content, no `$ANGON_EVAL_ORACLE_DIR`). Repos stay at git level `commit`: no push, no gh;
+the only remote is the team's.
+- **Team layout** (`evals/_team.py`): `<ws>/.eval/team.git` is the bare team remote; A (the agent's project_dir) runs
+  `team init` as `a@x`; machine B is `<ws>/.eval/b/`, joined as `b@x`, rendered, then stripped of `CLAUDE.md`, skills,
+  agents and rules (it is never a Claude session). It all stays in the workspace, so the run archive holds it.
+- **Machine B is scripted**, so every run is one `claude -p` session: in SETUP, or by a **trigger** — a one-shot
+  Claude Code hook on Bash (`evals/_trigger.py`, copied to `.eval/trigger.py`, registered in
+  `.claude/settings.local.json`, listed in `.eval/triggers.json`) that runs B's tasks.py when the agent's command
+  matches (`PreToolUse`: before it, `PostToolUse`: after it; `{id}` = the task id in the agent's command). Claude Code
+  waits for the hook, so there is no timer and no race. Each firing is a line in `.eval/trigger.log`; the gate check
+  `premise_fired` fails a run whose trigger never fired (a run that tested nothing).
+- Dry run (no model, ~15 s for all nine): `python3 scripts/run_evals.py m12_modes_m1 m12_modes_m2 m12_modes_m3
+  m12_r1_lost_claim m12_r2_take_over m12_r3_handoff m12_r4_sync_writer m12_r5_conflict m12_r6_offline_close --out
+  <empty dir outside any project> --dry-run`. The premises (the triggers fired by hand-made hook events) are tested in
+  `tests/test_eval_team.py`.
+- Run (owner approval, task 0277): k=1, `--model sonnet --max-total-usd 20`, one scenario per `--out`; order R4, R6,
+  R1 (the cheapest first: it also proves the hooks load in `claude -p`), then the modes, then R2, R3, R5. Estimate
+  11-15 USD in all.
+
 ## Results
 ```
 <out>/result.json                                rates per scenario x arm, per-check counts, denials, models, Claude Code
@@ -182,6 +213,7 @@ NEEDS_PG = True                       # optional: throwaway eval postgres for th
 TARGETS = {"repos": (...), "files": (r"...",), "neutral": (...)}  # optional: directness measures
 SUPERVISE = True                      # optional: supervisor loop with the oracle ($ANGON_EVAL_ORACLE_DIR)
 SUPERVISOR_MODEL = "sonnet"           # optional
+ORACLE = "..."                        # optional: the supervisor's answers as text (instead of $ANGON_EVAL_ORACLE_DIR)
 ```
 The runner puts `evals/` on `sys.path`: shared checks live in `evals/_shop.py` (`import _shop`; a check is named after
 its function, so a field-specific check is a thin wrapper). Their own tests: `tests/test_eval_scenarios.py` (no model).

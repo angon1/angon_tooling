@@ -7,7 +7,8 @@ per arm.
 
 A scenario is `evals/<name>.py` (or a path): `PROMPT` and `CHECKS` (functions `check(run) -> bool`), optional
 `ARMS`, `ALLOWED_TOOLS`, `BUDGET_USD`, `TIMEOUT_S`, `ANGON_ONLY`, `REPORT_ONLY` (counted, not in `passed`/`score`),
-`SETUP` (a function of the workspace, run after the fixture build, before claude).
+`SETUP` (a function of the workspace, run after the fixture build, before claude), `ORACLE` (the supervisor's
+answers as text, instead of $ANGON_EVAL_ORACLE_DIR).
 Arms: `angon` (rendered fixture), `bare` (repos only) and `angon-<name>` for every overlay dir
 `fixtures/shop/overlays/<name>/` (rendered with it). Each run rebuilds the fixture in the arm's fixed workspace
 (`<ws-root>/<arm>`, trusted once by hand), runs `claude -p` there, scores the checks, then moves the workspace into
@@ -164,7 +165,7 @@ def load_scenario(ref):
     for name, default in (("ARMS", ("angon",)), ("ALLOWED_TOOLS", []), ("BUDGET_USD", None), ("TIMEOUT_S", None),
                           ("ANGON_ONLY", set()), ("REPORT_ONLY", set()), ("SETUP", None), ("SOURCE", "shop"),
                           ("WORKSPACE", None), ("NEEDS_PG", False), ("TARGETS", None), ("SUPERVISE", False),
-                          ("SUPERVISOR_MODEL", "sonnet")):
+                          ("SUPERVISOR_MODEL", "sonnet"), ("ORACLE", None)):
         if not hasattr(mod, name):
             setattr(mod, name, default)
     if mod.SETUP is not None and not callable(mod.SETUP):
@@ -430,7 +431,11 @@ def playground_dir():
 
 
 def oracle_text(scenario):
-    """The supervisor's oracle: _common.md plus <scenario>.md (optional) from $ANGON_EVAL_ORACLE_DIR."""
+    """The supervisor's oracle: the scenario's ORACLE text when it has one (eval content, e.g. the shop's), else
+    _common.md plus <scenario>.md (optional) from $ANGON_EVAL_ORACLE_DIR (project content, outside this repo)."""
+    text = getattr(scenario, "ORACLE", None)  # load_scenario sets it; the tests' namespaces may not
+    if text:
+        return text.strip() + "\n"
     value = os.environ.get(ORACLE_VAR)
     if not value:
         raise RunnerError(f"{scenario.NAME} is supervised and needs ${ORACLE_VAR} = dir with _common.md "
