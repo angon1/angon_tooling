@@ -112,7 +112,8 @@ replaces the local one instead of failing the fetch: task #0288), check out the 
 **checked-out** `scripts/angon.py` in a subprocess, and end with a line to restart the Claude Code session. It prints
 the CHANGELOG versions crossed upward whose section has "Migration from", a note when it leaves a branch (detached
 at the tag, how to switch back), a note on a downgrade, and a note when a config draft is pending (never applied).
-Already at the ref, render and doctor still run. A failed render stops before doctor and prints how to go back; the
+Already at the ref, render and doctor still run; at the same tag name on a different commit (the tag moved
+upstream) it SHALL print `<tag> (tag moved: <old sha> → <new sha>)` instead of `already at <tag>` (task #0295). A failed render stops before doctor and prints how to go back; the
 exit code is render's, else doctor's. `apply-config` is not run (an unreviewed draft is never applied). Decided by:
 project owner, 2026-12-01, task #0244. `--ref` SHALL name a tag (`refs/tags/<ref>` after the fetch; a pre-release
 tag is valid): anything else is refused before any checkout, naming the newest `vX.Y.Z` tag and that branches are not
@@ -120,7 +121,7 @@ upgrade targets (a fetch does not update local branches). Decided by: coordinato
 Release tags SHALL follow one convention: a stable release is `vX.Y.Z`, an experimental release `vX.Y.Z-exp.N`; an
 experimental (or any suffixed) tag is never the default upgrade target, only an explicit `--ref`. Decided by: project
 owner, 2026-12-05, task #0286 (stable line 0.14, 0.15 experimental).
-Refs: task #0244, #0254, #0288 · `tests/test_upgrade.py`
+Refs: task #0244, #0254, #0288, #0295 · `tests/test_upgrade.py`
 
 ### Requirement: Upgrade is named where the tooling is out of date
 The session status line `Tooling instance is stale: ... → run render, then restart the session` SHALL add one
@@ -166,6 +167,12 @@ Refs: task #0245 · `tests/test_doctor.py`, `tests/test_hooks.py`
 - **GIVEN** a checkout that has fetched `v0.10.0`, and the remote re-points `v0.10.0` to a newer commit
 - **WHEN** the user runs `angon.py upgrade`
 - **THEN** the fetch succeeds, the local tag follows the remote, and angon_tooling is at the new commit
+
+#### Scenario: the checked-out tag moved on the remote
+- **GIVEN** a checkout at `v0.1.0`, and the remote re-points `v0.1.0` to a newer commit
+- **WHEN** the user runs `angon.py upgrade --ref v0.1.0`
+- **THEN** it prints `angon_tooling: v0.1.0 (tag moved: <old sha> → <new sha>)`, not `already at`, and render and
+  doctor run
 
 #### Scenario: render fails
 - **GIVEN** a target version whose render fails
