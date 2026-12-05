@@ -242,6 +242,8 @@ def test_diverging_unmerged_dependencies_are_refused_by_default_too(asking):
     child = new(asking, "c", status="planned", depends_on=[a["id"], b["id"]])
     with pytest.raises(TaskError, match="one parent only"):
         start(asking, child["id"])
+    assert ops.next_report(asking / "tasks", asking)["ready"][0]["why"].endswith(
+        "; done dependencies not merged and diverging (one parent only)")  # task #0299
 
 
 def test_stack_without_in_progress_is_refused(asking):
@@ -268,3 +270,29 @@ def test_cli_stack_flag(asking, capsys):
     cli.tasks_main(["--project-dir", str(asking), "new", "--slug", "c", "--type", "feature", "--repos", "api",
                     "--depends-on", dep["id"], "--stack"])
     assert json.loads(capsys.readouterr().out)["start_point"] == {"api": dep["branch"]}
+
+
+@pytest.mark.parametrize("value", ["yes", "false", 1])
+def test_a_non_bool_stacked_tasks_is_refused(tmp_path, capsys, value):
+    """Task #0298: a hand-edited non-bool conventions.stacked_tasks exits 1 with render's message, never stacks."""
+    proj = make_project(tmp_path, stacked_tasks=value)
+    dep = done_dep(proj, "a")
+    child = new(proj, "b", status="planned", depends_on=[dep["id"]])
+    for argv in (["update", child["id"], "--status", "in_progress"],
+                 ["new", "--slug", "c", "--type", "feature", "--repos", "api", "--depends-on", dep["id"]]):
+        with pytest.raises(SystemExit) as exc:
+            cli.tasks_main(["--project-dir", str(proj), *argv])
+        assert exc.value.code == 1
+        assert f"tasks: error: {store.STACKED_TASKS_ERROR}" in capsys.readouterr().err
+    assert meta(proj, child["id"])["status"] == "planned" and len(store.task_dirs(proj / "tasks")) == 2
+
+
+def test_next_why_names_an_unmerged_dependency(asking):
+    """Task #0299: a ready task's done dependency with an unmerged branch is named in `next`'s why; merged: unchanged."""
+    dep = done_dep(asking, "a")
+    child = new(asking, "b", status="planned", depends_on=[dep["id"]])
+    why = lambda: ops.next_report(asking / "tasks", asking)["ready"][0]["why"]
+    assert why() == f"dependencies done ({dep['id']}); repos api; dependency {dep['id']} not merged ({dep['branch']})"
+    git(asking / "api", "merge", "-q", "--no-ff", "-m", "merge", dep["branch"])
+    assert why() == f"dependencies done ({dep['id']}); repos api"
+    assert child["id"] == ops.next_report(asking / "tasks", asking)["ready"][0]["id"]
