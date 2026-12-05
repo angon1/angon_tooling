@@ -10,6 +10,8 @@ version.
 - Team sync: a push the remote refuses with `cannot lock ref` (GitHub, two concurrent pushes that both passed the
   fast-forward check) counts as a rejected publish, so the transaction pulls and re-runs instead of failing with the
   raw error; other remote refusals still fail loudly (task #0283).
+- `tasks.py next`: a planned milestone whose dependencies are not all done is listed under `waiting` with what it
+  waits on, instead of nowhere (task #0249).
 
 ### Changed
 - Team sync: a task.json scalar changed on both sides keeps the remote's value (published first) also for your own

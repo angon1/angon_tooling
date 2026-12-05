@@ -83,6 +83,20 @@ def test_queue_milestone_with_only_idea_children_needs_planning():
     assert q["first"] is None and q["ready"] == []
 
 
+def test_queue_milestone_with_unmet_dependencies_waits():
+    m = metas(meta("0001", typ="roadmap", status="in_progress"),
+              meta("0002", typ="milestone", parent="0001"), meta("0003", parent="0002"),
+              meta("0004", typ="milestone", parent="0001", deps=["0002"]),
+              meta("0005", typ="milestone", parent="0001", deps=["0002"]), meta("0006", parent="0005"))
+    q = graph.queue(m)
+    assert q["waiting"] == {"0004": ["0002"], "0005": ["0002"], "0006": ["0002"]}
+    assert [t["id"] for t in q["ready"]] == ["0003"] and q["needs_planning"] == []
+    m["0003"]["status"] = m["0002"]["status"] = "done"
+    q = graph.queue(m)
+    assert q["needs_planning"] == [{"id": "0004", "title": "T0004"}] and q["waiting"] == {}
+    assert [t["id"] for t in q["ready"]] == ["0006"]
+
+
 def test_task_with_only_idea_children_is_ready_work():
     m = metas(meta("0001"), meta("0002", "idea", parent="0001"))
     assert [t["id"] for t in graph.queue(m)["ready"]] == ["0001"]
