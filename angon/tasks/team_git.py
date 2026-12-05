@@ -366,7 +366,7 @@ class GitBackend(Backend):
         proc = self.git("push", "--porcelain", "--no-verify", "origin", f"HEAD:refs/heads/{trunk}", network=True,
                         check=False)
         refused = [line for line in proc.stdout.splitlines() if line.startswith("!")]
-        if any("[rejected]" in line for line in refused):
+        if any("[rejected]" in line or "cannot lock ref" in line for line in refused):  # a lost ref lock: a race too
             return False
         if refused:
             raise TeamError(f"team: the remote refused the push: {refused[0]} {proc.stderr.strip()}")

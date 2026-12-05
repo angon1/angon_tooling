@@ -185,3 +185,31 @@ def test_a_rebase_that_does_not_run_fails_loudly(two_machines, monkeypatch):  # 
     with pytest.raises(team.TeamError, match="the rebase did not run: .*unstaged changes"):
         backend.pull()
     assert not backend.rebasing()
+
+
+def _refused_push(monkeypatch, line):
+    """Answer every `git push` of the team clone with one refused porcelain line (as GitHub does), exit 1."""
+    git = team_git.GitBackend.git
+
+    def fake_git(self, *args, **kw):
+        if args[0] == "push":
+            return subprocess.CompletedProcess(args, 1, f"To origin\n{line}\nDone\n", "error: failed to push\n")
+        return git(self, *args, **kw)
+
+    monkeypatch.setattr(team_git.GitBackend, "git", fake_git)
+
+
+def test_a_lost_ref_lock_is_a_rejected_publish(two_machines, monkeypatch):  # F-GH1 (task #0283)
+    t = two_machines
+    t.write("A", "notes/a.md", "a\n")
+    _refused_push(monkeypatch, "!\tHEAD:refs/heads/main\t[remote rejected] (cannot lock ref 'refs/heads/main': "
+                               "is at 2d39788 but expected 855f286)")
+    assert t.backend("A").publish("sync") is False
+
+
+def test_another_remote_rejection_still_fails_loudly(two_machines, monkeypatch):
+    t = two_machines
+    t.write("A", "notes/a.md", "a\n")
+    _refused_push(monkeypatch, "!\tHEAD:refs/heads/main\t[remote rejected] (protected branch hook declined)")
+    with pytest.raises(team.TeamError, match="refused the push: .*protected branch hook declined"):
+        t.backend("A").publish("sync")
