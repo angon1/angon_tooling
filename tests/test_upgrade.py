@@ -177,6 +177,25 @@ def test_a_tag_moved_on_the_remote_is_fetched_and_checked_out(fake):
     assert (tooling / "fix.txt").exists()
 
 
+def test_a_moved_tag_at_head_names_the_commit_change(fake, capfd):
+    """Task #0295: the checked-out tag moved upstream: not "already at", the old and new commit are named."""
+    project, tooling = fake
+    upstream, bare = tooling.parents[1] / "upstream", tooling.parents[1] / "bare.git"
+    run(["git", "clone", "-q", "--bare", str(upstream), str(bare)])
+    git(tooling, "remote", "set-url", "origin", str(bare))
+    old = git(tooling, "rev-parse", "--short", "HEAD")
+    (upstream / "fix.txt").write_text("fix\n")
+    git(upstream, "add", "-A")
+    git(upstream, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "fix")
+    git(upstream, "tag", "-f", "v0.1.0")
+    run(["git", "-C", str(upstream), "push", "-q", "--force", str(bare), "refs/tags/v0.1.0"])
+    assert upgrade(tooling, project, "v0.1.0") == 0
+    new = git(tooling, "rev-parse", "--short", "HEAD")
+    out = capfd.readouterr().out
+    assert old != new and f"angon_tooling: v0.1.0 (tag moved: {old} → {new})" in out and "already at" not in out
+    assert [c.split()[1] for c in calls(project)] == ["render", "doctor"]
+
+
 def test_from_a_branch_ends_detached_with_a_note(fake, capfd):
     project, tooling = fake
     git(tooling, "checkout", "-q", "main")

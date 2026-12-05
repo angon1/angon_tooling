@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 ## [Unreleased]
 
 ### Fixed
+- `angon.py upgrade` at a tag the remote moved prints `<tag> (tag moved: <old sha> → <new sha>)` instead of
+  `already at <tag>`; same tag and same commit still say `already at` (task #0295).
 - `tasks.py next` and `after_close`: a ready task's `why` names a done dependency whose branch is not merged,
   `dependency 0001 not merged (feature/0001-a)`, as `update --status in_progress` would report it (task #0299).
 - `tasks.py update --status in_progress` and `new` refuse a non-bool `conventions.stacked_tasks` (e.g. a hand-edited
