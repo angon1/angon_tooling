@@ -8,7 +8,8 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                [--status planned|idea] [--parent 0001] [--depends-on 0002,0003] [--source materials]
                [--external-ref PROJ-12 | --ticket 3241] [--insert-before 0012] [--contract items] [--contract-ref items=0007|base]
                [--model sonnet|opus|haiku] [--materials <folder>]
-           (with `team`, ADR 0031: new and new-batch are a create transaction — pull, allocate the ids, publish; a
+           (without --status: planned for a roadmap or milestone, in_progress for every other type;
+            with `team`, ADR 0031: new and new-batch are a create transaction — pull, allocate the ids, publish; a
             lost race re-runs it, offline it exits 1 and creates nothing; new in progress sets owner)
            (--insert-before: the new task takes 0012's place in the chain — it inherits 0012's depends_on
             unless given, and 0012 then depends on the new task instead of the dependencies it carries;
@@ -210,7 +211,8 @@ def run(args, tasks_root, project_dir):
         dump(ops.new_task(
             tasks_root, project_dir, slug=args.slug, title=args.title, type=args.type,
             repos=[r for r in (args.repos or "").split(",") if r], branch=args.branch, description=args.description,
-            status=args.status, parent=args.parent, depends_on=ids(args.depends_on or None),
+            status=args.status or ("planned" if args.type in ("roadmap", "milestone") else "in_progress"),
+            parent=args.parent, depends_on=ids(args.depends_on or None),
             insert_before=args.insert_before, source=args.source, external_ref=args.external_ref, ticket=args.ticket,
             contract=ids(args.contract or None), contract_ref=contract_refs(args.contract_ref), model=args.model,
             materials=args.materials, stack=args.stack))
@@ -333,7 +335,8 @@ def tasks_main(argv=None, project_dir=None):
     n.add_argument("--repos", help="comma-separated repo names or aliases")
     n.add_argument("--branch", help="override the derived branch name")
     n.add_argument("--description")
-    n.add_argument("--status", choices=NEW_STATUSES, default="in_progress")
+    n.add_argument("--status", choices=NEW_STATUSES,
+                   help="default: planned for a roadmap or milestone, in_progress for every other type")
     n.add_argument("--parent", help="id of the parent (feature) task")
     n.add_argument("--depends-on", help="comma-separated ids of tasks that must be done first")
     n.add_argument("--insert-before", help="id: the new task takes that task's place in the dependency chain "

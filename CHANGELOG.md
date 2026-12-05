@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 ## [Unreleased]
 
 ### Fixed
+- `tasks.py new --type roadmap|milestone` without `--status` creates the container `planned` instead of
+  `in_progress`; other types keep `in_progress`, and an explicit `--status` still wins (task #0297).
 - `tasks.py worktree remove` (and the slot cleanup of `close`) never removes a slot that is not checked out on the
   task's own branch: an abandoned task whose slot dir was deleted by hand and handed to another task no longer removes
   that task's worktree; the slot is listed under `skipped` (`worktree_skipped` in close) with the reason and the stale
