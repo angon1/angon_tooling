@@ -118,8 +118,9 @@ Refs: task #0076
 ### Requirement: Milestones form a DAG
 `next` SHALL list in `needs_planning` every planned milestone with no pending dependency, so parallel roots are
 planned together; a milestone with several dependencies SHALL wait for all of them. A milestone with status `idea`
-SHALL never be in `needs_planning` (it is listed under `ideas`).
-Refs: task #0243
+SHALL never be in `needs_planning` (it is listed under `ideas`). A planned milestone with a pending dependency
+SHALL be listed in `waiting` with what it waits on, as a task is, and its children SHALL NOT be ready.
+Refs: task #0243, task #0249
 
 #### Scenario: parallel roots
 - **GIVEN** a roadmap batch with milestones 0002 and 0003 without dependencies, 0004 depending on both and an
@@ -131,6 +132,11 @@ Refs: task #0243
 - **GIVEN** 0002 and its task are done, 0003 has a planned task
 - **WHEN** `tasks.py next` runs
 - **THEN** 0004 is not in `needs_planning`; once 0003 is done too, it is
+
+#### Scenario: milestone with unmet dependencies
+- **GIVEN** milestone 0002 has a planned task, milestones 0004 and 0005 depend on 0002, 0005 has task 0006
+- **WHEN** `tasks.py next` runs
+- **THEN** `waiting` lists 0004, 0005 and 0006 on 0002, and neither 0004 nor 0006 is in `needs_planning` or ready
 
 ### Requirement: Starting a task starts its containers
 Setting a task `in_progress` (by `update`, or `new` under a parent) SHALL set its `planned` ancestors to
