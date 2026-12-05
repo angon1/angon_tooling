@@ -292,6 +292,8 @@ python3 angon_tooling/scripts/angon.py upgrade --ref v0.13.0  # a given tag (a d
 ```
 It refuses a checkout with uncommitted changes, fetches tags, checks out the ref (the checkout ends detached at the
 tag; a note says how to switch back to a branch you were on), then runs `render` and `doctor` of the new version.
+`--ref` takes a release tag only, a pre-release tag too: a branch is refused, since a fetch does not update local
+branches.
 It names the CHANGELOG "Migration from ..." sections of the versions it crosses: a new minor version can need config
 or `angon_local/` edits; render stops on a config the new version rejects. A pending config draft
 (`notes/angon.config.draft.json`) is not applied: apply-config it, then render. If render fails, the command prints how
