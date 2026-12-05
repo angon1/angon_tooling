@@ -529,7 +529,8 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
     contracts, the task becomes done (`closed`, after_close) and, with contracts, the binding check rewrites the
     state file. Containers: no checks. An abandoned task is refused. The checks run before task_lock is taken: their
     commands can be slow. Green: the task's worktree slots are removed first (worktree.remove, never --force; a
-    dirty slot refuses close and nothing is written; the branch stays; listed as `worktree_removed`, ADR 0029)."""
+    dirty slot refuses close and nothing is written; the branch stays; listed as `worktree_removed`, ADR 0029; a slot
+    not on the task's branch is left in place: `worktree_skipped`, task #0292)."""
     if (additive or skip) and not (reason or "").strip():
         raise TaskError("--additive and --skip need --reason")
     d = find_task(tasks_root, task)
@@ -555,7 +556,7 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
         rows = _close_checks(project_dir, cfg, meta, additive, skip, contracts)
     elif additive or skip:
         raise TaskError(f"no checks apply to task {meta['id']}: drop --additive/--skip")
-    removed = worktree.remove(tasks_root, project_dir, task)["removed"] if meta.get("worktree") else []
+    wt = worktree.remove(tasks_root, project_dir, task) if meta.get("worktree") else {}
     with task_lock(tasks_root):
         meta = read_meta(d)
         if contracts:
@@ -578,8 +579,10 @@ def close_task(tasks_root, project_dir, task, *, additive=(), skip=(), reason=No
         out = {**meta, "after_close": after_close(all_meta(tasks_root), cfg, meta, project_dir)}
     if rows:
         out["checks"] = rows
-    if removed:
-        out["worktree_removed"] = removed
+    if wt.get("removed"):
+        out["worktree_removed"] = wt["removed"]
+    if wt.get("skipped"):
+        out["worktree_skipped"] = wt["skipped"]
     if skip:
         out["skipped"] = [{"check": name, "reason": reason} for name in skip]
     if contracts:

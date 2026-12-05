@@ -57,7 +57,8 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
            a check by name (test-paths, spec, report, generate, codegen, a close_check; never test, lint or
            uncommitted; stored in close_skipped, listed as `skipped`). Green: a contract task freezes its contracts, the task is done (closed, after_close as
            above), the contracts state file is rewritten; the task's worktree slots are removed first (never
-           --force: a dirty slot refuses close, nothing written; branch kept; `worktree_removed`, ADR 0029)
+           --force: a dirty slot refuses close, nothing written; branch kept; `worktree_removed`; a slot not on the
+           task's branch stays: `worktree_skipped`, ADR 0029)
   tasks.py commit-gate <repo dir>
            run by the git pre-commit hook (ADR 0019): exit 1 with the reason on stderr when the open task of the
            repo's current branch has no green test (and lint) record at the tree being committed (`git write-tree`);
@@ -69,7 +70,9 @@ task.json files (build-map) — never edit it by hand. Stdlib only.
                                   a full root, a branch checked out elsewhere or a task not in progress: exit 1,
                                   nothing written for that root
   tasks.py worktree remove 0002  git worktree remove (never --force) of each recorded slot, the record cleared, the
-                                  branch kept; a dirty slot: exit 1, its record stays; prints {id, removed, branch_kept}
+                                  branch kept; a dirty slot: exit 1, its record stays; a slot not on the task's
+                                  branch (reused by another task) is never removed: `skipped` with the reason, its
+                                  record dropped; prints {id, removed, [skipped,] branch_kept}
   tasks.py show 0002
   tasks.py pr-state 0002          per task repo: current vs task branch, clean/dirty, ahead/behind its upstream (local
                                   refs), and the task branch's PR from gh (number, state, base, url, CI pass/fail/

@@ -917,13 +917,15 @@ abandoned task that still records it, `task <id> (<status>) still records it (ta
 no task records) and a branch checked out in another checkout, writing nothing for that root. `tasks.py worktree remove
 <id>` SHALL run `git worktree remove` without force for each recorded slot, refuse a dirty slot (modified or
 untracked files; its record stays), prune a slot dir deleted by hand, keep the branch and drop `worktree` when no
-slot is left. `gate.work_path` SHALL resolve a repo to its slot plus its part prefix, else to the repo path. `new`
+slot is left. It SHALL never remove a slot whose dir is not checked out on the task's own branch (a slot deleted by
+hand and handed to another task): it lists it under `skipped` with the reason and drops the stale record (close: the
+same, as `worktree_skipped`). `gate.work_path` SHALL resolve a repo to its slot plus its part prefix, else to the repo path. `new`
 and `show` SHALL print `worktree_dirs` (the `branch_dirs` on such roots) when the task has any; the new-task skill
 calls `worktree add` for them and `git checkout -b` for the other `branch_dirs`, and a parallel set may share a
 repo when `next` lists it under `parallel`. `tasks.py update` SHALL refuse a `--repos` or `--branch` change that would
 leave a recorded slot behind (its root no longer a worktree dir of the task, or another branch), naming
 `tasks.py worktree remove <id>`, and write nothing.
-Refs: ADR 0029 · task #0210 · task #0213 · task #0237
+Refs: ADR 0029 · task #0210 · task #0213 · task #0237 · task #0292
 
 #### Scenario: first slot
 - **GIVEN** repo `web` with `worktrees: 2` and task 0001 on web `in_progress`
@@ -947,6 +949,13 @@ Refs: ADR 0029 · task #0210 · task #0213 · task #0237
 - **WHEN** `tasks.py worktree remove 1` runs
 - **THEN** it exits 1 and the slot, the record and the branch stay; after deleting `x` the slot is gone, the branch
   stays and task.json has no `worktree`
+
+#### Scenario: a reused slot is not removed
+- **GIVEN** abandoned task 0001 still recording `worktrees/web-1`, whose dir was deleted by hand, and task 0002 given
+  `worktrees/web-1` by `worktree add`
+- **WHEN** `tasks.py worktree remove 1` runs
+- **THEN** it exits 0 with `removed: []` and `skipped: [{"root": "web", "slot": "worktrees/web-1", "reason":
+  "checked out on feature/0002-beta, not this task's branch"}]`, 0001 has no `worktree`, and 0002's slot and record stay
 
 #### Scenario: part prefix
 - **GIVEN** parts `mono/web` and `mono/api` with `worktrees: 2` and a task whose slot is `worktrees/mono-1`
