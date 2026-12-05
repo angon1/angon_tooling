@@ -12,6 +12,9 @@ version.
   raw error; other remote refusals still fail loudly (task #0283).
 - `tasks.py next`: a planned milestone whose dependencies are not all done is listed under `waiting` with what it
   waits on, instead of nowhere (task #0249).
+- `tasks.py next`: the `unblocks` ranking credits a ready task inside a milestone with the work waiting on that
+  milestone (a DAG of milestones no longer falls back to id order), and milestones or feature parents are no longer
+  counted as waiters next to their own tasks (task #0250).
 
 ### Changed
 - Team sync: a task.json scalar changed on both sides keeps the remote's value (published first) also for your own
