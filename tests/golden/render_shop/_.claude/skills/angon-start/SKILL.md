@@ -47,7 +47,7 @@ message format).
 Present it in one message:
 - **Stack** per part, with current versions. Check versions you are unsure of; do not recall them.
 - **Repo structure:** mono vs multirepo, a 1–2 line rationale, and one alternative with why not. Names:
-  `<project>-<role>` (e.g. `golden-thoughts-api`) with short aliases (`api`).
+  `<project>-<role>` (e.g. `acme-api`) with short aliases (`api`).
 - **API contract sketch** (method, path, purpose) and the data model, if parts talk to each other.
 - **Deployment:** a Dockerfile per app repo + compose; how to run it locally.
 - **Tooling:** the stacks per repo (list them with `python3 angon_tooling/scripts/angon.py discover`). The

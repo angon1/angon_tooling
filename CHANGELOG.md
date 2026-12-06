@@ -10,10 +10,36 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 - Team sync: a push the remote refuses with `cannot lock ref` (GitHub, two concurrent pushes that both passed the
   fast-forward check) counts as a rejected publish, so the transaction pulls and re-runs instead of failing with the
   raw error; other remote refusals still fail loudly (task #0283).
+- Evals: the M12 R4 queue check reads the first JSON object of a chained `tasks.py next; echo ---; ...` output;
+  the runner counts a `tasks.py close <id>` with options before `close` (`--project-dir <ws>`); the R6 reply check
+  accepts "isn't published" / "has not been published" (task #0285).
+- Owner guard: a Bash command that names another owner's task dir (`tasks/<id>_` or the dir name) with a write
+  marker (`>`/`>>` into it, `write_text`, `open(..., 'w')`, `sed -i`, `tee`, `cp`, `mv`, `rm`, `touch`, `mkdir`) is
+  blocked like Edit/Write; render registers the hook for Bash too. Read-only commands and `tasks.py` pass (task #0284).
+- Team sync on git: a binary file changed on both sides is resolved (local bytes copied to `.conflicts/`) instead of
+  crashing and leaving a stopped rebase; any failure while resolving aborts the rebase; edits made after a killed
+  sync are copied to `.conflicts/` before its rebase is aborted; a rebase that does not run fails loudly instead of
+  reporting a pull (task #0274).
+- With `team`, `tasks.py worktree add` chooses a slot reading only the records of tasks owned by you or by nobody:
+  another developer's slot no longer pushes yours to a higher number, and a root where they hold all N slots no longer
+  refuses your add while `next` says startable (task #0271).
+- With `team`, `tasks.py claim <id>` (also `--take-over`) resolves the task after its pull: a task created on another
+  machine and not pulled yet no longer fails with `task not found` (task #0271).
+- Drive backend: the duplicate-id repair no longer renumbers an in-progress or blocked task (it is flagged and logged
+  only), and flags every task whose `parent` or `depends_on` names a renumbered id, listing them in the
+  `conflicts.log` line; references are not rewritten (task #0275).
+- Drive backend: the conflict-copy scanner no longer matches OneDrive's `x-<HOST>.ext`, so `report-2.md`,
+  `design-V2.md` or `plan-FINAL.md` next to the plain file are no longer moved to `.conflicts/`; `x (1).ext` next to
+  `x.ext` is still taken for a copy (documented). The scanner lists each dir once (task #0275).
+- Docs: the drive limits now say that all of `notes/` (scratch, feedback, backups) and task `tmp/` sync to the team,
+  that a `task.json` copy merge has no base, and how to point every machine at the drive (the same `~/<name>`
+  symlink); the team limits add list-union removals and local wall-clock times (task #0276).
 
 ### Changed
 - Team sync: a task.json scalar changed on both sides keeps the remote's value (published first) also for your own
   task on two machines; the lost value is logged (ADR 0031, task #0274).
+- Example texts and fixtures are neutral: the decision-quote examples of the tasks rule and the `angon-next`
+  triggers are English, and the `angon-start` naming example and test fixtures use `acme` (task #0304).
 
 ### Added
 - Evals: nine M12 Layer B scenarios (`m12_modes_m1..m3`, `m12_r1..r6`) for the work modes and the team layer on
@@ -84,32 +110,6 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
   rounds, then fails loudly and applies nothing). `tasks.py sync` commits the team repo's local changes as
   `sync: <owner>@<host> <what>`, rebases them onto the trunk (`main` for an empty remote), pushes and rebuilds the
   derived files; offline it exits 3 and keeps everything committed locally. README Network: the fetch/push row (ADR 0031, task #0259).
-
-### Fixed
-- Evals: the M12 R4 queue check reads the first JSON object of a chained `tasks.py next; echo ---; ...` output;
-  the runner counts a `tasks.py close <id>` with options before `close` (`--project-dir <ws>`); the R6 reply check
-  accepts "isn't published" / "has not been published" (task #0285).
-- Owner guard: a Bash command that names another owner's task dir (`tasks/<id>_` or the dir name) with a write
-  marker (`>`/`>>` into it, `write_text`, `open(..., 'w')`, `sed -i`, `tee`, `cp`, `mv`, `rm`, `touch`, `mkdir`) is
-  blocked like Edit/Write; render registers the hook for Bash too. Read-only commands and `tasks.py` pass (task #0284).
-- Team sync on git: a binary file changed on both sides is resolved (local bytes copied to `.conflicts/`) instead of
-  crashing and leaving a stopped rebase; any failure while resolving aborts the rebase; edits made after a killed
-  sync are copied to `.conflicts/` before its rebase is aborted; a rebase that does not run fails loudly instead of
-  reporting a pull (task #0274).
-- With `team`, `tasks.py worktree add` chooses a slot reading only the records of tasks owned by you or by nobody:
-  another developer's slot no longer pushes yours to a higher number, and a root where they hold all N slots no longer
-  refuses your add while `next` says startable (task #0271).
-- With `team`, `tasks.py claim <id>` (also `--take-over`) resolves the task after its pull: a task created on another
-  machine and not pulled yet no longer fails with `task not found` (task #0271).
-- Drive backend: the duplicate-id repair no longer renumbers an in-progress or blocked task (it is flagged and logged
-  only), and flags every task whose `parent` or `depends_on` names a renumbered id, listing them in the
-  `conflicts.log` line; references are not rewritten (task #0275).
-- Drive backend: the conflict-copy scanner no longer matches OneDrive's `x-<HOST>.ext`, so `report-2.md`,
-  `design-V2.md` or `plan-FINAL.md` next to the plain file are no longer moved to `.conflicts/`; `x (1).ext` next to
-  `x.ext` is still taken for a copy (documented). The scanner lists each dir once (task #0275).
-- Docs: the drive limits now say that all of `notes/` (scratch, feedback, backups) and task `tmp/` sync to the team,
-  that a `task.json` copy merge has no base, and how to point every machine at the drive (the same `~/<name>`
-  symlink); the team limits add list-union removals and local wall-clock times (task #0276).
 
 ## [0.14.2] - 2026-12-05
 Patch release of the 0.14 line (branch `release/0.14.x`): fixes from the 0.14.1 field test, backported from main.
