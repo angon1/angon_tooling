@@ -66,7 +66,7 @@ Orient yourself from the files, then propose the next step. Arguments: `$ARGUMEN
   status block (the in-progress milestone memo's `## Standing orders`) covers starting the next task: then name
   that order in one line and go on with step 3 without asking.
 
-## 3. On "ok" / "do it" / "rób"
+## 3. On "ok" / "do it"
 Invoke `/angon-new-task` with exactly what you proposed:
 - one task → `/angon-new-task <id>`;
 - the parallel set → `/angon-new-task <id> <id> ...`;
