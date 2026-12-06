@@ -33,10 +33,10 @@ Skip it if the session already has a name or you proposed one before in this ses
 ## Recording decisions
 In the memo, `decisions.md` and `plan.md`, each decision says who made it:
 - **User decision** — only with a verbatim quote of the user's message, in the original language:
-  `User decided (2026-10-01): "bez stasha, też niech będzie w project_dir"`. Task files are private, so quoting is
+  `User decided (2026-10-01): "no stash, keep it in project_dir too"`. Task files are private, so quoting is
   fine. Files tracked in a repo (docs, ADRs) never quote the user: write `Decided by: project owner, <date>, task
   #<id>` there.
-- **Accepted proposal** — your proposal plus the user's acceptance, quoted (`"ok"`, `"tak, zgadzam się"`).
+- **Accepted proposal** — your proposal plus the user's acceptance, quoted (`"ok"`, `"yes, agreed"`).
 - **Agent decision** — your own choice, with a one-line rationale.
 Never write "the user decided" without the quote; if you cannot quote it, it is not a user decision.
 

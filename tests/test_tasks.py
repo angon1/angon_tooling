@@ -359,7 +359,7 @@ def test_fresh_main_reports_diverged_base(project, tmp_path):
 # ---------------------------------------------------------------- roadmap -> milestones -> tasks
 
 ROADMAP = {"source": "materials",
-           "parent": {"slug": "gt-roadmap", "type": "roadmap", "title": "golden-thoughts roadmap"},
+           "parent": {"slug": "gt-roadmap", "type": "roadmap", "title": "acme roadmap"},
            "tasks": [{"ref": 1, "slug": "m1-skeleton", "type": "milestone", "title": "M1 skeleton",
                       "acceptance": ["compose up serves /api/v1/health"]},
                      {"ref": 2, "slug": "m2-mvp", "type": "milestone", "depends_on": [1]},
@@ -561,7 +561,7 @@ def test_status_page(cfg_proj):
     cfg_proj.tasks("close", "5")
     page = cfg_proj.read("docs/project/status.md")
     assert "do not edit by hand" in page and "✅ done 1 · 🔄 in progress 1 · ⬜ planned 1" in page
-    assert "- ⬜ **0001** golden-thoughts roadmap — _roadmap_\n  - ⬜ **0002** M1 skeleton — _milestone_\n" in page
+    assert "- ⬜ **0001** acme roadmap — _roadmap_\n  - ⬜ **0002** M1 skeleton — _milestone_\n" in page
     assert "    - ✅ **0005** API work — _feature_ · api\n    - ⬜ **0006** later — _feature_ · after 0005\n" in page
     assert "## Other tasks\n- 🔄 **0007** Loose end — _bugfix_" in page
     mtime = (cfg_proj.root / "docs/project/status.md").stat().st_mtime_ns
