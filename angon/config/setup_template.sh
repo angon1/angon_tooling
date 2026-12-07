@@ -66,19 +66,37 @@ clone() {  # dest url [ref]
   if [ -d "$1/.git" ]; then echo "  = $1 (already cloned)"; else git clone -q "$2" "$1"; echo "  + $1"; fi
   if [ -n "${3:-}" ]; then git -C "$1" checkout -q "$3"; fi
 }
-fetch_release() {  # angon_tooling v$TOOLING_VERSION: gh (a private repo needs your access), else the public asset URL
-  local asset="angon_tooling-$TOOLING_VERSION.tar.gz"
-  if [ -d angon_tooling ]; then echo "  = angon_tooling (already there)"; return; fi
-  if ! { command -v gh >/dev/null &&
-         gh release download -R "$TOOLING_REPO" "v$TOOLING_VERSION" -p "$asset" -O "$asset"; }; then
-    curl -fsSL -o "$asset" "https://github.com/$TOOLING_REPO/releases/download/v$TOOLING_VERSION/$asset" ||
-      die "cannot download $asset from $TOOLING_REPO: get access from the project owner (gh auth login), then retry"
+# --- fetch_release: shared by scripts/angon_install.sh and angon/config/setup_template.sh (a test keeps them equal) ---
+fetch_release() {  # <repo> <version> <asset>: download the asset and its .sha256 into the cwd, check, unpack, remove
+  local repo="$1" version="$2" asset="$3" want got
+  local base="${ANGON_RELEASE_URL:-https://github.com/$repo/releases/download}/v$version"
+  if ! { [ -z "${ANGON_RELEASE_URL:-}" ] && command -v gh >/dev/null &&
+         gh release download -R "$repo" "v$version" -p "$asset" -p "$asset.sha256" 2>/dev/null; }; then
+    if ! { curl -fsSL -o "$asset" "$base/$asset" && curl -fsSL -o "$asset.sha256" "$base/$asset.sha256"; }; then
+      rm -f "$asset" "$asset.sha256"
+      return 1
+    fi
   fi
-  tar xzf "$asset"
-  rm -f "$asset"
-  echo "  + angon_tooling $TOOLING_VERSION (release archive)"
+  want="$(cut -d' ' -f1 "$asset.sha256")"
+  got="$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$asset")"
+  if [ "$want" != "$got" ]; then
+    rm -f "$asset" "$asset.sha256"
+    echo "$asset: sha256 mismatch (expected $want, got $got)" >&2
+    return 1
+  fi
+  tar xzf "$asset" && rm -f "$asset" "$asset.sha256"
 }
-if [ -n "$TOOLING_VERSION" ]; then fetch_release; else clone angon_tooling "$TOOLING_URL" "$TOOLING_REF"; fi
+# --- end fetch_release ---
+if [ -z "$TOOLING_VERSION" ]; then
+  clone angon_tooling "$TOOLING_URL" "$TOOLING_REF"
+elif [ -d angon_tooling ]; then
+  echo "  = angon_tooling (already there)"
+else  # gh first (a private repo needs your access), else the public asset URL; the .sha256 is checked
+  fetch_release "$TOOLING_REPO" "$TOOLING_VERSION" "angon_tooling-$TOOLING_VERSION.tar.gz" ||
+    die "cannot download or verify angon_tooling-$TOOLING_VERSION.tar.gz from $TOOLING_REPO:" \
+        "get access from the project owner (gh auth login), then retry"
+  echo "  + angon_tooling $TOOLING_VERSION (release archive)"
+fi
 for entry in "${REPOS[@]}"; do
   IFS='|' read -r path url base <<<"$entry"
   clone "$path" "$url"

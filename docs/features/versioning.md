@@ -62,8 +62,10 @@ the dev scripts); `recipes/`, `docs/how-to/`, `docs/features/`, `stacks/`, `CHAN
 `packages.json` stay. The dev archive has no `TESTER.md` and no automatic feedback in `recommended` (the
 `/angon-feedback` skill works on request); the tester archive adds `TESTER.md` and package `feedback` to
 `recommended`. Every `angon_tooling/<path>` that a rendered file names exists in each archive. Decided by: project
-owner, 2026-11-29, task #0178.
-Refs: task #0178 · `tests/test_build_release.py`
+owner, 2026-11-29, task #0178. When the ref has `scripts/angon_install.sh`, the build also writes the one-command
+installer `dist/angon_install.sh` (its `ANGON_VERSION` set to the ref's `VERSION`, executable, no `.sha256`); the
+script itself is `export-ignore`, so it is not inside the archives (task #0314).
+Refs: task #0178, #0314 · `tests/test_build_release.py`
 
 #### Scenario: two archives
 - **GIVEN** a commit of the tooling
@@ -88,8 +90,10 @@ An instance rendered from an unpacked release archive (no `.git` in `angon_tooli
 checkout. The session status and `doctor` report it stale as `angon_tooling <rendered version> → <VERSION>` when
 `VERSION` differs from the manifest's `tooling_version`; a checkout stays commit-based (`angon_tooling moved <old> →
 <new> (<n> commit(s))`). `export-setup` from an archive writes a script that downloads the same release, the dev
-archive `angon_tooling-<VERSION>.tar.gz`: `gh release download -R <owner>/angon_tooling v<VERSION>` first, else
-`curl` of the public asset URL, with no warning about the tooling remote. Update = move `angon_tooling/` aside,
+archive `angon_tooling-<VERSION>.tar.gz` and its `.sha256`: `gh release download -R <owner>/angon_tooling v<VERSION>`
+first, else `curl` of the public asset URLs, with no warning about the tooling remote; a sha256 mismatch stops it
+before anything is unpacked. The download code (`fetch_release`) is one block, the same in
+`angon/config/setup_template.sh` and `scripts/angon_install.sh` (a test compares them; task #0314). Update = move `angon_tooling/` aside,
 unpack the new archive, render, remove the old dir; nothing project-owned lives in `angon_tooling/`.
 Refs: task #0179 · `tests/test_build_release.py`, `tests/test_doctor.py`
 
@@ -101,8 +105,62 @@ Refs: task #0179 · `tests/test_build_release.py`, `tests/test_doctor.py`
 #### Scenario: setup script from an archive
 - **GIVEN** a project rendered from the unpacked dev archive
 - **WHEN** the user runs `angon.py export-setup` and a teammate runs the script
-- **THEN** it downloads `angon_tooling-<VERSION>.tar.gz` with `gh release download`, or with `curl` of the asset URL
-  when gh fails, unpacks it as `angon_tooling/` and runs `install.sh`
+- **THEN** it downloads `angon_tooling-<VERSION>.tar.gz` and its `.sha256` with `gh release download`, or with
+  `curl` of the asset URLs when gh fails, checks the sha256, unpacks it as `angon_tooling/` and runs `install.sh`
+
+#### Scenario: setup script with a wrong checksum
+- **GIVEN** a setup script made from an archive, and a release whose `.sha256` does not match the archive
+- **WHEN** a teammate runs the script
+- **THEN** it stops with `sha256 mismatch` and `cannot download or verify`, and leaves no archive and no
+  `angon_tooling/`
+
+### Requirement: One-command installer
+`angon_install.sh` (a versionless asset of every release from v0.14.3 on, built by `build_release.py` from
+`scripts/angon_install.sh` with the release version set) SHALL install angon_tooling into a project dir:
+`curl -fsSLO https://github.com/angon1/angon_tooling/releases/latest/download/angon_install.sh && bash angon_install.sh`
+(README Quickstart). `bash angon_install.sh [DIR] [--dir DIR] [--version vX.Y.Z] [--yes] [-- <install.sh args>]`:
+- the release: its own version, else `--version` (`v` optional; a prerelease tag works too); the repo source has no
+  version and stops with `pass --version vX.Y.Z`. Only the public repo `angon1/angon_tooling`: no branch, no other
+  source (`ANGON_RELEASE_URL` overrides the download base URL for tests);
+- prerequisites: python3 >= 3.12, git, tar, curl (else exit 1); no `claude` in PATH is a warning;
+- the project dir: the argument, else asked (`Project dir [<default>]`; default the current dir when it holds nothing
+  but `angon_install.sh`, else `./my_project`); `--yes` takes the default without asking; no answer (end of input)
+  stops. A missing dir is created; a dir that already has `angon_tooling/` is refused before any download, naming
+  `angon.py upgrade` for a git checkout, else README "Updating";
+- downloads `angon_tooling-<version>.tar.gz` and its `.sha256` with the shared `fetch_release` (gh, else curl),
+  checks the sha256 (a mismatch leaves nothing), unpacks it to `<dir>/angon_tooling/`, removes the download, runs
+  `install.sh` in `<dir>` with the args after `--` (`--yes` skips only the installer's own question: a run with no
+  terminal needs `-- --preset recommended`), and ends with `Next: cd <absolute dir> && claude`, then `/angon-init`.
+Every public release carries it; a release on an older line is created with `--latest=false` (docs/release.md).
+`smoke_release.py` runs it (`installer` step) when it sits next to the archives. Decided by: project owner,
+2026-12-07, task #0314.
+Refs: task #0314 · `tests/test_angon_install.py`, `tests/test_build_release.py`, `tests/test_smoke_release.py`
+
+#### Scenario: a fresh project dir
+- **GIVEN** the latest release v0.14.3 and no dir `proj`
+- **WHEN** the user runs `bash angon_install.sh proj -- --preset recommended`
+- **THEN** `proj/` holds `angon_tooling/` (sha256 checked), the install wizard ran there with `--preset recommended`,
+  and the last lines say `cd <abs>/proj && claude`, then `/angon-init`
+
+#### Scenario: angon_tooling is already there
+- **GIVEN** a dir that holds `angon_tooling/`
+- **WHEN** the user runs `bash angon_install.sh <dir>`
+- **THEN** it exits 1 before any download and names `angon.py upgrade` (a git checkout) or README "Updating"
+
+#### Scenario: checksum mismatch
+- **GIVEN** a release whose `.sha256` does not match the archive
+- **WHEN** the installer runs
+- **THEN** it exits 1 with `sha256 mismatch`, and the dir holds neither the download nor `angon_tooling/`
+
+#### Scenario: a pinned version
+- **GIVEN** the installer of any release
+- **WHEN** the user runs it with `--version v0.9.9` (or `0.9.9`)
+- **THEN** it downloads `v0.9.9/angon_tooling-0.9.9.tar.gz`
+
+#### Scenario: no dir and no input
+- **GIVEN** no dir argument, no `--yes` and an empty stdin
+- **WHEN** the installer runs
+- **THEN** it exits 1 with `no project dir given`
 
 ### Requirement: Upgrade command
 `angon.py upgrade [--ref <ref>]` SHALL upgrade a git checkout of angon_tooling: refuse a checkout without `.git` (a

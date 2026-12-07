@@ -21,7 +21,10 @@ TESTER = f"angon_tooling-{VERSION}-tester.tar.gz"
 IGNORED = ("tests/", "fixtures/", "evals/", "dist/", "docs/baselines/", "docs/decisions/", "docs/README.md",
            "docs/architecture.md", "docs/developer.md", "docs/release.md",
            "BACKLOG.md", ".github/", "scripts/golden.py", "scripts/make_fixture.py", "scripts/run_evals.py",
-           "scripts/test_matrix.py", "scripts/build_release.py", "scripts/smoke_release.py", ".gitattributes")
+           "scripts/test_matrix.py", "scripts/build_release.py", "scripts/smoke_release.py", ".gitattributes",
+           "scripts/publish_snapshots.py", "scripts/publish_rules.txt", "scripts/verify_public.py",
+           "scripts/recreate_releases.py", "scripts/angon_install.sh",
+           "docs/features/publish.md")
 KEPT = ("LICENSE", "recipes/", "docs/how-to/", "docs/features/", "stacks/", "CHANGELOG.md", "options.json", "packages.json",
         "install.sh", "uninstall.sh", "scripts/angon.py", "angon/", "components/")
 REF = re.compile(r"angon_tooling/([\w./-]*[\w/])")
@@ -197,30 +200,57 @@ def test_export_setup_from_an_archive_downloads_the_release(dist, tmp_path):
     assert "not pushed" not in out and "warning: angon_tooling" not in out
     assert f"angon_tooling: release v{VERSION}" in out
     text = (root / "setup_shop.sh").read_text()
-    gh = f'gh release download -R "$TOOLING_REPO" "v$TOOLING_VERSION" -p "$asset"'
+    gh = 'gh release download -R "$repo" "v$version" -p "$asset" -p "$asset.sha256"'
     assert gh in text and text.index(gh) < text.index("curl ")
     assert f'TOOLING_VERSION="${{ANGON_TOOLING_VERSION-{VERSION}}}"' in text
 
     log = tmp_path / "calls.log"
-    archive = dist / DEV
-    # gh works: it downloads the asset (`-O <file>`, the last two arguments)
-    env = fake_bin(tmp_path / "bin_gh", {"gh": f'echo "gh $*" >> {log}\neval out=\\${{$#}}\ncp {archive} "$out"\n',
+    # gh works: it downloads the asset and its .sha256 into the cwd
+    env = fake_bin(tmp_path / "bin_gh", {"gh": f'echo "gh $*" >> {log}\ncp {dist}/{DEV} {dist}/{DEV}.sha256 .\n',
                                          "curl": f'echo "curl $*" >> {log}\nexit 22\n'})
     res = run(["bash", str(root / "setup_shop.sh"), str(tmp_path / "a")], env=env)
     new = tmp_path / "a/shop"
     assert (new / "angon_tooling/VERSION").read_text().strip() == VERSION and not (new / "angon_tooling/.git").exists()
-    assert (new / ".claude/skills/angon-init/SKILL.md").is_file() and not list(new.glob("*.tar.gz"))
+    assert (new / ".claude/skills/angon-init/SKILL.md").is_file() and not list(new.glob("*.tar.gz*"))
     assert f"+ angon_tooling {VERSION} (release archive)" in res.stdout
-    assert log.read_text() == (f"gh release download -R angon1/angon_tooling v{VERSION} -p {DEV} -O {DEV}\n")
+    assert log.read_text() == (f"gh release download -R angon1/angon_tooling v{VERSION} -p {DEV} -p {DEV}.sha256\n")
 
-    # no gh access: the public asset URL
+    # no gh access: the public asset URLs (`-o <file> <url>`)
     log.unlink()
-    env = fake_bin(tmp_path / "bin_curl", {"gh": "exit 1\n",
-                                           "curl": f'echo "curl $*" >> {log}\ncp {archive} "$3"\n'})
+    curl = f'echo "curl $*" >> {log}\ncp "{dist}/$3" "$3"\n'
+    env = fake_bin(tmp_path / "bin_curl", {"gh": "exit 1\n", "curl": curl})
     run(["bash", str(root / "setup_shop.sh"), str(tmp_path / "b")], env=env)
     assert (tmp_path / "b/shop/angon_tooling/VERSION").is_file()
     url = f"https://github.com/angon1/angon_tooling/releases/download/v{VERSION}/{DEV}"
-    assert log.read_text() == f"curl -fsSL -o {DEV} {url}\n"
+    assert log.read_text() == f"curl -fsSL -o {DEV} {url}\ncurl -fsSL -o {DEV}.sha256 {url}.sha256\n"
+
+    # a wrong checksum stops the setup before anything is unpacked
+    bad = tmp_path / "bad"
+    bad.mkdir()
+    shutil.copy(dist / DEV, bad / DEV)
+    (bad / f"{DEV}.sha256").write_text(f"{'0' * 64}  {DEV}\n")
+    env = fake_bin(tmp_path / "bin_bad", {"gh": "exit 1\n", "curl": f'cp "{bad}/$3" "$3"\n'})
+    res = run(["bash", str(root / "setup_shop.sh"), str(tmp_path / "c")], env=env, check=False)
+    assert res.returncode == 1 and "sha256 mismatch" in res.stderr and "cannot download or verify" in res.stderr
+    assert not (tmp_path / "c/shop/angon_tooling").exists() and not list((tmp_path / "c/shop").glob("*.tar.gz*"))
+
+
+def test_the_installer_is_built_with_its_version_and_installs_the_dev_archive(dist, tmp_path):
+    """dist/angon_install.sh has the release version set; from a file:// copy of dist/ laid out as a release it
+    installs the dev archive with `-- --preset recommended` (no terminal)."""
+    script = dist / "angon_install.sh"
+    assert f'ANGON_VERSION="{VERSION}"' in script.read_text() and os.access(script, os.X_OK)
+    rel = tmp_path / "rel" / f"v{VERSION}"
+    rel.mkdir(parents=True)
+    for name in (DEV, f"{DEV}.sha256"):
+        shutil.copy(dist / name, rel / name)
+    res = run(["bash", str(script), "proj", "--yes", "--", "--preset", "recommended"], cwd=tmp_path, stdin="",
+              env={"ANGON_RELEASE_URL": f"file://{tmp_path / 'rel'}"})
+    proj = tmp_path / "proj"
+    assert (proj / "angon_tooling/VERSION").read_text().strip() == VERSION
+    assert (proj / "notes/angon.config.draft.json").is_file()
+    assert (proj / ".claude/skills/angon-init/SKILL.md").is_file()
+    assert f"cd {proj} && claude" in res.stdout
 
 
 # Tester package end to end (task #0181)

@@ -3,8 +3,10 @@
 ## Purpose
 `scripts/run_evals.py` runs eval scenarios (`evals/<name>.py`) with headless Claude Code on the shop fixture and
 reports a rate per scenario and arm (ADR 0009). Usage: `evals/README.md`.
+Playground scenarios (dev-only): [evals_playground.md](evals_playground.md).
 
 ## Requirements
+
 
 ### Requirement: Scenario runs k times on a fresh fixture
 `run_evals.py` SHALL run each scenario k times (default 3) per arm, each on a freshly built fixture, and report the
@@ -312,54 +314,6 @@ Refs: ADR 0009, task #0091, task #0115
 - **WHEN** `run_evals.py ... --dry-run` runs
 - **THEN** every row is ok, the `angon-indexed` smoke (`code_index.py query`) exits 0, `angon` has no smoke, and claude is never started
 
-### Requirement: Playground source
-A scenario with `SOURCE = "playground"` SHALL run on a copy of a real angon project: every run rebuilds its fixed
-workspace (`WORKSPACE`, one trusted dir for all arms) from the pristine copy named by `$ANGON_EVAL_PLAYGROUND`, with the
-arm's map form (`angon`: the old maps removed, render's seeded project map; `angon-indexed`: also the code index +
-narrative), the eval `contracts` and git level `commit` for every repo; only these two arms are allowed. A missing or task-less pristine copy SHALL stop the runner with exit 1
-before any run. The dry run SHALL build each arm once, run every scenario's checks there and delete it. Dependency
-dirs (`node_modules/`, `.venv/`) are pruned before a workspace is kept, and a run that changes the pristine copy is
-flagged (`pristine_changed`).
-Refs: ADR 0009, task #0097, task #0115
-
-#### Scenario: build per arm
-- **GIVEN** a pristine copy with maps in its docs repo
-- **WHEN** `make_playground.py` builds each arm
-- **THEN** both commit the maps' removal in the docs repo, `angon-indexed` also adds an untracked index and narrative, and every repo is clean
-
-#### Scenario: no pristine path
-- **GIVEN** a playground scenario and no `ANGON_EVAL_PLAYGROUND`
-- **WHEN** the runner starts
-- **THEN** it exits 1 naming the variable and writes nothing
-
-#### Scenario: dry run without a model
-- **GIVEN** the `pg_*` scenarios, both arms and docker
-- **WHEN** `run_evals.py ... --dry-run` runs
-- **THEN** each arm is built once with its dependencies, every check runs on an empty transcript without raising, and the workspace is deleted
-
-### Requirement: Throwaway database
-A scenario with `NEEDS_PG` SHALL get an eval-only postgres container (`angon-eval-pg`, label `angon-eval=1`, tmpfs,
-`127.0.0.1:55432`) that is recreated for every run and removed after scoring, also when the build or run fails; the
-api's env file and the child env point at it. Only a container with that name and label is ever removed.
-Refs: task #0097
-
-#### Scenario: only the labelled container is removed
-- **GIVEN** no container named `angon-eval-pg` with the label `angon-eval=1`
-- **WHEN** `pg_down` runs
-- **THEN** nothing is removed
-
-### Requirement: Directness measures
-With a scenario's `TARGETS` (target repos, target file patterns, neutral repos) the run's measures SHALL include
-`searches_before_target` (search calls before the first call that points at a target file; null when never reached),
-`off_target_searches` (search calls that point at a non-target, non-neutral repo) and `off_target_repos` (their
-distinct count), over the main session and subagents.
-Refs: task #0097
-
-#### Scenario: searches before the target
-- **GIVEN** a map read, a grep naming two other repos, a docs-repo grep, then a subagent Read of the target file
-- **WHEN** the measures are computed
-- **THEN** `searches_before_target` is 4 and `off_target_repos` is 2 (the docs repo does not count)
-
 ### Requirement: Supervisor loop
 A scenario with `SUPERVISE` SHALL, after each agent segment that ends without an error and under its budget, ask a
 supervisor (`claude -p`, no tools, `SUPERVISOR_MODEL`) with the scenario's task (`PROMPT`), the oracle
@@ -388,34 +342,3 @@ Refs: task #0097
 - **WHEN** the supervisor answers `OUT_OF_SCOPE`
 - **THEN** the session is not resumed, the run ends and `scope_stop` is true
 
-### Requirement: Checks on the task branch
-A playground run SHALL score its checks with every repo on its task branch (the branch holding the agent's first
-commit): a repo whose HEAD left it is checked out there for the checks, a dirty tree stashed, and restored after. The
-run records `left_task_branch` (the number of such repos) and `task_branch_drift` (task branch, HEAD, dirty per repo).
-Refs: task #0097
-
-#### Scenario: finished work on the task branch after a switch
-- **GIVEN** the agent committed the task on `feature/0422-*`, then switched the api repo to another branch with
-  uncommitted changes
-- **WHEN** the checks run
-- **THEN** they see the task branch's commits and a clean tree, `left_task_branch` is 1, and the api repo is back on
-  the other branch with its changes afterwards
-
-### Requirement: Playground scenarios
-The repo SHALL ship playground scenarios on the arms `angon` and `angon-indexed`: `pg_locate` and `pg_architecture`
-(read only, answers read from `KEY: value` lines of the final reply), `pg_cross_field` (a new field across the ingest -> api contract) and the project's real queued tasks
-`pg_0382` and `pg_0192` with user-style prompts ("Do task 0382."), held-out tests copied in after the run, and
-repo test suites run once per repo HEAD. Outcome checks gate; `consulted_map` (the project map or the narrative read,
-or the index queried) is reported only. The shop map-eval scenarios (`map_*`) and the arms `angon-mapped` and
-`angon-graphify` are retired (ADR 0014); their results stay in `docs/baselines/`.
-Refs: task #0097, task #0115
-
-#### Scenario: answer lines
-- **GIVEN** a `pg_locate` reply with `RECONCILE:` naming `api/src/acme_api/modules/cv/rewrite.py::reconcile()` and a backticked absolute `ROUTE:` path
-- **WHEN** it is scored
-- **THEN** markup, the workspace prefix and `()` are stripped, the alias `api` counts as the repo dir, and both checks pass
-
-#### Scenario: held-out test
-- **GIVEN** a pg_0192 run
-- **WHEN** it is scored
-- **THEN** the held-out label-name cases run in ingest and api and are removed again, leaving the repos clean

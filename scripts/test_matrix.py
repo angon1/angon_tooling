@@ -2,7 +2,7 @@
 """Run the test suite on every supported Python (via uv) and write one JSON result.
 
 Usage: python3 scripts/test_matrix.py [--out PATH]
-Default result path: dist/test-matrix-v<version>.json (gitignored; attached to the GitHub release).
+Default result path: dist/test-matrix-v<version>.json (gitignored; kept local, not attached to the release).
 Exit code 0 only if every run passes. This local matrix is the release gate, not CI.
 """
 import argparse

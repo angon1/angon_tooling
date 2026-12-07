@@ -24,6 +24,9 @@ def test_tester_archive_passes_every_step(dist, tmp_path):  # noqa: F811
     assert re.findall(rf"^PASS {stem} (\S+) \d+\.\d+s$", res.stdout, re.M) == list(STEPS)
     assert f"{stem}: {len(STEPS)}/{len(STEPS)} steps passed" in res.stdout
     assert "install.sh --preset recommended" in (tmp_path / stem / "smoke.log").read_text()
+    # angon_install.sh sits next to the archive in dist/: it installs the dev archive over file://
+    assert re.search(r"^PASS angon_install.sh installer \d+\.\d+s$", res.stdout, re.M), res.stdout
+    assert (tmp_path / "installer/proj/angon_tooling/VERSION").is_file()
 
 
 def test_a_checksum_mismatch_fails_the_sha256_step_and_the_next_archive_still_runs(dist, tmp_path):  # noqa: F811

@@ -6,6 +6,22 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 
 ## [Unreleased]
 
+## [0.14.3] - 2026-12-07
+Patch release of the 0.14 line: the one-command installer.
+
+### Added
+- One-command installer: `curl -fsSLO https://github.com/angon1/angon_tooling/releases/latest/download/angon_install.sh
+  && bash angon_install.sh` asks for the project dir (or takes it as an argument), downloads the latest release (or
+  `--version vX.Y.Z`), checks its sha256, unpacks it to `<dir>/angon_tooling/`, runs `install.sh` (args after `--`)
+  and prints `cd <dir> && claude`, then `/angon-init`. `build_release.py` writes it as the release asset
+  `angon_install.sh`; `smoke_release.py` runs it; README Quickstart starts with it (task #0314).
+
+### Changed
+- A setup script made from a release archive also downloads the archive's `.sha256` and stops on a mismatch (the
+  download code is shared with `angon_install.sh`) (task #0314).
+- Example texts and fixtures are neutral: the decision-quote examples of the tasks rule and the `angon-next`
+  triggers are English, and the `angon-start` naming example and test fixtures use `acme` (task #0304).
+
 ## [0.14.2] - 2026-12-05
 Patch release of the 0.14 line (branch `release/0.14.x`): fixes from the 0.14.1 field test, backported from main.
 

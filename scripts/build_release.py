@@ -6,6 +6,7 @@ Writes, each with a `<name>.sha256` (sha256sum format), into dist/ (gitignored):
   angon_tooling-<VERSION>.tar.gz          the dev archive: the git archive as it is (the source is the publication form)
   angon_tooling-<VERSION>-tester.tar.gz   the tester archive: preset `recommended` also gets package `feedback`
                                           (automatic feedback entries), and TESTER.md is added
+and the one-command installer `angon_install.sh` (scripts/angon_install.sh of the ref, its version set; no .sha256).
 """
 import argparse
 import gzip
@@ -19,6 +20,8 @@ from pathlib import Path
 
 ROOT = Path(os.path.abspath(__file__)).parent.parent
 TOP = "angon_tooling/"
+INSTALLER = "scripts/angon_install.sh"
+VERSION_LINE = 'ANGON_VERSION=""'
 
 
 def git(*args):
@@ -48,6 +51,13 @@ def tester_packages(raw):
     return (json.dumps(data, indent=2) + "\n").encode()
 
 
+def bake(text, version):
+    """The installer source with its release version set (the one `ANGON_VERSION=""` line)."""
+    if text.count(VERSION_LINE) != 1:
+        raise SystemExit(f"{INSTALLER}: needs exactly one {VERSION_LINE} line")
+    return text.replace(VERSION_LINE, f'ANGON_VERSION="{version}"')
+
+
 def write(path, tar_bytes):
     """Gzip with a fixed header (mtime 0, no name), so a ref always gives the same bytes; then the .sha256."""
     buf = io.BytesIO()
@@ -69,6 +79,11 @@ def main():
     write(dist / f"angon_tooling-{version}.tar.gz", tar_bytes)
     tester = tester_tar(tar_bytes, tester_packages(git("show", f"{ref}:packages.json")), git("show", f"{ref}:TESTER.md"))
     write(dist / f"angon_tooling-{version}-tester.tar.gz", tester)
+    if INSTALLER in git("ls-tree", "--name-only", ref, "scripts/").decode().split():  # older tags have none
+        installer = dist / "angon_install.sh"
+        installer.write_text(bake(git("show", f"{ref}:{INSTALLER}").decode(), version))
+        installer.chmod(0o755)
+        print(f"wrote {installer.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

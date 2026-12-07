@@ -9,14 +9,15 @@ sessions, a **specialist** agent per repo, and guards that keep agents inside yo
 tooling files, only git hooks.
 
 ## Quickstart
-A few minutes, from an empty dir (details and options: [Installation](#installation)):
+A few minutes (details and options: [Installation](#installation)):
 ```bash
-mkdir my_project && cd my_project                # the project_dir (not a git repo)
-tar xzf angon_tooling-<version>.tar.gz           # the release archive (GitHub release assets)
+curl -fsSLO https://github.com/angon1/angon_tooling/releases/latest/download/angon_install.sh && bash angon_install.sh
+cd <project_dir>                                 # the dir it asked for and printed (not a git repo)
 git clone <your-repo-a> && git clone <your-repo-b>   # or move your repos here
-./angon_tooling/install.sh                       # the install wizard
 claude                                           # then: /angon-init, then restart claude
 ```
+`angon_install.sh` asks for the project dir (created if missing), downloads the latest release, checks its sha256,
+unpacks it to `<project_dir>/angon_tooling/` and runs the install wizard there.
 Then just talk to it: "plan this feature: ...", "what is next?", "ok, do it". If a command is blocked, see
 [Guards can surprise you](#guards-can-surprise-you).
 
@@ -54,6 +55,15 @@ Requires Python >= 3.12 (stdlib only, no PyPI packages), `git` and the `claude` 
 Optional: `gh` (agents open PRs, PRs in the session HUD, `prchecks`), `uv` (component `db`: database map and MCP
 server), `make` (the project Makefile of component `ops`).
 angon_tooling comes as the release archive `angon_tooling-<version>.tar.gz`, which unpacks to `angon_tooling/`.
+The one-command installer of the Quickstart does the download, the check and the unpacking for you:
+```
+bash angon_install.sh [DIR] [--dir DIR] [--version vX.Y.Z] [--yes] [-- <install.sh args>]
+  DIR, --dir DIR    the project dir: created if missing (asked when not given; it refuses one with angon_tooling/)
+  --version vX.Y.Z  install this release (default: the release the script comes from, i.e. the latest)
+  --yes             ask nothing: without a dir, the current dir if it is empty, else ./my_project
+  -- ...            the rest goes to install.sh, e.g. -- --preset recommended (no terminal needed)
+```
+By hand:
 ```bash
 mkdir my_project && cd my_project
 gh release download v<version> -R angon1/angon_tooling -p 'angon_tooling-<version>.tar.gz'   # or the browser
@@ -357,6 +367,7 @@ file. Its outbound calls all go to services you configured, with your own creden
 | `gh pr view` | `tasks.py pr-state`, `prchecks` | GitHub, read-only |
 | `git ls-remote`, `git clone` | the setup script `setup_<project>.sh` | the remotes in your config |
 | `gh release download`, else `curl` | a setup script made from a release archive | the angon_tooling release |
+| `gh release download`, else `curl` | `angon_install.sh` (the one-command installer) | the angon_tooling release |
 | TCP connect, DNS lookup | component `db`: is the database port open | your database (from your env) |
 | `curl` health probe | `make status` (component `ops`) | your local services |
 

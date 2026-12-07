@@ -17,3 +17,9 @@ scripts/run_evals.py export-ignore
 scripts/test_matrix.py export-ignore
 scripts/build_release.py export-ignore
 scripts/smoke_release.py export-ignore
+scripts/publish_*.py export-ignore
+scripts/publish_rules.txt export-ignore
+scripts/verify_public.py export-ignore
+scripts/recreate_releases.py export-ignore
+docs/features/publish.md export-ignore
+scripts/angon_install.sh export-ignore
