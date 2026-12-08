@@ -58,6 +58,12 @@ def communication_style(language):
             " lines.\n  A sentence names at most one or two identifiers; more becomes a snippet or a table.")
 
 
+WORK_MODE_TICKETS = (
+    "\n- **Work comes one ticket at a time** (`conventions.work_mode: tickets`): the user pastes a ticket, points to an"
+    " md file\n  or gives a ticket number that their own tracker MCP (Jira, Azure DevOps) reads; `/angon-new-task"
+    " <ticket>`\n  starts it. No roadmap or milestone planning unless the user asks for it.")
+
+
 def build_context(cfg, enabled):
     repos = cfg["repos"]
     conv = cfg.get("conventions", {})
@@ -73,6 +79,8 @@ def build_context(cfg, enabled):
         "commit_ticket": (" `{ticket}`: `external_ref` of `tasks.py show <id>`; none → ask the user for the number, "
                           "then `tasks.py update <id> --external-ref <n>`."
                           if "{ticket}" in conv.get("commit_format", "") else ""),
+        # task #0325: Mode B lines in the CLAUDE.md Tasks section; roadmap (the default) adds nothing
+        "work_mode_tasks": WORK_MODE_TICKETS if conv.get("work_mode") == "tickets" else "",
         "components": ", ".join(enabled),
         # (enabled, known) component names for sections; not a variable: the variable regex has no '#'
         "#sections": (frozenset(enabled), frozenset(overlay.available_components())),

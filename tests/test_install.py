@@ -29,7 +29,7 @@ def test_same_preset_gives_byte_identical_drafts(tmp_path):
     assert drafts[0] == drafts[1]
     assert json.loads(drafts[0]) == {
         "schema_version": 3, "project_name": "shop", "language": "English", "packages": ["recommended"],
-        "components": [], "conventions": {"git": "commit"}, "env": {"access": "forbidden"},
+        "components": [], "conventions": {"git": "commit", "work_mode": "roadmap"}, "env": {"access": "forbidden"},
         "repos": [{"name": n, "path": n, "tech": [], "stacks": []} for n in ("api", "web", "worker")]}
 
 

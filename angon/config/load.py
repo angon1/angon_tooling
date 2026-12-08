@@ -86,6 +86,9 @@ def load_config(project_dir, path=None, partial=False):
     if conv_git not in GIT_LEVELS:
         die(f"conventions.git must be one of {', '.join(GIT_LEVELS)} (the project's default git level; a repo's "
             f"own `git` overrides it), not {conv_git!r}")
+    work_mode = (cfg.get("conventions") or {}).get("work_mode", DEFAULT_WORK_MODE)
+    if work_mode not in WORK_MODES:
+        die(f"conventions.work_mode must be one of {', '.join(WORK_MODES)} (where work comes from), not {work_mode!r}")
     conv_base = (cfg.get("conventions") or {}).get("base_branch")
     if conv_base is not None and not (isinstance(conv_base, str) and conv_base):
         die("conventions.base_branch must be a non-empty branch name (absent: main)")
@@ -123,6 +126,7 @@ def load_config(project_dir, path=None, partial=False):
     models(cfg)
     contracts(cfg)
     claude_md_words_soft_limit(cfg)
+    hud_cost_warn_usd(cfg)
     return cfg
 
 
@@ -236,6 +240,14 @@ def claude_md_words_soft_limit(cfg):
         die(f"core.claude_md_words_soft_limit must be a positive integer (the soft word limit of CLAUDE.md; "
             f"default {DEFAULT_CLAUDE_MD_WORDS_SOFT_LIMIT}), not {value!r}")
     return value
+
+
+def hud_cost_warn_usd(cfg):
+    """hud.cost_warn_usd: the session cost (USD) at which the HUD shows it bold red; null or absent: no warn level."""
+    value = (cfg.get("hud") or {}).get("cost_warn_usd")
+    if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0):
+        die(f"hud.cost_warn_usd must be a positive number (USD; the HUD shows the session cost yellow from 70 % of it "
+            f"and bold red at or over it; null for none), not {value!r}")
 
 
 def models(cfg):
@@ -433,6 +445,8 @@ def databases(cfg):
 
 GIT_LEVELS = ("ask", "commit", "push")  # meaning: GIT_LEVEL_TEXT in angon/render/context.py ("Git rules")
 DEFAULT_GIT_LEVEL = "commit"
+WORK_MODES = ("roadmap", "tickets")  # conventions.work_mode (task #0325): tickets = Mode B lines in CLAUDE.md
+DEFAULT_WORK_MODE = "roadmap"
 DEFAULT_LANGUAGE = "English"
 
 

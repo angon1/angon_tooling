@@ -133,6 +133,26 @@ release download` or else its public URL; a checkout: a clone of its origin), th
 env files, then runs
 `claude` + `/angon-init`. No secrets are in the script.
 
+## Mode B: single tickets
+When your work comes from a tracker one ticket at a time instead of a roadmap, answer `tickets` to "Where does your
+work come from?" (install wizard or `/angon-init`), or set it in the config:
+```json
+"conventions": {"work_mode": "tickets", "commit_format": "JB-{ticket} {short description}"}
+```
+`tickets` makes `/angon-init` ask for `commit_format`: `{ticket}` is the ticket number only, the project key is part
+of the format (ADR 0024). The CLAUDE.md "Tasks" section then says that work comes per ticket and that there is no
+roadmap planning unless you ask for it. `roadmap` (the default, also when the key is absent) changes nothing.
+
+angon has no tracker integration of its own. To give a ticket number instead of its text, connect your own tracker
+MCP server (Jira, Azure DevOps) in Claude Code; without one the coordinator asks you to paste the description.
+
+Example flow:
+```
+/angon-new-task 3241        task 3241 (from your MCP, or you paste the ticket); several repos → children 3241-1, 3241-2
+  → plan → tests first → implement → commit "JB-3241 add the export endpoint" → PR → close
+```
+A ticket can also be pasted as text or given as an md file / folder (`--materials`).
+
 ## Monorepo
 Each service of a monorepo is a **part**: a plain `repos[]` entry whose `path` is a subdir of one git repo (ADR
 0026). There is no extra key; angon derives the git root from the nearest `.git`. Adopt and the install wizard
@@ -254,6 +274,9 @@ not there):
   The specialist reads the specs and reports the spec delta; the `openspec` component adds the full change flow.
 - `conventions.git: "ask" | "commit" | "push"` (default `commit`) — the project's git level, asked by the wizard;
   `repos[].git` overrides it for one repo.
+- `conventions.work_mode: "roadmap" | "tickets"` (default `roadmap`) — where work comes from, asked by the wizard;
+  `tickets` adds the per-ticket lines to CLAUDE.md and asks for `conventions.commit_format` (section "Mode B: single
+  tickets").
 - `conventions.stacked_tasks: true` (default `false`) — a task whose `done` dependency's branch is not merged yet
   starts from that branch without asking (stacked tasks, ADR 0029); with `false` the new-task skill asks per task.
 - `repos[].git: "ask" | "commit" | "push"` (default `conventions.git`) — how much git the agents do without asking:
@@ -267,6 +290,7 @@ not there):
 - `tasks: {"roadmap_html": true | false}` (default `true`) — whether `tasks.py build-map` writes `tasks/ROADMAP.html`; `false` stops writing it and leaves an existing file alone.
 - `core: {"claude_md_words_soft_limit": 3000}` (default `3000`) — a soft word limit for the rendered `CLAUDE.md` (lines starting with `@` not counted): above it, render prints one warning with the count and the three largest sections, so you can review what could move to path-scoped rules or skills (`angon_local/`). Never fails the render; a value that is not a positive integer stops render and `apply-config`.
 - `hud: {"max_tasks": 2}` (default `2`) — with the `hud` component: how many in-progress tasks the status line lists (lowest id first), then `+N more`; a large value lists all. Not a schema key: read from the config when the status line runs.
+- `hud: {"cost_warn_usd": null}` (default `null`) — with the `hud` component, when Claude Code sends no usage windows (API key, pay-per-token): the status line shows the session cost `$X.XX`, yellow from 70 % of this USD value and bold red at or over it; `null` keeps it dim.
 - `contracts: {"<id>": {"type", "provider", "source", "generate", "consumers": [{"repo", "copy", "codegen"}]}}` (optional, ADR 0013) — the registry of contract files: which file a provider repo exports (`source`, made by `generate`) and which consumer repos keep a byte copy (`copy`, types made by `codegen`). `type` is `openapi` (JSON) or `file` (any single file, compared by hash); the removed `narrative` type stops render and `apply-config` with the steps to migrate (ADR 0014); repos by name or alias; paths relative to the repo, no `..`; id `[a-z][a-z0-9-]{0,40}`. Render and `apply-config` list every invalid entry at once. Library: `angon/contracts/registry.py`.
 - `env: {"access": "forbidden" | "local" | "allowed"}` (default `forbidden`) and `repos[].env_access` (per-repo
   override) — what the env guard opens (ADR 0007): nothing (`forbidden`); only the repo's top-level gitignored

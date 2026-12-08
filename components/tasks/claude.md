@@ -12,4 +12,4 @@ need command names.
 - A decision that changes a repo's role or the project's scope: propose with it a config draft, apply-config and
   render{{#maps}} (and `/angon-update-project-map` if the flow changed){{/maps}}.
 - Task files, decisions, naming, commits and cleanup in detail: `.claude/rules/angon-tasks.md` (it loads when you
-  touch `tasks/`).
+  touch `tasks/`).{{work_mode_tasks}}

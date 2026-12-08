@@ -7,7 +7,8 @@ import pytest
 
 from angon import options
 from angon.config import wizard
-from angon.config.load import DEFAULT_ENV_ACCESS, DEFAULT_GIT_LEVEL, DEFAULT_LANGUAGE, ENV_ACCESS, GIT_LEVELS
+from angon.config.load import (DEFAULT_ENV_ACCESS, DEFAULT_GIT_LEVEL, DEFAULT_LANGUAGE, DEFAULT_WORK_MODE, ENV_ACCESS,
+    GIT_LEVELS, WORK_MODES)
 from conftest import TOOLING
 
 REAL = json.loads((TOOLING / "options.json").read_text())
@@ -63,6 +64,12 @@ def test_env_choices_and_default_equal_the_code():
     entry = options.entry(REAL, "env.access")
     assert tuple(options.values(entry)) == tuple(ENV_ACCESS)
     assert entry["default"] == DEFAULT_ENV_ACCESS
+
+
+def test_work_mode_choices_and_default_equal_the_code():
+    entry = options.entry(REAL, "conventions.work_mode")
+    assert tuple(options.values(entry)) == WORK_MODES and entry["default"] == DEFAULT_WORK_MODE == "roadmap"
+    assert "{ticket}" in options.entry(REAL, "conventions.commit_format")["question"]
 
 
 def test_language_default_equals_the_code():
@@ -125,13 +132,13 @@ def test_a_complete_config_misses_nothing():
 
 
 def test_the_playground_misses_only_env_access():
-    assert missing(PLAYGROUND) == ["env.access"]
+    assert missing(PLAYGROUND) == ["conventions.work_mode", "env.access"]  # asked along (task #0325)
 
 
 def test_missing_choices():
     cfg = copy.deepcopy(SHOP)
     del cfg["language"]
-    assert missing(cfg) == ["language"]
+    assert missing(cfg) == ["language", "conventions.work_mode"]
     assert missing({**SHOP, "packages": []}) == []  # an empty list is an answer
 
 
@@ -140,7 +147,7 @@ def test_conventions_git_is_answered_by_every_repo_git():
     assert "conventions" not in cfg and all("git" in r for r in cfg["repos"])
     assert missing(cfg) == []
     del cfg["repos"][0]["git"]
-    assert missing(cfg) == ["conventions.git"]
+    assert missing(cfg) == ["conventions.git", "conventions.work_mode"]
 
 
 def test_a_disabled_component_asks_nothing():
@@ -148,7 +155,7 @@ def test_a_disabled_component_asks_nothing():
     assert missing(SHOP) == []
     cfg = copy.deepcopy(PLAYGROUND)
     del cfg["databases"]
-    assert missing(cfg) == ["env.access", "databases"]
+    assert missing(cfg) == ["conventions.work_mode", "env.access", "databases"]
 
 
 def test_missing_facts_per_repo():
@@ -156,14 +163,14 @@ def test_missing_facts_per_repo():
     name = cfg["repos"][0]["name"]
     del cfg["repos"][0]["description"]
     cfg["repos"][1]["test_command"] = None  # null = no tests: answered
-    assert missing(cfg) == [f"repos[].description@{name}"]
+    assert missing(cfg) == ["conventions.work_mode", f"repos[].description@{name}"]
     item = options.missing(cfg, REAL, {"core"}, PACKAGES)[0]
     assert item["repo"] == name and item["why"] and item["ask"] == "init"
 
 
 def test_empty_facts_are_missing():
-    assert missing({**SHOP, "repos": [], "conventions": {"git": "push"}}) == ["repos"]
-    assert missing({**SHOP, "project_description": ""}) == ["project_description"]
+    assert missing({**SHOP, "repos": [], "conventions": {"git": "push", "work_mode": "roadmap"}}) == ["repos"]
+    assert missing({**SHOP, "project_description": ""}) == ["conventions.work_mode", "project_description"]
 
 
 def test_the_packages_item_carries_its_choices():
@@ -173,6 +180,14 @@ def test_the_packages_item_carries_its_choices():
     values = [c["value"] for c in item["choices"]]
     assert values == list(PACKAGES["presets"]) + list(PACKAGES["packages"])
     assert item["choices"][1]["label"] == PACKAGES["packages"][values[1]]["description"]
+
+
+def test_the_work_mode_alone_is_not_missing():
+    """Task #0325: a config complete before the question existed works as roadmap; with another gap it is asked."""
+    assert "work_mode" not in json.dumps(SHOP) and missing(SHOP) == []
+    tickets = {**SHOP, "conventions": {"work_mode": "tickets"}}
+    assert missing(tickets) == ["conventions.commit_format"]
+    assert missing({**SHOP, "conventions": {"work_mode": "tickets", "commit_format": "JB-{ticket} {short description}"}}) == []
 
 
 def test_get_reads_dotted_keys():

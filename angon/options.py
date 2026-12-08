@@ -100,7 +100,8 @@ def missing(raw, data, enabled, packages_data):
     """The asked entries (`wizard`, `init`) of the enabled components that the raw config (the JSON as written, not
     the loaded dict) still lacks, in options.json order. A choice counts as answered when present; a fact when present
     and not empty (null is an answer). `repos[].x`: one item per repo, with `"repo": name`. The packages item carries
-    its choices expanded from packages.json (presets first)."""
+    its choices expanded from packages.json (presets first). `conventions.work_mode` is asked only together with another
+    item, and `conventions.commit_format` only with work_mode `tickets`."""
     repos = raw.get("repos") or []
     out = []
     for e in data["options"]:
@@ -117,6 +118,10 @@ def missing(raw, data, enabled, packages_data):
         value = get(raw, e["key"])
         if e["key"] == "conventions.git" and repos and all("git" in r for r in repos):
             continue  # every repo has its own level: no project default is needed
+        if e["key"] == "conventions.commit_format" and get(raw, "conventions.work_mode") != "tickets":
+            continue  # only tickets asks for it (task #0325); otherwise the default format is the answer
         if value is MISSING or (e["ask"] == "init" and value in EMPTY):
             out.append(item)
+    if all(i["key"] == "conventions.work_mode" for i in out):
+        return []  # a config complete before the question existed (task #0325) works as roadmap: not re-asked
     return out

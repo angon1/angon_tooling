@@ -108,7 +108,7 @@ def test_config_lacks_keys_this_version_asks_for(healthy):
     path.write_text(json.dumps(cfg))
     proc = doctor(healthy)
     assert proc.returncode == 1 and proc.stdout.startswith("angon doctor: 2 problem(s)"), proc.stdout
-    assert "- the config lacks keys this angon version asks for: language\n" in proc.stdout
+    assert "- the config lacks keys this angon version asks for: language, conventions.work_mode\n" in proc.stdout
     assert "`/angon-init` (or `python3 angon_tooling/scripts/angon.py init-step`)" in proc.stdout
     stale_fix = proc.stdout.split("the instance is stale")[1]
     assert "answer the missing config keys first" in stale_fix and "restart the Claude Code session" in stale_fix

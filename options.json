@@ -31,6 +31,18 @@
       "default": "commit"
     },
     {
+      "key": "conventions.work_mode",
+      "component": "tasks",
+      "ask": "wizard",
+      "question": "Where does your work come from?",
+      "why": "Roadmap: Claude plans milestones and tasks with you. Tickets: you bring one ticket at a time (pasted, an md file, or a number your own Jira/ADO MCP reads) and Claude works it as a task.",
+      "choices": [
+        {"value": "roadmap", "label": "roadmap planning: milestones broken into tasks"},
+        {"value": "tickets", "label": "single tickets: paste one, an md file, or a ticket number via your tracker MCP"}
+      ],
+      "default": "roadmap"
+    },
+    {
       "key": "env.access",
       "component": "env",
       "ask": "wizard",
@@ -86,6 +98,13 @@
       "why": "The command that says green: commits, PR checks and task close run it (null = the repo has no tests)."
     },
     {
+      "key": "conventions.commit_format",
+      "component": "tasks",
+      "ask": "init",
+      "question": "Commit subject format with your ticket key, e.g. 'JB-{ticket} {short description}' ({ticket}: the number only)",
+      "why": "Asked only with work_mode tickets (else the default '[{task_id}] {short description}'): commits name the ticket, and the commit-msg hook checks the subject on task branches."
+    },
+    {
       "key": "databases",
       "component": "db",
       "ask": "init",
@@ -95,7 +114,6 @@
     {"key": "conventions.base_branch", "component": "core", "ask": "advanced"},
     {"key": "conventions.task_types", "component": "tasks", "ask": "advanced"},
     {"key": "conventions.stacked_tasks", "component": "tasks", "ask": "advanced"},
-    {"key": "conventions.commit_format", "component": "git-guard", "ask": "advanced"},
     {"key": "system_env", "component": "env", "ask": "advanced"},
     {"key": "layout.home", "component": "core", "ask": "advanced"},
     {"key": "layout.dirs", "component": "core", "ask": "advanced"},
@@ -105,6 +123,7 @@
     {"key": "models", "component": "core", "ask": "advanced"},
     {"key": "handoff.warn_at_tokens", "component": "handoff", "ask": "advanced"},
     {"key": "hud.max_tasks", "component": "hud", "ask": "advanced"},
+    {"key": "hud.cost_warn_usd", "component": "hud", "ask": "advanced"},
     {"key": "tasks.roadmap_html", "component": "tasks", "ask": "advanced"},
     {"key": "tmp_guard.allow", "component": "tmp-guard", "ask": "advanced"},
     {"key": "git_guard.hide_attribution", "component": "git-guard", "ask": "advanced"},

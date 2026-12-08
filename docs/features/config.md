@@ -124,11 +124,11 @@ Refs: ADR 0010, ADR 0021 · tasks #0130, #0137
 
 ### Requirement: The install wizard writes the config draft
 `install.sh` SHALL run `angon.py wizard`, which asks the language, how to configure (defaults, here or with
-Claude), the packages, the git level and the env access, and writes `notes/angon.config.draft.json` with the answered and
+Claude), the packages, the git level, the work mode (with the `tasks` component) and the env access, and writes `notes/angon.config.draft.json` with the answered and
 pre-filled keys only (`project_name`, the discovered repos with name, path, tech, stacks and spec), in a fixed key
 order. It SHALL never write `.claude/angon.config.json`. Every precondition SHALL be checked before the first
 question.
-Refs: ADR 0023 · task #0148 · task #0155
+Refs: ADR 0023 · task #0148 · task #0155 · task #0325
 
 #### Scenario: same preset, same draft
 - **GIVEN** the fixture built twice under the same dir name
@@ -139,7 +139,7 @@ Refs: ADR 0023 · task #0148 · task #0155
 - **GIVEN** no repos
 - **WHEN** the wizard runs with `--preset recommended`
 - **THEN** the draft is schema 3 with `project_name`, language `English`, packages `["recommended"]`, components
-  `[]`, `conventions.git` `commit`, `env.access` `forbidden` and repos `[]`
+  `[]`, `conventions.git` `commit`, `conventions.work_mode` `roadmap`, `env.access` `forbidden` and repos `[]`
 
 #### Scenario: config exists
 - **GIVEN** `.claude/angon.config.json`
@@ -181,6 +181,12 @@ Refs: ADR 0023 · task #0148 · task #0155
 - **THEN** the summary names the git hooks and the commit format they check on task branches
 - **GIVEN** the `guards` package removed
 - **THEN** the git question and the summary say the git rules are CLAUDE.md rules only (nothing enforces them)
+
+#### Scenario: work mode
+- **GIVEN** the `tasks` component on
+- **WHEN** the user configures here
+- **THEN** "Where does your work come from?" (`roadmap` default, `tickets`) follows the git question and the answer
+  is written to `conventions.work_mode`; without `tasks` it is not asked and not written
 
 #### Scenario: env local with a Vite or Next.js repo
 - **GIVEN** a repo whose tech has `vite` or `next`
@@ -298,8 +304,10 @@ Refs: ADR 0023 · task #0148
 (`start`, `adopt`, `init`, `complete`) and the `wizard` and `init` keys of `options.json` still missing, only for
 enabled components. A choice counts as answered when present, a fact when present and not empty (`null` is an
 answer). It SHALL seed the draft from an incomplete config as written, or with the skeleton when nothing exists, and
-write nothing when the mode is `complete`.
-Refs: ADR 0023 · task #0149
+write nothing when the mode is `complete`. `conventions.work_mode` SHALL be missing only together with another
+item (a config complete before the question existed works as `roadmap`), and `conventions.commit_format` only with
+work mode `tickets`.
+Refs: ADR 0023 · task #0149 · task #0325
 
 #### Scenario: complete config
 - **GIVEN** the shop fixture config and no draft
@@ -319,6 +327,17 @@ Refs: ADR 0023 · task #0149
 #### Scenario: git level per repo
 - **GIVEN** no `conventions.git` and every repo with `git`
 - **THEN** `conventions.git` is not missing
+
+#### Scenario: config from before the work mode question
+- **GIVEN** a complete config without `conventions.work_mode`
+- **WHEN** init-step runs
+- **THEN** the mode is `complete`; with another key missing, `conventions.work_mode` is listed too
+
+#### Scenario: tickets asks for the commit format
+- **GIVEN** `conventions.work_mode` `tickets` and no `conventions.commit_format`
+- **WHEN** init-step runs
+- **THEN** `missing` holds `conventions.commit_format` (`ask: init`, a question with a `{ticket}` example); with
+  `roadmap` it is not missing
 
 #### Scenario: modes
 - **GIVEN** nothing, or only empty repos → `start`; a description file in `notes/` → `init`; repos with code and

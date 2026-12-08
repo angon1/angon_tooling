@@ -6,6 +6,19 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 
 ## [Unreleased]
 
+## [0.14.4] - 2026-12-08
+Patch release of the 0.14 line: work mode question in init (Mode B setup), HUD session cost without usage limits.
+
+### Added
+- HUD session cost: without usage windows (no `rate_limits`: API key, pay-per-token) the model/context line ends with
+  the session cost `$1.23` from `cost.total_cost_usd`; optional config key `hud.cost_warn_usd` (positive number, default
+  null) colours it yellow from 70 % and bold red at or over it. claude.ai plans keep `5h`/`7d` (task #0326).
+- Work mode question: the install wizard (after the git level) and `/angon-init` ask where work comes from,
+  `conventions.work_mode` `roadmap` (default) or `tickets`. `tickets` asks for `conventions.commit_format` with a
+  `{ticket}` example, adds the per-ticket lines to the CLAUDE.md "Tasks" section (paste, md file or a ticket number
+  via your own tracker MCP; `/angon-new-task <ticket>`) and changes the "Next" line of the init report. A config
+  without the key works as `roadmap` and is not asked again; README section "Mode B: single tickets" (task #0325).
+
 ## [0.14.3] - 2026-12-07
 Patch release of the 0.14 line: the one-command installer.
 

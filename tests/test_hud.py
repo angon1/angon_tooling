@@ -437,6 +437,76 @@ def test_render_no_color_text_unchanged(proj):
         "0001 · Login · next: write the thing", "Opus · ctx 34%", "src feature/0001-t", "#4 - https://h/4 - t - mergeable"]
 
 
+# ---- session cost without rate_limits (task #0326)
+
+API_KEY_STDIN = {"session_id": "s1", "model": {"display_name": "Opus"}, "context_window": {"used_percentage": 34},
+                 "cost": {"total_cost_usd": 1.2345, "total_duration_ms": 60000}}
+
+
+@pytest.mark.parametrize("cost, warn, expected", [
+    (1.2345, None, "\033[2m$1.23\033[0m"),
+    (0.6, 1, "\033[2m$0.60\033[0m"),
+    (0.7, 1, "\033[33m$0.70\033[0m"),
+    (1, 1, "\033[1;31m$1.00\033[0m"),
+    (2.5, 1, "\033[1;31m$2.50\033[0m"),
+])
+def test_cost_text_levels(cost, warn, expected):
+    assert hud.cost_text({"cost": {"total_cost_usd": cost}}, warn) == expected
+
+
+@pytest.mark.parametrize("data", [{}, {"cost": None}, {"cost": 3}, {"cost": {}}, {"cost": {"total_cost_usd": None}},
+                                  {"cost": {"total_cost_usd": "1.2"}}, {"cost": {"total_cost_usd": True}}])
+def test_cost_text_nothing_without_a_number(data):
+    assert hud.cost_text(data, 5) == ""
+
+
+def test_cost_text_no_color():
+    assert hud.cost_text({"cost": {"total_cost_usd": 12}}, 1, color=False) == "$12.00"
+
+
+def test_cost_warn_usd_config(tmp_path):
+    cfg = tmp_path / ".claude/angon.config.json"
+    cfg.parent.mkdir()
+    assert hud.cost_warn_usd(tmp_path) is None
+    for value, expected in [(5, 5), (2.5, 2.5), (None, None), (0, None), (-1, None), ("3", None), (True, None)]:
+        cfg.write_text(json.dumps({"hud": {"cost_warn_usd": value}}))
+        assert hud.cost_warn_usd(tmp_path) == expected
+
+
+def test_render_shows_cost_without_rate_limits(proj):
+    assert hud.render(API_KEY_STDIN, proj, 100, color=False)[0] == "Opus · ctx 34% · $1.23"
+
+
+def test_render_cost_warn_from_config(proj):
+    (proj / ".claude/angon.config.json").write_text(json.dumps({"repos": [], "hud": {"cost_warn_usd": 1}}))
+    assert hud.render(API_KEY_STDIN, proj, 100)[0].endswith("\033[2m · \033[0m\033[1;31m$1.23\033[0m")
+
+
+def test_render_rate_limits_win_over_cost(proj):
+    reset = time.time() + 3600
+    data = {**API_KEY_STDIN, "rate_limits": {"five_hour": {"used_percentage": 72, "resets_at": reset},
+                                             "seven_day": {"used_percentage": 31, "resets_at": reset + 86400}}}
+    line = hud.render(data, proj, 100, color=False)[0]
+    assert line == f"Opus · ctx 34% · 5h 72% ↻{time.strftime('%H:%M', time.localtime(reset))} · 7d 31%"
+
+
+def test_render_without_cost_and_rate_limits_unchanged(proj):
+    assert hud.render(STDIN, proj, 100, color=False)[0] == "Opus · ctx 34%"
+
+
+@pytest.mark.parametrize("value", [0, -1, "5", True])
+def test_cost_warn_usd_must_be_a_positive_number(project, value):
+    project.config(hud={"cost_warn_usd": value})
+    proc = project.angon("render", check=False)
+    assert proc.returncode == 1 and "hud.cost_warn_usd must be a positive number" in proc.stderr
+
+
+@pytest.mark.parametrize("value", [None, 5, 2.5])
+def test_cost_warn_usd_accepts_null_and_numbers(project, value):
+    project.config(hud={"cost_warn_usd": value})
+    assert project.angon("render", check=False).returncode == 0
+
+
 # ---- contract drift (ADR 0013 section 5, task #0086)
 
 @pytest.fixture

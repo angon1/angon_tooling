@@ -82,9 +82,32 @@ Refs: ADR 0012 · task #0068 · task #0124
 - **THEN** the model line reads `Opus · ctx 34% · 5h 72% ↻<local HH:MM> · 7d 31%`
 
 #### Scenario: no rate limits
-- **GIVEN** stdin without `rate_limits`
+- **GIVEN** stdin without `rate_limits` and without `cost`
 - **WHEN** the status line runs
 - **THEN** the model line reads `Opus · ctx 34%` and nothing about usage
+
+### Requirement: Session cost without usage windows
+When the usage line has no window (no usable `rate_limits`: API key, pay-per-token), the HUD SHALL append the session
+cost `cost.total_cost_usd` of the statusLine input to the model/context line as `$1.23` (2 decimals), dim; with config
+`hud.cost_warn_usd` (positive number, default null) yellow from 70 % of it and bold red at or over it. With usage
+windows it SHALL show no cost; without a numeric cost it SHALL show nothing. A `hud.cost_warn_usd` that is not null or a
+positive number SHALL stop render and `apply-config`. The usage guard is unchanged (silent without `rate_limits`).
+Refs: ADR 0012 · task #0326
+
+#### Scenario: API-key session
+- **GIVEN** stdin with `cost.total_cost_usd` 1.2345 and no `rate_limits`
+- **WHEN** the status line runs
+- **THEN** the model line reads `Opus · ctx 34% · $1.23`
+
+#### Scenario: warn level
+- **GIVEN** `hud.cost_warn_usd` 1 and a session cost of 0.70, then 1.00
+- **WHEN** the status line runs
+- **THEN** the cost is yellow, then bold red
+
+#### Scenario: claude.ai plan
+- **GIVEN** stdin with `cost` and `rate_limits` windows
+- **WHEN** the status line runs
+- **THEN** the model line shows `5h`/`7d` and no cost
 
 ### Requirement: Contract drift line
 With a `contracts` registry, the HUD SHALL print, after the model line, one line

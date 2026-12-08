@@ -25,7 +25,7 @@ def written(project):
 
 def greenfield(root, **over):
     return {"schema_version": 3, "project_name": root.name, "language": "English", "packages": ["recommended"],
-            "components": [], "conventions": {"git": "commit"}, "env": {"access": "forbidden"}, "repos": [], **over}
+            "components": [], "conventions": {"git": "commit", "work_mode": "roadmap"}, "env": {"access": "forbidden"}, "repos": [], **over}
 
 
 class Tty(io.StringIO):
@@ -43,7 +43,7 @@ def test_enter_everywhere_without_repos_writes_the_greenfield_draft(project):
 
 def test_a_detected_database_adds_the_databases_package(project):
     git_repo(project.root / "svc", {"alembic.ini": "", "pyproject.toml": "[project]\n"})
-    draft, out = drive(project.root, ["", "2", "", "", "", ""])
+    draft, out = drive(project.root, ["", "2", "", "", "", "", ""])
     assert draft["packages"] == ["recommended", "databases"]
     assert "(detected: svc/alembic.ini)" in out and "Found 1 repo: svc (python, alembic)" in out
 
@@ -53,20 +53,33 @@ def test_a_detected_database_adds_the_databases_package(project):
     ("-services", ["tasks", "guards", "specialists", "maps", "docs", "environment", "adaptation"]),
 ])
 def test_plus_and_minus_change_the_packages(project, change, packages):
-    draft, _ = drive(project.root, ["", "2", change, "", "", "", ""])
+    draft, _ = drive(project.root, ["", "2", change, "", "", "", "", ""])
     assert draft["packages"] == packages
 
 
 def test_removing_a_needed_package_is_refused(project):
-    draft, out = drive(project.root, ["", "2", "-tasks", "", "", "", ""])
+    draft, out = drive(project.root, ["", "2", "-tasks", "", "", "", "", ""])
     assert "tasks is still needed by: guards, services, adaptation (their components require it)" in out
     assert draft["packages"] == ["recommended"]
-    draft, out = drive(project.root, ["n", "", "2", "-environment", "", "", "", ""])
+    draft, out = drive(project.root, ["n", "", "2", "-environment", "", "", "", "", ""])
     assert "environment is still needed by: services" in out and draft["packages"] == ["recommended"]
 
 
+def test_the_work_mode_is_asked_after_the_git_level(project):
+    """Task #0325: roadmap planning or single tickets, right after the git question; tickets is written as answered."""
+    draft, out = drive(project.root, ["", "2", "", "", "tickets", "", ""])
+    assert draft["conventions"] == {"git": "commit", "work_mode": "tickets"}
+    assert out.index("How much git may") < out.index("Where does your work come from?") < out.index(".env files")
+    assert "tickets" in out and "roadmap" in out
+
+
+def test_without_tasks_the_work_mode_is_not_asked(project):
+    draft, out = drive(project.root, ["", "2", "-guards -services -adaptation -tasks", "", "", "", ""])
+    assert draft["conventions"] == {"git": "commit"} and "Where does your work come from?" not in out
+
+
 def test_without_environment_the_env_question_is_not_asked(project):
-    draft, out = drive(project.root, ["", "2", "-environment -services", "", "", ""])
+    draft, out = drive(project.root, ["", "2", "-environment -services", "", "", "", ""])
     assert draft["packages"] == ["tasks", "guards", "specialists", "maps", "docs", "adaptation"] and "env" not in draft
     assert ".env files" not in out
 
@@ -78,9 +91,9 @@ def test_adding_a_package_without_what_it_needs_is_refused(project):
 
 
 def test_bad_answers_are_asked_again(project):
-    draft, out = drive(project.root, ["", "2", "+foo", "", "7", "push", "", ""])
+    draft, out = drive(project.root, ["", "2", "+foo", "", "7", "push", "", "", ""])
     assert "unknown: +foo" in out and "answer 1-3 or one of ask, commit, push" in out
-    assert draft["conventions"] == {"git": "push"}
+    assert draft["conventions"] == {"git": "push", "work_mode": "roadmap"}
 
 
 def test_configure_with_claude_writes_only_language_and_facts(project):
@@ -90,7 +103,7 @@ def test_configure_with_claude_writes_only_language_and_facts(project):
 
 
 def test_declining_writes_nothing(project):
-    draft, out = drive(project.root, ["", "2", "", "", "", "n"])
+    draft, out = drive(project.root, ["", "2", "", "", "", "", "n"])
     assert draft is None and "nothing written" in out and not project.exists(DRAFT)
 
 
@@ -107,8 +120,8 @@ def test_reconfigure_starts_from_the_config(project):
     repos = [dict(r, git="push") for r in TWO_REPOS]
     cfg = project.config(language="Polish", packages=["recommended", "statusline"], components=[],
                          models={"specialists": "opus"}, env={"access": "local"}, repos=repos)
-    draft, out = drive(project.root, [""] * 5, reconfigure=True)
-    expected = {**cfg, "conventions": {"git": "push"}, "repos": [dict(r) for r in TWO_REPOS]}
+    draft, out = drive(project.root, [""] * 6, reconfigure=True)
+    expected = {**cfg, "conventions": {"git": "push", "work_mode": "roadmap"}, "repos": [dict(r) for r in TWO_REPOS]}
     assert draft == written(project) == expected
     assert "Found" not in out and "How do you want to configure" not in out
     assert "  3) push    commit, push the task branch and open the PR   (default)" in out  # the current level
@@ -117,14 +130,14 @@ def test_reconfigure_starts_from_the_config(project):
 def test_reconfigure_keeps_a_repo_level_that_differs(project):
     repos = [dict(TWO_REPOS[0], git="ask"), dict(TWO_REPOS[1])]
     project.config(packages=["recommended"], components=[], repos=repos)
-    draft, out = drive(project.root, ["", "", "3", "", ""], reconfigure=True)
-    assert draft["conventions"] == {"git": "push"} and draft["repos"] == repos
+    draft, out = drive(project.root, ["", "", "3", "", "", ""], reconfigure=True)
+    assert draft["conventions"] == {"git": "push", "work_mode": "roadmap"} and draft["repos"] == repos
     assert "(own level: svc-api)" in out
 
 
 def test_repo_copy_keeps_only_the_facts(project):
     git_repo(project.root / "svc", {"package.json": '{"dependencies": {"react": "19"}}', "openspec/specs/a/x": ""})
-    draft, out = drive(project.root, ["", "2", "", "", "", ""])
+    draft, out = drive(project.root, ["", "2", "", "", "", "", ""])
     (repo,) = draft["repos"]
     assert repo == {"name": "svc", "path": "svc", "tech": ["node", "react"], "stacks": repo["stacks"],
                     "spec": "openspec"}
@@ -182,18 +195,18 @@ def test_cmd_wizard_reconfigure_needs_a_config_or_a_draft(project, capsys):
 def test_reconfigure_before_init_starts_from_the_draft(project, monkeypatch):
     """B4: installed, config not applied yet: --reconfigure pre-fills from the draft, no reuse question."""
     git_repo(project.root / "svc", {"main.py": ""})
-    drive(project.root, ["Polski", "2", "+statusline", "", "push", "local", ""])
+    drive(project.root, ["Polski", "2", "+statusline", "", "push", "", "local", ""])
     before = written(project)
-    draft, out = drive(project.root, [""] * 5, reconfigure=True)
+    draft, out = drive(project.root, [""] * 6, reconfigure=True)
     assert draft == written(project) == before and "reuse it" not in out and "Found" not in out
-    monkeypatch.setattr("sys.stdin", Tty("\n\nask\n\n\n"))
+    monkeypatch.setattr("sys.stdin", Tty("\n\nask\n\n\n\n"))
     wizard.cmd_wizard(args(project.root, reconfigure=True))
-    assert written(project) == {**before, "conventions": {"git": "ask"}}
+    assert written(project) == {**before, "conventions": {"git": "ask", "work_mode": "roadmap"}}
 
 
 def test_reconfigure_from_a_skeleton_draft_offers_the_default_packages(project):
     drive(project.root, ["Polish", "3"])
-    draft, _ = drive(project.root, [""] * 5, reconfigure=True)
+    draft, _ = drive(project.root, [""] * 6, reconfigure=True)
     assert draft["language"] == "Polish" and draft["packages"] == ["recommended"]
 
 
@@ -211,17 +224,17 @@ def test_ctrl_c_and_ctrl_d_abort_without_a_traceback(project, monkeypatch, capsy
 
 
 def test_cmd_wizard_declined_exits_1(project, monkeypatch):
-    monkeypatch.setattr("sys.stdin", Tty("\n2\n\n\n\nn\n"))
+    monkeypatch.setattr("sys.stdin", Tty("\n2\n\n\n\n\nn\n"))
     with pytest.raises(SystemExit) as exc:
         wizard.cmd_wizard(args(project.root))
     assert exc.value.code == 1 and not project.exists(DRAFT)
 
 
 def test_interactive_run_through_stdin(project, monkeypatch, capsys):
-    monkeypatch.setattr("sys.stdin", Tty("Polish\n2\n+statusline\n\npush\nlocal\ny\n"))
+    monkeypatch.setattr("sys.stdin", Tty("Polish\n2\n+statusline\n\npush\ntickets\nlocal\ny\n"))
     assert cli.main(["--project-dir", str(project.root), "wizard"]) == 0
     assert written(project) == greenfield(project.root, language="Polish", packages=["recommended", "statusline"],
-                                          conventions={"git": "push"}, env={"access": "local"})
+                                          conventions={"git": "push", "work_mode": "tickets"}, env={"access": "local"})
     assert "Write this config? [Y/n]" in capsys.readouterr().out
 
 
@@ -234,7 +247,7 @@ def test_the_preset_draft_passes_apply_config(project):
 def test_without_guards_nothing_claims_enforcement(project):
     """Task #0154 B5: with the guards package off, the git question and the summary make no enforcement claims."""
     git_repo(project.root / "svc", {"main.py": ""})
-    draft, out = drive(project.root, ["", "2", "-guards", "", "", "", ""])
+    draft, out = drive(project.root, ["", "2", "-guards", "", "", "", "", ""])
     assert "guards" not in draft["packages"] and "recommended" not in draft["packages"]
     assert "enforce it" not in out and "git hooks" not in out
     assert "nothing enforces them (guards package off)" in out
@@ -243,14 +256,14 @@ def test_without_guards_nothing_claims_enforcement(project):
 
 
 def test_with_guards_the_git_question_names_the_permission_rules(project):
-    _, out = drive(project.root, ["", "2", "", "", "", ""])
+    _, out = drive(project.root, ["", "2", "", "", "", "", ""])
     assert "Claude Code permission rules enforce it" in out and "nothing enforces" not in out
 
 
 def test_reconfigure_drops_the_stale_repo_facts_line(project):
     """B10: the repos of an existing config already have descriptions and test commands."""
     project.config(packages=["recommended"], components=[], repos=TWO_REPOS)
-    _, out = drive(project.root, [""] * 5, reconfigure=True)
+    _, out = drive(project.root, [""] * 6, reconfigure=True)
     assert "Repos:          svc-api, svc-web\n" in out + "\n" and "descriptions and test commands" not in out
     _, out = drive(project.root, ["n"] + [""] * 6)
     assert "descriptions and test commands: /angon-init" not in out  # greenfield: no repos at all
@@ -266,7 +279,7 @@ def test_env_local_with_a_vite_or_next_repo_warns(project, deps, name):
     """B6: such a repo keeps real local secrets in .env.local; the warning names it."""
     git_repo(project.root / "web", {"package.json": deps})
     git_repo(project.root / "api", {"main.py": ""})
-    draft, out = drive(project.root, ["", "2", "", "", "local", ""])
+    draft, out = drive(project.root, ["", "2", "", "", "", "local", ""])
     assert draft["env"] == {"access": "local"}
     assert f"warning: web uses {name}" in out and "api uses" not in out
     assert "repos[].env_access" in out
@@ -287,17 +300,17 @@ def test_q0_defaults_writes_the_recommended_preset_with_the_asked_language(proje
 
 
 def test_numbers_toggle_packages(project):
-    draft, out = drive(project.root, ["", "2", "9,7", "", "", "", ""])
+    draft, out = drive(project.root, ["", "2", "9,7", "", "", "", "", ""])
     assert draft["packages"] == ["tasks", "guards", "specialists", "maps", "docs", "environment", "statusline",
                                  "adaptation"]
     assert "   1 [x] tasks" in out and "   9 [ ] statusline" in out and "   9 [x] statusline" in out
-    draft, out = drive(project.root, ["n", "", "2", "1 +statusline", "", "", "", ""])
+    draft, out = drive(project.root, ["n", "", "2", "1 +statusline", "", "", "", "", ""])
     assert "tasks is still needed by: guards, services, statusline, adaptation" in out
     assert draft["packages"] == ["recommended", "statusline"]
 
 
 def test_the_list_names_what_keeps_a_package(project):
-    _, out = drive(project.root, ["", "2", "", "", "", ""])
+    _, out = drive(project.root, ["", "2", "", "", "", "", ""])
     assert "(needed by: guards, services, adaptation)" in out and "(needed by: services)" in out
 
 
@@ -333,19 +346,20 @@ class FakeUI:
 
 
 def test_the_picker_answers_choices_and_packages(project):
-    ui = FakeUI(["here", "push"], {"tasks", "statusline"})
+    ui = FakeUI(["here", "push", "tickets"], {"tasks", "statusline"})
     out = []
     draft = wizard.run_wizard(project.root, iter(["", ""]).__next__, out.append, ui=ui)
-    assert draft["packages"] == ["tasks", "statusline"] and draft["conventions"] == {"git": "push"}
+    assert draft["packages"] == ["tasks", "statusline"]
+    assert draft["conventions"] == {"git": "push", "work_mode": "tickets"}
     assert "env" not in draft  # no environment package: no env question
     assert ui.seen[0][1].startswith("defaults") and ui.seen[1][0] == "Which packages?"
     assert "How do you want to configure angon? here" in out and "Which packages? tasks, statusline" in out
 
 
 def test_a_failed_picker_falls_back_to_the_text_question(project):
-    ui = FakeUI(["here", None, None], None)
-    draft, out = drive(project.root, ["", "", "push", "", ""], ui=ui)
-    assert draft["conventions"] == {"git": "push"} and "   1 [x] tasks" in out
+    ui = FakeUI(["here", None, None, None], None)
+    draft, out = drive(project.root, ["", "", "push", "", "", ""], ui=ui)
+    assert draft["conventions"] == {"git": "push", "work_mode": "roadmap"} and "   1 [x] tasks" in out
 
 
 @pytest.mark.parametrize("term, tty", [("dumb", True), ("", True), ("xterm", False)])

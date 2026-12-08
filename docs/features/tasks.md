@@ -1240,6 +1240,30 @@ Refs: task #0158
 - **WHEN** the user starts a task from ticket 3241
 - **THEN** the skill asks the user to paste the description and creates the task with `--ticket 3241`
 
+### Requirement: Work mode tickets puts Mode B in CLAUDE.md
+With `conventions.work_mode: tickets` render SHALL add to the CLAUDE.md "Tasks" section that work comes one ticket at
+a time (pasted, an md file, or a ticket number the user's own tracker MCP reads), started with
+`/angon-new-task <ticket>`, and that there is no roadmap planning unless the user asks. With `roadmap` or no key
+CLAUDE.md SHALL be byte-identical to a render without the key. The angon-init report SHALL name the next step of the
+mode (`/angon-plan-tasks` for roadmap; a ticket, `/angon-new-task <ticket>` and the tracker MCP for tickets). angon
+ships no tracker integration.
+Refs: ADR 0024 · task #0325
+
+#### Scenario: tickets
+- **GIVEN** `"conventions": {"work_mode": "tickets"}`
+- **WHEN** `angon.py render` runs
+- **THEN** the CLAUDE.md Tasks section has the per-ticket line with `/angon-new-task <ticket>` and the tracker MCP
+
+#### Scenario: roadmap
+- **GIVEN** `"conventions": {"work_mode": "roadmap"}`
+- **WHEN** `angon.py render` runs
+- **THEN** CLAUDE.md equals the render without `work_mode`
+
+#### Scenario: invalid value
+- **GIVEN** `"conventions": {"work_mode": "kanban"}`
+- **WHEN** `angon.py render` runs
+- **THEN** it exits 1 with `conventions.work_mode must be one of roadmap, tickets`
+
 ### Requirement: An empty queue says the backlog is done
 `tasks.py next` SHALL add `"message": "backlog done, waiting for new tasks"` when nothing is ready, waiting, to plan
 (`needs_planning`) or to replan and no work task is `in_progress` or `blocked`; ideas do not count. With no task at

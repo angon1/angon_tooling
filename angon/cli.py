@@ -2,7 +2,7 @@
 
 Subcommands:
   bootstrap   install only the init-phase skills (angon-init/start/adopt) into <project_dir>/.claude
-  wizard      ask the few install choices (language, packages, git level, env access) and write the config draft
+  wizard      ask the install choices (language, packages, git level, work mode, env access) and write the config draft
               notes/angon.config.draft.json (run by install.sh; --preset answers them without a terminal)
   init-step   print JSON: the init mode and the config keys still missing; seeds notes/angon.config.draft.json
               (used by angon-init)

@@ -50,12 +50,34 @@ def test_a_complete_config_asks_nothing(project):
 def test_an_incomplete_config_seeds_the_draft_as_written(project):
     cfg = project.config(packages=["recommended"], components=[], repos=[dict(r) for r in TWO_REPOS])
     step = init_step(project.root)
-    assert step["config"] == DRAFT and step["mode"] == "init" and keys(step) == ["conventions.git", "env.access"]
-    env = step["missing"][1]
+    assert step["config"] == DRAFT and step["mode"] == "init" and keys(step) == ["conventions.git", "conventions.work_mode",
+                                                                                  "env.access"]
+    env = step["missing"][2]
     assert env["question"] and env["why"] and env["default"] == "forbidden" and options.values(env)[0] == "forbidden"
     assert project.read(DRAFT) == json.dumps(cfg, indent=2) + "\n"  # no repos[].git filled in
     (project.root / ".claude/angon.config.json").unlink()
     assert init_step(project.root)["config"] == DRAFT and project.read(DRAFT) == json.dumps(cfg, indent=2) + "\n"
+
+
+def test_a_config_without_the_work_mode_stays_complete(project):
+    """Task #0325: a config written before the question existed works as `roadmap` and is not re-asked."""
+    project.config(packages=["recommended"], components=[], repos=[dict(r) for r in TWO_REPOS],
+                   conventions={"git": "push"}, env={"access": "forbidden"})
+    assert init_step(project.root) == {"config": ".claude/angon.config.json", "mode": "complete", "missing": []}
+
+
+def test_tickets_asks_for_the_commit_format(project):
+    cfg = project.config(packages=["recommended"], components=[], repos=[dict(r) for r in TWO_REPOS],
+                         conventions={"git": "push", "work_mode": "tickets"}, env={"access": "forbidden"})
+    step = init_step(project.root)
+    assert step["mode"] == "init" and keys(step) == ["conventions.commit_format"]
+    item = step["missing"][0]
+    assert item["ask"] == "init" and "{ticket}" in item["question"] and item["why"]
+    cfg["conventions"]["commit_format"] = "JB-{ticket} {short description}"
+    write(project, DRAFT, cfg)
+    assert init_step(project.root)["mode"] == "complete"
+    write(project, DRAFT, {**cfg, "conventions": {"git": "push", "work_mode": "roadmap"}})
+    assert init_step(project.root)["mode"] == "complete"  # roadmap: the commit format stays an advanced knob
 
 
 def test_the_draft_wins_over_the_config(project):

@@ -8,6 +8,8 @@ Labels, separators (` · `, ` - `) and the 5h reset time are dim; the content is
     Opus · ctx 34%                     model bold green; context value green, yellow from 70, bold red from 85
     Opus · ctx 34% · 5h 72% ↻14:30 · 7d 31%   usage from angon.usage (only when Claude Code sent rate_limits): 5h value
                                        green, 7d value dim, both yellow from 70, bold red from the warn level (90)
+    Opus · ctx 34% · $1.23             without usage windows (API key, pay-per-token): the session cost cost.total_cost_usd,
+                                       dim; with config hud.cost_warn_usd yellow from 70 % of it, bold red at or over it
     contract drift: items → web drift  only when the contracts state file (angon.contracts.check, not stale) has drift
                                        or missing; label dim, each row bold red
     src feature/0066-x*                branch green (* yellow = uncommitted changes) of the task's repos, max 2;
@@ -73,6 +75,12 @@ def max_tasks(project_dir):
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 1 else DEFAULT_MAX_TASKS
 
 
+def cost_warn_usd(project_dir):
+    """Config `hud.cost_warn_usd`: a positive number, else None (no warn level)."""
+    value = (load_config(project_dir).get("hud") or {}).get("cost_warn_usd")
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+
+
 def task_line(meta, step, color=True):
     """`0066 · title · next: step` (no next step: `0066 · title`); the id bold cyan, separators and `next:` dim."""
     parts = [paint(meta.get("id", "?"), "1;36", color), meta.get("title") or meta.get("slug", "")]
@@ -105,6 +113,16 @@ def usage_text(state, warn_at, color=True):
             text += dim(f" ↻{time.strftime('%H:%M', time.localtime(w['resets_at']))}", color)
         parts.append(text)
     return dim(SEP, color).join(parts)
+
+
+def cost_text(data, warn_usd, color=True):
+    """`$1.23`, the session cost `cost.total_cost_usd` of the stdin dict; dim, with `warn_usd` yellow from 70 % of it
+    and bold red at or over it. "" when the cost is not a number."""
+    cost = (data.get("cost") if isinstance(data.get("cost"), dict) else {}).get("total_cost_usd")
+    if isinstance(cost, bool) or not isinstance(cost, (int, float)):
+        return ""
+    code = level(cost / warn_usd * 100, 100, calm="2") if warn_usd else "2"
+    return paint(f"${cost:.2f}", code, color)
 
 
 def model_ctx_line(data, color=True, usage_part=""):
@@ -252,7 +270,8 @@ def render(data, project_dir, columns=DEFAULT_COLUMNS, color=True):
     state = usage.read(project_dir)
     cfg = load_config(project_dir)
     warn_at = {"five_hour": usage.WARN_AT, "seven_day": usage.WARN_AT_WEEKLY}
-    lines.append(model_ctx_line(data, color, usage_text(state, warn_at, color)))
+    usage_part = usage_text(state, warn_at, color) or cost_text(data, cost_warn_usd(project_dir), color)
+    lines.append(model_ctx_line(data, color, usage_part))
     drift = contract_line(project_dir, cfg, color)
     if drift:
         lines.append(drift)

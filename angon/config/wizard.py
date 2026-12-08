@@ -21,10 +21,11 @@ from angon.tasks.store import task_types
 from angon.render.overlay import (available_components, component_meta, load_options, load_packages,
     use_local_overlay)
 
-WIZARD_KEYS = ("language", "packages", "conventions.git", "env.access")  # options.json `ask: wizard`, in order
+# options.json `ask: wizard`, in order
+WIZARD_KEYS = ("language", "packages", "conventions.git", "conventions.work_mode", "env.access")
 HOW = {"question": "How do you want to configure angon?",
        "choices": [{"value": "defaults", "label": "recommended packages and settings, no more questions"},
-                   {"value": "here", "label": "3 quick questions"},
+                   {"value": "here", "label": "4 quick questions"},
                    {"value": "claude", "label": "/angon-init walks every option with an explanation "
                                                 "(~10-15 min, uses tokens)"}]}
 NOT_ENFORCED_WHY = ("Rules in CLAUDE.md only: nothing enforces them (guards package off). Project default; a repo "
@@ -91,6 +92,8 @@ def run_wizard(project_dir, ask, say, preset=None, reconfigure=False, ui=None):
         options.entry(opts, "conventions.git")["default"]
     answers = {"language": old.get("language", options.entry(opts, "language")["default"]),
                "conventions.git": old_git,
+               "conventions.work_mode": (old.get("conventions") or {}).get(
+                   "work_mode", options.entry(opts, "conventions.work_mode")["default"]),
                "env.access": (old.get("env") or {}).get("access", options.entry(opts, "env.access")["default"])}
     if preset is not None:
         answers["packages"] = parse_preset(data, needs, preset)
@@ -119,6 +122,9 @@ def run_wizard(project_dir, ask, say, preset=None, reconfigure=False, ui=None):
             if not enforced(components_on(data, answers["packages"], old)):
                 git_option = {**git_option, "why": NOT_ENFORCED_WHY}
             answers["conventions.git"] = ask_choice(ask, say, git_option, answers["conventions.git"], ui)
+            if "tasks" in components_on(data, answers["packages"], old):
+                answers["conventions.work_mode"] = ask_choice(ask, say, options.entry(opts, "conventions.work_mode"),
+                                                              answers["conventions.work_mode"], ui)
             if "env" in components_on(data, answers["packages"], old):
                 answers["env.access"] = ask_choice(ask, say, options.entry(opts, "env.access"), answers["env.access"],
                                                    ui)
@@ -131,6 +137,8 @@ def run_wizard(project_dir, ask, say, preset=None, reconfigure=False, ui=None):
         draft["language"] = answers["language"]
         draft["packages"] = answers["packages"]
         draft.setdefault("conventions", {})["git"] = answers["conventions.git"]
+        if "tasks" in on:
+            draft["conventions"]["work_mode"] = answers["conventions.work_mode"]
         if "env" in on:
             draft.setdefault("env", {})["access"] = answers["env.access"]
         for r in draft["repos"]:
@@ -140,6 +148,8 @@ def run_wizard(project_dir, ask, say, preset=None, reconfigure=False, ui=None):
         draft = {"schema_version": SCHEMA_VERSION, "project_name": project_dir.name,
                  "language": answers["language"], "packages": answers["packages"], "components": [],
                  "conventions": {"git": answers["conventions.git"]}}
+        if "tasks" in on:
+            draft["conventions"]["work_mode"] = answers["conventions.work_mode"]
         if "env" in on:
             draft["env"] = {"access": answers["env.access"]}
         draft["repos"] = repos

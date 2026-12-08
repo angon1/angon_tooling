@@ -40,8 +40,8 @@ The items with `"ask": "wizard"` are choices. Take the first one only:
 - the user may ask "why?" or "what if I pick X?": answer from `why`, the labels and `angon_tooling/README.md`;
 - write the answer into the draft at its dotted key (`conventions.git` → `"conventions": {"git": ...}`); `packages`
   is a list of preset and package names;
-- run init-step again before the next question: an answer can add one (with the `environment` package on,
-  `env.access` appears).
+- run init-step again before the next question: an answer can add one (`env.access`, or `commit_format` after
+  `tickets`).
 
 Never ask a key init-step does not list: a key that is present is the user's earlier answer.
 
@@ -69,7 +69,7 @@ file, `notes/project_scan.md`, the repos) and confirm; ask only what nothing tel
 - `system_env` and `contracts` go in only as angon-adopt proposed them and the user confirmed.
 
 Write the facts into the draft and run init-step again until the mode is `complete`. Then one line: "Advanced
-options (models, commit format, task types, permissions, layout, ...): `angon_tooling/README.md`, section
+options (models, commit format, permissions, layout, ...): `angon_tooling/README.md`, section
 'Project knobs'. Go through them? [no]". On yes, go through the ones they name; each goes into the draft.
 
 ## 4. Apply and render
@@ -90,8 +90,9 @@ options (models, commit format, task types, permissions, layout, ...): `angon_to
    tokens, the user decides.
 
 ## 5. Report
-- The enabled components (render prints them), the repos and the files written.
-- **Restart Claude in project_dir** so the new CLAUDE.md, rules, hooks, agents and skills load.
+- The enabled components (from render), the repos and the files written.
+- **Restart Claude in project_dir** to load them.
 - Generated files are never edited by hand (a guard blocks it): change the install answers with
   `./angon_tooling/install.sh --reconfigure`, other keys through the config draft, then `/angon-init`.
-- Next: `/angon-plan-tasks <feature or materials>`; from then on "what is next?" and "ok, do it".
+- Next: `/angon-plan-tasks <feature or materials>`; then "what is next?" and "ok, do it". Work mode
+  `tickets`: paste a ticket or `/angon-new-task <ticket>` (numbers need your tracker MCP).

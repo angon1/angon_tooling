@@ -590,6 +590,26 @@ def test_ticket_commit_format_in_new_task_skill(project):
     assert "external_ref" in step and "ask the user" in step and "tasks.py update <id> --external-ref <n>" in step
 
 
+def test_work_mode_tickets_adds_the_mode_b_lines(project):
+    """Task #0325: `tickets` adds the per-ticket lines to the Tasks section; `roadmap` renders as without the key."""
+    project.config(components=["core", "tasks"], repos=[])
+    project.angon("render")
+    plain = project.read("CLAUDE.md")
+    project.config(components=["core", "tasks"], repos=[], conventions={"work_mode": "roadmap"})
+    project.angon("render")
+    assert project.read("CLAUDE.md") == plain
+    project.config(components=["core", "tasks"], repos=[],
+                   conventions={"work_mode": "tickets", "commit_format": "JB-{ticket} {short description}"})
+    project.angon("render")
+    tasks = project.read("CLAUDE.md").split("## Tasks (way of working)")[1].split("\n## ")[0]
+    assert "one ticket at a time" in tasks and "`/angon-new-task <ticket>`" in tasks
+    assert "tracker MCP" in tasks and "roadmap" in tasks
+    assert "one ticket at a time" not in plain
+    project.config(components=["core", "tasks"], repos=[], conventions={"work_mode": "kanban"})
+    out = project.angon("render", check=False)
+    assert out.returncode == 1 and "conventions.work_mode must be one of roadmap, tickets" in out.stderr
+
+
 def test_docs_module(project):
     git_repo(project.root / "svc-docs", {"README.md": "d\n", ".gitignore": "tasks/\nnotes/\n"})
     project.config(components=["core", "docs", "specialists"], repos=[
