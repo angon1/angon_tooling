@@ -6,6 +6,7 @@ of the root stays on the base branch. Never `--force`: git's refusals (a branch 
 worktree) reach the user as TaskError, and nothing is recorded for a root that failed."""
 from pathlib import Path
 
+from angon import prs
 from angon.contracts.check import git
 from angon.tasks import gate
 from angon.tasks.store import (FINISHED, base_branch, TaskError, all_meta, find_task, load_config, read_meta, task_id_of,
@@ -27,8 +28,8 @@ def start_point(cfg: dict, meta: dict, repo: str) -> str:
 
 def stack_start(project_dir: Path, cfg: dict, metas: dict, meta: dict) -> dict:
     """{git root: ref} of the task's branch roots that stack on a dependency (ADR 0029 decision 11, W8): a `done`
-    dependency with a branch on the same root that is not merged (not an ancestor of the local base, nor of
-    `origin/<base>`). The ref is the local branch, else `origin/<branch>` (no fetch); a branch on neither: merged and
+    dependency with a branch on the same root that is not merged (`_merged`: merge commit, ff, squash or rebase).
+    The ref is the local branch, else `origin/<branch>` (no fetch); a branch on neither: merged and
     deleted. Dependencies in other roots, unfinished or abandoned ones are ignored. Several unmerged ones: the one
     that contains the others; diverging ones are refused (TaskError: one parent only). A root where the task branch
     already exists keeps its recorded start point (a resumed task is not re-stacked)."""
@@ -47,7 +48,7 @@ def stack_start(project_dir: Path, cfg: dict, metas: dict, meta: dict) -> dict:
             if root not in gate.branch_dirs(cfg, dep):
                 continue
             ref = next((r for r in (dep["branch"], f"origin/{dep['branch']}") if _has_ref(path, r)), None)
-            if ref and not any(_is_ancestor(path, ref, b) for b in bases):
+            if ref and not _merged(path, ref, dep["branch"], bases, base_branch(cfg, repo)):
                 refs[ref] = dep["id"]
         tips = [r for r in refs if not any(o != r and _is_ancestor(path, r, o) for o in refs)]
         if len(tips) > 1:
@@ -88,6 +89,32 @@ def _has_ref(path: Path, ref: str) -> bool:
 
 def _is_ancestor(path: Path, ref: str, of: str) -> bool:
     return git(path, "merge-base", "--is-ancestor", ref, of).returncode == 0
+
+
+def _merged(path: Path, ref: str, branch: str, bases: list, base: str) -> bool:
+    """Whether a dependency branch counts as merged into the base (task #0327), cheapest check first: an ancestor of
+    a base ref (merge commit, ff), its changes already in a base ref (squash or rebase, offline), or its PR reported
+    MERGED into `base` by gh (gh missing or failing: not merged)."""
+    return (any(_is_ancestor(path, ref, b) for b in bases)
+            or any(_same_content(path, ref, b) for b in bases)
+            or _pr_merged(path, branch, base))
+
+
+def _same_content(path: Path, ref: str, base_ref: str) -> bool:
+    """Every file `ref` changed since its merge-base with `base_ref` has the same content in `base_ref` (none changed:
+    True; no merge-base: False). --no-renames: a rename lists both paths, so a base that still has the old one
+    differs."""
+    proc = git(path, "diff", "--name-only", "-z", "--no-renames", f"{base_ref}...{ref}")
+    if proc.returncode:  # no merge-base (unrelated histories)
+        return False
+    files = [f for f in proc.stdout.decode().split("\0") if f]
+    return not files or git(path, "diff", "--quiet", ref, base_ref, "--", *files).returncode == 0
+
+
+def _pr_merged(path: Path, branch: str, base: str) -> bool:
+    """gh reports the branch's PR merged into `base` (a stacked dependency merged into its parent branch is not)."""
+    pr, _ = prs.pr_view(path, branch)
+    return bool(pr) and pr.get("state") == "MERGED" and pr.get("baseRefName") == base
 
 
 def slot_exists(project_dir, slot: str) -> bool:

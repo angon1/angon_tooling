@@ -832,10 +832,10 @@ Refs: task #0235, task #0250, task #0293
 ### Requirement: The why names an unmerged dependency
 `next` and `after_close` SHALL add to a ready task's `why`, before `; unblocks N`,
 `; dependency <id> not merged (<ref>)` for each git root where the task would stack on a done dependency whose branch
-is not merged (the check of "A task stacks on an unmerged dependency"), and `; done dependencies not merged and
+is not merged (the merge check of "A task stacks on an unmerged dependency", squash and rebase merges included), and `; done dependencies not merged and
 diverging (one parent only)` when they diverge. Git is asked only for ready tasks with a branch and a done
 dependency that has one; a merged or branchless dependency leaves the `why` unchanged.
-Refs: task #0299
+Refs: task #0299 · task #0327
 
 #### Scenario: done but unmerged dependency in next
 - **GIVEN** 0001 on api done with its branch `feature/0001-a` not merged into main, and 0002 on api depending on it
@@ -997,14 +997,21 @@ Refs: ADR 0029 · task #0210 · task #0213 · task #0237 · task #0292
 
 ### Requirement: A task stacks on an unmerged dependency
 Stacking is opt-in (task #0287). `tasks.py update <id> --status in_progress` and `tasks.py new` (status in_progress)
-SHALL find, for each branch root of the task, a `done` dependency on the same root whose branch is not merged: not
-an ancestor (`git merge-base --is-ancestor`) of the local base nor of `origin/<base>`. They SHALL record it in
+SHALL find, for each branch root of the task, a `done` dependency on the same root whose branch is not merged into
+the local base nor into `origin/<base>`. A branch counts as merged (task #0327), checked in this order: it is an
+ancestor of that base ref (`git merge-base --is-ancestor`: merge commit, fast-forward); or every file it changed since
+its merge-base with that base ref (`git diff --name-only --no-renames`, so a rename lists both paths) has the same
+content there (`git diff --quiet`: squash and rebase merges, offline; no changed file counts as merged); or gh
+reports its PR (`gh pr view <branch>`) `MERGED` with `baseRefName` equal to the base (a PR merged into a parent
+branch does not count). gh is asked only when git cannot tell; gh missing, failing or offline: not merged. They SHALL record it in
 task.json as `start_point: {<git root>: <ref>}` only when `conventions.stacked_tasks` is true, when `--stack` is
 given (stack this task once), or when the task branch already exists on that root (a resumed task keeps its start
 point). Otherwise nothing is recorded, the task starts from the base, and the output SHALL carry
 `unmerged_dependency: {<git root>: {"task": <dependency id>, "ref": <ref>}}`; the new-task skill then tells the user
-and asks, before creating any branch or slot: wait for the merge (the task goes back to planned), or stack it
-(`tasks.py update <id> --status in_progress --stack`). `--stack` without `--status in_progress` SHALL exit 1
+and asks, before creating any branch or slot (a warning, not a block; it never suggests deleting branches): already
+merged ("I could not verify whether these changes are already in <base> (or whichever branch is configured as the
+base). Are they already merged?"; yes: fresh-main, then the branch from the base), wait for the merge (the task goes
+back to planned), or stack it (`tasks.py update <id> --status in_progress --stack`). `--stack` without `--status in_progress` SHALL exit 1
 (`--stack needs --status in_progress`); with `conventions.stacked_tasks` true it changes nothing. A
 `conventions.stacked_tasks` that is not a bool SHALL exit 1 with the message render gives for it (task #0298). The
 ref is the local branch, else `origin/<branch>` (no fetch); a branch on neither counts as merged. Unfinished and
@@ -1015,10 +1022,11 @@ A root where the task branch already exists keeps its recorded start point. With
 runs `git checkout --no-track -b <branch> <start>` (`branch_dirs`) for the other roots (so a branch started from
 `origin/<parent>` never gets the parent as its upstream) and, after telling the user, opens the child's PR against it (the
 start point, not the base; once the parent is merged the child's PR is retargeted to the base by hand). Limits: a
-dependency squash-merged into the base is not an ancestor, so it counts as unmerged while its branch exists; a merge
+squash or rebase merge whose files the base has changed again since is seen only through gh, so offline it is
+reported (the skill asks "already merged?"); a merge
 done only on the remote counts after the next fetch (`angon-get-fresh-main.sh`), so fresh-main runs before a dependent
 task starts.
-Refs: ADR 0029 decision 11 · task #0200, task #0214, task #0237, task #0287, task #0298
+Refs: ADR 0029 decision 11 · task #0200, task #0214, task #0237, task #0287, task #0298, task #0327
 
 #### Scenario: done but unmerged dependency
 - **GIVEN** `conventions.stacked_tasks: true`, task 0001 on api `done` with `feature/0001-a` one commit ahead of
@@ -1038,6 +1046,19 @@ Refs: ADR 0029 decision 11 · task #0200, task #0214, task #0237, task #0287, ta
 - **WHEN** `tasks.py update 2 --status in_progress` runs
 - **THEN** the output has `unmerged_dependency: {"api": {"task": "0001", "ref": "feature/0001-a"}}` and
   `branch_dirs: {"api": "main"}`, and task.json of 0002 has no `start_point`
+
+#### Scenario: a squash-merged dependency counts as merged
+- **GIVEN** no gh, task 0001 on api `done` with `feature/0001-a` merged into main by GitHub "Squash and merge" (or
+  "Rebase and merge": new SHAs), the branch still present, 0002 depending on it
+- **WHEN** `tasks.py update 2 --status in_progress` runs
+- **THEN** the output has no `unmerged_dependency`, `branch_dirs` is `{"api": "main"}`, and the `why` of 0002 in
+  `next` names no unmerged dependency
+
+#### Scenario: gh tells when the base changed the files again
+- **GIVEN** 0001 squash-merged into main, then main changed one of its files again
+- **WHEN** 0002 is started
+- **THEN** gh reporting the PR of `feature/0001-a` `MERGED` into main: nothing is reported; gh missing, offline, the
+  PR open, or merged into another base: `unmerged_dependency` names 0001
 
 #### Scenario: stack once
 - **GIVEN** the same, after the user chose to stack

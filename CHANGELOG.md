@@ -6,6 +6,16 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 
 ## [Unreleased]
 
+## [0.14.5] - 2026-12-13
+Patch release of the 0.14 line: dependencies merged by squash or rebase count as merged.
+
+### Fixed
+- A `done` dependency whose branch was merged into the base by a GitHub squash or rebase merge (new commit ids) was
+  reported as `unmerged_dependency` at task start and as "not merged" in the queue. The merge check is now: ancestor
+  of the base, else the files the branch changed have the same content in the base (offline), else its PR is
+  `MERGED` into the base (`gh`). `/angon-new-task` treats `unmerged_dependency` as a warning, never suggests deleting
+  branches, and offers a third option, "already merged", that starts the task from the base (task #0327).
+
 ## [0.14.4] - 2026-12-08
 Patch release of the 0.14 line: work mode question in init (Mode B setup), HUD session cost without usage limits.
 

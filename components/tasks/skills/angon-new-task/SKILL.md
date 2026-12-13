@@ -81,8 +81,12 @@ The script prints the task dir and the branch name. It creates `task.json`, `mem
 and `tmp/`, and rebuilds `tasks/tasks_map.json`.
 
 **Unmerged dependency:** when the output (of `update` or `new`) has `unmerged_dependency` (`{dir: {task, ref}}`:
-a `done` dependency whose branch is not merged into the base yet), ask before creating any branch or slot. Tell the
-user which task and branch it is, then ask once for this task:
+a `done` dependency whose branch could not be verified as merged into the base: not an ancestor, its changes not in
+the base, and gh did not report its PR merged), ask before creating any branch or slot. It is a warning, not a
+block: never suggest deleting branches. Tell the user which task and branch it is, then ask once for this task:
+- **already merged:** explain "I could not verify whether these changes are already in <base> (or whichever branch
+  is configured as the base). Are they already merged?" (`<base>`: the repo's base branch). Yes → `make fresh-main`
+  (refresh the base), then create the branch from `branch_dirs` as printed (the base);
 - **wait:** `tasks.py update <id> --status planned`, stop, and start the task again once the dependency's PR is
   merged (`make fresh-main` first);
 - **stack:** `tasks.py update <id> --status in_progress --stack`. It records `start_point` and prints `branch_dirs`

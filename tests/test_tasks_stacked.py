@@ -7,6 +7,7 @@ import subprocess
 
 import pytest
 
+from angon import prs
 from angon.tasks import cli, ops, store, worktree
 from angon.tasks.store import TaskError
 from conftest import git_repo, run
@@ -35,6 +36,24 @@ def asking(tmp_path):
     return make_project(tmp_path)
 
 
+class GhStub:
+    """Stands in for prs.pr_view (task #0327): records the branches asked, answers `result` (gh missing by default)."""
+    def __init__(self):
+        self.calls, self.result = [], (None, "gh not available")
+
+    def __call__(self, repo_dir, branch):
+        self.calls.append(branch)
+        return self.result
+
+
+@pytest.fixture(autouse=True)
+def gh(monkeypatch):
+    """No test here calls a real gh."""
+    stub = GhStub()
+    monkeypatch.setattr(prs, "pr_view", stub)
+    return stub
+
+
 def git(path, *args):
     return run(["git", "-C", str(path), "-c", "user.email=t@t", "-c", "user.name=t", *args]).stdout.strip()
 
@@ -44,12 +63,16 @@ def new(project, slug, repos=("api",), status="in_progress", depends_on=None, **
                         depends_on=depends_on, **kw)
 
 
-def done_dep(project, slug, repo="api", start="main", status="done"):
-    """A dependency task with its branch (one commit on top of `start`), set to `status` (close is not under test)."""
+def done_dep(project, slug, repo="api", start="main", status="done", edit=None):
+    """A dependency task with its branch (one commit on top of `start`: `edit(repo path)`, else a new file
+    `<slug>.txt`), set to `status` (close is not under test)."""
     m = new(project, slug, repos=(repo,), status="planned")
     git(project / repo, "branch", m["branch"], start)
     git(project / repo, "checkout", "-q", m["branch"])
-    (project / repo / f"{slug}.txt").write_text(slug)
+    if edit:
+        edit(project / repo)
+    else:
+        (project / repo / f"{slug}.txt").write_text(slug)
     git(project / repo, "add", "-A")
     git(project / repo, "commit", "-qm", slug)
     git(project / repo, "checkout", "-q", "main")
@@ -296,3 +319,158 @@ def test_next_why_names_an_unmerged_dependency(asking):
     git(asking / "api", "merge", "-q", "--no-ff", "-m", "merge", dep["branch"])
     assert why() == f"dependencies done ({dep['id']}); repos api"
     assert child["id"] == ops.next_report(asking / "tasks", asking)["ready"][0]["id"]
+
+
+# task #0327: a dependency merged by GitHub squash or rebase counts as merged
+
+def squash_merge(project, branch, repo="api"):
+    """GitHub "Squash and merge": one new commit on main with the branch's changes."""
+    git(project / repo, "merge", "-q", "--squash", branch)
+    git(project / repo, "commit", "-qm", f"squash {branch}")
+
+
+def rebase_merge(project, branch, repo="api"):
+    """GitHub "Rebase and merge" after main moved on: the branch's commits replayed on main with new SHAs."""
+    commit_on_main(project, "other.txt", "other\n", repo)
+    git(project / repo, "cherry-pick", f"main..{branch}")
+
+
+def commit_on_main(project, rel, content, repo="api"):
+    (project / repo / rel).parent.mkdir(parents=True, exist_ok=True)
+    (project / repo / rel).write_text(content)
+    git(project / repo, "add", "-A")
+    git(project / repo, "commit", "-qm", f"main {rel}")
+
+
+def merged(out):
+    return "unmerged_dependency" not in out and "start_point" not in out and out["branch_dirs"] == {"api": "main"}
+
+
+def test_a_squash_merged_dependency_reports_nothing(asking):
+    dep = done_dep(asking, "a")
+    squash_merge(asking, dep["branch"])
+    child = new(asking, "b", status="planned", depends_on=[dep["id"]])
+    assert merged(start(asking, child["id"]))
+
+
+def test_a_rebase_merged_dependency_reports_nothing(asking):
+    dep = done_dep(asking, "a")
+    rebase_merge(asking, dep["branch"])
+    assert subprocess.run(["git", "-C", str(asking / "api"), "merge-base", "--is-ancestor", dep["branch"], "main"],
+                          capture_output=True).returncode == 1
+    assert merged(new(asking, "b", depends_on=[dep["id"]]))
+
+
+def test_squash_merged_into_origin_base_counts_as_merged(asking):
+    dep = done_dep(asking, "a")
+    git(asking / "api", "checkout", "-qb", "side")
+    squash_merge(asking, dep["branch"])
+    git(asking / "api", "checkout", "-q", "main")
+    git(asking / "api", "update-ref", "refs/remotes/origin/main", "side")
+    git(asking / "api", "branch", "-qD", "side")
+    assert merged(new(asking, "b", depends_on=[dep["id"]]))
+
+
+def test_squash_merge_with_rename_and_delete_counts_as_merged(asking):
+    commit_on_main(asking, "src/d.py", "d\n")
+
+    def edit(repo):
+        git(repo, "mv", "src/b.py", "src/c.py")
+        git(repo, "rm", "-q", "src/d.py")
+        (repo / "new.txt").write_text("new\n")
+    dep = done_dep(asking, "a", edit=edit)
+    squash_merge(asking, dep["branch"])
+    assert merged(new(asking, "b", depends_on=[dep["id"]]))
+
+
+def test_a_renamed_file_still_on_the_base_is_unmerged(asking):
+    """The base got the new path by hand but kept the old one: the rename is not merged (diff --no-renames)."""
+    dep = done_dep(asking, "a", edit=lambda repo: git(repo, "mv", "src/b.py", "src/c.py"))
+    commit_on_main(asking, "src/c.py", "b\n")
+    assert new(asking, "b", depends_on=[dep["id"]])["unmerged_dependency"]["api"]["task"] == dep["id"]
+
+
+def test_a_branch_with_no_net_change_counts_as_merged(asking):
+    dep = done_dep(asking, "a")
+    git(asking / "api", "checkout", "-q", dep["branch"])
+    git(asking / "api", "revert", "--no-edit", "HEAD")
+    git(asking / "api", "checkout", "-q", "main")
+    assert merged(new(asking, "b", depends_on=[dep["id"]]))
+
+
+def test_base_changed_the_files_after_the_squash_is_unmerged_without_gh(asking, gh):
+    """The offline limit: only gh can tell; the dependency is reported (the skill asks "already merged?")."""
+    dep = done_dep(asking, "a")
+    squash_merge(asking, dep["branch"])
+    commit_on_main(asking, "a.txt", "changed\n")
+    out = new(asking, "b", depends_on=[dep["id"]])
+    assert out["unmerged_dependency"] == {"api": {"task": dep["id"], "ref": dep["branch"]}}
+    assert gh.calls == [dep["branch"]]
+
+
+def squashed_then_changed(project):
+    dep = done_dep(project, "a")
+    squash_merge(project, dep["branch"])
+    commit_on_main(project, "a.txt", "changed\n")
+    return dep
+
+
+def test_gh_merged_pr_counts_as_merged(asking, gh):
+    dep = squashed_then_changed(asking)
+    gh.result = ({"state": "MERGED", "baseRefName": "main"}, None)
+    assert merged(new(asking, "b", depends_on=[dep["id"]]))
+    assert gh.calls == [dep["branch"]]
+
+
+def test_gh_merged_into_another_base_is_unmerged(asking, gh):
+    """A stacked dependency's PR merged into its parent branch is MERGED, but not in the base."""
+    dep = squashed_then_changed(asking)
+    gh.result = ({"state": "MERGED", "baseRefName": "feature/x"}, None)
+    assert "api" in new(asking, "b", depends_on=[dep["id"]])["unmerged_dependency"]
+
+
+@pytest.mark.parametrize("result", [({"state": "OPEN", "baseRefName": "main"}, None), (None, "gh failed: timeout"),
+                                    (None, "none for feature/x")])
+def test_gh_open_failing_or_absent_is_unmerged(asking, gh, result):
+    dep = squashed_then_changed(asking)
+    gh.result = result
+    assert "api" in new(asking, "b", depends_on=[dep["id"]])["unmerged_dependency"]
+
+
+def test_gh_is_not_asked_when_git_already_tells(asking, gh):
+    a = done_dep(asking, "a")
+    git(asking / "api", "merge", "-q", "--no-ff", "-m", "merge", a["branch"])
+    b = done_dep(asking, "b")
+    squash_merge(asking, b["branch"])
+    assert merged(new(asking, "c", depends_on=[a["id"], b["id"]]))
+    assert gh.calls == []
+
+
+def test_gh_missing_falls_back_to_content(asking, monkeypatch, tmp_path):
+    """The real prs.pr_view with no gh on PATH: squash still merged by content, a changed base reported."""
+    import shutil
+    monkeypatch.undo()
+    only_git = tmp_path / "only_git"
+    only_git.mkdir()
+    (only_git / "git").symlink_to(shutil.which("git"))
+    dep = done_dep(asking, "a")
+    squash_merge(asking, dep["branch"])
+    monkeypatch.setenv("PATH", str(only_git))
+    assert merged(new(asking, "b", depends_on=[dep["id"]]))
+    monkeypatch.undo()
+    commit_on_main(asking, "a.txt", "changed\n")
+    monkeypatch.setenv("PATH", str(only_git))
+    assert "api" in new(asking, "c", depends_on=[dep["id"]])["unmerged_dependency"]
+
+
+def test_next_why_is_clean_for_a_squash_merged_dependency(asking):
+    dep = done_dep(asking, "a")
+    new(asking, "b", status="planned", depends_on=[dep["id"]])
+    squash_merge(asking, dep["branch"])
+    assert ops.next_report(asking / "tasks", asking)["ready"][0]["why"] == f"dependencies done ({dep['id']}); repos api"
+
+
+def test_stacking_skips_a_squash_merged_dependency(project):
+    dep = done_dep(project, "a")
+    squash_merge(project, dep["branch"])
+    assert "start_point" not in new(project, "b", depends_on=[dep["id"]])
