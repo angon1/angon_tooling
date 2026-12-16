@@ -131,10 +131,13 @@ Refs: ADR 0012 · ADR 0013 · task #0086
 ### Requirement: PR lines
 The HUD SHALL print, after the git lines, one line per open pull request of all configured repos (not only those of the shown tasks) as
 `#N - url - title - status` (status `draft`, `open`, `mergeable`, `conflicts` or `retarget`; the URL is plain text), PRs on a shown
-task's branch first, at most 3 lines and then `+N PRs`. It SHALL shorten the title before anything else so that the status
-stays visible. It SHALL show the lines also when no task is in progress or no shown task has a repo, and nothing when there
+task's branch first, at most `hud.max_prs` lines (integer >= 0, default 3) and then `+N PRs`; with 0 it SHALL print neither,
+while the cache refresh still runs (the retarget reminder reads the cache). With `hud.pr_authors` the cache, and so the
+lines and the count, hold only the PRs of these authors ("Background PR refresh"). An invalid `hud.max_prs` SHALL stop
+render and `apply-config`; the status line itself SHALL fall back to the default. It SHALL shorten the title
+before anything else so that the status stays visible. It SHALL show the lines also when no task is in progress or no shown task has a repo, and nothing when there
 is no data or the data is older than 300 s.
-Refs: ADR 0012 · task #0067, #0073, #0108
+Refs: ADR 0012 · task #0067, #0073, #0108, #0329
 
 #### Scenario: PRs of the task's repo
 - **GIVEN** task `0001` with repo `src` on branch `feature/0001-t` and a fresh cache with a draft PR #1 and a PR #2 on `feature/0001-t`
@@ -147,9 +150,14 @@ Refs: ADR 0012 · task #0067, #0073, #0108
 - **THEN** those PRs are printed after the git lines
 
 #### Scenario: more than three PRs
-- **GIVEN** five open PRs in the cache
+- **GIVEN** five open PRs in the cache and no `hud.max_prs`
 - **WHEN** the status line runs
 - **THEN** three PR lines and `+2 PRs` are printed
+
+#### Scenario: PR section hidden
+- **GIVEN** `hud.max_prs` 0 and five open PRs in the cache
+- **WHEN** the status line runs
+- **THEN** no PR line and no `+N PRs` is printed, and a stale cache is still refreshed
 
 #### Scenario: stacked PR whose parent merged
 - **GIVEN** a fresh cache with an open PR #5 of status `retarget`
@@ -161,6 +169,45 @@ Refs: ADR 0012 · task #0067, #0073, #0108
 - **WHEN** the status line runs
 - **THEN** no PR line is printed
 
+### Requirement: Failed checks in the PR line
+With `hud.show_failed_checks` `true` (bool, default false) a PR line SHALL end with the PR's failed checks,
+`✗ name, name +N`, in place of the status `mergeable` or `open`; `draft`, `conflicts` and `retarget` SHALL stay in front,
+joined with ` · `. A PR without failed checks keeps its line. A name longer than 20 characters SHALL be cut in the middle
+to 20 (first 10, `…`, last 9). The line SHALL name as many checks as fit the width, 1 to 3, and count the rest as `+N`;
+the title is shortened or left out first. Each name SHALL be an OSC 8 hyperlink to its check (plain text without a URL,
+and no link at all with `NO_COLOR`); clickable names need a terminal with OSC 8 support, and `FORCE_HYPERLINK=1` overrides
+Claude Code's detection. Control characters SHALL be removed from names and URLs. The limits 20 and 3 are fixed.
+The refresher SHALL add `statusCheckRollup` to the `gh pr list` fields and `failed_checks` (`[{name, url}]`) to the cached
+PRs only when the key is `true`; failed means the same as in `tasks.py pr-state` (not passed, skipped, neutral or pending).
+Of several entries with the same workflow and name only the newest by `startedAt` SHALL count, and a name SHALL be listed
+once. A value that is not a bool SHALL stop render and `apply-config`. A change takes effect at the next refresh.
+Refs: ADR 0012 · task #0329
+
+#### Scenario: failed checks
+- **GIVEN** `hud.show_failed_checks` `true` and a mergeable PR #18 whose checks `lint` and `build (windows-latest)` failed
+- **WHEN** the refresher has run and the status line runs
+- **THEN** its line is `#18 - <url> - <title> - ✗ lint, build (win…s-latest)`
+
+#### Scenario: conflicts and a failed check
+- **GIVEN** a cached PR of status `conflicts` with the failed check `govulncheck`
+- **WHEN** the status line runs
+- **THEN** its line ends with `conflicts · ✗ govulncheck`
+
+#### Scenario: more failed checks than fit
+- **GIVEN** a cached PR with five failed checks
+- **WHEN** the status line runs in a wide terminal, then in a narrow one
+- **THEN** the line ends with three names and ` +2`, then with fewer names and a larger `+N`, and never exceeds the width
+
+#### Scenario: re-run turned green
+- **GIVEN** a failed run of `lint` and a newer successful run of the same workflow and name
+- **WHEN** the refresher runs
+- **THEN** `lint` is not in `failed_checks`
+
+#### Scenario: key off
+- **GIVEN** no `hud.show_failed_checks`
+- **WHEN** the refresher and the status line run
+- **THEN** `gh` is not asked for the checks and the cache and the PR lines have none
+
 ### Requirement: Background PR refresh
 The PR cache `.claude/angon/state/prs.json` SHALL be written only by a detached refresher (`python3 -m angon.prs <project_dir>`),
 atomically, and the status line SHALL only read it and never wait for `gh`. When the cache is missing or older than 60 s the
@@ -171,7 +218,14 @@ carry its base branch, and an open PR whose base is neither the repo's base bran
 SHALL get status `retarget`. The flag stays a plain `retarget` (the cache keeps no target): the target and the
 `gh pr edit` command come from `tasks.py pr-state <id>` (`retarget to <base>`, tasks feature "PR state from a
 command"), which also covers a stacked child with no PR yet whose parent PR is merged.
-Refs: ADR 0012 · task #0067, #0073, #0108, #0237
+The refresher SHALL fetch the newest 100 open PRs per repo. With `hud.pr_authors` (a non-empty list of GitHub logins
+and/or `"@me"`, compared case-insensitively; null or absent: no filter) it SHALL cache only the PRs of these authors, after
+`retarget` is computed on all fetched PRs; a PR without an author matches nobody. `"@me"` SHALL be the `gh` user on the
+PR's host (`gh api user --hostname <host>`), asked at most once per host and refresh and only when needed; when that
+fails `"@me"` matches nobody and the other logins still count. `"@me"` is the recommended value: the config is shared by
+a team. Any other value SHALL stop render and `apply-config`; the refresher itself SHALL treat it as no filter. A changed
+filter takes effect at the next refresh.
+Refs: ADR 0012 · task #0067, #0073, #0108, #0237, #0329
 
 #### Scenario: stale cache
 - **GIVEN** no `prs.json` (with or without a task or its repo)
@@ -182,6 +236,21 @@ Refs: ADR 0012 · task #0067, #0073, #0108, #0237
 - **GIVEN** open PRs `f1` (base `main`), `f2` (base `f1`) and `f3` (base `f0`, merged and gone)
 - **WHEN** the refresher runs
 - **THEN** `f3` has status `retarget`, `f1` and `f2` keep theirs
+
+#### Scenario: only my PRs
+- **GIVEN** `hud.pr_authors` `["@me"]`, `gh` logged in as `alice`, and open PRs by `Alice` and `bob`
+- **WHEN** the refresher runs
+- **THEN** the cache holds only the PR by `Alice`
+
+#### Scenario: my PR stacked on a colleague's
+- **GIVEN** `hud.pr_authors` `["alice"]` and a PR by `alice` whose base is the head of an open PR by `bob`
+- **WHEN** the refresher runs
+- **THEN** the cache holds only the PR by `alice`, and its status is not `retarget`
+
+#### Scenario: gh user unknown
+- **GIVEN** `hud.pr_authors` `["@me", "bob"]` and a failing `gh api user`
+- **WHEN** the refresher runs
+- **THEN** the cache holds the PRs by `bob`
 
 ### Requirement: Refresh right after a PR change
 The `hud` component SHALL register a `PostToolUse` hook with matcher `Bash` (`pr_cache.py`) that, when the command
@@ -204,9 +273,10 @@ Refs: task #0232
 - **THEN** `prs.json` is unchanged and `gh` is not called
 
 ### Requirement: Retarget reminder at session start
-Session status SHALL list the open PRs the cache flags `retarget` (`<repo> #N <url> (base <branch>)`) under
+Session status SHALL list the open PRs the cache (filtered by `hud.pr_authors`) flags `retarget`
+(`<repo> #N <url> (base <branch>)`) under
 `PRs to retarget`, reading only the cache (no `gh` call) and nothing when the cache is older than 300 s.
-Refs: task #0108
+Refs: task #0108, #0329
 
 #### Scenario: retarget PR in a fresh cache
 - **GIVEN** a fresh cache with PR #5 of `svc-api` flagged `retarget` on base `feature/a`
@@ -308,9 +378,10 @@ The HUD SHALL colour its lines when `NO_COLOR` is not set. Labels and separators
 (title and step plain); the model name bold green; the ctx/usage values coloured by level (see above); the branch name
 green, bold red when it is not the task's branch (the expected branch plain), the dirty `*` yellow; a PR's `#N` cyan,
 its URL bright blue (ANSI 94), the title plain and its status `mergeable` green, `conflicts` red, `draft` dim (`open`
-plain). Every coloured span SHALL be closed, also when `fit` cuts a line inside it, and the cut SHALL count visible
-characters only. With `NO_COLOR` the output SHALL contain no escape codes.
-Refs: task #0075 · task #0076
+plain); `✗` and the names of failed checks red, their `, `, ` +N` and the ` · ` before them dim. Every coloured span and
+every hyperlink SHALL be closed, also when `fit` cuts a line inside it, and the cut SHALL count visible characters only
+(no colour codes, no OSC 8 sequences). With `NO_COLOR` the output SHALL contain no escape codes, hyperlinks included.
+Refs: task #0075 · task #0076 · task #0329
 
 #### Scenario: coloured line
 - **GIVEN** a task `0066` with a next step on a wrong, dirty branch, and an open PR with conflicts

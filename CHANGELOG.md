@@ -6,6 +6,24 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 
 ## [Unreleased]
 
+## [0.14.6] - 2026-12-16
+Patch release of the 0.14 line: the HUD can show only your own PRs and name their failed checks.
+
+### Added
+- HUD PR filter: optional config key `hud.pr_authors`, a list of GitHub logins and/or `"@me"` (default null: all PRs).
+  Only PRs by these authors are listed, counted in `+N PRs` and named in the session-start retarget reminder. `["@me"]`
+  is recommended in a shared config: it is the `gh` user of each developer's machine, GitHub Enterprise included
+  (task #0329).
+- Optional config key `hud.max_prs` (integer >= 0, default 3): how many PR lines the HUD shows before `+N PRs`; 0 hides
+  the PR section (task #0329).
+- Optional config key `hud.show_failed_checks` (default false): a PR line ends with the failed checks,
+  `✗ lint, build (win…s-latest) +1`, instead of `mergeable` / `open`; `draft`, `conflicts` and `retarget` stay in front.
+  Each name is a link to the check in terminals with OSC 8 support (task #0329).
+
+### Changed
+- The HUD reads up to 100 open PRs per repo instead of the newest 10, so `+N PRs` is the real count and older stacked PRs
+  are no longer flagged `retarget` because their parent was not fetched (task #0329).
+
 ## [0.14.5] - 2026-12-13
 Patch release of the 0.14 line: dependencies merged by squash or rebase count as merged.
 

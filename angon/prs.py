@@ -4,7 +4,8 @@ The statusLine only reads it (`read`, `ensure_fresh`); the one writer is the det
 `python3 -m angon.prs <project_dir>` (`refresh`), which asks `gh` per repo and replaces the file atomically.
 Nothing here raises for a missing or failing gh: such a repo simply has no PRs.
 An open PR whose base is neither the repo's base branch nor the head of another open PR (its parent was merged or
-closed) gets status `retarget` (task #0108). A Bash call that changes PRs (`gh pr create|ready|edit|close|reopen`)
+closed) gets status `retarget` (task #0108). Config `hud.pr_authors` limits the cached PRs to these authors, after
+`retarget` is computed on all of them; with `hud.show_failed_checks` each PR also has its `failed_checks` (task #0329). A Bash call that changes PRs (`gh pr create|ready|edit|close|reopen`)
 makes the PostToolUse hook `pr_cache.py` call `invalidate`: the cache stays shown but is due, so the next statusLine
 render starts the refresher without waiting for TTL (task #0232). `pr_state` is the text of `tasks.py pr-state <id>`: branch, PR and CI
 state of a task's repos from git and gh, for handoffs and memos.
@@ -17,6 +18,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from angon.contracts.check import git, task_branch
 from angon.tasks import gate
@@ -26,8 +28,8 @@ TTL = 60            # seconds after which the cache is refreshed
 GUARD = 30          # seconds between two refresher spawns (storm guard, marker file)
 SHOW_MAX_AGE = 300  # older data is not shown
 GH_TIMEOUT = 20
-PR_LIMIT = 10
-FIELDS = "number,title,url,isDraft,mergeable,headRefName,baseRefName"
+PR_LIMIT = 100
+FIELDS = "number,title,url,isDraft,mergeable,headRefName,baseRefName,author"
 VIEW_FIELDS = "number,url,state,baseRefName,statusCheckRollup"
 CI_PENDING = {"PENDING", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED", "EXPECTED", ""}  # as components/tasks/bin/prchecks
 CI_OK = {"SUCCESS", "SKIPPED", "NEUTRAL"}
@@ -54,22 +56,91 @@ def needs_retarget(base, base_branch_name, open_heads):
     return bool(base) and base != base_branch_name and base not in open_heads
 
 
-def fetch_repo(repo_dir, base="main"):
-    """Open PRs of one repo as [{number, title, url, status, branch, base}] (status `retarget` per needs_retarget);
-    [] when gh is missing, fails or prints bad JSON."""
+def gh_login(host):
+    """The login gh is authenticated with on `host`, lower case; "" when gh fails."""
     try:
-        out = subprocess.run(["gh", "pr", "list", "--state", "open", "--limit", str(PR_LIMIT), "--json", FIELDS],
+        out = subprocess.run(["gh", "api", "user", "--hostname", host, "--jq", ".login"],
+                             capture_output=True, text=True, timeout=GH_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout.strip().lower() if out.returncode == 0 else ""
+
+
+def author_filter(cfg):
+    """keep(url, login) for config `hud.pr_authors` (GitHub logins and/or "@me", case-insensitive); None without a valid
+    list: no filter. "@me" is the gh user on the PR's host, asked once per host and only when a PR needs it."""
+    authors = (cfg.get("hud") or {}).get("pr_authors")
+    if not isinstance(authors, list) or not authors or not all(isinstance(a, str) and a.strip() for a in authors):
+        return None
+    wanted = {a.strip().lower() for a in authors}
+    me = {}  # host -> login
+
+    def keep(url, login):
+        login = (login or "").lower()
+        if not login or login in wanted or "@me" not in wanted:
+            return login in wanted
+        host = urlsplit(url).netloc
+        if host not in me:
+            me[host] = gh_login(host)
+        return login == me[host]
+    return keep
+
+
+def check_result(check):
+    """(name, result) of a statusCheckRollup entry: a CheckRun's conclusion or a StatusContext's state, "" while it runs."""
+    if check.get("__typename") == "StatusContext":  # commit statuses: state only
+        state = check.get("state") or ""
+        result = "" if state in ("PENDING", "EXPECTED") else state
+    else:
+        result = (check.get("conclusion") or "") if (check.get("status") or "") == "COMPLETED" else ""
+    return check.get("name") or check.get("context") or "?", result
+
+
+def is_failed(result):
+    return result not in CI_OK and result not in CI_PENDING
+
+
+def failed_checks(rollup):
+    """[{name, url}] of the failed checks of a statusCheckRollup, each name once. Of several entries with the same
+    workflow and name only the newest (startedAt) counts, so a failed run that was re-run green is left out."""
+    newest = {}  # (workflow, name) -> its entries with the latest startedAt
+    for c in rollup or []:
+        key, started = (c.get("workflowName"), check_result(c)[0]), c.get("startedAt") or ""
+        latest = (newest[key][0].get("startedAt") or "") if key in newest else ""
+        if key not in newest or started > latest:
+            newest[key] = [c]
+        elif started == latest:
+            newest[key].append(c)
+    failed = {}
+    for c in (c for entries in newest.values() for c in entries):
+        name, result = check_result(c)
+        if is_failed(result):
+            failed.setdefault(name, c.get("detailsUrl") or c.get("targetUrl") or "")
+    return [{"name": name, "url": url} for name, url in failed.items()]
+
+
+def fetch_repo(repo_dir, base="main", keep=None, checks=False):
+    """Open PRs of one repo as [{number, title, url, status, branch, base}] (status `retarget` per needs_retarget, from
+    all open PRs), then only those `keep(url, login)` accepts (author_filter); with `checks` each also has
+    `failed_checks`. [] when gh is missing, fails or prints bad JSON."""
+    fields = FIELDS + (",statusCheckRollup" if checks else "")
+    try:
+        out = subprocess.run(["gh", "pr", "list", "--state", "open", "--limit", str(PR_LIMIT), "--json", fields],
                              cwd=str(repo_dir), capture_output=True, text=True, timeout=GH_TIMEOUT)
         items = json.loads(out.stdout) if out.returncode == 0 else []
         rows = [{"number": p["number"], "title": p.get("title") or "", "url": p["url"], "status": pr_status(p),
                  "branch": p.get("headRefName") or "", "base": p.get("baseRefName") or ""} for p in items]
+        if checks:
+            for r, p in zip(rows, items):
+                r["failed_checks"] = failed_checks(p.get("statusCheckRollup"))
+        logins = [(p.get("author") or {}).get("login") for p in items]
     except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError, AttributeError):
         return []
     heads = {r["branch"] for r in rows}
     for r in rows:
         if needs_retarget(r["base"], base, heads):
             r["status"] = "retarget"
-    return rows
+    return [r for r, login in zip(rows, logins) if keep(r["url"], login)] if keep else rows
 
 
 def refresh(project_dir, now=None):
@@ -78,9 +149,12 @@ def refresh(project_dir, now=None):
     project_dir = Path(project_dir)
     repos = {}
     cfg = load_config(project_dir)
+    keep = author_filter(cfg)
+    checks = (cfg.get("hud") or {}).get("show_failed_checks") is True
     for root, group in root_groups(project_dir, [r for r in cfg.get("repos", []) if r.get("name")]):
         if (project_dir / root).is_dir():
-            repos[root_label(root, group)] = fetch_repo(project_dir / root, base_branch(cfg, group[0]["name"]))
+            base = base_branch(cfg, group[0]["name"])
+            repos[root_label(root, group)] = fetch_repo(project_dir / root, base, keep, checks)
     path = state_path(project_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"prs.json.{os.getpid()}.tmp")
@@ -167,18 +241,11 @@ def hook_main():
 
 def ci_summary(rollup):
     """`CI pass 3/3`, `CI fail 1/3 (lint)`, `CI pending 2/3` or `CI none` from a statusCheckRollup (fail wins)."""
-    checks = []
-    for c in rollup or []:
-        if c.get("__typename") == "StatusContext":  # commit statuses: state only
-            state = c.get("state") or ""
-            result = "" if state in ("PENDING", "EXPECTED") else state
-        else:
-            result = (c.get("conclusion") or "") if (c.get("status") or "") == "COMPLETED" else ""
-        checks.append((c.get("name") or c.get("context") or "?", result))
+    checks = [check_result(c) for c in rollup or []]
     if not checks:
         return "CI none"
     passed = sum(r in CI_OK for _, r in checks)
-    failed = [n for n, r in checks if r not in CI_OK and r not in CI_PENDING]
+    failed = [n for n, r in checks if is_failed(r)]
     if failed:
         return f"CI fail {passed}/{len(checks)} ({', '.join(failed)})"
     return f"CI {'pass' if passed == len(checks) else 'pending'} {passed}/{len(checks)}"

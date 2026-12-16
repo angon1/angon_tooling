@@ -21,7 +21,9 @@ PROGRAMS = {
     "status.py": {"git", "claude"}, "tasks/fresh_main.py": {"git"}, "tasks/gate.py": {"git"},
     "tasks/prchecks.py": {"gh"}, "tasks/reports.py": {"git"}, "upgrade.py": {"git", "python"},
 }
-GH_SUBCOMMANDS = {"pr"}  # read-only `gh pr list|view`; never `gh issue` or `gh api`
+GH_SUBCOMMANDS = {"pr"}  # read-only `gh pr list|view`; never `gh issue`
+# module -> its one allowed `gh api` call: a read-only GET of the own login, for "@me" in hud.pr_authors (task #0329)
+GH_API_CALLS = {"prs.py": "['gh', 'api', 'user', '--hostname', host, '--jq', '.login']"}
 EXPORT_CODE = ("feedback.py",)
 
 
@@ -80,10 +82,10 @@ def test_the_programs_started_are_exactly_the_known_set():
     assert found == PROGRAMS
 
 
-def test_gh_is_called_only_for_pull_requests():
+def test_gh_is_called_only_for_pull_requests_and_the_own_login():
     for p in sources():
         for _, argv in process_calls(ast.parse(p.read_text())):
-            if program(argv) == "gh":
+            if program(argv) == "gh" and ast.unparse(argv) != GH_API_CALLS.get(rel(p)):
                 sub = argv.elts[1]
                 assert isinstance(sub, ast.Constant) and sub.value in GH_SUBCOMMANDS, f"{rel(p)}: gh {ast.unparse(sub)}"
 

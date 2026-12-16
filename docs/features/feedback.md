@@ -70,10 +70,10 @@ Refs: task #0181, task #0183 · `tests/test_beta_repo.py`
 A test (`tests/test_network_allowlist.py`, AST walk over `angon/`) SHALL fail on any import of a network library
 (`socket` is allowed only in `angon/db/mcp.py`; `urllib.parse` everywhere), on any program started through
 `subprocess` or `os.exec*` that is not in its per-module allowlist (`git`, `gh`, `claude`, the Python interpreter and
-the user's own configured commands), on a `gh` call other than `gh pr`, on a process started by the export code or
-any angon module it imports, and on a rendered file that names `gh issue`. The skill tells the agent never to send,
+the user's own configured commands), on a `gh` call other than `gh pr` and the one `gh api user` call of `angon/prs.py` (the own
+login for `"@me"` in `hud.pr_authors`), on a process started by the export code or any angon module it imports, and on a rendered file that names `gh issue`. The skill tells the agent never to send,
 post or upload feedback; the send instructions belong to the tester guide, not to rendered files.
-Refs: task #0175
+Refs: task #0175, #0329
 
 #### Scenario: a new network path
 - **GIVEN** a module that starts `curl` or imports `urllib.request`

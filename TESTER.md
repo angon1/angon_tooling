@@ -57,6 +57,7 @@ file. Its outbound calls all go to services you configured, with your own creden
 | `git push`, `gh pr create` | git level `push` only | your remote |
 | `git fetch --prune` | `angon-get-fresh-main.sh` (`make fresh-main`) | your remote |
 | `gh pr list` | in the background, for the HUD and the session status | GitHub, read-only |
+| `gh api user` | in the same background refresh, only with `"@me"` in `hud.pr_authors` | GitHub, read-only: your login |
 | `gh pr view` | `tasks.py pr-state`, `prchecks` | GitHub, read-only |
 | `git ls-remote`, `git clone` | the setup script `setup_<project>.sh` | the remotes in your config |
 | `gh release download`, else `curl` | a setup script made from a release archive | the angon_tooling release |

@@ -1,5 +1,6 @@
 """The session HUD: angon.hud by import, angon.tasks.current, and the rendered statusline.py by subprocess."""
 import json
+import re
 import subprocess
 import sys
 import time
@@ -504,6 +505,172 @@ def test_cost_warn_usd_must_be_a_positive_number(project, value):
 @pytest.mark.parametrize("value", [None, 5, 2.5])
 def test_cost_warn_usd_accepts_null_and_numbers(project, value):
     project.config(hud={"cost_warn_usd": value})
+    assert project.angon("render", check=False).returncode == 0
+
+
+def test_max_prs_config(tmp_path):
+    cfg = tmp_path / ".claude/angon.config.json"
+    cfg.parent.mkdir()
+    assert hud.max_prs(tmp_path) == 3
+    for value, expected in [(0, 0), (1, 1), (50, 50), (-1, 3), ("2", 3), (True, 3), (1.5, 3), (None, 3), ([], 3)]:
+        cfg.write_text(json.dumps({"hud": {"max_prs": value}}))
+        assert hud.max_prs(tmp_path) == expected
+
+
+@pytest.mark.parametrize("hud_cfg, expected", [
+    ({}, ["#1", "#2", "#3", "+2 PRs"]),
+    ({"max_prs": 1}, ["#1", "+4 PRs"]),
+    ({"max_prs": 5}, ["#1", "#2", "#3", "#4", "#5"]),
+    ({"max_prs": 0}, []),
+    ({"max_prs": "x", "pr_authors": 5}, ["#1", "#2", "#3", "+2 PRs"]),  # bad values: the status line uses the default
+])
+def test_render_max_prs(proj, monkeypatch, hud_cfg, expected):
+    (proj / ".claude/angon.config.json").write_text(json.dumps({"repos": [], "hud": hud_cfg}))
+    cache(proj, {"angon_src": [pr(n) for n in range(1, 6)]})
+    refreshes = []
+    monkeypatch.setattr(prs, "ensure_fresh", lambda *a, **k: refreshes.append(a))
+    lines = hud.render(STDIN, proj, 100, color=False)
+    assert [line.split(" - ")[0] for line in lines if line.startswith("#") or line.endswith(" PRs")] == expected
+    assert len(refreshes) == 1  # also with max_prs 0: the retarget reminder reads the cache
+
+
+BAD_PR_CONFIG = [({"max_prs": v}, "hud.max_prs must be an integer >= 0") for v in (-1, "3", True, 1.5, None)] + [
+    ({"pr_authors": v}, "hud.pr_authors must be a non-empty list") for v in ([], "bob", [""], ["bob", 1], {"a": 1}, False)]
+
+
+@pytest.mark.parametrize("hud_cfg, message", BAD_PR_CONFIG)
+def test_bad_pr_config_stops_render_and_apply_config(project, hud_cfg, message):
+    project.config(hud=hud_cfg)
+    config = project.root / ".claude/angon.config.json"
+    draft = project.root / "draft.json"
+    draft.write_text(config.read_text())
+    for args in (["render"], ["apply-config", str(draft)]):
+        proc = project.angon(*args, check=False)
+        assert proc.returncode == 1 and message in proc.stderr
+
+
+@pytest.mark.parametrize("hud_cfg", [{"pr_authors": None}, {"pr_authors": ["@me", "bob"]}, {"max_prs": 0}, {"max_prs": 7}])
+def test_good_pr_config_renders(project, hud_cfg):
+    project.config(hud=hud_cfg)
+    assert project.angon("render", check=False).returncode == 0
+
+
+# ---- failed checks in the PR line (task #0329)
+
+def failing(*names, status="open", title="title", url="https://h/7"):
+    return {**pr(7, status, title=title, url=url), "failed_checks": [{"name": n, "url": f"https://c/{i}"}
+                                                                     for i, n in enumerate(names)]}
+
+
+def visible(text):
+    return hud.ANSI_RE.sub("", text)
+
+
+def links_balanced(text):
+    """Every OSC 8 link that opens is closed before the next one and before the end."""
+    marks = [m != "\033]8;;\a" for m in re.findall(r"\033\]8;;[^\a]*\a", text)]
+    return marks == [True, False] * (len(marks) // 2)
+
+
+@pytest.mark.parametrize("status, expected", [
+    ("open", "✗ lint"), ("mergeable", "✗ lint"), ("draft", "draft · ✗ lint"), ("conflicts", "conflicts · ✗ lint"),
+    ("retarget", "retarget · ✗ lint")])
+def test_pr_text_failed_check_and_status(status, expected):
+    p = failing("lint", status=status)
+    assert hud.pr_text(p, 100, color=False) == f"#7 - https://h/7 - title - {expected}"
+    assert visible(hud.pr_text(p, 100)) == f"#7 - https://h/7 - title - {expected}"
+
+
+def test_pr_text_failed_check_colours_and_links():
+    text = hud.pr_text(failing("lint", "b", "c", "d", status="conflicts"), 100)
+    link = "\033]8;;https://c/{}\a\033[31m{}\033[0m\033]8;;\a"
+    comma = "\033[2m, \033[0m"
+    assert text.endswith("\033[31mconflicts\033[0m\033[2m · \033[0m\033[31m✗ \033[0m" + comma.join(
+        link.format(i, n) for i, n in enumerate(["lint", "b", "c"])) + "\033[2m +1\033[0m")
+
+
+def test_pr_text_check_without_url_is_plain_text():
+    p = {**pr(7), "failed_checks": [{"name": "a", "url": ""}, {"name": "b"}, {"name": "c", "url": None}]}
+    text = hud.pr_text(p, 100)
+    assert "\033]8" not in text and visible(text).endswith("✗ a, b, c")
+
+
+def test_check_names_are_cut_in_the_middle():
+    names = ["integration-tests (windows-latest)", "integration-tests (ubuntu-latest)", "x" * 20]
+    assert hud.pr_text(failing(*names), 150, color=False).endswith(
+        "✗ integratio…s-latest), integratio…u-latest), " + "x" * 20)
+
+
+@pytest.mark.parametrize("columns, expected", [
+    (60, "#7 - https://h/7 - a long title of … - ✗ aaaa, bbbb, cccc +2"),
+    (43, "#7 - https://h/7 - ✗ aaaa, bbbb, cccc +2"),
+    (36, "#7 - https://h/7 - ✗ aaaa, bbbb +3"),
+    (28, "#7 - https://h/7 - ✗ aaaa +4"),
+    (10, "#7 - https://h/7 - ✗ aaaa +4"),  # one name is always attempted, fit cuts the line
+])
+def test_pr_text_title_goes_first_then_names(columns, expected):
+    p = failing("aaaa", "bbbb", "cccc", "dddd", "eeee", title="a long title of the pull request")
+    got = hud.pr_text(p, columns, color=False)
+    assert got == expected
+
+
+@pytest.mark.parametrize("columns", [20, 40, 80, 100, 150])
+@pytest.mark.parametrize("count", [1, 3, 5])
+@pytest.mark.parametrize("status", ["mergeable", "conflicts"])
+def test_render_failed_checks_fit_the_width(proj, columns, count, status):
+    names = [f"integration-tests ({n}-latest)" for n in ("windows", "ubuntu", "macos", "debian", "alpine")][:count]
+    url = "https://github.com/some-owner/some-repository/pull/1234"
+    cache(proj, {"angon_src": [failing(*names, status=status, title="t" * 90, url=url)]})
+    line = hud.render(STDIN, proj, columns)[-1]
+    plain = hud.render(STDIN, proj, columns, color=False)[-1]
+    assert visible(line) == plain and len(plain) <= columns and "\033" not in plain
+    assert links_balanced(line) and (hud.ANSI_RE.findall(line) or [hud.RESET])[-1] in (hud.RESET, "\033]8;;\a")
+    if columns >= 80:
+        assert "✗ in" in plain  # at 80 the long url and `conflicts` leave room for a part of one name
+    if columns >= 100:
+        assert "✗ integratio…s-latest)" in plain
+    if columns == 150:
+        shown = plain.split("✗ ")[1]
+        assert shown.count("…") == min(count, 3) and shown.endswith(" +2") == (count == 5)
+
+
+def test_fit_closes_a_cut_link():
+    line = "ab \033]8;;https://c/1\a\033[31mlint\033[0m\033]8;;\a, \033]8;;https://c/2\a\033[31mbuild\033[0m\033]8;;\a"
+    assert hud.fit(line, 14) == line  # the url does not count
+    cut = hud.fit(line, 6)
+    assert visible(cut) == "ab li…" and links_balanced(cut) and "https://c/2" not in cut
+    assert visible(hud.fit(line, 12)) == "ab lint, bu…" and links_balanced(hud.fit(line, 12))
+    unclosed = hud.fit("\033]8;;https://c/1\aabcdef", 4)
+    assert unclosed == "\033]8;;https://c/1\aabc…\033]8;;\a"
+
+
+def test_control_characters_in_checks_are_stripped():
+    evil = {"name": "li\033]8;;https://evil\ant\n\x9b31m", "url": "https://c/1\a\033[2J\x9c\r"}
+    text = hud.pr_text({**pr(7), "failed_checks": [evil]}, 200)
+    assert "\033]8;;https://c/1[2J\a\033[31mli]8;;http…evilnt31m\033[0m\033]8;;\a" in text
+    assert not re.search(r"[\x00-\x1f\x7f-\x9f]", hud.pr_text({**pr(7), "failed_checks": [evil]}, 200, color=False))
+    assert links_balanced(text)
+
+
+@pytest.mark.parametrize("checks", [None, [], "lint", {"name": "a"}, 5, [1, None, {}, {"name": 3}, {"url": "u"}]])
+def test_pr_line_with_a_broken_failed_checks_entry_is_as_before(checks):
+    for color in (True, False):
+        assert hud.pr_text({**pr(7), "failed_checks": checks}, 100, color) == hud.pr_text(pr(7), 100, color)
+
+
+@pytest.mark.parametrize("value", [None, "true", 1, 0, []])
+def test_show_failed_checks_must_be_a_bool(project, value):
+    project.config(hud={"show_failed_checks": value})
+    draft = project.root / "draft.json"
+    draft.write_text((project.root / ".claude/angon.config.json").read_text())
+    for args in (["render"], ["apply-config", str(draft)]):
+        proc = project.angon(*args, check=False)
+        assert proc.returncode == 1 and "hud.show_failed_checks must be true or false" in proc.stderr
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_show_failed_checks_accepts_a_bool(project, value):
+    project.config(hud={"show_failed_checks": value})
     assert project.angon("render", check=False).returncode == 0
 
 

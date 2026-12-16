@@ -127,6 +127,7 @@ def load_config(project_dir, path=None, partial=False):
     contracts(cfg)
     claude_md_words_soft_limit(cfg)
     hud_cost_warn_usd(cfg)
+    hud_prs(cfg)
     return cfg
 
 
@@ -248,6 +249,25 @@ def hud_cost_warn_usd(cfg):
     if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0):
         die(f"hud.cost_warn_usd must be a positive number (USD; the HUD shows the session cost yellow from 70 % of it "
             f"and bold red at or over it; null for none), not {value!r}")
+
+
+def hud_prs(cfg):
+    """hud.pr_authors: the authors whose PRs the HUD shows (null or absent: all); hud.max_prs: how many PR lines;
+    hud.show_failed_checks: whether a PR line names the failed checks."""
+    hud = cfg.get("hud") or {}
+    authors = hud.get("pr_authors")
+    if authors is not None and not (isinstance(authors, list) and authors
+                                    and all(isinstance(a, str) and a.strip() for a in authors)):
+        die(f'hud.pr_authors must be a non-empty list of GitHub logins and/or "@me" (the HUD shows only their PRs; '
+            f"null for all), not {authors!r}")
+    limit = hud.get("max_prs", 3)
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+        die(f"hud.max_prs must be an integer >= 0 (how many PR lines the HUD shows; default 3, 0 hides them), "
+            f"not {limit!r}")
+    checks = hud.get("show_failed_checks", False)
+    if not isinstance(checks, bool):
+        die(f"hud.show_failed_checks must be true or false (whether the HUD's PR lines name the failed checks; "
+            f"default false), not {checks!r}")
 
 
 def models(cfg):

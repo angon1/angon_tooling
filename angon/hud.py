@@ -14,9 +14,12 @@ Labels, separators (` · `, ` - `) and the 5h reset time are dim; the content is
                                        or missing; label dim, each row bold red
     src feature/0066-x*                branch green (* yellow = uncommitted changes) of the task's repos, max 2;
     src main ≠ task branch feature/..  a wrong branch bold red, the expected one plain
-    #43 - https://... - title - draft  open PRs of all configured repos from the cache angon.prs (never waits for gh), max 3,
-                                       then "+N PRs"; #N cyan, URL bright blue, status mergeable green / conflicts red / draft dim /
+    #43 - https://... - title - draft  open PRs of all configured repos from the cache angon.prs (never waits for gh), by
+                                       config hud.pr_authors (default all), max hud.max_prs (default 3, 0 hides them), then "+N PRs";
+                                       #N cyan, URL bright blue, status mergeable green / conflicts red / draft dim /
                                        retarget bold magenta (base gone: the parent of a stacked PR merged or closed)
+    ... - title - conflicts · ✗ lint, build +1   config hud.show_failed_checks: failed checks (red, OSC 8 links), max 3;
+                                       they replace mergeable / open
 Each call also touches the session heartbeat (angon.sessions) that session status reads.
 Nothing here raises for bad input: main() prints one short line and returns 0.
 """
@@ -37,10 +40,13 @@ from angon.tasks.store import load_config
 DEFAULT_COLUMNS = 100
 DEFAULT_MAX_TASKS = 2
 MAX_GIT_REPOS = 2
-MAX_PR_LINES = 3
+DEFAULT_MAX_PRS = 3
 GIT_TIMEOUT = 1
 YELLOW_AT, RED_AT = 70, 85
-ANSI_RE = re.compile(r"\033\[[0-9;]*m")
+MAX_CHECKS, CHECK_NAME_MAX = 3, 20  # failed checks named in a PR line, characters of a name
+LINK_END = "\033]8;;\a"
+ANSI_RE = re.compile(r"\033\[[0-9;]*m|\033\]8;;[^\a]*\a")  # colours and OSC 8 hyperlinks: no visible width
+CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 SEP = " · "
 RESET = "\033[0m"
 PR_STATUS_COLOR = {"mergeable": "32", "conflicts": "31", "draft": "2", "retarget": "1;35"}
@@ -73,6 +79,12 @@ def max_tasks(project_dir):
     """Config `hud.max_tasks`: a positive integer, default 2 (anything else is the default)."""
     value = (load_config(project_dir).get("hud") or {}).get("max_tasks", DEFAULT_MAX_TASKS)
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 1 else DEFAULT_MAX_TASKS
+
+
+def max_prs(project_dir):
+    """Config `hud.max_prs`: an integer >= 0 (0: no PR section), default 3 (anything else is the default)."""
+    value = (load_config(project_dir).get("hud") or {}).get("max_prs", DEFAULT_MAX_PRS)
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else DEFAULT_MAX_PRS
 
 
 def cost_warn_usd(project_dir):
@@ -193,14 +205,45 @@ def git_lines(project_dir, tasks, cwd, color=True):
     return out
 
 
+def failed_checks(pr):
+    """[(name, url)] of the cached `failed_checks`, without control characters (they come from GitHub) and with long
+    names cut in the middle, so that `tests (windows-latest)` and `tests (ubuntu-latest)` stay different."""
+    cached = pr.get("failed_checks")
+    out = []
+    for c in cached if isinstance(cached, list) else []:
+        if not isinstance(c, dict) or not isinstance(c.get("name"), str):
+            continue
+        name = CONTROL_RE.sub("", c["name"])
+        if len(name) > CHECK_NAME_MAX:
+            name = name[:CHECK_NAME_MAX // 2] + "…" + name[-(CHECK_NAME_MAX // 2 - 1):]
+        out.append((name, CONTROL_RE.sub("", c["url"]) if isinstance(c.get("url"), str) else ""))
+    return out
+
+
+def status_text(status, checks, count, color=True):
+    """The end of a PR line: the status, or with failed checks `✗ lint, build +1` (the first `count` names, each a
+    link), after the status unless that is `mergeable` or `open`."""
+    text = paint(status, PR_STATUS_COLOR[status], color) if status in PR_STATUS_COLOR else status
+    if not checks:
+        return text
+    names = [f"\033]8;;{url}\a{paint(name, '31')}{LINK_END}" if url and color else paint(name, "31", color)
+             for name, url in checks[:count]]
+    more = dim(f" +{len(checks) - count}", color) if len(checks) > count else ""
+    before = "" if status in ("mergeable", "open") else text + dim(SEP, color)
+    return before + paint("✗ ", "31", color) + dim(", ", color).join(names) + more
+
+
 def pr_text(pr, columns, color=True):
     """`#43 - url - title - status`; the title is shortened (or left out) first so that the status stays visible.
     `#N` cyan, URL bright blue, ` - ` dim; status mergeable green, conflicts red, draft dim, retarget bold magenta,
-    open plain."""
+    open plain. Failed checks (status_text): as many names as fit without the title, 1 to MAX_CHECKS."""
     number, url, status, dash = f"#{pr['number']}", str(pr["url"]), str(pr["status"]), dim(" - ", color)
-    room = columns - len(f"{number} - {url} - {status} - ")
+    checks, count = failed_checks(pr), MAX_CHECKS
+    while count > 1 and len(f"{number} - {url} - {status_text(status, checks, count, False)}") > columns:
+        count -= 1
+    room = columns - len(f"{number} - {url} - {status_text(status, checks, count, False)} - ")
     head = paint(number, "36", color) + dash + paint(url, "94", color)
-    tail = dash + (paint(status, PR_STATUS_COLOR[status], color) if status in PR_STATUS_COLOR else status)
+    tail = dash + status_text(status, checks, count, color)
     title = pr.get("title") or ""
     if room < 1 or not title:
         return head + tail
@@ -212,33 +255,40 @@ def valid_pr(pr):
 
 
 def pr_lines(project_dir, tasks, columns, color=True):
-    """PR rows for all cached (configured) repos: PRs on a shown task's branch first, max 3, then `+N PRs`. Reads the
-    cache and starts a detached refresh when it is stale; empty without data."""
-    prs.ensure_fresh(project_dir)
+    """PR rows for all cached (configured) repos: PRs on a shown task's branch first, max `hud.max_prs`, then `+N PRs`.
+    Reads the cache and starts a detached refresh when it is stale; empty without data or with limit 0."""
+    prs.ensure_fresh(project_dir)  # also with limit 0: session status reads the cache (retarget reminder)
+    limit = max_prs(project_dir)
+    if limit == 0:
+        return []
     cached = prs.read(project_dir)
     branches = {meta.get("branch") for meta, _ in tasks if meta.get("branch")}
     rows = [pr for repo_prs in cached.values() if isinstance(repo_prs, list) for pr in repo_prs if valid_pr(pr)]
     rows.sort(key=lambda pr: pr.get("branch") not in branches)  # stable: task-branch PRs first
-    out = [pr_text(pr, columns, color) for pr in rows[:MAX_PR_LINES]]
-    if len(rows) > MAX_PR_LINES:
-        out.append(f"+{len(rows) - MAX_PR_LINES} PRs")
+    out = [pr_text(pr, columns, color) for pr in rows[:limit]]
+    if len(rows) > limit:
+        out.append(f"+{len(rows) - limit} PRs")
     return out
 
 
 def fit(line, columns):
-    """The line cut to `columns` visible characters (ellipsis at the end); ANSI colours do not count. A cut inside a
-    coloured span gets a reset after the ellipsis."""
+    """The line cut to `columns` visible characters (ellipsis at the end); ANSI colours and OSC 8 links do not
+    count. A cut inside a coloured span or a link closes it; links after the cut are dropped."""
     if len(ANSI_RE.sub("", line)) <= columns:
         return line
-    left, out, is_open = max(columns - 1, 1), [], False
+    left, out, is_open, in_link = max(columns - 1, 1), [], False, False
     for tok in re.split(f"({ANSI_RE.pattern})", line):
-        if ANSI_RE.fullmatch(tok):
+        if tok.startswith("\033]8;;"):
+            if left > 0 or in_link:
+                out.append(tok)
+                in_link = tok != LINK_END
+        elif ANSI_RE.fullmatch(tok):
             out.append(tok)
             is_open = tok != RESET
         elif left > 0:
             out.append(tok[:left])
             left -= len(tok[:left])
-    return "".join(out) + "…" + (RESET if is_open else "")
+    return "".join(out) + "…" + (RESET if is_open else "") + (LINK_END if in_link else "")
 
 
 def contract_line(project_dir, cfg, color=True):

@@ -196,6 +196,153 @@ def test_refresh_uses_configured_base_branch(tmp_path, monkeypatch):
     assert [p["status"] for p in repos["r2"]] == ["retarget", "mergeable", "retarget", "mergeable"]
 
 
+# ---------------------------------------------------------------- author filter (task #0329)
+
+def authored(n, login, host="github.com", head=None, base="main"):
+    return {"number": n, "title": "t", "url": f"https://{host}/o/r/pull/{n}", "mergeable": "MERGEABLE",
+            "headRefName": head or f"f{n}", "baseRefName": base, "author": {"login": login} if login else None}
+
+
+AUTHORED = [authored(1, "Alice"), authored(2, "bob"), authored(3, "carol"), authored(4, None),
+            {k: v for k, v in authored(5, None).items() if k != "author"}]
+
+
+def gh_user(listing, user="echo alice"):
+    """A gh body: `gh api user` runs `user`, anything else prints `listing`."""
+    return f'if [ "$1" = api ]; then\n{user}\nexit\nfi\n{gh_prints(listing)}'
+
+
+def refreshed(root, hud_cfg, repos=("r1",)):
+    """{repo: [PR numbers]} after a refresh with the config section `hud`."""
+    (root / ".claude/angon.config.json").write_text(json.dumps({"repos": [{"name": r} for r in repos], "hud": hud_cfg}))
+    prs.refresh(root, now=1)
+    return {repo: [p["number"] for p in rows] for repo, rows in prs.load(root)["repos"].items()}
+
+
+@pytest.mark.parametrize("hud_cfg, expected", [
+    ({}, [1, 2, 3, 4, 5]),
+    ({"pr_authors": None}, [1, 2, 3, 4, 5]),
+    ({"pr_authors": ["bob"]}, [2]),
+    ({"pr_authors": ["bob", "carol"]}, [2, 3]),
+    ({"pr_authors": ["aLICE", "BOB"]}, [1, 2]),
+    ({"pr_authors": ["nobody"]}, []),
+])
+def test_refresh_filters_by_author(tmp_path, monkeypatch, hud_cfg, expected):
+    log = fake_gh(tmp_path, monkeypatch, gh_user(AUTHORED))
+    assert refreshed(project(tmp_path), hud_cfg) == {"r1": expected}
+    assert " api " not in log.read_text()  # no "@me", no user lookup
+
+
+@pytest.mark.parametrize("value", [[], "bob", [1], [""], {"a": 1}, 5, True])
+def test_refresh_ignores_an_invalid_author_filter(tmp_path, monkeypatch, value):
+    fake_gh(tmp_path, monkeypatch, gh_user(AUTHORED))
+    assert refreshed(project(tmp_path), {"pr_authors": value}) == {"r1": [1, 2, 3, 4, 5]}
+
+
+def test_refresh_resolves_me_once_per_host(tmp_path, monkeypatch):
+    listing = [authored(1, "Alice"), authored(2, "bob"), authored(3, "alice"), authored(4, "alice", host="ghe.corp"),
+               authored(5, "alice_corp", host="ghe.corp")]
+    user = 'case "$*" in\n*"--hostname ghe.corp"*) echo alice_corp ;;\n*) echo alice ;;\nesac'
+    log = fake_gh(tmp_path, monkeypatch, gh_user(listing, user))
+    root = project(tmp_path, ["r1", "r2"])
+    assert refreshed(root, {"pr_authors": ["@me"]}, ["r1", "r2"]) == {"r1": [1, 3, 5], "r2": [1, 3, 5]}
+    calls = [line.split(" ", 1)[1] for line in log.read_text().splitlines() if " api " in line]
+    assert calls == ["api user --hostname github.com --jq .login", "api user --hostname ghe.corp --jq .login"]
+
+
+@pytest.mark.parametrize("user", ["echo alice; exit 1", "true"])
+def test_refresh_me_unresolved_matches_nobody(tmp_path, monkeypatch, user):
+    log = fake_gh(tmp_path, monkeypatch, gh_user(AUTHORED, user))
+    assert refreshed(project(tmp_path), {"pr_authors": ["@me", "bob"]}) == {"r1": [2]}
+    assert log.read_text().count(" api ") == 1  # a failure is not retried for the next PR
+
+
+def test_refresh_me_without_prs_asks_no_user(tmp_path, monkeypatch):
+    log = fake_gh(tmp_path, monkeypatch, gh_user([]))
+    assert refreshed(project(tmp_path), {"pr_authors": ["@me"]}) == {"r1": []}
+    assert " api " not in log.read_text()
+
+
+def test_retarget_is_computed_before_the_author_filter(tmp_path, monkeypatch):
+    fake_gh(tmp_path, monkeypatch, gh_user([authored(1, "bob", head="parent"), authored(2, "alice", base="parent"),
+                                            authored(3, "alice", base="gone"), authored(4, "bob", base="gone")]))
+    root = project(tmp_path)
+    assert refreshed(root, {"pr_authors": ["alice"]}) == {"r1": [2, 3]}
+    assert [p["status"] for p in prs.load(root)["repos"]["r1"]] == ["mergeable", "retarget"]
+
+
+def test_fetch_asks_for_100_prs_with_author(tmp_path, monkeypatch):
+    log = fake_gh(tmp_path, monkeypatch, gh_prints([]))
+    prs.fetch_repo(tmp_path)
+    call = log.read_text()
+    assert "--limit 100 " in call and ",author" in call
+
+
+# ---------------------------------------------------------------- failed checks (task #0329)
+
+def run_entry(name, conclusion="FAILURE", status="COMPLETED", **extra):
+    return {"__typename": "CheckRun", "name": name, "status": status, "conclusion": conclusion,
+            "detailsUrl": f"https://c/{name}", **extra}
+
+
+def context_entry(name, state="FAILURE", **extra):
+    return {"__typename": "StatusContext", "context": name, "state": state, "targetUrl": f"https://s/{name}", **extra}
+
+
+def at(minute):
+    return {"workflowName": "CI", "startedAt": f"2026-12-16T10:{minute:02}:00Z"}
+
+
+@pytest.mark.parametrize("rollup, expected", [
+    (None, []),
+    ([], []),
+    ([run_entry("lint"), context_entry("ci/x"), context_entry("ci/y", "ERROR")], ["lint", "ci/x", "ci/y"]),
+    ([run_entry("a", "TIMED_OUT"), run_entry("b", "CANCELLED")], ["a", "b"]),
+    ([run_entry("ok", "SUCCESS"), run_entry("skip", "SKIPPED"), run_entry("n", "NEUTRAL"), run_entry("q", "", "QUEUED"),
+      run_entry("r", "", "IN_PROGRESS"), context_entry("p", "PENDING"), context_entry("e", "EXPECTED"),
+      context_entry("s", "SUCCESS")], []),
+    ([run_entry("lint"), run_entry("lint")], ["lint"]),  # no startedAt: listed once
+    ([run_entry("lint", "SUCCESS"), run_entry("lint")], ["lint"]),
+    ([run_entry("lint", **at(1)), run_entry("lint", "SUCCESS", **at(2))], []),  # re-run green
+    ([run_entry("lint", "SUCCESS", **at(2)), run_entry("lint", **at(1))], []),  # in any order
+    ([run_entry("lint", "SUCCESS", **at(1)), run_entry("lint", **at(2))], ["lint"]),
+    ([run_entry("lint", **at(1)), run_entry("lint", "", "IN_PROGRESS", **at(2))], []),  # the re-run is pending
+    ([run_entry("build", **at(1)), run_entry("build", "SUCCESS", **{**at(2), "workflowName": "Other"})], ["build"]),
+    ([run_entry("build", **at(1)), run_entry("build", **{**at(2), "workflowName": "Other"})], ["build"]),
+])
+def test_failed_checks(rollup, expected):
+    assert [c["name"] for c in prs.failed_checks(rollup)] == expected
+
+
+def test_failed_checks_urls_of_both_entry_kinds():
+    assert prs.failed_checks([run_entry("a"), context_entry("b"), run_entry("c", detailsUrl=None)]) == [
+        {"name": "a", "url": "https://c/a"}, {"name": "b", "url": "https://s/b"}, {"name": "c", "url": ""}]
+
+
+def test_failed_checks_links_the_newest_failed_run():
+    rollup = [run_entry("a", detailsUrl="old", **at(1)), run_entry("a", detailsUrl="new", **at(2))]
+    assert prs.failed_checks(rollup) == [{"name": "a", "url": "new"}]
+
+
+@pytest.mark.parametrize("hud_cfg", [{}, {"show_failed_checks": False}, {"show_failed_checks": "yes"}, {"show_failed_checks": 1}])
+def test_refresh_without_failed_checks_is_unchanged(tmp_path, monkeypatch, hud_cfg):
+    log = fake_gh(tmp_path, monkeypatch, gh_prints([{**authored(1, "bob"), "statusCheckRollup": [run_entry("lint")]}]))
+    root = project(tmp_path)
+    refreshed(root, hud_cfg)
+    assert log.read_text().strip().endswith("--json number,title,url,isDraft,mergeable,headRefName,baseRefName,author")
+    assert list(prs.load(root)["repos"]["r1"][0]) == ["number", "title", "url", "status", "branch", "base"]
+
+
+def test_refresh_caches_failed_checks(tmp_path, monkeypatch):
+    listing = [{**authored(1, "bob"), "statusCheckRollup": [run_entry("lint"), run_entry("ok", "SUCCESS")]},
+               {**authored(2, "bob"), "statusCheckRollup": None}, authored(3, "carol")]
+    log = fake_gh(tmp_path, monkeypatch, gh_prints(listing))
+    root = project(tmp_path)
+    assert refreshed(root, {"show_failed_checks": True, "pr_authors": ["bob"]}) == {"r1": [1, 2]}
+    assert log.read_text().strip().endswith(",author,statusCheckRollup")
+    assert [p["failed_checks"] for p in prs.load(root)["repos"]["r1"]] == [[{"name": "lint", "url": "https://c/lint"}], []]
+
+
 # ---------------------------------------------------------------- pr-state (task #0108)
 
 def check(name, status="COMPLETED", conclusion="SUCCESS"):
