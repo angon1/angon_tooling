@@ -674,6 +674,74 @@ def test_show_failed_checks_accepts_a_bool(project, value):
     assert project.angon("render", check=False).returncode == 0
 
 
+# ---- short PR links (hud.short_pr_links, task #0348)
+
+def test_short_pr_link_replaces_the_url():
+    p = pr(7, "mergeable", title="a long title here", url="https://h/7")
+    text = hud.pr_text(p, 100, name="web#7")
+    assert visible(text) == "web#7 - a long title here - mergeable" and links_balanced(text)
+    assert text.startswith("\033]8;;https://h/7\a\033[36mweb#7\033[0m\033]8;;\a")
+    assert visible(hud.pr_text(p, 29, name="web#7")) == "web#7 - a long t… - mergeable"
+    assert visible(hud.pr_text(p, 10, name="web#7")) == "web#7 - mergeable"
+
+
+def test_without_colours_the_url_stays():
+    assert hud.pr_text(pr(7), 100, color=False, name="web#7") == hud.pr_text(pr(7), 100, color=False)
+
+
+def short_links(proj, *repos):
+    config = {"repos": [{"name": n, "alias": a} for n, a in repos], "hud": {"short_pr_links": True}}
+    (proj / ".claude/angon.config.json").write_text(json.dumps(config))
+
+
+def test_short_pr_links_name_the_repo_when_there_are_several(proj):
+    cache(proj, {"angon_src": [pr(7)], "web": [pr(7, "draft", url="https://h/web/7")]})
+    short_links(proj, ("angon_src", "src"), ("web", None))
+    lines = hud.render(STDIN, proj, 100)
+    assert [visible(line) for line in lines[-2:]] == ["src#7 - title - open", "web#7 - title - draft"]
+    assert "https://h/pr/7" in lines[-2] and "https://h/web/7" in lines[-1]
+    short_links(proj, ("angon_src", "src"))
+    assert "#7 - title - open" in [visible(line) for line in hud.render(STDIN, proj, 100)]
+
+
+@pytest.mark.parametrize("value", [None, False, "yes", 1])
+def test_without_short_pr_links_the_line_is_as_before(proj, value):
+    cache(proj, {"angon_src": [pr(7)]})
+    before = hud.render(STDIN, proj, 100)
+    config = json.loads((proj / ".claude/angon.config.json").read_text())
+    (proj / ".claude/angon.config.json").write_text(json.dumps(config | {"hud": {"short_pr_links": value}}))
+    assert hud.render(STDIN, proj, 100) == before
+
+
+@pytest.mark.parametrize("columns", [12, 30, 60])
+def test_short_pr_links_fit_the_width(proj, columns):
+    short_links(proj, ("angon_src", "src"), ("web", "web"))
+    cache(proj, {"angon_src": [failing("lint", "build", "test", status="conflicts", title="t" * 90)]})
+    line = hud.render(STDIN, proj, columns)[-1]
+    assert len(visible(line)) <= columns and visible(line).startswith("src#7 - ") and links_balanced(line)
+
+
+def test_short_pr_link_strips_control_characters_of_the_url():
+    text = hud.pr_text(pr(7, url="https://h/7\a\033[2J"), 100, name="#7")
+    assert text.startswith("\033]8;;https://h/7[2J\a") and links_balanced(text)
+
+
+def test_short_pr_link_keeps_the_failed_checks():
+    p = {**pr(7, "conflicts", title="t", url="https://h/7"), "failed_checks": [{"name": "lint", "url": "https://c/1"}]}
+    text = hud.pr_text(p, 100, name="#7")
+    assert visible(text) == "#7 - t - conflicts · ✗ lint" and "https://c/1" in text and links_balanced(text)
+
+
+@pytest.mark.parametrize("value", [None, "true", 1, 0, []])
+def test_short_pr_links_must_be_a_bool(project, value):
+    project.config(hud={"short_pr_links": value})
+    draft = project.root / "draft.json"
+    draft.write_text((project.root / ".claude/angon.config.json").read_text())
+    for args in (["render"], ["apply-config", str(draft)]):
+        proc = project.angon(*args, check=False)
+        assert proc.returncode == 1 and "hud.short_pr_links must be true or false" in proc.stderr
+
+
 # ---- contract drift (ADR 0013 section 5, task #0086)
 
 @pytest.fixture

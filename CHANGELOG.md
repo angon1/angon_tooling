@@ -6,6 +6,14 @@ versions follow [Semantic Versioning](https://semver.org/). Tags are `vX.Y.Z` (e
 
 ## [Unreleased]
 
+## [0.14.7] - 2026-12-28
+Patch release of the 0.14 line: the HUD can show a linked PR number instead of the whole address.
+
+### Added
+- Optional config key `hud.short_pr_links` (default false): a PR line in the HUD starts with a linked number,
+  `web#18 - title - mergeable`, instead of the whole address, for small screens. It needs a terminal with OSC 8 links
+  (task #0348).
+
 ## [0.14.6] - 2026-12-16
 Patch release of the 0.14 line: the HUD can show only your own PRs and name their failed checks.
 

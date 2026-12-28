@@ -1,4 +1,5 @@
 """Pattern counters: the argument-light key rule and the PostToolUse hook that counts it (ADR 0025, task #0164)."""
+import datetime
 import json
 
 import pytest
@@ -228,7 +229,12 @@ def test_recommended_enables_patterns(project):
 
 # ---------------------------------------------------------------- proposals, decisions, export (task #0165)
 
-TODAY = "2026-11-25"
+
+def days_ago(n):
+    return (datetime.date.today() - datetime.timedelta(days=n)).isoformat()
+
+
+TODAY = days_ago(0)  # the CLI and session status read the real date: a fixed one ages out after 30 days
 TAIL = ("record the answer: `python3 .claude/angon/bin/patterns.py decide \"{key}\" now|not-now|never` (now = build it, "
         "not-now = ask again when it crosses the threshold again, never = do not propose it again; after never tell the "
         "user they can come back to it by reviewing the saved patterns (`python3 .claude/angon/bin/patterns.py show`) or "
@@ -265,8 +271,8 @@ def lines(root):
     ({"mcp__playwright": entry(10, 3)}, [MCP_LINE]),
     ({"mcp__playwright": entry(9, 3)}, []),  # an MCP key needs the calls too
     ({"mcp__playwright": entry(10, 2)}, []),
-    ({"make test-api": entry(12, 3, last="2026-10-25")}, []),  # idle for more than 30 days: the hook keeps the file young
-    ({"make test-api": entry(12, 3, last="2026-10-26")}, [BASH_LINE]),
+    ({"make test-api": entry(12, 3, last=days_ago(31))}, []),  # idle for more than 30 days: the hook keeps the file young
+    ({"make test-api": entry(12, 3, last=days_ago(30))}, [BASH_LINE]),
 ])
 def test_pick_thresholds(tmp_path, keys, expected):
     seed(tmp_path, keys)

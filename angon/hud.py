@@ -18,6 +18,8 @@ Labels, separators (` · `, ` - `) and the 5h reset time are dim; the content is
                                        config hud.pr_authors (default all), max hud.max_prs (default 3, 0 hides them), then "+N PRs";
                                        #N cyan, URL bright blue, status mergeable green / conflicts red / draft dim /
                                        retarget bold magenta (base gone: the parent of a stacked PR merged or closed)
+    src#43 - title - draft             config hud.short_pr_links: the number is a link (OSC 8) in place of the URL, with the
+                                       repo's alias when the project has several repos; not with NO_COLOR
     ... - title - conflicts · ✗ lint, build +1   config hud.show_failed_checks: failed checks (red, OSC 8 links), max 3;
                                        they replace mergeable / open
 Each call also touches the session heartbeat (angon.sessions) that session status reads.
@@ -233,16 +235,21 @@ def status_text(status, checks, count, color=True):
     return before + paint("✗ ", "31", color) + dim(", ", color).join(names) + more
 
 
-def pr_text(pr, columns, color=True):
+def pr_text(pr, columns, color=True, name=None):
     """`#43 - url - title - status`; the title is shortened (or left out) first so that the status stays visible.
     `#N` cyan, URL bright blue, ` - ` dim; status mergeable green, conflicts red, draft dim, retarget bold magenta,
-    open plain. Failed checks (status_text): as many names as fit without the title, 1 to MAX_CHECKS."""
-    number, url, status, dash = f"#{pr['number']}", str(pr["url"]), str(pr["status"]), dim(" - ", color)
+    open plain. Failed checks (status_text): as many names as fit without the title, 1 to MAX_CHECKS.
+    With `name` (config `hud.short_pr_links`) the line starts with it as a link in place of number and URL; not
+    without colours, where a link cannot be printed."""
+    url, status, dash = str(pr["url"]), str(pr["status"]), dim(" - ", color)
+    if name and color:
+        plain, head = name, f"\033]8;;{CONTROL_RE.sub('', url)}\a{paint(name, '36')}{LINK_END}"
+    else:
+        plain, head = f"#{pr['number']} - {url}", paint(f"#{pr['number']}", "36", color) + dash + paint(url, "94", color)
     checks, count = failed_checks(pr), MAX_CHECKS
-    while count > 1 and len(f"{number} - {url} - {status_text(status, checks, count, False)}") > columns:
+    while count > 1 and len(f"{plain} - {status_text(status, checks, count, False)}") > columns:
         count -= 1
-    room = columns - len(f"{number} - {url} - {status_text(status, checks, count, False)} - ")
-    head = paint(number, "36", color) + dash + paint(url, "94", color)
+    room = columns - len(f"{plain} - {status_text(status, checks, count, False)} - ")
     tail = dash + status_text(status, checks, count, color)
     title = pr.get("title") or ""
     if room < 1 or not title:
@@ -263,9 +270,12 @@ def pr_lines(project_dir, tasks, columns, color=True):
         return []
     cached = prs.read(project_dir)
     branches = {meta.get("branch") for meta, _ in tasks if meta.get("branch")}
-    rows = [pr for repo_prs in cached.values() if isinstance(repo_prs, list) for pr in repo_prs if valid_pr(pr)]
-    rows.sort(key=lambda pr: pr.get("branch") not in branches)  # stable: task-branch PRs first
-    out = [pr_text(pr, columns, color) for pr in rows[:limit]]
+    rows = [(repo, pr) for repo, repo_prs in cached.items() if isinstance(repo_prs, list) for pr in repo_prs if valid_pr(pr)]
+    rows.sort(key=lambda row: row[1].get("branch") not in branches)  # stable: task-branch PRs first
+    short = (load_config(project_dir).get("hud") or {}).get("short_pr_links") is True
+    labels = repo_labels(project_dir)
+    names = [f"{labels.get(repo, repo) if len(labels) > 1 else ''}#{pr['number']}" if short else None for repo, pr in rows]
+    out = [pr_text(pr, columns, color, name) for (_, pr), name in zip(rows[:limit], names)]
     if len(rows) > limit:
         out.append(f"+{len(rows) - limit} PRs")
     return out

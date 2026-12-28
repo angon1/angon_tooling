@@ -127,6 +127,7 @@
     {"key": "hud.pr_authors", "component": "hud", "ask": "advanced"},
     {"key": "hud.max_prs", "component": "hud", "ask": "advanced"},
     {"key": "hud.show_failed_checks", "component": "hud", "ask": "advanced"},
+    {"key": "hud.short_pr_links", "component": "hud", "ask": "advanced"},
     {"key": "tasks.roadmap_html", "component": "tasks", "ask": "advanced"},
     {"key": "tmp_guard.allow", "component": "tmp-guard", "ask": "advanced"},
     {"key": "git_guard.hide_attribution", "component": "git-guard", "ask": "advanced"},

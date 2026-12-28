@@ -130,7 +130,7 @@ Refs: ADR 0012 · ADR 0013 · task #0086
 
 ### Requirement: PR lines
 The HUD SHALL print, after the git lines, one line per open pull request of all configured repos (not only those of the shown tasks) as
-`#N - url - title - status` (status `draft`, `open`, `mergeable`, `conflicts` or `retarget`; the URL is plain text), PRs on a shown
+`#N - url - title - status` (status `draft`, `open`, `mergeable`, `conflicts` or `retarget`; the URL is plain text unless `hud.short_pr_links`, below), PRs on a shown
 task's branch first, at most `hud.max_prs` lines (integer >= 0, default 3) and then `+N PRs`; with 0 it SHALL print neither,
 while the cache refresh still runs (the retarget reminder reads the cache). With `hud.pr_authors` the cache, and so the
 lines and the count, hold only the PRs of these authors ("Background PR refresh"). An invalid `hud.max_prs` SHALL stop
@@ -207,6 +207,24 @@ Refs: ADR 0012 · task #0329
 - **GIVEN** no `hud.show_failed_checks`
 - **WHEN** the refresher and the status line run
 - **THEN** `gh` is not asked for the checks and the cache and the PR lines have none
+
+### Requirement: Short PR links
+With `hud.short_pr_links` `true` (bool, default false) a PR line SHALL start with `<alias>#N` as an OSC 8 hyperlink to the
+PR in place of `#N - url` (`#N` when the project has one repo): `web#18 - title - status`. The title SHALL be shortened
+first, as without the key. Control characters SHALL be removed from the URL. With `NO_COLOR` the line keeps the URL,
+because a link cannot be printed. In a terminal without OSC 8 support the address is not visible, therefore the key is
+off by default. A value that is not a bool SHALL stop render and `apply-config`; the status line itself SHALL treat it as false.
+Refs: ADR 0012 · task #0348
+
+#### Scenario: several repos
+- **GIVEN** `hud.short_pr_links` `true`, repos with the aliases `src` and `web`, and an open PR #7 in each
+- **WHEN** the status line runs
+- **THEN** the lines are `src#7 - <title> - open` and `web#7 - <title> - open`, each number linked to its own PR
+
+#### Scenario: no colours
+- **GIVEN** `hud.short_pr_links` `true` and `NO_COLOR` set
+- **WHEN** the status line runs
+- **THEN** the line is `#7 - <url> - <title> - open` without escape codes
 
 ### Requirement: Background PR refresh
 The PR cache `.claude/angon/state/prs.json` SHALL be written only by a detached refresher (`python3 -m angon.prs <project_dir>`),
@@ -377,7 +395,7 @@ The HUD SHALL colour its lines when `NO_COLOR` is not set. Labels and separators
 `ctx `, `5h `, `7d `, the `↻HH:MM` reset time, the repo label and ` ≠ task branch `. Content: the task id bold cyan
 (title and step plain); the model name bold green; the ctx/usage values coloured by level (see above); the branch name
 green, bold red when it is not the task's branch (the expected branch plain), the dirty `*` yellow; a PR's `#N` cyan,
-its URL bright blue (ANSI 94), the title plain and its status `mergeable` green, `conflicts` red, `draft` dim (`open`
+its URL bright blue (ANSI 94), a linked `alias#N` cyan, the title plain and its status `mergeable` green, `conflicts` red, `draft` dim (`open`
 plain); `✗` and the names of failed checks red, their `, `, ` +N` and the ` · ` before them dim. Every coloured span and
 every hyperlink SHALL be closed, also when `fit` cuts a line inside it, and the cut SHALL count visible characters only
 (no colour codes, no OSC 8 sequences). With `NO_COLOR` the output SHALL contain no escape codes, hyperlinks included.

@@ -253,7 +253,8 @@ def hud_cost_warn_usd(cfg):
 
 def hud_prs(cfg):
     """hud.pr_authors: the authors whose PRs the HUD shows (null or absent: all); hud.max_prs: how many PR lines;
-    hud.show_failed_checks: whether a PR line names the failed checks."""
+    hud.show_failed_checks: whether a PR line names the failed checks; hud.short_pr_links: whether it starts with a
+    linked number instead of the URL."""
     hud = cfg.get("hud") or {}
     authors = hud.get("pr_authors")
     if authors is not None and not (isinstance(authors, list) and authors
@@ -268,6 +269,10 @@ def hud_prs(cfg):
     if not isinstance(checks, bool):
         die(f"hud.show_failed_checks must be true or false (whether the HUD's PR lines name the failed checks; "
             f"default false), not {checks!r}")
+    short = hud.get("short_pr_links", False)
+    if not isinstance(short, bool):
+        die(f"hud.short_pr_links must be true or false (whether the HUD's PR lines show a linked number instead of the "
+            f"URL; default false), not {short!r}")
 
 
 def models(cfg):
